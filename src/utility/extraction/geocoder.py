@@ -29,8 +29,8 @@ SCHOOL_CAMPUS_COORDINATES: Tuple[Tuple[str, re.Pattern[str], str], ...] = (
         "Trường ĐH Khoa học Tự nhiên, ĐHQG-HCM - Cơ sở 2 (Linh Trung / Đông Hòa)",
         re.compile(
             r"(?:"
-            r"(?:khoa học tự nhiên|hcmus|khtn).*(?:cơ sở\s*0?2|đông\s*h(?:òa|oà)|linh\s*trung|khu\s*đô\s*thị\s*đhqg)"
-            r"|(?:cơ sở\s*0?2|cơ sở\s*(?:phường\s*)?đông\s*h(?:òa|oà)).*(?:khoa học tự nhiên|hcmus|khtn)?"
+            r"(?:khoa học tự nhiên|hcmus|khtn).*(?:cơ sở\s*0?2(?![\d])|đông\s*h(?:òa|oà)|linh\s*trung|khu\s*đô\s*thị\s*đhqg)"
+            r"|(?:cơ sở\s*0?2(?![\d])|cơ sở\s*(?:phường\s*)?đông\s*h(?:òa|oà)).*(?:khoa học tự nhiên|hcmus|khtn)?"
             r"|\bcơ sở\s*(?:phường\s*)?đông\s*h(?:òa|oà)\b|\bcơ sở\s*linh\s*trung\b"
             r")",
             re.IGNORECASE,
@@ -60,7 +60,7 @@ SCHOOL_CAMPUS_COORDINATES: Tuple[Tuple[str, re.Pattern[str], str], ...] = (
     ),
     (
         "Trường ĐH Bách Khoa (HCMUT), ĐHQG-HCM - Cơ sở 2",
-        re.compile(r"bách\s*khoa.*(?:cơ sở\s*0?2|đông\s*h(?:òa|oà)|dĩ\s*an|khu\s*đô\s*thị)", re.IGNORECASE),
+        re.compile(r"bách\s*khoa.*(?:cơ sở\s*0?2(?![\d])|đông\s*h(?:òa|oà)|dĩ\s*an|khu\s*đô\s*thị)", re.IGNORECASE),
         "10.880559,106.805376",
     ),
     (
@@ -70,7 +70,7 @@ SCHOOL_CAMPUS_COORDINATES: Tuple[Tuple[str, re.Pattern[str], str], ...] = (
     ),
     (
         "Trường ĐH KHXH&NV (USSH), ĐHQG-HCM - Cơ sở 2",
-        re.compile(r"(?:khoa học xã hội và nhân văn|khxh\s*&\s*nv|ussh).*(?:cơ sở\s*0?2|linh\s*trung|đông\s*h(?:òa|oà))", re.IGNORECASE),
+        re.compile(r"(?:khoa học xã hội và nhân văn|khxh\s*&\s*nv|ussh).*(?:cơ sở\s*0?2(?![\d])|linh\s*trung|đông\s*h(?:òa|oà))", re.IGNORECASE),
         "10.872836,106.801865",
     ),
     (
@@ -117,6 +117,23 @@ ONLINE_ONLY_RE = re.compile(
     r"^(?:online|trực\s*tuyến|zoom|google\s*meet|ms\s*teams|microsoft\s*teams|livestream)(?:\s*\(.*\)|\s+tại\s+fanpage.*)?$",
     re.IGNORECASE,
 )
+ONLINE_FANPAGE_PREFIX_RE = re.compile(
+    r"^(?:fanpage\b|(?:online|trực\s*tuyến|livestream)\s+(?:qua|tại|trên)\b)",
+    re.IGNORECASE,
+)
+ALREADY_HCMC_RE = re.compile(
+    r"(?:thành\s*phố\s*hồ\s*chí\s*minh|tp\.?\s*hcm\b|\btphcm\b|\bhồ\s*chí\s*minh\b|\bhcmc\b)",
+    re.IGNORECASE,
+)
+OTHER_PROVINCE_RE = re.compile(
+    r"(?:\btỉnh\s+\S+|\b(?:vĩnh\s*long|bà\s*rịa|vũng\s*tàu|hà\s*nội|đà\s*nẵng|cần\s*thơ|hải\s*phòng|"
+    r"thừa\s*thiên\s*huế|tp\.?\s*huế|đồng\s*nai|bình\s*dương|long\s*an|tây\s*ninh|tiền\s*giang|bến\s*tre|"
+    r"trà\s*vinh|đồng\s*tháp|an\s*giang|kiên\s*giang|cà\s*mau|bạc\s*liêu|sóc\s*trăng|hậu\s*giang|lâm\s*đồng|"
+    r"đà\s*lạt|khánh\s*hòa|nha\s*trang|bình\s*thuận|phan\s*thiết|ninh\s*thuận|bình\s*phước|đắk\s*lắk|"
+    r"đắk\s*nông|gia\s*lai|kon\s*tum|phú\s*yên|bình\s*định|quảng\s*ngãi|quảng\s*nam|quảng\s*trị|"
+    r"quảng\s*bình|nghệ\s*an|thanh\s*hóa|quảng\s*ninh|lào\s*cai|thái\s*nguyên|bắc\s*ninh)\b)",
+    re.IGNORECASE,
+)
 INVALID_LOCATION_RE = re.compile(r"^(?:tba|tbd|đang\s*cập\s*nhật|unknown|chưa\s*xác\s*định)$", re.IGNORECASE)
 
 INDOOR_PREFIX_RE = re.compile(
@@ -150,7 +167,10 @@ def clean_address_candidates(raw_location: str) -> List[str]:
     candidates: List[str] = []
     outside_paren = re.sub(r"\s*\([^)]*\)", "", stripped).strip(" ,.-–")
     if outside_paren:
-        candidates.append(f"{outside_paren}, Thành phố Hồ Chí Minh")
+        if OTHER_PROVINCE_RE.search(outside_paren) or ALREADY_HCMC_RE.search(outside_paren):
+            candidates.append(outside_paren)
+        else:
+            candidates.append(f"{outside_paren}, Thành phố Hồ Chí Minh")
     if stripped and stripped not in candidates:
         candidates.append(stripped)
 
@@ -209,6 +229,16 @@ class EventGeocoder:
             return None, "skipped_online_or_empty"
         if is_online and not re.search(r"\d+|cơ\s*sở|hội\s*trường|phòng|đại\s*học|trường", loc, re.I):
             return None, "skipped_online_mode"
+        if (
+            is_online
+            and ONLINE_FANPAGE_PREFIX_RE.search(loc)
+            and not re.search(
+                r"\bhội\s*trường\b|\bgiảng\s*đường\b|\bphòng\b|\b227\s*nguyễn\s*văn\s*cừ\b|\bcơ\s*sở\b",
+                loc,
+                re.I,
+            )
+        ):
+            return None, "skipped_online_mode"
 
         # 1. Known university campuses
         for label, pat, coord in SCHOOL_CAMPUS_COORDINATES:
@@ -219,7 +249,7 @@ class EventGeocoder:
         if HCMUS_CAMPUS_SHORTHAND_RE.search(loc) and re.search(
             r"khoa học tự nhiên|hcmus|khtn|cntt|fit", sources or "", re.IGNORECASE
         ):
-            if re.search(r"linh\s*trung|đông\s*h(?:òa|oà)|nhà\s*điều\s*hành|cơ\s*sở\s*2", loc, re.I):
+            if re.search(r"linh\s*trung|đông\s*h(?:òa|oà)|nhà\s*điều\s*hành|cơ\s*sở\s*0?2(?![\d])", loc, re.I):
                 return "10.875809,106.799178", "school_shorthand:HCMUS_CS2"
             return "10.762622,106.682172", "school_shorthand:HCMUS_CS1"
 

@@ -6,4 +6,4 @@ seq_04_deadline_extension_update,updated,updated,True,1,reg_end_datetime,1,True,
 seq_05_reschedule_date_and_room,updated,updated,True,1,event_start_datetime; location,1,True,True,THÔNG BÁO] Dời lịch Workshop AI & Agentic Systems 2026
 seq_06_soft_cancellation,cancelled,cancelled,True,1,is_cancelled,1,True,True,Thông báo tạm hoãn Workshop AI & Agentic Systems 2026
 seq_07_series_episode_10,created,created,True,2,*,0,False,True,"SERIES ""BẢN ĐỒ VĂN HÓA"" - SỐ [10]: QUẢNG NINH"
-seq_08_series_episode_12_no_collision,created,duplicate,False,2,,0,False,True,"SERIES ""BẢN ĐỒ VĂN HÓA"" - SỐ [12]: CÀ MAU"
+seq_08_series_episode_12_no_collision,created,created,True,3,*,0,False,True,"SERIES ""BẢN ĐỒ VĂN HÓA"" - SỐ [12]: CÀ MAU"

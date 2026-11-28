@@ -56,6 +56,19 @@ FOOTER_SPLIT_RE = re.compile(
     r"\n\s*[_\-=]{5,}\s*\n[\s\S]*?(?:thong\s+tin\s+(?:cuoc\s+thi|chuong\s+trinh|vong|su\s+kien))[\s\S]*$",
     re.IGNORECASE,
 )
+FOOTER_DIVIDER_RE = re.compile(r"\n\s*[_\-=~*]{5,}\s*\n")
+FOOTER_HEADING_ASCII_RE = re.compile(
+    r"\bthong\s+tin\s+(?:cuoc\s+thi|chuong\s+trinh|vong|su\s+kien|chi\s+tiet)\b",
+    re.IGNORECASE,
+)
+
+
+def _strip_copy_pasted_footer(text: str) -> str:
+    """Drop copy-pasted event-info footers after divider lines even with Vietnamese diacritics."""
+    m = FOOTER_DIVIDER_RE.search(text or "")
+    if m and FOOTER_HEADING_ASCII_RE.search(normalize_vi_ascii(text[m.end() :])):
+        return text[: m.start()]
+    return text or ""
 
 # ---------------------------------------------------------------------------
 # Step 1: Disqualification patterns (evaluated on accent-stripped text)
@@ -91,7 +104,8 @@ RECAP_OR_CONGRATS_RE = re.compile(
     r"|\bvua\s+qua\s*,\s*(?:dong\s+dao|hon\s+\d+|cac\s+ban|doan\s+vien|sinh\s+vien)\b"
     r"|\bcam\s+on\s+su\s+gop\s+mat\b|\bgui\s+loi\s+cam\s+on\s+chan\s+thanh\b"
     r"|\b(?:cung\s+)?nhin\s+lai\s+nhung\s+(?:khoanh\s+khac|hinh\s+anh)\b"
-    r"|\bchuc\s+mung\s+(?:cac\s+)?(?:thi\s+sinh|doi\s+thi|ca\s+nhan|tap\s+the|thanh\s+cong)\b"
+    r"|\bchuc\s+mung\s+(?:cac\s+(?:ban\s+)?)?(?:thi\s+sinh|doi\s+thi|doi\s+tuyen|sinh\s+vien|hoc\s+sinh|ca\s+nhan|tap\s+the|thanh\s+cong|nhung\s+guong\s+mat)\b"
+    r"|\bxuat\s+sac\s+(?:dat|gianh)\s+giai\b|\bdat\s+giai\s+(?:nhat|nhi|ba|khuyen\s+khich|cao)\b"
     r"|\bvinh\s+danh\b|\bket\s+qua\s+(?:chung\s+cuoc|tuyen\s+(?:dung|nhan\s+su|cong\s+tac\s+vien))\b"
     r"|\btin\s+tot\s+chuyen\s+dep\b"
     r")",
@@ -230,10 +244,10 @@ def reason_about_post(content: str, subject: str = "") -> PreFilterDecision:
             is_lifecycle_signal=True,
         )
 
-    # Strip copy-pasted event info footers (`_____ ... THÔNG TIN CUỘC THI ...`) before checking active CTA
-    raw_without_footer = FOOTER_SPLIT_RE.sub("", combined.lower().replace("đ", "d"))
+    # Strip copy-pasted event info footers (`_____ ... THÔNG TIN CUỘC THI ...`) before checking active CTA & URLs
+    raw_without_footer = _strip_copy_pasted_footer(combined)
     ascii_without_footer = normalize_vi_ascii(raw_without_footer)
-    has_reg_url = bool(GENUINE_REG_URL_RE.search(combined))
+    has_reg_url = bool(GENUINE_REG_URL_RE.search(raw_without_footer))
     has_active_cta = bool(ACTIVE_REGISTRATION_CTA_RE.search(ascii_without_footer)) and (
         has_reg_url or "mo don" in ascii_without_footer or "mo cong" in ascii_without_footer
     )

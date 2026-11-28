@@ -22,6 +22,20 @@ TITLE_TAG_STRIP_RE = re.compile(
     r"\b(?:thong\s*bao|cap\s*nhat|update|nhac\s*nho|reminder|tam\s*hoan|huy\s*to\s*chuc|huy\s*su\s*kien|gia\s*han)\b",
     re.IGNORECASE,
 )
+CAMPUS_NUMBER_RE = re.compile(r"\bco\s+so\s+0?\d+\b", re.IGNORECASE)
+SERIES_EPISODE_RE = re.compile(
+    r"\b(so|tap|phan|ky|chang|tuan|episode|ep|part|round|vong)\s*[\[\(#]?\s*(\d+)\s*[\]\)]?\b",
+    re.IGNORECASE,
+)
+
+
+def _extract_series_episodes(title: str) -> Dict[str, set[int]]:
+    ascii_t = normalize_vi_ascii(title or "")
+    cleaned = CAMPUS_NUMBER_RE.sub(" ", ascii_t)
+    episodes: Dict[str, set[int]] = {}
+    for m in SERIES_EPISODE_RE.finditer(cleaned):
+        episodes.setdefault(m.group(1).lower(), set()).add(int(m.group(2)))
+    return episodes
 
 
 def _canonical_title_for_match(title: str) -> str:
@@ -33,6 +47,12 @@ def _canonical_title_for_match(title: str) -> str:
 
 def compute_title_similarity(title_a: str, title_b: str) -> float:
     """Combine SequenceMatcher ratio and token containment for resilient Vietnamese title matching."""
+    ep_a = _extract_series_episodes(title_a)
+    ep_b = _extract_series_episodes(title_b)
+    shared_kinds = set(ep_a) & set(ep_b)
+    if shared_kinds and any(ep_a[k] != ep_b[k] for k in shared_kinds):
+        return 0.0
+
     ca = _canonical_title_for_match(title_a)
     cb = _canonical_title_for_match(title_b)
     if not ca or not cb:
@@ -40,7 +60,10 @@ def compute_title_similarity(title_a: str, title_b: str) -> float:
     if ca == cb:
         return 1.0
 
-    seq_ratio = difflib.SequenceMatcher(None, ca, cb).ratio()
+    seq_ratio = 0.5 * (
+        difflib.SequenceMatcher(None, ca, cb).ratio()
+        + difflib.SequenceMatcher(None, cb, ca).ratio()
+    )
     tokens_a = {t for t in ca.split() if len(t) > 1}
     tokens_b = {t for t in cb.split() if len(t) > 1}
     if not tokens_a or not tokens_b:
