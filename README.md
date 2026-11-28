@@ -3,6 +3,7 @@
 Module tính điểm và đánh giá kết quả rèn luyện sinh viên thuộc hệ thống **Virtual Assistant Điểm Rèn Luyện (VA DRL)**, xây dựng theo **Quy chế 1028/QĐ-KHTN-CTSV** (Trường ĐH Khoa học Tự nhiên, ĐHQG-HCM).
 
 ## Cấu trúc thư mục
+- `MODULE6_OVERVIEW.md`: **Đọc file này trước** — Tổng quan workflow, bảng quy đổi `role/level`, hướng dẫn tích hợp cho Module 3/5/7/8 và kết quả benchmark.
 - `credits.py`: Core module `CreditCalculationModule` (ánh xạ hoạt động theo Điều 4/Điều 5/Phụ lục, tính điểm theo `event + role + level`, giới hạn 2 lớp, phân loại Điều 7) và `CreditCalculatorProtocolAdapter` tương thích `module6/interface.py` của nhánh `module-3`.
 - `benchmark_credits.json`: Bộ `25` test cases chuẩn hóa cho Evaluation Pack (Event + Role + Level, Max-Cap 2 lớp, mốc biên Điều 7, dữ liệu crawl).
 - `evaluate_credits.py`: Script chạy chấm điểm Benchmark & đo độ phủ trên `scrape_1311.json`, xuất báo cáo `eval_report.json`.
