@@ -1,0 +1,9 @@
+﻿sample_id,gt_action,pred_action,passed,event_id,changed_fields,notifications_created,expect_notification,notification_ok,title
+seq_01_initial_create,created,created,True,1,*,0,False,True,Workshop AI & Agentic Systems 2026
+seq_02_same_post_url_dup,duplicate,duplicate,True,1,,0,False,True,Workshop AI & Agentic Systems 2026
+seq_03_cross_channel_email_dup,duplicate,duplicate,True,1,,0,False,True,Workshop AI & Agentic Systems 2026
+seq_04_deadline_extension_update,updated,updated,True,1,reg_end_datetime,1,True,True,HCMUS][NHẮC LỊCH] Workshop AI & Agentic Systems 2026
+seq_05_reschedule_date_and_room,updated,updated,True,1,event_start_datetime; location,1,True,True,THÔNG BÁO] Dời lịch Workshop AI & Agentic Systems 2026
+seq_06_soft_cancellation,cancelled,cancelled,True,1,is_cancelled,1,True,True,Thông báo tạm hoãn Workshop AI & Agentic Systems 2026
+seq_07_series_episode_10,created,created,True,2,*,0,False,True,"SERIES ""BẢN ĐỒ VĂN HÓA"" - SỐ [10]: QUẢNG NINH"
+seq_08_series_episode_12_no_collision,created,duplicate,False,2,,0,False,True,"SERIES ""BẢN ĐỒ VĂN HÓA"" - SỐ [12]: CÀ MAU"

@@ -4,15 +4,16 @@ Zero-cost deterministic sanity evaluation for `src/utility/extraction/`
 audit of `drl_database.db`.
 
 Usage:
-  python3 evaluation/eval_regex_sanity.py
-  python3 evaluation/eval_regex_sanity.py --no-db
-  python3 evaluation/eval_regex_sanity.py --report-only --json-out /tmp/sanity.json
+  python3 evaluation/regex_sanity/eval_regex_sanity.py
+  python3 evaluation/regex_sanity/eval_regex_sanity.py --no-db
+  python3 evaluation/regex_sanity/eval_regex_sanity.py --report-only --json-out /tmp/sanity.json
 """
 
 from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import re
@@ -21,7 +22,7 @@ import sys
 import time
 from typing import Any, Dict, List, Optional, Tuple
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -499,7 +500,8 @@ def run_db_audit_suite(db_path: Path) -> Tuple[List[CheckCaseResult], Dict[str, 
 
             if "227 nguyễn văn cừ" in loc.lower() and coord == "10.875809,106.799178":
                 cs1_as_cs2.append(eid)
-            if is_online and coord is not None and str(coord).strip():
+            is_hybrid = is_online and ("offline" in [str(f).lower() for f in formats])
+            if is_online and not is_hybrid and coord is not None and str(coord).strip():
                 online_with_coord.append(eid)
             if "AI" in topics and not ai_real_re.search(f"{title} {desc}"):
                 false_ai.append(eid)
@@ -547,12 +549,74 @@ def run_db_audit_suite(db_path: Path) -> Tuple[List[CheckCaseResult], Dict[str, 
     return results, summary
 
 
+def _render_markdown_report(
+    by_suite: Dict[str, List[CheckCaseResult]],
+    total_pass: int,
+    total_fail: int,
+    elapsed_ms: float,
+    db_summary: Dict[str, Any],
+) -> str:
+    now_str = datetime.now(timezone(timedelta(hours=7))).isoformat(timespec="seconds")
+    lines: List[str] = [
+        "# Regex, Grounding & DB Sanity Evaluation Report",
+        "",
+        f"- **Generated at:** `{now_str}`",
+        f"- **Runtime:** `{elapsed_ms:.1f} ms` (0 LLM / network calls)",
+        f"- **Score:** **{total_pass} PASS / {total_fail} FAIL** ({total_pass + total_fail} checks)",
+        "",
+        "## Summary by Suite",
+        "",
+        "| Suite | Passed | Failed | Total |",
+        "| :--- | ---: | ---: | ---: |",
+    ]
+    for suite, items in by_suite.items():
+        p = sum(1 for i in items if i.passed)
+        f = len(items) - p
+        lines.append(f"| `{suite}` | {p} | {f} | {len(items)} |")
+
+    failures = [item for items in by_suite.values() for item in items if not item.passed]
+    lines.extend(["", "## Failed Checks to Fix", ""])
+    if not failures:
+        lines.append("All sanity checks passed.")
+    else:
+        lines.extend([
+            "| Suite | Check | Expected | Actual | Detail |",
+            "| :--- | :--- | :--- | :--- | :--- |",
+        ])
+        for item in failures:
+            det = (item.detail or "").replace("|", "\\|")
+            exp = item.expected.replace("|", "\\|")
+            act = item.actual.replace("|", "\\|")
+            lines.append(f"| `{item.suite}` | `{item.name}` | `{exp}` | `{act}` | {det} |")
+
+    if db_summary:
+        lines.extend([
+            "",
+            f"## Read-Only `drl_database.db` Audit ({db_summary.get('total_events', 0)} events)",
+            "",
+            "| Anomaly | Count | Sample Event IDs |",
+            "| :--- | ---: | :--- |",
+        ])
+        for k, info in (db_summary.get("anomalies") or {}).items():
+            lines.append(f"| `{k}` | {info.get('count', 0)} | `{info.get('event_ids', [])}` |")
+
+    lines.append("")
+    return "\n".join(lines)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Zero-cost regex, grounding, and DB sanity evaluation.")
     parser.add_argument("--db", type=Path, default=DEFAULT_DB_PATH, help="Path to drl_database.db")
     parser.add_argument("--no-db", action="store_true", help="Skip read-only drl_database.db audit")
     parser.add_argument("--report-only", action="store_true", help="Exit 0 even if sanity checks fail")
     parser.add_argument("--json-out", type=Path, default=None, help="Optional JSON report output path")
+    parser.add_argument(
+        "--md-out",
+        type=Path,
+        default=Path(__file__).resolve().parent / "REPORT.md",
+        help="Markdown report output path (default: evaluation/regex_sanity/REPORT.md)",
+    )
+    parser.add_argument("--no-md", action="store_true", help="Skip writing Markdown REPORT.md")
     args = parser.parse_args()
 
     t0 = time.monotonic()
@@ -590,6 +654,14 @@ def main() -> int:
             print(line)
 
     print(f"\n=== Summary: {total_pass} PASS, {total_fail} FAIL ===")
+
+    if not args.no_md and args.md_out:
+        args.md_out.parent.mkdir(parents=True, exist_ok=True)
+        args.md_out.write_text(
+            _render_markdown_report(by_suite, total_pass, total_fail, elapsed_ms, db_summary),
+            encoding="utf-8",
+        )
+        print(f"Saved Markdown report to {args.md_out}")
 
     if args.json_out:
         args.json_out.parent.mkdir(parents=True, exist_ok=True)
