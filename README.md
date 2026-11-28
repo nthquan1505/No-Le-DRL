@@ -1,25 +1,41 @@
-# VA DRL — Module: Credits Calculation & Evaluation
+# VA DRL — Module 6: Credit Calculation & Evaluation
 
 Module tính điểm và đánh giá kết quả rèn luyện sinh viên thuộc hệ thống **Virtual Assistant Điểm Rèn Luyện (VA DRL)**, xây dựng theo **Quy chế 1028/QĐ-KHTN-CTSV** (Trường ĐH Khoa học Tự nhiên, ĐHQG-HCM).
 
 ## Cấu trúc thư mục
-- `credits.py`: Core module `CreditCalculationModule` (ánh xạ hoạt động theo Phụ lục, kiểm tra mức tối đa Lớp 1 theo từng Mục, giới hạn Lớp 2 tổng 100 điểm và phân loại kết quả theo Điều 7).
-- `server.py`: Web server nhẹ (dùng thư viện chuẩn Python) kết nối giao diện Virtual Assistant với `CreditCalculationModule`.
-- `index.html`: Giao diện Web Demo **VA ĐRL** (Chat với Virtual Assistant + Dashboard hiển thị bảng điểm 6 mục và kết quả đánh giá).
-- `run_web.bat`: Script chạy nhanh Web Server trên Windows.
+- `credits.py`: Core module `CreditCalculationModule` (ánh xạ hoạt động theo Điều 4/Điều 5/Phụ lục, tính điểm theo `event + role + level`, giới hạn 2 lớp, phân loại Điều 7) và `CreditCalculatorProtocolAdapter` tương thích `module6/interface.py` của nhánh `module-3`.
+- `benchmark_credits.json`: Bộ `25` test cases chuẩn hóa cho Evaluation Pack (Event + Role + Level, Max-Cap 2 lớp, mốc biên Điều 7, dữ liệu crawl).
+- `evaluate_credits.py`: Script chạy chấm điểm Benchmark & đo độ phủ trên `scrape_1311.json`, xuất báo cáo `eval_report.json`.
+- `eval_report.json`: Kết quả kiểm chứng tự động (`25/25` PASS, `MAE = 0.0đ`, `108/108` coverage).
+- `RISK_PACK_MODULE6.md`: Bảng phân tích rủi ro kỹ thuật/nghiệp vụ và biện pháp giảm thiểu cho Module 6.
+- `scrape_1311.json`: `108` sự kiện thực tế tại HCMUS dùng để kiểm thử.
+- `server.py` & `index.html`: Web Demo **VA ĐRL** (Chat + Dashboard tính điểm trực quan).
+- `run_web.bat` & `share_public.bat`: Script chạy nhanh Web Server & tạo link public trên Windows.
 - `drl2025.pdf`: Tài liệu Quy chế 1028/QĐ-KHTN-CTSV.
 
 ## Cách chạy
 
-### 1. Chạy trực tiếp module trên Terminal
+### 1. Chạy trực tiếp Module 6
 ```bash
 python credits.py
 ```
 
-### 2. Chạy Web Demo Virtual Assistant ĐRL
+### 2. Chạy Evaluation Pack (chấm Benchmark & xuất `eval_report.json`)
+```bash
+python evaluate_credits.py
+```
+
+### 3. Tích hợp với Module 3 (`CreditCalculatorProtocol`)
+```python
+from credits import CreditCalculatorProtocolAdapter
+
+engine = CreditCalculatorProtocolAdapter()
+# Hỗ trợ đầy đủ: evaluate_ledger(), compute_group_shortfall(), estimate_event_credit()
+```
+
+### 4. Chạy Web Demo Virtual Assistant ĐRL
 Chạy file `run_web.bat` hoặc dùng lệnh:
 ```bash
 python server.py
 ```
 Sau đó mở trình duyệt tại: **http://127.0.0.1:8080**
-
