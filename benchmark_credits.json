@@ -1,0 +1,273 @@
+{
+  "benchmark_version": "1.0",
+  "rule_version": "1028/QĐ-KHTN-CTSV",
+  "description": "Evaluation Pack Benchmark cho Module 6 (Credit Calculation & Evaluation) - ĐH KHTN",
+  "single_event_cases": [
+    {
+      "id": "EV01",
+      "name": "Hội thảo học thuật (Participant)",
+      "input": {
+        "event": {"title": "Hội thảo AI & Hướng nghiệp", "event_category": "Academic_Workshop"},
+        "role": "participant",
+        "level": "khoa"
+      },
+      "expected": {"category_id": "Muc_1", "sub_code": "1.9", "points": 5, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV02",
+      "name": "Cuộc thi học thuật (BTC cấp Khoa - mục 1.7)",
+      "input": {
+        "event": {"title": "Bản lĩnh IT 2026", "event_category": "Academic_Competition"},
+        "role": "btc",
+        "level": "khoa"
+      },
+      "expected": {"category_id": "Muc_1", "sub_code": "1.7", "points": 10, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV03",
+      "name": "Cuộc thi học thuật (CTV cấp Khoa - mục 1.7)",
+      "input": {
+        "event": {"title": "Coding Challenge 2026", "event_category": "Academic_Competition"},
+        "role": "ctv",
+        "level": "khoa"
+      },
+      "expected": {"category_id": "Muc_1", "sub_code": "1.7", "points": 5, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV04",
+      "name": "Cuộc thi chính trị Mác-Lênin cấp Trường (Participant - mục 3.1)",
+      "input": {
+        "event": {"title": "Hội thi Olympic Mác-Lênin cấp Trường", "event_category": "Political_Contest"},
+        "role": "participant",
+        "level": "truong"
+      },
+      "expected": {"category_id": "Muc_3", "sub_code": "3.1", "points": 10, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV05",
+      "name": "Cuộc thi văn nghệ / chính trị cấp Khoa (Participant - mục 3.1)",
+      "input": {
+        "event": {"title": "Hội thi Văn nghệ Khoa CNTT", "event_category": "Sports_Culture_Contest"},
+        "role": "participant",
+        "level": "khoa"
+      },
+      "expected": {"category_id": "Muc_3", "sub_code": "3.1", "points": 5, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV06",
+      "name": "Giải chạy bộ (BTC cấp Trường - mục 3.14)",
+      "input": {
+        "event": {"title": "Giải chạy Việt dã cấp Trường", "event_category": "Sport_Running"},
+        "role": "btc",
+        "level": "truong"
+      },
+      "expected": {"category_id": "Muc_3", "sub_code": "3.14", "points": 10, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV07",
+      "name": "Giải chạy bộ (BTC cấp Khoa - mục 3.14)",
+      "input": {
+        "event": {"title": "Ngày hội thể thao Khoa", "event_category": "Sport_Running"},
+        "role": "btc",
+        "level": "khoa"
+      },
+      "expected": {"category_id": "Muc_3", "sub_code": "3.14", "points": 5, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV08",
+      "name": "Ngày hội việc làm (CTV cấp Trường - mục 3.14)",
+      "input": {
+        "event": {"title": "Ngày hội Việc làm KHTN", "event_category": "Career_Fair"},
+        "role": "ctv",
+        "level": "truong"
+      },
+      "expected": {"category_id": "Muc_3", "sub_code": "3.14", "points": 5, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV09",
+      "name": "Hoạt động Khoa (CTV cấp Khoa - mục 3.14)",
+      "input": {
+        "event": {"title": "ITogether Khoa CNTT", "event_category": "Class_Faculty_Activity"},
+        "role": "ctv",
+        "level": "khoa"
+      },
+      "expected": {"category_id": "Muc_3", "sub_code": "3.14", "points": 3, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV10",
+      "name": "Tình nguyện (BTC cấp Trường - mục 4.4)",
+      "input": {
+        "event": {"title": "Mùa Hè Xanh cấp Trường", "event_category": "Volunteer_Long"},
+        "role": "btc",
+        "level": "truong"
+      },
+      "expected": {"category_id": "Muc_4", "sub_code": "4.4", "points": 10, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV11",
+      "name": "Tình nguyện (CTV cấp Khoa - mục 4.4)",
+      "input": {
+        "event": {"title": "Xuân Tình Nguyện Khoa", "event_category": "Volunteer_Short"},
+        "role": "ctv",
+        "level": "khoa"
+      },
+      "expected": {"category_id": "Muc_4", "sub_code": "4.4", "points": 3, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV12",
+      "name": "Dữ liệu thô scrape_1311 (Hiến máu gắn tag Activity -> 4.2)",
+      "input": {
+        "event": {
+          "post_id": "sample_014",
+          "title": "[MỘT GIỌT MÁU CHO ĐI, MỘT CUỘC ĐỜI Ở LẠI]",
+          "description": "Chương trình hiến máu nhân đạo tình nguyện tại trường ĐH KHTN",
+          "category": ["Activity"]
+        },
+        "role": "participant"
+      },
+      "expected": {"category_id": "Muc_4", "sub_code": "4.2", "points": 10, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV13",
+      "name": "Dữ liệu thô scrape_1311 (Tình nguyện 2N1Đ 40.5h -> 4.3 trung hạn)",
+      "input": {
+        "event": {
+          "post_id": "sample_003",
+          "title": "BƯỚC CHÂN YÊU THƯƠNG",
+          "description": "Chương trình tình nguyện hè kéo dài 2 ngày 1 đêm tại Vĩnh Long",
+          "category": ["Volunteering"],
+          "start_datetime": "2026-05-23T04:00:00+07:00",
+          "end_datetime": "2026-05-24T20:30:00+07:00"
+        },
+        "role": "participant"
+      },
+      "expected": {"category_id": "Muc_4", "sub_code": "4.3", "points": 10, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV14",
+      "name": "Dữ liệu thô scrape_1311 (Mùa Hè Xanh > 1 tuần -> 4.3 dài hạn)",
+      "input": {
+        "event": {
+          "post_id": "sample_128",
+          "title": "Chiến dịch tình nguyện Mùa hè xanh lần thứ 33",
+          "category": ["Volunteer"],
+          "start_datetime": "2026-06-04T00:00:00+07:00",
+          "end_datetime": "2026-08-09T23:59:00+07:00"
+        },
+        "role": "participant"
+      },
+      "expected": {"category_id": "Muc_4", "sub_code": "4.3", "points": 15, "is_credit_eligible": true}
+    },
+    {
+      "id": "EV15",
+      "name": "Sự kiện chưa phân loại (Unmapped)",
+      "input": {
+        "event": {"title": "Bài đăng không thuộc quy chế", "event_category": "Invalid_Unknown_XYZ"},
+        "role": "participant"
+      },
+      "expected": {"category_id": "Unmapped", "sub_code": "N/A", "points": 0, "is_credit_eligible": false}
+    }
+  ],
+  "ledger_cases": [
+    {
+      "id": "LD01",
+      "name": "Điểm sàn mặc định (không có hoạt động)",
+      "events": [],
+      "expected": {"subtotal_points": 50, "total_earned_points": 50, "classification": "Trung bình", "alert_count": 0}
+    },
+    {
+      "id": "LD02",
+      "name": "Bộ 8 hoạt động mẫu trong credits.py (Muc_3 & Muc_4 đạt tối đa)",
+      "events": [
+        {"title": "Hội thảo AI & Hướng nghiệp", "event_category": "Academic_Workshop", "points": 5},
+        {"title": "Cuộc thi Học thuật Khoa CNTT", "event_category": "Academic_Competition", "points": 5},
+        {"title": "Khảo sát lấy ý kiến sinh viên", "event_category": "Course_Survey", "points": 5},
+        {"title": "Hội thi Olympic Mác-Lênin", "event_category": "Political_Contest", "points": 10},
+        {"title": "Giải chạy Việt dã KHTN", "event_category": "Sport_Running", "points": 5},
+        {"title": "Ngày hội Việc làm IT", "event_category": "Career_Fair", "points": 5},
+        {"title": "Hiến máu nhân đạo đợt 1", "event_category": "Blood_Donation", "points": 10},
+        {"title": "Chiến dịch Mùa Hè Xanh", "event_category": "Volunteer_Long", "points": 15}
+      ],
+      "expected": {"subtotal_points": 95, "total_earned_points": 95, "classification": "Xuất sắc", "alert_count": 2}
+    },
+    {
+      "id": "LD03",
+      "name": "Giới hạn Lớp 1 cho tất cả Muc_1..Muc_5 + Lớp 2 quy về 100đ",
+      "events": [
+        {"title": "NCKH vượt mức Mục 1", "event_category": "Academic_Competition", "points": 20},
+        {"title": "Khảo sát vượt mức Mục 2", "event_category": "Course_Survey", "points": 10},
+        {"title": "Chính trị vượt mức Mục 3", "event_category": "Political_Contest", "points": 20},
+        {"title": "Tình nguyện vượt mức Mục 4", "event_category": "Volunteer_Long", "points": 20},
+        {"title": "Giải Nhất vượt mức Mục 5", "event_category": "Competition_FirstPrize", "points": 35}
+      ],
+      "expected": {"subtotal_points": 130, "total_earned_points": 100, "classification": "Xuất sắc", "alert_count": 6}
+    },
+    {
+      "id": "LD04",
+      "name": "Điểm trừ Mục 6 không giới hạn (50 - 30 = 20đ, Kém)",
+      "events": [
+        {"title": "Không khảo sát", "event_category": "Penalty_Survey"},
+        {"title": "Không dự tuần SHCD", "event_category": "Penalty_CivicWeek"},
+        {"title": "Không khảo sát đợt 2", "event_category": "Penalty_Survey"}
+      ],
+      "expected": {"subtotal_points": 20, "total_earned_points": 20, "classification": "Kém", "alert_count": 0}
+    },
+    {
+      "id": "LD05",
+      "name": "Chặn sàn 0đ khi điểm trừ vượt tổng điểm cộng (50 - 70 -> 0đ)",
+      "events": [
+        {"title": "Kỷ luật nặng", "event_category": "Penalty_Survey", "points": -70}
+      ],
+      "expected": {"subtotal_points": -20, "total_earned_points": 0, "classification": "Kém", "alert_count": 0}
+    },
+    {
+      "id": "LD06",
+      "name": "Tính điểm kết hợp Role BTC / CTV (không truyền explicit points)",
+      "events": [
+        {"title": "BTC Cuộc thi CNTT", "event_category": "Academic_Competition", "role": "btc", "level": "khoa"},
+        {"title": "CTV Ngày hội Việc làm Trường", "event_category": "Career_Fair", "role": "ctv", "level": "truong"},
+        {"title": "CTV Tình nguyện Khoa", "event_category": "Volunteer_Short", "role": "ctv", "level": "khoa"}
+      ],
+      "expected": {"subtotal_points": 68, "total_earned_points": 68, "classification": "Khá", "alert_count": 0}
+    },
+    {
+      "id": "LD07",
+      "name": "Kiểm tra mốc biên 89đ (Tốt)",
+      "events": [
+        {"title": "Học thuật +15", "event_category": "Academic_Research", "points": 15},
+        {"title": "Chính trị +10", "event_category": "Political_Contest", "points": 10},
+        {"title": "Hiến máu +10", "event_category": "Blood_Donation", "points": 10},
+        {"title": "Giải thưởng +4", "event_category": "Competition_FirstPrize", "points": 4}
+      ],
+      "expected": {"subtotal_points": 89, "total_earned_points": 89, "classification": "Tốt", "alert_count": 0}
+    },
+    {
+      "id": "LD08",
+      "name": "Kiểm tra mốc biên 90đ (Xuất sắc)",
+      "events": [
+        {"title": "Học thuật +15", "event_category": "Academic_Research", "points": 15},
+        {"title": "Chính trị +10", "event_category": "Political_Contest", "points": 10},
+        {"title": "Hiến máu +10", "event_category": "Blood_Donation", "points": 10},
+        {"title": "Giải Nhất +5", "event_category": "Competition_FirstPrize", "points": 5}
+      ],
+      "expected": {"subtotal_points": 90, "total_earned_points": 90, "classification": "Xuất sắc", "alert_count": 0}
+    },
+    {
+      "id": "LD09",
+      "name": "Kiểm tra mốc biên 64đ (Trung bình)",
+      "events": [
+        {"title": "Hiến máu +10", "event_category": "Blood_Donation", "points": 10},
+        {"title": "Hoạt động +4", "event_category": "Academic_Workshop", "points": 4}
+      ],
+      "expected": {"subtotal_points": 64, "total_earned_points": 64, "classification": "Trung bình", "alert_count": 0}
+    },
+    {
+      "id": "LD10",
+      "name": "Kiểm tra mốc biên 35đ (Yếu) và 34đ (Kém)",
+      "events": [
+        {"title": "Trừ điểm -15", "event_category": "Penalty_Survey", "points": -15}
+      ],
+      "expected": {"subtotal_points": 35, "total_earned_points": 35, "classification": "Yếu", "alert_count": 0}
+    }
+  ]
+}

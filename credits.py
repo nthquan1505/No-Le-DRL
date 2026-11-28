@@ -1,6 +1,117 @@
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 import json
 from pathlib import Path
+from typing import Any, Dict, List, Optional, Protocol, runtime_checkable
+
+
+# =====================================================================
+# PROTOCOL & SCHEMA TYPES (Tương thích trực tiếp với module6/interface.py
+# của nhánh module-3; tự fallback sang dataclass nội bộ khi chạy độc lập)
+# =====================================================================
+try:
+    from module6.interface import (  # type: ignore
+        CreditCalculatorProtocol,
+        LedgerEntry,
+        LedgerEvaluation,
+        UserLedger,
+    )
+    from src.schemas import CreditEstimate, EventNormalized, GroupShortfall  # type: ignore
+except ImportError:
+    @dataclass
+    class EventNormalized:
+        event_id: str
+        title: str
+        description: str = ""
+        organizer: str = ""
+        start_datetime: Optional[str] = None
+        end_datetime: Optional[str] = None
+        categories: List[str] = field(default_factory=list)
+
+    @dataclass
+    class CreditEstimate:
+        event_id: str
+        rubric_item_id: Optional[str]
+        group_id: Optional[str]
+        is_credit_eligible: bool
+        expected_points: float
+        min_points: float
+        max_points: float
+        effective_points: float
+        capped_by: Optional[str] = None
+        source: str = "rule"
+        warning_flags: List[str] = field(default_factory=list)
+
+        def to_dict(self) -> Dict[str, Any]:
+            return asdict(self)
+
+    @dataclass
+    class GroupShortfall:
+        current_by_group: Dict[str, float] = field(default_factory=dict)
+        remaining_cap_by_group: Dict[str, float] = field(default_factory=dict)
+        target_gap_by_group: Dict[str, float] = field(default_factory=dict)
+        current_total: float = 0.0
+        target_total: float = 0.0
+
+        def to_dict(self) -> Dict[str, Any]:
+            return asdict(self)
+
+    @dataclass
+    class LedgerEntry:
+        rubric_item_id: str
+        points: float
+        event_id: Optional[str] = None
+        source: str = "system_detected"
+
+    @dataclass
+    class UserLedger:
+        entries: List[LedgerEntry] = field(default_factory=list)
+        use_default_compliance_baseline: bool = True
+        disabled_baseline_items: List[str] = field(default_factory=list)
+        target_total: float = 80.0
+        target_by_group: Dict[str, float] = field(default_factory=dict)
+
+    @dataclass
+    class LedgerEvaluation:
+        raw_by_group: Dict[str, float]
+        capped_by_group: Dict[str, float]
+        total_penalties: float
+        total_before_clamp: float
+        total_score: float
+        remaining_cap_by_group: Dict[str, float]
+
+    @runtime_checkable
+    class CreditCalculatorProtocol(Protocol):
+        def evaluate_ledger(self, ledger: UserLedger) -> LedgerEvaluation: ...
+        def compute_group_shortfall(self, ledger: UserLedger) -> GroupShortfall: ...
+        def estimate_event_credit(
+            self,
+            event: EventNormalized,
+            rubric_item_id: Optional[str],
+            ledger: Optional[UserLedger] = None,
+            role: str = "participant",
+            inferred_level: Optional[str] = None,
+            inferred_duration: Optional[str] = None,
+            explicit_points: Optional[float] = None,
+        ) -> CreditEstimate: ...
+
+
+MUC_TO_GROUP: Dict[str, str] = {
+    "Muc_1": "C1",
+    "Muc_2": "C2",
+    "Muc_3": "C3",
+    "Muc_4": "C4",
+    "Muc_5": "C5",
+    "Muc_6": "P",
+}
+GROUP_TO_MUC: Dict[str, str] = {v: k for k, v in MUC_TO_GROUP.items()}
+
+BASELINE_ITEMS_BY_REF: Dict[str, tuple] = {
+    "1.1": ("C1", 15.0),
+    "2.1": ("C2", 15.0),
+    "3.7": ("C3", 10.0),
+    "4.1": ("C4", 10.0),
+}
 
 
 class CreditCalculationModule:
@@ -22,6 +133,44 @@ class CreditCalculationModule:
         except Exception:
             return None
 
+    @staticmethod
+    def _normalize_role(role: Optional[str]) -> str:
+        """Chuẩn hóa vai trò người dùng về: 'participant' | 'btc' | 'ctv'."""
+        if not role:
+            return "participant"
+        r = str(role).strip().lower()
+        if r in {"btc", "organizer", "ban to chuc", "ban tổ chức", "truong ban", "trưởng ban", "host"}:
+            return "btc"
+        if r in {"ctv", "collaborator", "cong tac vien", "cộng tác viên", "volunteer_staff", "support"}:
+            return "ctv"
+        return "participant"
+
+    @staticmethod
+    def _normalize_level(level: Optional[str], event_obj: Any = None) -> str:
+        """Chuẩn hóa cấp tổ chức về: 'truong' (cấp Trường trở lên) | 'khoa' (cấp Khoa/Lớp)."""
+        if level:
+            lv = str(level).strip().lower()
+            if lv in {"khoa", "faculty", "lop", "lớp", "class", "cap khoa", "cấp khoa", "chi doan", "chi hội"}:
+                return "khoa"
+            if lv in {"truong", "trường", "school", "university", "cap truong", "cấp trường", "quoc gia", "quốc gia", "thanh pho", "thành phố", "quoc te", "quốc tế", "dhqg", "đhqg"}:
+                return "truong"
+
+        if isinstance(event_obj, dict):
+            ev_lv = event_obj.get("level")
+            if ev_lv:
+                return CreditCalculationModule._normalize_level(ev_lv, None)
+            haystack = " ".join([
+                str(event_obj.get("title") or ""),
+                str(event_obj.get("organizer") or ""),
+                str(event_obj.get("description") or ""),
+            ]).lower()
+            if any(k in haystack for k in ["cấp trường", "đoàn trường", "hội sinh viên trường", "đhqg", "quốc gia", "thành phố", "toàn quốc"]):
+                return "truong"
+            if any(k in haystack for k in ["cấp khoa", "đoàn khoa", "liên chi hội", "chi đoàn", "chi hội", "cấp lớp", "khoa "]):
+                return "khoa"
+
+        return "truong"
+
     def _infer_canonical_key_from_dict(self, event_dict):
         """
         Phân tích ngữ cảnh (category, format, title, description, thời lượng)
@@ -31,7 +180,7 @@ class CreditCalculationModule:
         desc = (event_dict.get("description") or "").lower()
         text = f"{title} {desc}"
 
-        raw_cats = event_dict.get("category") or []
+        raw_cats = event_dict.get("category") or event_dict.get("categories") or []
         if isinstance(raw_cats, str):
             raw_cats = [raw_cats]
         raw_fmts = event_dict.get("format") or []
@@ -83,8 +232,6 @@ class CreditCalculationModule:
         if any(c in cat_tokens for c in ["competition", "competitions", "competitions & tournaments"]) or any(f in fmt_tokens for f in ["competition", "contest"]):
             if any(k in text for k in ["văn hóa", "nghệ thuật", "ảnh", "âm nhạc", "out r space", "the stage", "nét chữ", "lịch sử"]):
                 return "Sports_Culture_Contest"
-            if any(k in text for k in ["khởi nghiệp", "sáng tạo trẻ quốc gia"]):
-                return "Academic_Competition"
             return "Academic_Competition"
 
         # 4. Thi thử / Khảo thí / Hội thảo / Seminar / Workshop
@@ -118,7 +265,7 @@ class CreditCalculationModule:
         """
         1. Đối chiếu loại hoạt động vào đúng Điều/Khoản (Điều 4, Điều 5) và Tiểu mục (Phụ lục).
         Hỗ trợ:
-          - Chuỗi mã chuẩn (VD: "Academic_Workshop")
+          - Chuỗi mã chuẩn (VD: "Academic_Workshop") hoặc mã tiểu mục (VD: "1.9", "4.2")
           - Chuỗi hoặc list category thô từ scrape_1311.json (VD: ["Workshop", "Academic"])
           - Dict sự kiện đầy đủ từ Vault hoặc scrape_1311.json
         """
@@ -146,7 +293,7 @@ class CreditCalculationModule:
                     matched["matched_key"] = alias_key
                     return matched
 
-        # Trường hợp truyền vào chuỗi chuẩn hoặc chuỗi category thô
+        # Trường hợp truyền vào chuỗi chuẩn, mã tiểu mục ("1.6", "4.2") hoặc chuỗi category thô
         elif isinstance(event_category, str):
             if event_category in mapping:
                 matched = dict(mapping[event_category])
@@ -158,6 +305,11 @@ class CreditCalculationModule:
                 matched = dict(mapping[alias_key])
                 matched["matched_key"] = alias_key
                 return matched
+            for key, info in mapping.items():
+                if str(info.get("sub_code", "")).strip() == lowered:
+                    matched = dict(info)
+                    matched["matched_key"] = key
+                    return matched
 
         # Trường hợp truyền vào list category (VD: ["Seminar", "Academic"])
         elif isinstance(event_category, list):
@@ -181,6 +333,117 @@ class CreditCalculationModule:
             "description": "Chưa phân loại trong Phụ lục",
             "default_points": 0,
             "matched_key": "Unmapped",
+        }
+
+    def calculate_event_credit(
+        self,
+        event,
+        role: Optional[str] = None,
+        level: Optional[str] = None,
+        explicit_points: Optional[float] = None,
+    ) -> Dict[str, Any]:
+        """
+        Tính điểm rèn luyện cho 1 sự kiện cụ thể dựa trên thông tin event + role của user
+        ('participant', 'btc', 'ctv') và cấp tổ chức ('truong', 'khoa') theo QĐ 1028/QĐ-KHTN-CTSV.
+        """
+        ev_dict = event if isinstance(event, dict) else {"event_category": event}
+        resolved_role = self._normalize_role(role if role is not None else ev_dict.get("role"))
+        resolved_level = self._normalize_level(level if level is not None else ev_dict.get("level"), ev_dict)
+
+        mapped = self.map_event_to_drl_criteria(event)
+        cat_id = mapped["category_id"]
+        sub_code = mapped["sub_code"]
+        article_ref = mapped["article_ref"]
+        description = mapped["description"]
+        matched_key = mapped.get("matched_key", "Unmapped")
+        points = mapped["default_points"]
+
+        if cat_id == "Unmapped":
+            return {
+                "category_id": "Unmapped",
+                "group_id": None,
+                "sub_code": "N/A",
+                "article_ref": article_ref,
+                "description": description,
+                "matched_key": "Unmapped",
+                "role": resolved_role,
+                "level": resolved_level,
+                "points": 0,
+                "is_credit_eligible": False,
+            }
+
+        # Quy đổi theo vai trò (BTC / CTV) và cấp tổ chức theo Phụ lục QĐ 1028
+        if resolved_role == "btc":
+            if cat_id == "Muc_1":
+                sub_code = "1.7"
+                article_ref = "Khoản 1c Điều 5 (Tiêu chí 3)"
+                description = "Ban tổ chức hoạt động/cuộc thi học thuật cấp Khoa trở lên"
+                points = 10
+            elif cat_id == "Muc_3":
+                sub_code = "3.14"
+                article_ref = "Khoản 3c Điều 5 (Tiêu chí 7)"
+                if resolved_level == "truong":
+                    description = "Ban tổ chức hoạt động Mục 3 cấp Trường trở lên"
+                    points = 10
+                else:
+                    description = "Ban tổ chức hoạt động Mục 3 cấp Lớp, Khoa"
+                    points = 5
+            elif cat_id == "Muc_4":
+                sub_code = "4.4"
+                article_ref = "Khoản 4b Điều 5 (Tiêu chí 9)"
+                if resolved_level == "truong":
+                    description = "Ban tổ chức hoạt động tình nguyện cấp Trường trở lên"
+                    points = 10
+                else:
+                    description = "Ban tổ chức hoạt động tình nguyện cấp Lớp, Khoa"
+                    points = 5
+
+        elif resolved_role == "ctv":
+            if cat_id == "Muc_1":
+                sub_code = "1.7"
+                article_ref = "Khoản 1c Điều 5 (Tiêu chí 3)"
+                description = "Cộng tác viên hoạt động/cuộc thi học thuật cấp Khoa trở lên"
+                points = 5
+            elif cat_id == "Muc_3":
+                sub_code = "3.14"
+                article_ref = "Khoản 3c Điều 5 (Tiêu chí 7)"
+                if resolved_level == "truong":
+                    description = "Cộng tác viên hoạt động Mục 3 cấp Trường trở lên"
+                    points = 5
+                else:
+                    description = "Cộng tác viên hoạt động Mục 3 cấp Khoa"
+                    points = 3
+            elif cat_id == "Muc_4":
+                sub_code = "4.4"
+                article_ref = "Khoản 4b Điều 5 (Tiêu chí 9)"
+                if resolved_level == "truong":
+                    description = "Cộng tác viên hoạt động tình nguyện cấp Trường trở lên"
+                    points = 5
+                else:
+                    description = "Cộng tác viên hoạt động tình nguyện cấp Khoa"
+                    points = 3
+
+        else:
+            # Vai trò participant: riêng Tiểu mục 3.1 phân biệt cấp Trường (+10đ) vs cấp Khoa (+5đ)
+            if sub_code == "3.1":
+                points = 10 if resolved_level == "truong" else 5
+
+        # Nếu có điểm chỉ định tường minh (explicit_points hoặc ev['points']), ưu tiên điểm chỉ định
+        override_pts = explicit_points if explicit_points is not None else ev_dict.get("points")
+        if override_pts is not None:
+            points = override_pts
+
+        return {
+            "category_id": cat_id,
+            "group_id": MUC_TO_GROUP.get(cat_id),
+            "sub_code": sub_code,
+            "article_ref": article_ref,
+            "description": description,
+            "matched_key": matched_key,
+            "role": resolved_role,
+            "level": resolved_level,
+            "points": points,
+            "is_credit_eligible": True,
         }
 
     def validate_max_cap_limit(self, drl_category, current_category_points):
@@ -211,7 +474,7 @@ class CreditCalculationModule:
     def calculate_earned_points(self, completed_events_list):
         """
         3. Cộng dồn điểm thực tế, áp dụng giới hạn 2 lớp (Mục & Tổng 100đ) và xuất báo cáo.
-        Hỗ trợ cả event có field 'event_category' lẫn event thô từ scrape_1311.json.
+        Hỗ trợ cả event có field 'event_category', 'role', 'level' lẫn event thô từ scrape_1311.json.
         """
         print("=" * 72)
         print("🚀 WORKFLOW: CREDIT CALCULATION MODULE (QUY CHẾ KHTN 1028/QĐ-KHTN-CTSV)")
@@ -226,17 +489,17 @@ class CreditCalculationModule:
 
         print("\n[BƯỚC 1] Ánh xạ sự kiện vào Điều 4, Điều 5 & Phụ lục ĐRL (map_event_to_drl_criteria):")
         for ev in completed_events_list:
-            # Nếu ev là dict đầy đủ (có thể từ scrape_1311.json hoặc Vault), truyền nguyên dict để đối chiếu ngữ cảnh
-            mapped = self.map_event_to_drl_criteria(ev if isinstance(ev, dict) else {"event_category": ev})
-            cat_id = mapped["category_id"]
-            pts = ev.get("points", mapped["default_points"]) if isinstance(ev, dict) else mapped["default_points"]
+            credit = self.calculate_event_credit(ev)
+            cat_id = credit["category_id"]
+            pts = credit["points"]
             title = ev.get("title", "Không tên") if isinstance(ev, dict) else str(ev)
 
             if cat_id in raw_points:
                 raw_points[cat_id] += pts
                 sign = "+" if pts >= 0 else ""
+                role_tag = f" [{credit['role'].upper()}/{credit['level']}]" if credit["role"] != "participant" else ""
                 print(
-                    f"  ✔ [{mapped['sub_code']} | {mapped.get('article_ref', '')}] {title} "
+                    f"  ✔ [{credit['sub_code']} | {credit.get('article_ref', '')}] {title}{role_tag} "
                     f"-> {cat_id} ({sign}{pts}đ) | Tạm tính: {raw_points[cat_id]}đ"
                 )
             else:
@@ -291,7 +554,7 @@ class CreditCalculationModule:
 
         mapped_list = []
         for ev in raw_events:
-            mapped = self.map_event_to_drl_criteria(ev)
+            credit = self.calculate_event_credit(ev)
             mapped_list.append({
                 "post_id": ev.get("post_id"),
                 "title": ev.get("title", ""),
@@ -300,15 +563,195 @@ class CreditCalculationModule:
                 "raw_categories": ev.get("category") or [],
                 "raw_format": ev.get("format") or [],
                 "post_url": ev.get("post_url"),
-                "event_category": mapped.get("matched_key"),
-                "category_id": mapped.get("category_id"),
-                "sub_code": mapped.get("sub_code"),
-                "article_ref": mapped.get("article_ref"),
-                "criteria_description": mapped.get("description"),
-                "points": mapped.get("default_points", 0),
+                "event_category": credit.get("matched_key"),
+                "category_id": credit.get("category_id"),
+                "sub_code": credit.get("sub_code"),
+                "article_ref": credit.get("article_ref"),
+                "criteria_description": credit.get("description"),
+                "role": credit.get("role"),
+                "level": credit.get("level"),
+                "points": credit.get("points", 0),
                 "source_event": ev,
             })
         return mapped_list
+
+
+# =====================================================================
+# ADAPTER KHỚP HOÀN TOÀN CreditCalculatorProtocol (module6/interface.py)
+# =====================================================================
+class CreditCalculatorProtocolAdapter(CreditCalculatorProtocol):
+    """
+    Lớp Adapter bọc CreditCalculationModule để cắm trực tiếp vào Module 3
+    (nhánh module-3) qua CreditCalculatorProtocol mà không cần sửa code Module 3.
+    """
+
+    def __init__(self, drl_rules: Optional[Dict[str, Any]] = None) -> None:
+        self.engine = CreditCalculationModule(drl_rules or DRL_KHTN_RULES)
+        self._group_caps: Dict[str, float] = {
+            MUC_TO_GROUP[muc]: float(info["max_cap"])
+            for muc, info in self.engine.rules["categories"].items()
+            if info.get("max_cap") is not None
+        }
+
+    def _resolve_group_from_rubric_id(self, rubric_item_id: str) -> Optional[str]:
+        ref = str(rubric_item_id).strip()
+        if ref.startswith("1."): return "C1"
+        if ref.startswith("2."): return "C2"
+        if ref.startswith("3."): return "C3"
+        if ref.startswith("4."): return "C4"
+        if ref.startswith("5."): return "C5"
+        if ref.startswith("6.") or ref.upper().startswith("P"): return "P"
+        mapped = self.engine.map_event_to_drl_criteria(ref)
+        return MUC_TO_GROUP.get(mapped["category_id"])
+
+    def evaluate_ledger(self, ledger: UserLedger) -> LedgerEvaluation:
+        raw_by_group: Dict[str, float] = {"C1": 0.0, "C2": 0.0, "C3": 0.0, "C4": 0.0, "C5": 0.0}
+        total_penalties = 0.0
+
+        # Điểm sàn mặc định (C1:15, C2:15, C3:10, C4:10 -> 50đ)
+        if ledger.use_default_compliance_baseline:
+            disabled = set(ledger.disabled_baseline_items or [])
+            for ref, (grp, pts) in BASELINE_ITEMS_BY_REF.items():
+                if ref not in disabled:
+                    raw_by_group[grp] += pts
+
+        for entry in ledger.entries:
+            grp = self._resolve_group_from_rubric_id(entry.rubric_item_id)
+            if grp == "P" or entry.source == "penalty" or entry.points < 0:
+                total_penalties += float(entry.points)
+            elif grp in raw_by_group:
+                raw_by_group[grp] += float(entry.points)
+
+        capped_by_group: Dict[str, float] = {}
+        remaining_cap_by_group: Dict[str, float] = {}
+        for grp, raw_val in raw_by_group.items():
+            muc_id = GROUP_TO_MUC[grp]
+            valid_val, max_cap, _ = self.engine.validate_max_cap_limit(muc_id, raw_val)
+            capped_by_group[grp] = float(valid_val)
+            remaining_cap_by_group[grp] = max(0.0, float(max_cap) - float(valid_val))
+
+        total_before_clamp = sum(capped_by_group.values()) + total_penalties
+        total_max = float(self.engine.rules.get("total_max_cap", 100))
+        total_score = max(0.0, min(total_before_clamp, total_max))
+
+        return LedgerEvaluation(
+            raw_by_group=raw_by_group,
+            capped_by_group=capped_by_group,
+            total_penalties=total_penalties,
+            total_before_clamp=total_before_clamp,
+            total_score=total_score,
+            remaining_cap_by_group=remaining_cap_by_group,
+        )
+
+    def compute_group_shortfall(self, ledger: UserLedger) -> GroupShortfall:
+        ev = self.evaluate_ledger(ledger)
+        target_gap_by_group: Dict[str, float] = {}
+        for grp, cap in self._group_caps.items():
+            target = float(ledger.target_by_group.get(grp, cap))
+            target_gap_by_group[grp] = max(0.0, target - ev.capped_by_group[grp])
+
+        return GroupShortfall(
+            current_by_group=dict(ev.capped_by_group),
+            remaining_cap_by_group=dict(ev.remaining_cap_by_group),
+            target_gap_by_group=target_gap_by_group,
+            current_total=ev.total_score,
+            target_total=float(ledger.target_total),
+        )
+
+    def estimate_event_credit(
+        self,
+        event: EventNormalized,
+        rubric_item_id: Optional[str],
+        ledger: Optional[UserLedger] = None,
+        role: str = "participant",
+        inferred_level: Optional[str] = None,
+        inferred_duration: Optional[str] = None,
+        explicit_points: Optional[float] = None,
+    ) -> CreditEstimate:
+        ev_id = getattr(event, "event_id", None) or (event.get("post_id", "unknown") if isinstance(event, dict) else "unknown")
+
+        if isinstance(event, dict):
+            ev_payload = dict(event)
+        else:
+            ev_payload = {
+                "title": getattr(event, "title", ""),
+                "description": getattr(event, "description", ""),
+                "organizer": getattr(event, "organizer", ""),
+                "start_datetime": getattr(event, "start_datetime", None),
+                "end_datetime": getattr(event, "end_datetime", None),
+                "category": getattr(event, "categories", []),
+            }
+
+        if rubric_item_id:
+            mapped_by_ref = self.engine.map_event_to_drl_criteria(str(rubric_item_id))
+            if mapped_by_ref["category_id"] != "Unmapped":
+                ev_payload["event_category"] = mapped_by_ref["matched_key"]
+
+        # Hỗ trợ inferred_duration ("short" | "medium" | "long") cho tình nguyện 4.3
+        if inferred_duration and str(rubric_item_id or "").startswith("4.3"):
+            dur = str(inferred_duration).strip().lower()
+            if dur in {"long", "dai han", "dài hạn"}:
+                ev_payload["event_category"] = "Volunteer_Long"
+            elif dur in {"medium", "trung han", "trung hạn"}:
+                ev_payload["event_category"] = "Volunteer_Medium"
+            else:
+                ev_payload["event_category"] = "Volunteer_Short"
+
+        credit = self.engine.calculate_event_credit(
+            ev_payload,
+            role=role,
+            level=inferred_level,
+            explicit_points=explicit_points,
+        )
+
+        if not credit["is_credit_eligible"]:
+            return CreditEstimate(
+                event_id=str(ev_id),
+                rubric_item_id=rubric_item_id,
+                group_id=None,
+                is_credit_eligible=False,
+                expected_points=0.0,
+                min_points=0.0,
+                max_points=0.0,
+                effective_points=0.0,
+                capped_by=None,
+                source="rule",
+                warning_flags=["unmapped_criteria"],
+            )
+
+        grp = credit["group_id"]
+        expected_pts = float(credit["points"])
+        effective_pts = expected_pts
+        capped_by: Optional[str] = None
+        warnings: List[str] = []
+
+        if ledger is not None and grp in self._group_caps and expected_pts > 0:
+            eval_now = self.evaluate_ledger(ledger)
+            rem_group = eval_now.remaining_cap_by_group.get(grp, 0.0)
+            rem_total = max(0.0, float(self.engine.rules.get("total_max_cap", 100)) - eval_now.total_score)
+
+            if expected_pts > rem_group:
+                effective_pts = rem_group
+                capped_by = f"group_cap:{grp}"
+                warnings.append(f"{grp}_cap_reached")
+            if effective_pts > rem_total:
+                effective_pts = rem_total
+                capped_by = "total_cap:100"
+                warnings.append("total_100_cap_reached")
+
+        return CreditEstimate(
+            event_id=str(ev_id),
+            rubric_item_id=credit["sub_code"],
+            group_id=grp,
+            is_credit_eligible=True,
+            expected_points=expected_pts,
+            min_points=expected_pts,
+            max_points=expected_pts,
+            effective_points=effective_pts,
+            capped_by=capped_by,
+            source="explicit" if explicit_points is not None else "rule",
+            warning_flags=warnings,
+        )
 
 
 # =====================================================================

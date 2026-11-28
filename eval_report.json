@@ -1,0 +1,492 @@
+{
+  "rule_version": "1028/QĐ-KHTN-CTSV",
+  "summary": {
+    "total_benchmark_cases": 25,
+    "total_passed": 25,
+    "overall_pass_rate_pct": 100.0,
+    "single_event_role_accuracy_pct": 100.0,
+    "single_event_mae_points": 0.0,
+    "ledger_score_exact_match_pct": 100.0,
+    "ledger_rank_accuracy_pct": 100.0,
+    "ledger_mae_points": 0.0,
+    "protocol_adapter_passed": true,
+    "scrape_coverage_rate_pct": 100.0
+  },
+  "protocol_adapter_checks": {
+    "evaluate_ledger_total_65": true,
+    "c3_remaining_cap_0": true,
+    "estimate_btc_truong_expected_10": true,
+    "estimate_effective_capped_to_0": true
+  },
+  "scrape_1311_evaluation": {
+    "available": true,
+    "total_events": 108,
+    "mapped_events": 108,
+    "unmapped_events": 0,
+    "coverage_rate_pct": 100.0,
+    "distribution_by_category": {
+      "Muc_1": 54,
+      "Muc_4": 16,
+      "Muc_3": 38
+    }
+  },
+  "single_event_results": [
+    {
+      "id": "EV01",
+      "name": "Hội thảo học thuật (Participant)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_1",
+        "sub_code": "1.9",
+        "points": 5,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_1",
+        "sub_code": "1.9",
+        "points": 5,
+        "is_credit_eligible": true,
+        "role": "participant",
+        "level": "khoa"
+      }
+    },
+    {
+      "id": "EV02",
+      "name": "Cuộc thi học thuật (BTC cấp Khoa - mục 1.7)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_1",
+        "sub_code": "1.7",
+        "points": 10,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_1",
+        "sub_code": "1.7",
+        "points": 10,
+        "is_credit_eligible": true,
+        "role": "btc",
+        "level": "khoa"
+      }
+    },
+    {
+      "id": "EV03",
+      "name": "Cuộc thi học thuật (CTV cấp Khoa - mục 1.7)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_1",
+        "sub_code": "1.7",
+        "points": 5,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_1",
+        "sub_code": "1.7",
+        "points": 5,
+        "is_credit_eligible": true,
+        "role": "ctv",
+        "level": "khoa"
+      }
+    },
+    {
+      "id": "EV04",
+      "name": "Cuộc thi chính trị Mác-Lênin cấp Trường (Participant - mục 3.1)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_3",
+        "sub_code": "3.1",
+        "points": 10,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_3",
+        "sub_code": "3.1",
+        "points": 10,
+        "is_credit_eligible": true,
+        "role": "participant",
+        "level": "truong"
+      }
+    },
+    {
+      "id": "EV05",
+      "name": "Cuộc thi văn nghệ / chính trị cấp Khoa (Participant - mục 3.1)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_3",
+        "sub_code": "3.1",
+        "points": 5,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_3",
+        "sub_code": "3.1",
+        "points": 5,
+        "is_credit_eligible": true,
+        "role": "participant",
+        "level": "khoa"
+      }
+    },
+    {
+      "id": "EV06",
+      "name": "Giải chạy bộ (BTC cấp Trường - mục 3.14)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_3",
+        "sub_code": "3.14",
+        "points": 10,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_3",
+        "sub_code": "3.14",
+        "points": 10,
+        "is_credit_eligible": true,
+        "role": "btc",
+        "level": "truong"
+      }
+    },
+    {
+      "id": "EV07",
+      "name": "Giải chạy bộ (BTC cấp Khoa - mục 3.14)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_3",
+        "sub_code": "3.14",
+        "points": 5,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_3",
+        "sub_code": "3.14",
+        "points": 5,
+        "is_credit_eligible": true,
+        "role": "btc",
+        "level": "khoa"
+      }
+    },
+    {
+      "id": "EV08",
+      "name": "Ngày hội việc làm (CTV cấp Trường - mục 3.14)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_3",
+        "sub_code": "3.14",
+        "points": 5,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_3",
+        "sub_code": "3.14",
+        "points": 5,
+        "is_credit_eligible": true,
+        "role": "ctv",
+        "level": "truong"
+      }
+    },
+    {
+      "id": "EV09",
+      "name": "Hoạt động Khoa (CTV cấp Khoa - mục 3.14)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_3",
+        "sub_code": "3.14",
+        "points": 3,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_3",
+        "sub_code": "3.14",
+        "points": 3,
+        "is_credit_eligible": true,
+        "role": "ctv",
+        "level": "khoa"
+      }
+    },
+    {
+      "id": "EV10",
+      "name": "Tình nguyện (BTC cấp Trường - mục 4.4)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_4",
+        "sub_code": "4.4",
+        "points": 10,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_4",
+        "sub_code": "4.4",
+        "points": 10,
+        "is_credit_eligible": true,
+        "role": "btc",
+        "level": "truong"
+      }
+    },
+    {
+      "id": "EV11",
+      "name": "Tình nguyện (CTV cấp Khoa - mục 4.4)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_4",
+        "sub_code": "4.4",
+        "points": 3,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_4",
+        "sub_code": "4.4",
+        "points": 3,
+        "is_credit_eligible": true,
+        "role": "ctv",
+        "level": "khoa"
+      }
+    },
+    {
+      "id": "EV12",
+      "name": "Dữ liệu thô scrape_1311 (Hiến máu gắn tag Activity -> 4.2)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_4",
+        "sub_code": "4.2",
+        "points": 10,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_4",
+        "sub_code": "4.2",
+        "points": 10,
+        "is_credit_eligible": true,
+        "role": "participant",
+        "level": "truong"
+      }
+    },
+    {
+      "id": "EV13",
+      "name": "Dữ liệu thô scrape_1311 (Tình nguyện 2N1Đ 40.5h -> 4.3 trung hạn)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_4",
+        "sub_code": "4.3",
+        "points": 10,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_4",
+        "sub_code": "4.3",
+        "points": 10,
+        "is_credit_eligible": true,
+        "role": "participant",
+        "level": "truong"
+      }
+    },
+    {
+      "id": "EV14",
+      "name": "Dữ liệu thô scrape_1311 (Mùa Hè Xanh > 1 tuần -> 4.3 dài hạn)",
+      "passed": true,
+      "expected": {
+        "category_id": "Muc_4",
+        "sub_code": "4.3",
+        "points": 15,
+        "is_credit_eligible": true
+      },
+      "actual": {
+        "category_id": "Muc_4",
+        "sub_code": "4.3",
+        "points": 15,
+        "is_credit_eligible": true,
+        "role": "participant",
+        "level": "truong"
+      }
+    },
+    {
+      "id": "EV15",
+      "name": "Sự kiện chưa phân loại (Unmapped)",
+      "passed": true,
+      "expected": {
+        "category_id": "Unmapped",
+        "sub_code": "N/A",
+        "points": 0,
+        "is_credit_eligible": false
+      },
+      "actual": {
+        "category_id": "Unmapped",
+        "sub_code": "N/A",
+        "points": 0,
+        "is_credit_eligible": false,
+        "role": "participant",
+        "level": "truong"
+      }
+    }
+  ],
+  "ledger_results": [
+    {
+      "id": "LD01",
+      "name": "Điểm sàn mặc định (không có hoạt động)",
+      "passed": true,
+      "expected": {
+        "subtotal_points": 50,
+        "total_earned_points": 50,
+        "classification": "Trung bình",
+        "alert_count": 0
+      },
+      "actual": {
+        "subtotal_points": 50,
+        "total_earned_points": 50,
+        "classification": "Trung bình",
+        "alert_count": 0
+      }
+    },
+    {
+      "id": "LD02",
+      "name": "Bộ 8 hoạt động mẫu trong credits.py (Muc_3 & Muc_4 đạt tối đa)",
+      "passed": true,
+      "expected": {
+        "subtotal_points": 95,
+        "total_earned_points": 95,
+        "classification": "Xuất sắc",
+        "alert_count": 2
+      },
+      "actual": {
+        "subtotal_points": 95,
+        "total_earned_points": 95,
+        "classification": "Xuất sắc",
+        "alert_count": 2
+      }
+    },
+    {
+      "id": "LD03",
+      "name": "Giới hạn Lớp 1 cho tất cả Muc_1..Muc_5 + Lớp 2 quy về 100đ",
+      "passed": true,
+      "expected": {
+        "subtotal_points": 130,
+        "total_earned_points": 100,
+        "classification": "Xuất sắc",
+        "alert_count": 6
+      },
+      "actual": {
+        "subtotal_points": 130,
+        "total_earned_points": 100,
+        "classification": "Xuất sắc",
+        "alert_count": 6
+      }
+    },
+    {
+      "id": "LD04",
+      "name": "Điểm trừ Mục 6 không giới hạn (50 - 30 = 20đ, Kém)",
+      "passed": true,
+      "expected": {
+        "subtotal_points": 20,
+        "total_earned_points": 20,
+        "classification": "Kém",
+        "alert_count": 0
+      },
+      "actual": {
+        "subtotal_points": 20,
+        "total_earned_points": 20,
+        "classification": "Kém",
+        "alert_count": 0
+      }
+    },
+    {
+      "id": "LD05",
+      "name": "Chặn sàn 0đ khi điểm trừ vượt tổng điểm cộng (50 - 70 -> 0đ)",
+      "passed": true,
+      "expected": {
+        "subtotal_points": -20,
+        "total_earned_points": 0,
+        "classification": "Kém",
+        "alert_count": 0
+      },
+      "actual": {
+        "subtotal_points": -20,
+        "total_earned_points": 0,
+        "classification": "Kém",
+        "alert_count": 0
+      }
+    },
+    {
+      "id": "LD06",
+      "name": "Tính điểm kết hợp Role BTC / CTV (không truyền explicit points)",
+      "passed": true,
+      "expected": {
+        "subtotal_points": 68,
+        "total_earned_points": 68,
+        "classification": "Khá",
+        "alert_count": 0
+      },
+      "actual": {
+        "subtotal_points": 68,
+        "total_earned_points": 68,
+        "classification": "Khá",
+        "alert_count": 0
+      }
+    },
+    {
+      "id": "LD07",
+      "name": "Kiểm tra mốc biên 89đ (Tốt)",
+      "passed": true,
+      "expected": {
+        "subtotal_points": 89,
+        "total_earned_points": 89,
+        "classification": "Tốt",
+        "alert_count": 0
+      },
+      "actual": {
+        "subtotal_points": 89,
+        "total_earned_points": 89,
+        "classification": "Tốt",
+        "alert_count": 0
+      }
+    },
+    {
+      "id": "LD08",
+      "name": "Kiểm tra mốc biên 90đ (Xuất sắc)",
+      "passed": true,
+      "expected": {
+        "subtotal_points": 90,
+        "total_earned_points": 90,
+        "classification": "Xuất sắc",
+        "alert_count": 0
+      },
+      "actual": {
+        "subtotal_points": 90,
+        "total_earned_points": 90,
+        "classification": "Xuất sắc",
+        "alert_count": 0
+      }
+    },
+    {
+      "id": "LD09",
+      "name": "Kiểm tra mốc biên 64đ (Trung bình)",
+      "passed": true,
+      "expected": {
+        "subtotal_points": 64,
+        "total_earned_points": 64,
+        "classification": "Trung bình",
+        "alert_count": 0
+      },
+      "actual": {
+        "subtotal_points": 64,
+        "total_earned_points": 64,
+        "classification": "Trung bình",
+        "alert_count": 0
+      }
+    },
+    {
+      "id": "LD10",
+      "name": "Kiểm tra mốc biên 35đ (Yếu) và 34đ (Kém)",
+      "passed": true,
+      "expected": {
+        "subtotal_points": 35,
+        "total_earned_points": 35,
+        "classification": "Yếu",
+        "alert_count": 0
+      },
+      "actual": {
+        "subtotal_points": 35,
+        "total_earned_points": 35,
+        "classification": "Yếu",
+        "alert_count": 0
+      }
+    }
+  ]
+}
