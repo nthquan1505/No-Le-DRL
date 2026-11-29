@@ -4,6 +4,15 @@ from .auth_controller import router as auth_router
 from .event_controller import router as event_router
 from .event_controller import ws_router
 from .page_controller import router as page_router
+from .recommendation_controller import (
+    PROTOTYPE_DIR,
+    PrototypeService,
+    SharedLazyEmbedder,
+    get_prototype_service,
+    get_shared_embedder,
+    reset_prototype_service,
+    router as recommendation_router,
+)
 from .runtime import (
     ConnectionManager,
     RuntimeSettings,
@@ -22,14 +31,21 @@ from .runtime import (
 
 __all__ = [
     "ConnectionManager",
+    "PROTOTYPE_DIR",
+    "PrototypeService",
     "RuntimeSettings",
+    "SharedLazyEmbedder",
     "admin_router",
     "auth_router",
     "connect_server_pipeline_signals",
     "event_router",
+    "get_prototype_service",
+    "get_shared_embedder",
     "manager",
     "page_router",
     "process_single_post_url",
+    "recommendation_router",
+    "reset_prototype_service",
     "runtime_settings",
     "scheduled_scrape_task",
     "scheduler",

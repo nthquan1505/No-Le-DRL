@@ -423,10 +423,11 @@ def cmd_serve(
     else:
         schedule_desc = f"Daily Cron at [{hours}] (Asia/Ho_Chi_Minh, UTC+7)"
     console.print(
-        f"[bold green]Starting Event Extractor Hub & RSS Server[/bold green]\n"
+        f"[bold green]Starting Unified No-Le-DRL Server[/bold green]\n"
         f"  Login Page (Default): [underline cyan]http://{host}:{port}/[/underline cyan]\n"
         f"  Client Workspace    : [cyan]http://{host}:{port}/client[/cyan]\n"
         f"  Admin Console       : [cyan]http://{host}:{port}/admin[/cyan]\n"
+        f"  4-Tab Inspector     : [cyan]http://{host}:{port}/prototype[/cyan]\n"
         f"  OpenAPI Docs        : [cyan]http://{host}:{port}/docs[/cyan]\n"
         f"  Scrape Schedule     : {schedule_desc}\n"
     )

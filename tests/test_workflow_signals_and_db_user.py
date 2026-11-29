@@ -246,6 +246,88 @@ class TestWorkflowSignalsAndDBUser(unittest.TestCase):
         self.assertGreater(len(out["ranked_events"]), 0)
         self.assertGreater(len(out["selected_events"]), 0)
 
+    def test_unified_single_server_exposes_client_and_prototype_routes(self) -> None:
+        from fastapi.testclient import TestClient
+        import server
+        from src.backend import recommendation_controller as rec_ctrl
+        from src.model.session_model import USER_SESSION_COOKIE, create_session_token
+
+        real_db_path = PROJECT_ROOT / "drl_database.db"
+        DRLDatabaseManager.reset_instance()
+        real_db = DRLDatabaseManager(db_path=real_db_path)
+
+        npz_path = PROJECT_ROOT / "data" / "generated" / "events_cls_multivector_embeddings.npz"
+        with np.load(npz_path) as npz:
+            anchor_vec = l2_normalize(npz["title_description"][0].tolist())
+        fast_emb = _FastAnchorEmbedder(anchor_vec)
+        from src.embedder import EmbedderStatus
+
+        stub_status = EmbedderStatus(
+            requested_model="intfloat/multilingual-e5-small",
+            active_model="intfloat/multilingual-e5-small",
+            dimension=384,
+            device="cpu",
+            is_e5_active=True,
+        )
+
+        orig_service = rec_ctrl._SHARED_PROTOTYPE_SERVICE
+        orig_auto = server.SERVER_AUTO_SCRAPE
+        server.SERVER_AUTO_SCRAPE = False
+        rec_ctrl._SHARED_PROTOTYPE_SERVICE = rec_ctrl.PrototypeService(
+            db=real_db,
+            db_path=real_db_path,
+            embedder=fast_emb,
+            embedder_status=stub_status,
+        )
+        try:
+            with TestClient(server.app) as client:
+                # 1. Static / HTML pages on unified port
+                self.assertEqual(client.get("/login").status_code, 200)
+                proto_resp = client.get("/prototype")
+                self.assertEqual(proto_resp.status_code, 200)
+                self.assertIn("No-Le-DRL", proto_resp.text)
+                self.assertEqual(client.get("/styles.css").status_code, 200)
+                self.assertEqual(client.get("/app.js").status_code, 200)
+
+                # 2. Prototype JSON endpoints on unified port
+                boot_resp = client.get("/api/bootstrap")
+                self.assertEqual(boot_resp.status_code, 200)
+                self.assertEqual(boot_resp.json()["dual_branch_summary"]["algorithm"], "hierarchical_two_stage_knn")
+
+                # 3. Client endpoint requires authentication (401 without cookie)
+                unauth = client.post("/api/client/recommend", json={})
+                self.assertEqual(unauth.status_code, 401)
+
+                # 4. Authenticated session cookie binds `/api/client/*` directly to U001 (`vttaan`)
+                tok = create_session_token({"role": "user", "user_id": "U001", "username": "vttaan"})
+                client.cookies.set(USER_SESSION_COOKIE, tok)
+
+                c_boot = client.get("/api/client/bootstrap")
+                self.assertEqual(c_boot.status_code, 200)
+                self.assertEqual(c_boot.json()["default_user_id"], "U001")
+
+                ics_sample = (
+                    "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n"
+                    "SUMMARY:Lập trình Web\r\n"
+                    "DTSTART:20261015T073000\r\nDTEND:20261015T110000\r\n"
+                    "LOCATION:227 Nguyễn Văn Cừ\r\nEND:VEVENT\r\nEND:VCALENDAR"
+                )
+                c_rec = client.post(
+                    "/api/client/recommend",
+                    json={
+                        "reference_now": "2026-10-01T08:00:00+07:00",
+                        "schedule": {"ics_text": ics_sample},
+                    },
+                )
+                self.assertEqual(c_rec.status_code, 200)
+                rec_json = c_rec.json()
+                self.assertEqual(rec_json["profile_used"]["user_id"], "U001")
+                self.assertGreaterEqual(rec_json["demo_module4_state"]["busy_intervals_count"], 1)
+                self.assertGreater(len(rec_json["selected_events"]), 0)
+        finally:
+            rec_ctrl._SHARED_PROTOTYPE_SERVICE = orig_service
+            server.SERVER_AUTO_SCRAPE = orig_auto
+
 
 if __name__ == "__main__":
     unittest.main()

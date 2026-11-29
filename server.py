@@ -15,6 +15,7 @@ from config import (
 from events import sync_all_event_folders
 from scheduler import build_daily_cron_trigger
 from src.backend import (
+    SharedLazyEmbedder,
     admin_router,
     auth_router,
     connect_server_pipeline_signals,
@@ -22,6 +23,7 @@ from src.backend import (
     manager,
     page_router,
     process_single_post_url,
+    recommendation_router,
     scheduled_scrape_task,
     scheduler,
     sync_pending_classification_and_credits,
@@ -42,7 +44,7 @@ SERVER_AUTO_SCRAPE: bool = True
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db = init_db()
-    unsubscribe_signals = connect_server_pipeline_signals(db=db)
+    unsubscribe_signals = connect_server_pipeline_signals(db=db, embedder=SharedLazyEmbedder())
     try:
         await asyncio.to_thread(sync_pending_classification_and_credits, db)
         await asyncio.to_thread(sync_all_event_folders)
@@ -76,12 +78,13 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Facebook Fanpage & Email Event Extractor Server (MVC)",
+    title="No-Le-DRL Unified Server (ING · EXT · CLF · SCH · CRD · RCM)",
     description=(
-        "MVC FastAPI Web App with session-authenticated User & Admin portals, "
-        "unified event extraction + classification, and JSON/XML feed distribution."
+        "Unified single-port FastAPI + WebSocket server hosting User/Admin portals, "
+        "scheduled fanpage & email ingestion, 2-stage kNN classification, credit estimation, "
+        "schedule fit, and personalized MMR recommendations."
     ),
-    version="2.1.0",
+    version="3.0.0",
     lifespan=lifespan,
 )
 
@@ -104,6 +107,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(recommendation_router)
 app.include_router(event_router)
 app.include_router(ws_router)
 app.include_router(page_router)

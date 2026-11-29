@@ -285,25 +285,9 @@ Key settings (all external API keys are optional for local demo/offline operatio
   - `MODULE4_GOOGLE_ROUTES_KEY`: Google Compute Routes API key (capped at 250 calls/UTC day via `MODULE4_QUOTA_DB`).
   - `MODULE4_CALENDAR_TOKEN`: Custom path to the OAuth token file (default: `~/.no-le-drl/calendar-token.json`).
 
-## 4. Running the Web Applications on Localhost
+## 4. Running the Unified Web Server (`:8000`)
 
-The repository provides two localhost web entrypoints depending on which workflow you want to run:
-
-### A. Classification, Schedule (`src.schedule`), Credit (`src.credit_calculation`), Scoring & MMR Web App (`app.py`)
-Runs the interactive 4-tab DRL Recommendation & Classification UI (`prototype/`) directly on `drl_database.db` using `intfloat/multilingual-e5-small` (`384d` L2), `src/classification/`, `src/schedule/` (`ScheduleEngine`), `src/credit_calculation/` (`RubricCreditEngine`), and `src/recommendation/` (`P5` Filter → `P6` Scoring → `P7` MMR):
-
-```powershell
-python app.py --host 127.0.0.1 --port 8765
-```
-
-- **Web UI**: `http://127.0.0.1:8765`
-  - **Tab 1**: Live Dual-Branch 2-Stage kNN Classifier & `[CRD]` credit estimator
-  - **Tab 2**: `drl_database.db` batch event browser & re-classification trigger
-  - **Tab 3**: Personalized Recommendation (`P5` hard filter diagnostics + `P6` multi-criteria scoring with `[SCH]` `Fit` breakdown)
-  - **Tab 4**: `P7` MMR diversity & exploration selector
-
-### B. Ingestion, Extraction, RSS & Admin/Client MVC Server (`main.py serve` / `server.py`)
-Runs the FastAPI + WebSocket server (`src/backend/`, `src/frontend/`) for user/admin authentication, email inbox ingestion, single-post URL extraction, fanpage management, and scheduled scraping:
+All server (`ING`, `EXT`, `CLF`, `CRD`) and client/recommendation (`SCH`, `CRD`, `RCM` P5–P7 MMR) modules are unified into a **single FastAPI + WebSocket server** (`server.py` / `main.py serve` on port `:8000`), sharing one `intfloat/multilingual-e5-small` (`384d` L2) model instance in RAM and one central database (`DRL_DATABASE_URL` PostgreSQL or `drl_database.db` SQLite):
 
 ```powershell
 # Recommended for local testing (disables automatic background Facebook scraping):
@@ -313,11 +297,12 @@ python main.py serve --host 127.0.0.1 --port 8000 --no-scrape
 python main.py serve --host 127.0.0.1 --port 8000
 ```
 
-*(You can also launch FastAPI directly with `uvicorn server:app --host 127.0.0.1 --port 8000 --reload`.)*
+*(You can also launch via `python app.py --port 8000 --no-scrape` or `uvicorn server:app --host 127.0.0.1 --port 8000`.)*
 
 - **Login Page**: `http://127.0.0.1:8000/` (`/login`)
-- **Client Workspace**: `http://127.0.0.1:8000/client`
+- **Student Dashboard (`DSH`)**: `http://127.0.0.1:8000/client` (session-authenticated `/api/client/bootstrap`, `/api/client/recommend`, `/api/client/mmr`, `/api/client/inbox`)
 - **Admin Console**: `http://127.0.0.1:8000/admin`
+- **4-Tab Classification, Scoring & MMR Inspector**: `http://127.0.0.1:8000/prototype`
 - **Interactive API Docs (Swagger UI)**: `http://127.0.0.1:8000/docs`
 
 ## 5. Local Verification & Health Checks
