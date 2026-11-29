@@ -81,7 +81,9 @@ profile:
       joined: 0.10
       dismiss: -0.04
     dismiss_reason_boosts:
-      schedule_conflict:
+      too_far:
+        w3_fit: 0.06
+      inconvenient_time:
         w3_fit: 0.06
       too_busy:
         w3_fit: 0.06
@@ -206,5 +208,44 @@ selection:
     exploration_gain_weight: 0.60       # ExploreScore = (w_g*Gain + w_f*Fit) * (1 - max_sim)
     exploration_fit_weight: 0.40
     pin_mandatory: true                 # Pin mandatory events (e.g. 6.4 SHCD) at top of list
+
+# =============================================================================
+# Phase 7: P8 EXPLAIN v3.1 (Grounded Templates + Optional Layer 3 Smoother)
+# =============================================================================
+explain:
+  enabled: true
+  templates_path: "configs/explain_templates.vi.yaml"
+  high_priority_min_weight: 0.25
+  weight_shift_min: 0.05
+  behavior_link_min: 0.05
+  secondary_min_share: 0.15
+  max_secondary: 2
+  level:
+    min_pool_size: 5
+    min_span: 0.05
+    high_pct: 0.67
+    low_pct: 0.33
+    abs_high: 0.70
+    abs_low: 0.30
+    floor_low: 0.05
+  warnings:
+    deadline_soon_days: 3.0
+    cap_near_points: 2.0
+    tight_slack_min: 30
+    long_travel_min: 30
+    max_shown: 3
+  fit_detail:
+    nearby_travel_min: 15
+  interest_detail:
+    min_source_scaled: 0.35         # Ngưỡng trên điểm đã chuẩn hóa [0, 1] theo cal_range của user
+    min_similar_event_cos: 0.80     # Cosine E5 trực tiếp giữa cặp sự kiện (saved/joined vs ứng viên)
+    similar_title_max_chars: 60
+  smooth:
+    enabled: false                  # Mặc định tắt (0 LLM tại runtime)
+    provider: null                  # "local_small" | "api_small" | null
+    model_id: null                  # Chưa chốt — xem mục Benchmark §5.4b
+    timeout_ms: 1500
+    max_length: 240
+    cache_max_entries: 512
 
 

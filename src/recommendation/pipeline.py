@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Union
+from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -36,6 +36,7 @@ from src.recommendation.demo_profile import (
     create_mandatory_shcd_demo_event,
     resolve_demo_weights,
 )
+from src.recommendation.explainer import Explainer
 from src.recommendation.filter import (
     HardConstraintFilter,
     RecommendationCandidateInput,
@@ -49,6 +50,7 @@ from src.recommendation.rec_embedder import (
 )
 from src.recommendation.scoring import MultiCriteriaScorer
 from src.recommendation.selector import MMRSelector
+from src.recommendation.user_profile import UserProfileState
 from src.schemas import EventNormalized
 from src.vector_ops import l2_normalize
 
@@ -302,6 +304,38 @@ def load_recommendation_candidate_pool(
     ]
 
 
+def _ordered_union(seq_a: Sequence[str], seq_b: Sequence[str]) -> List[str]:
+    seen = set()
+    out: List[str] = []
+    for item in (*seq_a, *seq_b):
+        s = str(item).strip()
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
+def _ensure_chip_vectors_cached(
+    interest_chips: Sequence[str],
+    embedder: BaseEmbedder,
+    *,
+    config: Dict[str, Any],
+    chip_vec_cache: Dict[str, List[float]],
+) -> None:
+    chips_cfg = config.get("interest_chips") or {}
+    unique_chips = [
+        c
+        for c in dict.fromkeys(str(x).strip() for x in interest_chips if str(x).strip())
+        if c in chips_cfg
+    ]
+    missing = [cid for cid in unique_chips if cid not in chip_vec_cache]
+    if missing:
+        texts = [str(chips_cfg[cid]["text"]) for cid in missing]
+        encoded = embedder.encode_queries(texts)
+        for cid, vec in zip(missing, encoded):
+            chip_vec_cache[cid] = l2_normalize(vec)
+
+
 def run_recommendation_demo(
     payload: Dict[str, Any],
     *,
@@ -311,8 +345,10 @@ def run_recommendation_demo(
     credit_provider: Optional[DemoCreditProvider] = None,
     config: Optional[Dict[str, Any]] = None,
     chip_vec_cache: Optional[Dict[str, List[float]]] = None,
+    profile_state: Optional[UserProfileState] = None,
+    explainer: Optional[Explainer] = None,
 ) -> Dict[str, Any]:
-    """Run full Demo Recommendation pipeline (P4 -> Demo M4/M6 -> P5 -> P6) and return JSON dict."""
+    """Run full Demo Recommendation pipeline (P4 -> Demo M4/M6 -> P5 -> P6 -> P7 MMR -> P8 EXPLAIN)."""
     t0 = time.perf_counter()
     cfg = config if config is not None else load_recommendation_config()
     pen_cfg = (cfg.get("scoring") or {}).get("penalty_mandatory") or {}
@@ -322,7 +358,7 @@ def run_recommendation_demo(
             enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False))
         )
 
-    # 1. Resolve DemoUserProfile (optionally starting from a named persona)
+    # 1. Resolve DemoUserProfile (optionally starting from a named persona or P4 UserProfileState)
     persona_id = str(payload.get("persona_id") or "").strip()
     base = dict(DEMO_PERSONAS[persona_id]) if persona_id in DEMO_PERSONAS else {}
 
@@ -335,22 +371,85 @@ def run_recommendation_demo(
 
     interest_chips = list(_pick("interest_chips", ["ai_tech", "academic_nckh"]))
     free_text = _pick("free_text", "")
-    weight_preset_req = str(_pick("weight_preset", "balanced"))
-    custom_weights = payload.get("custom_weights") or payload.get("weights")
-    resolved_preset, weights = resolve_demo_weights(
-        weight_preset_req,
-        custom_weights if weight_preset_req == "custom" else None,
-        config=cfg,
+    clean_free_text = str(free_text or "").strip() or None
+
+    resolved_chip_cache: Dict[str, List[float]] = (
+        chip_vec_cache if chip_vec_cache is not None else {}
     )
 
-    # Build static 384d E5 user vector
-    user_vec = build_demo_user_vector(
-        interest_chips,
-        free_text,
-        embedder,
-        config=cfg,
-        chip_vec_cache=chip_vec_cache,
-    )
+    if profile_state is not None:
+        if not interest_chips and profile_state.profile.interest_tags:
+            interest_chips = list(profile_state.profile.interest_tags)
+        if clean_free_text is None and profile_state.free_text:
+            clean_free_text = profile_state.free_text
+
+        resolved_preset = profile_state.weight_preset
+        weights = profile_state.profile.weights
+        declared_weights = profile_state.declared_weights
+        weight_attribution = profile_state.weight_attribution
+        u_learned = profile_state.u_learned
+        u_free_text = profile_state.u_free_text
+
+        _ensure_chip_vectors_cached(
+            interest_chips,
+            embedder,
+            config=cfg,
+            chip_vec_cache=resolved_chip_cache,
+        )
+        if u_free_text is None and clean_free_text:
+            u_free_text = l2_normalize(embedder.encode_query(clean_free_text))
+
+        if profile_state.profile.user_vec is not None:
+            user_vec: Optional[List[float]] = list(profile_state.profile.user_vec)
+        else:
+            user_vec = build_demo_user_vector(
+                interest_chips,
+                clean_free_text,
+                embedder,
+                config=cfg,
+                chip_vec_cache=resolved_chip_cache,
+            )
+
+        hidden_event_ids = _ordered_union(
+            profile_state.profile.hidden_event_ids,
+            list(payload.get("hidden_event_ids") or []),
+        )
+        participated_event_ids = _ordered_union(
+            profile_state.profile.participated_event_ids,
+            list(payload.get("participated_event_ids") or []),
+        )
+        saved_event_ids = _ordered_union(
+            profile_state.profile.saved_event_ids,
+            list(payload.get("saved_event_ids") or []),
+        )
+        default_user_id = profile_state.profile.user_id
+    else:
+        weight_preset_req = str(_pick("weight_preset", "balanced"))
+        custom_weights = payload.get("custom_weights") or payload.get("weights")
+        resolved_preset, weights = resolve_demo_weights(
+            weight_preset_req,
+            custom_weights if weight_preset_req == "custom" else None,
+            config=cfg,
+        )
+        declared_weights = weights
+        weight_attribution = {}
+        u_learned = None
+        u_free_text = (
+            l2_normalize(embedder.encode_query(clean_free_text))
+            if clean_free_text
+            else None
+        )
+        user_vec = build_demo_user_vector(
+            interest_chips,
+            clean_free_text,
+            embedder,
+            config=cfg,
+            chip_vec_cache=resolved_chip_cache,
+        )
+        hidden_event_ids = list(payload.get("hidden_event_ids") or [])
+        participated_event_ids = list(payload.get("participated_event_ids") or [])
+        saved_event_ids = list(payload.get("saved_event_ids") or [])
+        default_user_id = persona_id or "demo_sv_01"
 
     pref_raw = _pick("pref_hours", [8.0, 21.0])
     pref_hours = (float(pref_raw[0]), float(pref_raw[1])) if len(pref_raw) == 2 else (8.0, 21.0)
@@ -376,20 +475,20 @@ def run_recommendation_demo(
     ref_now_dt = parse_reference_now(ref_now_str)
 
     profile = DemoUserProfile(
-        user_id=str(_pick("user_id", persona_id or "demo_sv_01")),
+        user_id=str(_pick("user_id", default_user_id)),
         cohort=str(_pick("cohort", "")).strip() or None,
         faculty=str(_pick("faculty", "")).strip() or None,
         class_id=str(_pick("class_id", "")).strip() or None,
         interest_chips=interest_chips,
-        free_text=str(free_text or "").strip() or None,
+        free_text=clean_free_text,
         user_vec=user_vec,
         home_campus=str(_pick("home_campus", "cs1_nvc")).strip() or None,
         max_travel_min=max_travel_min,
         strict_max_travel=bool(_pick("strict_max_travel", True)),
         max_budget_vnd=max_budget_vnd,
         pref_hours=pref_hours,
-        participated_event_ids=list(payload.get("participated_event_ids") or []),
-        hidden_event_ids=list(payload.get("hidden_event_ids") or []),
+        participated_event_ids=participated_event_ids,
+        hidden_event_ids=hidden_event_ids,
         credit_preset=str(_pick("credit_preset", "mid_semester")),
         current_by_group=current_by_group,
         target_total=target_total,
@@ -434,6 +533,12 @@ def run_recommendation_demo(
             )
         )
 
+    # Build event_lookup across ALL active_candidates before P5 filter (§12 item 2)
+    event_lookup: Dict[str, Tuple[str, Optional[List[float]]]] = {
+        c.event.event_id: (c.event.title, c.event_vec)
+        for c in active_candidates
+    }
+
     # 5. Run P5 Hard Filter (PREDICTED-only + 8 rules)
     hard_filter = HardConstraintFilter(config=cfg)
     filter_report = hard_filter.filter_candidates(
@@ -445,7 +550,7 @@ def run_recommendation_demo(
         reference_now=ref_now_dt,
     )
 
-    # 6. Run P6 Multi-Criteria Scoring
+    # 6. Run P6 Multi-Criteria Scoring (+ ScoreTrace with C4 multi-source Interest)
     interest_mode_override = payload.get("interest_calibration_mode")
     scorer = MultiCriteriaScorer(config=cfg)
     scored_candidates, cal_range = scorer.score_candidates(
@@ -457,6 +562,12 @@ def run_recommendation_demo(
         sample_embeddings=sample_embeddings,
         reference_now=ref_now_dt,
         interest_mode_override=interest_mode_override,
+        chip_vec_cache=resolved_chip_cache,
+        u_learned=u_learned,
+        u_free_text=u_free_text,
+        saved_event_ids=saved_event_ids,
+        participated_event_ids=profile.participated_event_ids,
+        event_lookup=event_lookup,
     )
 
     # 7. Run P7 List Selection via MMR (+ 1 Exploration Slot; CP-SAT deferred)
@@ -480,8 +591,6 @@ def run_recommendation_demo(
     selector = MMRSelector(config=cfg)
     mmr_result = selector.select(scored_candidates, overrides=mmr_overrides or None)
 
-    elapsed_ms = (time.perf_counter() - t0) * 1000.0
-
     ranked_dicts = []
     for idx, sc in enumerate(scored_candidates, start=1):
         d = sc.to_dict()
@@ -489,6 +598,52 @@ def run_recommendation_demo(
         ranked_dicts.append(d)
 
     selected_dicts = [sc.to_dict() for sc in mmr_result.selected]
+    dropped_dicts = [d.to_dict() for d in filter_report.dropped]
+
+    # 8. Run P8 EXPLAIN v3.1 (Tier 1 Banner + Tier 2/3 on selected_events + P5 Why not?)
+    explain_cfg = cfg.get("explain") or {}
+    active_explainer = explainer
+    if active_explainer is None and bool(explain_cfg.get("enabled", True)):
+        active_explainer = Explainer(explain_config=explain_cfg)
+
+    explanation_payload: Optional[Dict[str, Any]] = None
+    why_not_summary: Optional[Dict[str, Any]] = None
+    if active_explainer is not None:
+        presets_cfg = cfg.get("weight_presets") or {}
+        preset_meta = presets_cfg.get(resolved_preset)
+        if isinstance(preset_meta, dict) and preset_meta.get("label"):
+            preset_label = str(preset_meta["label"])
+        elif resolved_preset == "custom":
+            preset_label = "Tùy chỉnh"
+        else:
+            preset_label = str(resolved_preset)
+
+        list_expl = active_explainer.explain_list(
+            mmr_result.selected,
+            current_weights=weights,
+            declared_weights=declared_weights,
+            weight_preset=resolved_preset,
+            preset_label=preset_label,
+            weight_attribution=weight_attribution,
+        )
+        explanation_payload = list_expl.to_dict()
+        for sel_dict in selected_dicts:
+            eid = str(sel_dict.get("event_id") or "")
+            ev_expl = list_expl.events.get(eid)
+            if ev_expl is not None:
+                sel_dict["explanation"] = ev_expl.to_dict()
+
+        why_not_map, why_not_summary = active_explainer.explain_why_not(
+            filter_report.dropped,
+            eligible_count=len(filter_report.eligible),
+        )
+        for drop_dict in dropped_dicts:
+            eid = str(drop_dict.get("event_id") or "")
+            wn = why_not_map.get(eid)
+            if wn is not None:
+                drop_dict["why_not"] = [item.to_dict() for item in wn.items]
+
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
     return {
         "elapsed_ms": round(elapsed_ms, 2),
@@ -526,7 +681,9 @@ def run_recommendation_demo(
             "event_embedding_prefix": DEFAULT_REC_PASSAGE_PREFIX,
         },
         "mmr_selection": mmr_result.to_summary_dict(),
+        "explanation": explanation_payload,
+        "why_not_summary": why_not_summary,
         "selected_events": selected_dicts,
         "ranked_events": ranked_dicts,
-        "dropped_events": [d.to_dict() for d in filter_report.dropped],
+        "dropped_events": dropped_dicts,
     }

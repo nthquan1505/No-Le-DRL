@@ -607,6 +607,33 @@ async function selectBatchEvent(postId) {
 
 const WEEKDAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
+const DISMISS_REASON_OPTIONS = [
+  { code: "too_far", label: "Đường đi xa" },
+  { code: "inconvenient_time", label: "Khung giờ bất tiện" },
+  { code: "too_busy", label: "Đang bận" },
+  { code: "low_points", label: "Ít điểm ĐRL" },
+  { code: "not_interested", label: "Không hợp sở thích" },
+  { code: "deadline_too_close", label: "Sát hạn đăng ký" },
+  { code: "", label: "Không nêu lý do" },
+];
+
+const WEIGHT_DISPLAY_META = [
+  { key: "w1_gain", label: "Điểm ĐRL" },
+  { key: "w2_interest", label: "Sở thích" },
+  { key: "w3_fit", label: "Thuận tiện" },
+  { key: "w4_urgency", label: "Độ gấp" },
+];
+
+function getCurrentRecUserId() {
+  return (
+    (state.mmrLastResult &&
+      state.mmrLastResult.profile_learning &&
+      state.mmrLastResult.profile_learning.user_id) ||
+    state.recActivePersonaId ||
+    "demo_sv_01"
+  );
+}
+
 function fmtHour(h) {
   const mins = Math.round(Number(h) * 60);
   const hh = String(Math.floor(mins / 60)).padStart(2, "0");
@@ -810,7 +837,8 @@ function buildRecPayloadFromForm({ includeMmr = false } = {}) {
 
   const payload = {
     data_source: "database",
-    user_id: state.recActivePersonaId || "demo_user",
+    user_id: state.recActivePersonaId || "demo_sv_01",
+    use_learned_profile: weightPreset !== "custom",
     cohort: $("#recCohort").value.trim() || null,
     interest_chips: chips,
     free_text: $("#recFreeText").value.trim(),
@@ -858,6 +886,142 @@ function buildRecPayloadFromForm({ includeMmr = false } = {}) {
         },
   };
   return payload;
+}
+
+function renderExplainBannerHtml(res) {
+  const banner = res && res.explanation && res.explanation.banner;
+  if (!banner) return "";
+
+  const pl = res.profile_learning || {};
+  const currW = pl.current_weights || (res.profile_used && res.profile_used.weights) || {};
+  const declW = pl.declared_weights || currW;
+  const behaviorCount = Number(pl.behavior_count || 0);
+
+  const pillsHtml = WEIGHT_DISPLAY_META.map((item) => {
+    const currVal = Number(currW[item.key] ?? 0);
+    const declVal = Number(declW[item.key] ?? currVal);
+    const currPct = Math.round(currVal * 100);
+    const declPct = Math.round(declVal * 100);
+    const diff = currVal - declVal;
+    let deltaHtml = "";
+    if (Math.abs(diff) >= 0.01) {
+      const arrow = diff > 0 ? "↑" : "↓";
+      const cls = diff > 0 ? "up" : "down";
+      deltaHtml = `<span class="explain-weight-delta ${cls} mono">(từ ${declPct}% ${arrow})</span>`;
+    }
+    return `
+      <div class="explain-weight-pill">
+        <span class="explain-weight-name">${escapeHtml(item.label)}</span>
+        <strong class="mono">${currPct}%</strong>
+        ${deltaHtml}
+      </div>
+    `;
+  }).join("");
+
+  const resetBtnHtml = banner.show_reset_button
+    ? `<button type="button" class="btn btn-ghost btn-sm" data-reset-profile="1">Về lại mức ưu tiên ban đầu</button>`
+    : "";
+
+  const statusBadge =
+    behaviorCount > 0
+      ? `<span class="badge badge-teal mono">Đã học ${behaviorCount} tương tác</span>`
+      : `<span class="badge badge-muted mono">Mặc định theo preset</span>`;
+
+  return `
+    <div class="card explain-banner-card">
+      <div class="explain-banner-head">
+        <div class="badge-row">
+          <span class="badge badge-teal mono">P8 · Hồ sơ ưu tiên hiện tại</span>
+          ${statusBadge}
+        </div>
+        ${resetBtnHtml}
+      </div>
+      <div class="explain-banner-text">${escapeHtml(banner.text || "")}</div>
+      <div class="explain-weight-strip">${pillsHtml}</div>
+    </div>
+  `;
+}
+
+function renderEventExplanationHtml(ev) {
+  const expl = ev && ev.explanation;
+  if (!expl || !expl.primary) return "";
+
+  const primaryCode = String(expl.primary.code || "");
+  const isMand = primaryCode === "SEL_MANDATORY";
+  const isExplore = primaryCode.startsWith("SEL_EXPLORATION");
+  const secondary = Array.isArray(expl.secondary) ? expl.secondary : [];
+  const tradeoff = expl.tradeoff || null;
+  const warnings = Array.isArray(expl.warnings) ? expl.warnings : [];
+  const reasonCodes = Array.isArray(expl.reason_codes) ? expl.reason_codes : [];
+
+  const summaryBadges = [];
+  if (isMand) {
+    summaryBadges.push(`<span class="badge badge-danger">Bắt buộc</span>`);
+  } else if (isExplore) {
+    summaryBadges.push(`<span class="badge badge-purple">Khám phá</span>`);
+  }
+  if (warnings.length > 0) {
+    const hasHigh = warnings.some((w) => w.severity === "high");
+    summaryBadges.push(
+      `<span class="badge ${hasHigh ? "badge-danger" : "badge-orange"}">${warnings.length} lưu ý</span>`
+    );
+  }
+
+  const primaryCls = isMand
+    ? "explain-primary mandatory-explain"
+    : isExplore
+      ? "explain-primary exploration-explain"
+      : "explain-primary";
+
+  const secondaryHtml = secondary.length
+    ? `
+      <div class="explain-sec-row">
+        <span class="explain-sec-label">Cộng thêm:</span>
+        ${secondary.map((s) => `<span class="explain-sec-chip">${escapeHtml(s.text)}</span>`).join("")}
+      </div>
+    `
+    : "";
+
+  const tradeoffHtml =
+    tradeoff && tradeoff.text
+      ? `<div class="explain-tradeoff">${escapeHtml(tradeoff.text)}</div>`
+      : "";
+
+  const warningsHtml = warnings.length
+    ? `
+      <div class="explain-warn-row">
+        ${warnings
+          .map(
+            (w) =>
+              `<span class="explain-warn-chip warn-${escapeHtml(w.severity || "low")}">${escapeHtml(w.text)}</span>`
+          )
+          .join("")}
+      </div>
+    `
+    : "";
+
+  const codesHtml = reasonCodes.length
+    ? `<div class="explain-codes mono">${escapeHtml(reasonCodes.join(" · "))}</div>`
+    : "";
+
+  return `
+    <details class="explain-disclosure">
+      <summary class="explain-toggle">
+        <span class="explain-toggle-left">
+          <span class="explain-caret" aria-hidden="true">▸</span>
+          <span>Vì sao gợi ý?</span>
+        </span>
+        <span class="badge-row">${summaryBadges.join("")}</span>
+      </summary>
+      <div class="explain-body">
+        <div class="${primaryCls}">${escapeHtml(expl.primary.text || "")}</div>
+        ${secondaryHtml}
+        ${tradeoffHtml}
+        ${warningsHtml}
+        ${codesHtml}
+      </div>
+    </details>
+  `;
 }
 
 function renderRecEventCard(ev, { cal, isMmrView }) {
@@ -973,6 +1137,39 @@ function renderRecEventCard(ev, { cal, isMmrView }) {
     .filter(Boolean)
     .join(" ");
 
+  const explainDisclosureHtml = isMmrView ? renderEventExplanationHtml(ev) : "";
+
+  const actionButtonsHtml = isMmrView
+    ? `
+        <div class="badge-row rec-behavior-actions" style="margin-top:4px">
+          <button type="button" class="btn btn-ghost btn-sm" data-rec-action="save" data-event-id="${escapeHtml(ev.event_id)}">Lưu</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-rec-action="joined" data-event-id="${escapeHtml(ev.event_id)}">Đã tham gia</button>
+          <details class="dismiss-menu">
+            <summary class="btn btn-ghost btn-sm">Ẩn ▾</summary>
+            <div class="dismiss-menu-list" role="menu">
+              ${DISMISS_REASON_OPTIONS.map(
+                (opt) => `
+                  <button
+                    type="button"
+                    class="dismiss-option-btn"
+                    role="menuitem"
+                    data-rec-action="dismiss"
+                    data-event-id="${escapeHtml(ev.event_id)}"
+                    data-dismiss-reason="${escapeHtml(opt.code)}"
+                  >${escapeHtml(opt.label)}</button>
+                `
+              ).join("")}
+            </div>
+          </details>
+        </div>
+      `
+    : `
+        <div class="badge-row" style="margin-top:4px">
+          <button type="button" class="btn btn-ghost btn-sm" data-rec-join="${escapeHtml(ev.event_id)}">Đã tham gia</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-rec-hide="${escapeHtml(ev.event_id)}">Ẩn</button>
+        </div>
+      `;
+
   return `
     <div class="${cardClasses}">
       <div class="rec-card-top">
@@ -1000,10 +1197,12 @@ function renderRecEventCard(ev, { cal, isMmrView }) {
         </div>
       </div>
 
+      ${explainDisclosureHtml}
+
       ${mmrTraceHtml}
 
       ${
-        reasoning.headline
+        !isMmrView && reasoning.headline
           ? `<div class="rec-reasoning-headline ${ev.is_mandatory ? "mandatory-headline" : ""}">${escapeHtml(reasoning.headline)}</div>`
           : ""
       }
@@ -1040,7 +1239,7 @@ function renderRecEventCard(ev, { cal, isMmrView }) {
       </div>
 
       <div class="rec-card-actions">
-        <details style="flex:1 1 100%" ${ev.rank === 1 ? "open" : ""}>
+        <details style="flex:1 1 100%" ${!isMmrView && ev.rank === 1 ? "open" : ""}>
           <summary class="helper-text" style="cursor:pointer;font-weight:600">Chi tiết tính toán &amp; Giải thích tiêu chí (Reasoning · Kiểm chứng trọng số)</summary>
           <div class="reasoning-panel">
             ${reasoningRowsHtml}
@@ -1067,10 +1266,7 @@ function renderRecEventCard(ev, { cal, isMmrView }) {
             </div>
           </div>
         </details>
-        <div class="badge-row" style="margin-top:4px">
-          <button type="button" class="btn btn-ghost btn-sm" data-rec-join="${escapeHtml(ev.event_id)}">Đã tham gia</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-rec-hide="${escapeHtml(ev.event_id)}">Ẩn</button>
-        </div>
+        ${actionButtonsHtml}
       </div>
     </div>
   `;
@@ -1230,6 +1426,16 @@ function renderRecommendationResults() {
                 <ul class="drop-reason-list">
                   ${(d.reasons || []).map((r) => `<li>${escapeHtml(r.message)}</li>`).join("")}
                 </ul>
+                ${
+                  Array.isArray(d.why_not) && d.why_not.length
+                    ? `<div class="whynot-suggestions">${d.why_not
+                        .map(
+                          (w) =>
+                            `<div class="whynot-suggestion"><strong>${escapeHtml(w.label)}:</strong> ${escapeHtml(w.suggestion)}</div>`
+                        )
+                        .join("")}</div>`
+                    : ""
+                }
               </div>
             `
           )
@@ -1384,12 +1590,13 @@ function renderMmrResults() {
   `;
 
   const isMmrView = state.mmrSubTab === "selected";
+  const bannerHtml = isMmrView ? renderExplainBannerHtml(res) : "";
   const list = isMmrView ? selected : ranked;
   const bodyHtml = list.length
     ? list.map((ev) => renderRecEventCard(ev, { cal, isMmrView })).join("")
     : `<div class="card empty-state">Không có sự kiện đủ điều kiện P5 để chọn lọc MMR. Hãy điều chỉnh ràng buộc ở Tab 3 (Scoring).</div>`;
 
-  pane.innerHTML = headerHtml + bodyHtml;
+  pane.innerHTML = headerHtml + bannerHtml + bodyHtml;
   renderMmrProfileSummary();
 }
 
@@ -1792,6 +1999,68 @@ function setupListeners() {
       if (subBtn) {
         state.mmrSubTab = subBtn.dataset.mmrSubtab;
         renderMmrResults();
+        return;
+      }
+      if (e.target.closest("button[data-reset-profile]")) {
+        const userId = getCurrentRecUserId();
+        try {
+          await apiPost("/api/recommendation/profile/reset", { user_id: userId });
+          state.recHiddenIds = [];
+          renderRecUserActionState();
+          await runMmrQuery();
+          showToast("Đã đưa mức ưu tiên về lựa chọn ban đầu");
+        } catch (err) {
+          showToast(`Lỗi đặt lại ưu tiên: ${err.message}`);
+        }
+        return;
+      }
+      const actionBtn = e.target.closest("button[data-rec-action]");
+      if (actionBtn) {
+        const eid = actionBtn.dataset.eventId;
+        const action = actionBtn.dataset.recAction;
+        const dismissReason = actionBtn.dataset.dismissReason || null;
+        const menu = actionBtn.closest("details.dismiss-menu");
+        if (menu) menu.open = false;
+
+        const mmrRes = state.mmrLastResult || {};
+        const pool = [...(mmrRes.selected_events || []), ...(mmrRes.ranked_events || [])];
+        const ev = pool.find((item) => String(item.event_id) === String(eid));
+        const userId = getCurrentRecUserId();
+
+        try {
+          const bRes = await apiPost("/api/recommendation/behavior", {
+            user_id: userId,
+            event_id: eid,
+            action,
+            dismiss_reason: action === "dismiss" ? dismissReason : null,
+            score_components: ev ? ev.components : null,
+            event_title: ev ? ev.title : null,
+          });
+          await runMmrQuery();
+          if (action === "save") {
+            showToast(
+              bRes.weights_changed
+                ? `Đã lưu ${eid} · Đã cập nhật trọng số ưu tiên`
+                : `Đã lưu ${eid}`
+            );
+          } else if (action === "joined") {
+            showToast(
+              bRes.weights_changed
+                ? `Đã đánh dấu tham gia ${eid} · Đã cập nhật trọng số & loại khỏi MMR`
+                : `Đã đánh dấu tham gia ${eid} → đã loại khỏi MMR`
+            );
+          } else {
+            const reasonObj = DISMISS_REASON_OPTIONS.find((x) => x.code === (dismissReason || ""));
+            const reasonTxt = reasonObj ? reasonObj.label : "Không nêu lý do";
+            showToast(
+              bRes.weights_changed
+                ? `Đã ẩn ${eid} (${reasonTxt}) · Trọng số ưu tiên đã cập nhật`
+                : `Đã ẩn ${eid} (${reasonTxt}) → đã cập nhật MMR`
+            );
+          }
+        } catch (err) {
+          showToast(`Lỗi ghi nhận hành vi: ${err.message}`);
+        }
         return;
       }
       const joinBtn = e.target.closest("button[data-rec-join]");

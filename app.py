@@ -23,8 +23,8 @@ from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Dict, List, Optional
-from urllib.parse import urlparse
+from typing import Any, Dict, List, Optional, Tuple, Union
+from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
@@ -45,11 +45,19 @@ from src.classification.retrieval.sample_retriever import SampleRetriever
 from src.db_event_adapter import fetch_events_from_db
 from src.embedder import create_embedder
 from src.recommendation import (
+    DEMO_PERSONAS,
     REC_EMBEDDING_FIELDS,
+    BehaviorSignal,
     DemoCreditProvider,
     DemoScheduleProvider,
+    Explainer,
     MMRConfig,
+    OnboardingInput,
+    RecProfileStore,
+    UserProfileManager,
+    UserProfileState,
     available_demo_personas,
+    compute_declared_signature,
     load_recommendation_candidate_pool_from_db,
     load_recommendation_config,
     parse_reference_now,
@@ -57,6 +65,7 @@ from src.recommendation import (
     run_recommendation_demo,
 )
 from src.recommendation.pipeline import DEFAULT_REC_EMB_PATH, DEFAULT_REC_META_PATH
+from src.recommendation.user_profile import VALID_BEHAVIOR_ACTIONS
 from src.schemas import EventNormalized
 from src.vector_ops import l2_norm, l2_normalize
 
@@ -67,7 +76,12 @@ CLASSIFICATION_CONFIG_PATH = PROJECT_ROOT / "configs" / "classification_config.y
 class PrototypeService:
     """Backend service backing the No-Le-DRL DB-backed Classification, Scoring & MMR UI."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        profile_db_path: Optional[Union[str, Path]] = None,
+        profile_store: Optional[RecProfileStore] = None,
+    ) -> None:
         # 1. Unified P2.1 Embedder (intfloat/multilingual-e5-small, 384d L2-normalized)
         self.embedder, self.embedder_status = create_embedder(
             model_id=MODEL_ID,
@@ -111,7 +125,7 @@ class PrototypeService:
             for spec in self.credit_engine.rubric["items"].values()
         }
 
-        # 4. Recommendation Subsystem (P4 Demo + Demo M4/M6 + P5 + P6 Scoring + P7 MMR)
+        # 4. Recommendation Subsystem (P4 Profile/Store + Demo M4/M6 + P5 + P6 + P7 MMR + P8 EXPLAIN)
         self.rec_config = load_recommendation_config()
         pen_cfg = (self.rec_config.get("scoring") or {}).get("penalty_mandatory") or {}
         self.demo_credit_provider = DemoCreditProvider(
@@ -119,6 +133,19 @@ class PrototypeService:
             enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False)),
         )
         self.rec_chip_vec_cache: Dict[str, List[float]] = {}
+        self._sample_embeddings: np.ndarray = self.dual_assets.sample_branch.embeddings
+        self.profile_manager = UserProfileManager(embedder=self.embedder, config=self.rec_config)
+        self.profile_store = (
+            profile_store
+            if profile_store is not None
+            else RecProfileStore(profile_db_path if profile_db_path is not None else self.db_path)
+        )
+        explain_cfg = self.rec_config.get("explain") or {}
+        self.explainer: Optional[Explainer] = (
+            Explainer(explain_config=explain_cfg)
+            if bool(explain_cfg.get("enabled", True))
+            else None
+        )
 
         # 5. Load & embed ALL active events strictly from `drl_database.db` (no events.json)
         self.dual_batch_events: List[Dict[str, Any]] = []
@@ -131,6 +158,46 @@ class PrototypeService:
         self.rec_candidates: List[Any] = []
 
         self._load_dual_branch_batch_from_db()
+
+    @classmethod
+    def from_recommendation_components(
+        cls,
+        *,
+        embedder: Any,
+        rec_candidates: List[Any],
+        sample_embeddings: np.ndarray,
+        profile_store: RecProfileStore,
+        rec_config: Optional[Dict[str, Any]] = None,
+        credit_provider: Optional[DemoCreditProvider] = None,
+        explainer: Optional[Explainer] = None,
+        db_path: Optional[Union[str, Path]] = None,
+    ) -> "PrototypeService":
+        """Build an isolated recommendation-only service (e.g. for fast unit/E2E tests)."""
+        svc = cls.__new__(cls)
+        svc.embedder = embedder
+        svc.rec_config = rec_config if rec_config is not None else load_recommendation_config()
+        pen_cfg = (svc.rec_config.get("scoring") or {}).get("penalty_mandatory") or {}
+        svc.demo_credit_provider = (
+            credit_provider
+            if credit_provider is not None
+            else DemoCreditProvider(
+                enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False))
+            )
+        )
+        svc.rec_chip_vec_cache = {}
+        svc.rec_candidates = list(rec_candidates)
+        svc._sample_embeddings = sample_embeddings
+        svc.profile_manager = UserProfileManager(embedder=svc.embedder, config=svc.rec_config)
+        svc.profile_store = profile_store
+        explain_cfg = svc.rec_config.get("explain") or {}
+        if explainer is not None:
+            svc.explainer = explainer
+        elif bool(explain_cfg.get("enabled", True)):
+            svc.explainer = Explainer(explain_config=explain_cfg)
+        else:
+            svc.explainer = None
+        svc.db_path = Path(db_path) if db_path is not None else profile_store.db_path
+        return svc
 
     def _reload_recommendation_pool_from_db(self) -> None:
         """Build Recommendation candidate pool strictly from `drl_database.db` using 4-field passage embeddings."""
@@ -623,32 +690,304 @@ class PrototypeService:
             },
         }
 
+    def _resolve_declared_onboarding(
+        self,
+        req: Dict[str, Any],
+    ) -> Tuple[str, str, List[str], Optional[str], OnboardingInput]:
+        """Resolve preset-only cold-start onboarding fields and signature inputs (D-P8-11)."""
+        persona_id = str(req.get("persona_id") or "").strip()
+        base = dict(DEMO_PERSONAS[persona_id]) if persona_id in DEMO_PERSONAS else {}
+
+        def _pick(key: str, default: Any) -> Any:
+            if key in req and req[key] is not None:
+                return req[key]
+            if key in base:
+                return base[key]
+            return default
+
+        user_id = str(_pick("user_id", persona_id or "demo_sv_01")).strip() or "demo_sv_01"
+
+        presets_cfg = self.rec_config.get("weight_presets") or {}
+        raw_preset = str(_pick("weight_preset", "balanced")).strip()
+        if raw_preset in presets_cfg:
+            resolved_preset = raw_preset
+        elif "balanced" in presets_cfg:
+            resolved_preset = "balanced"
+        else:
+            resolved_preset = next(iter(presets_cfg.keys()), "balanced")
+
+        chips_cfg = self.rec_config.get("interest_chips") or {}
+        raw_chips = list(_pick("interest_chips", ["ai_tech", "academic_nckh"]))
+        valid_chips = list(
+            dict.fromkeys(
+                str(c).strip() for c in raw_chips if str(c).strip() and str(c).strip() in chips_cfg
+            )
+        )
+
+        raw_free = _pick("free_text", "")
+        clean_free = str(raw_free or "").strip() or None
+
+        max_budget_raw = _pick("max_budget_vnd", 30000)
+        max_budget_vnd = None if max_budget_raw in ("", None) else max(0, int(max_budget_raw))
+        max_travel_raw = _pick("max_travel_min", 45)
+        max_travel_min = None if max_travel_raw in ("", None) else max(0, int(max_travel_raw))
+        target_total = float(_pick("target_total", 85.0))
+        target_by_group_raw = _pick("target_by_group", {}) or {}
+        target_by_group = {
+            str(k): max(0.0, float(v))
+            for k, v in dict(target_by_group_raw).items()
+            if v is not None
+        }
+
+        onboarding = OnboardingInput(
+            user_id=user_id,
+            interest_chips=valid_chips,
+            free_text=clean_free,
+            weight_preset=resolved_preset,
+            custom_weights=None,
+            target_total=target_total,
+            target_by_group=target_by_group,
+            cohort=str(_pick("cohort", "")).strip() or None,
+            faculty=str(_pick("faculty", "")).strip() or None,
+            class_id=str(_pick("class_id", "")).strip() or None,
+            home_campus=str(_pick("home_campus", "cs1_nvc")).strip() or None,
+            max_budget_vnd=max_budget_vnd,
+            max_travel_min=max_travel_min,
+        )
+        return user_id, resolved_preset, valid_chips, clean_free, onboarding
+
+    @staticmethod
+    def _format_profile_learning(
+        state: UserProfileState,
+        *,
+        profile_reset_reason: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Serialize `profile_learning` summary per §7 (C3b: `attribution_summary`)."""
+        ordered_buckets = sorted(
+            state.weight_attribution.items(),
+            key=lambda kv: (
+                kv[0] in ("adjust", "manual_override"),
+                -max((abs(x) for x in kv[1].acc), default=0.0),
+                kv[0],
+            ),
+        )
+        attribution_summary = [
+            {
+                "bucket": str(bucket),
+                "count": int(entry.count),
+                "acc": [round(float(x), 6) for x in entry.acc],
+                "last_example_event_id": entry.last_example_event_id,
+                "last_example_title": entry.last_example_title,
+            }
+            for bucket, entry in ordered_buckets
+        ]
+        return {
+            "user_id": state.profile.user_id,
+            "current_weights": state.profile.weights.to_dict(),
+            "declared_weights": state.declared_weights.to_dict(),
+            "weight_preset": state.weight_preset,
+            "behavior_count": int(state.behavior_count),
+            "attribution_summary": attribution_summary,
+            "profile_reset_reason": profile_reset_reason,
+        }
+
     def run_recommendation(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute Recommendation pipeline strictly on `drl_database.db` (Demo M4/M6 + P5 + P6 [+ optional P7])."""
+        """Execute Recommendation pipeline (P4 Profile + Demo M4/M6 + P5 + P6 + P7 MMR + P8 EXPLAIN)."""
         req = dict(payload or {})
         if bool(req.get("refresh_db", False)):
             self._load_dual_branch_batch_from_db(write_back_db=True, write_output_files=True)
 
+        use_learned = bool(req.get("use_learned_profile", True))
+        profile_state: Optional[UserProfileState] = None
+        profile_reset_reason: Optional[str] = None
+
+        if use_learned:
+            user_id, resolved_preset, valid_chips, clean_free, onboarding = (
+                self._resolve_declared_onboarding(req)
+            )
+            declared_sig = compute_declared_signature(resolved_preset, valid_chips, clean_free)
+            loaded = self.profile_store.load_state(user_id)
+            if loaded is None:
+                profile_state = self.profile_manager.create_cold_start_profile(onboarding)
+                self.profile_store.save_state(profile_state, declared_sig)
+                profile_reset_reason = "created"
+            elif loaded[1] != declared_sig:
+                # D-P8-11: declared preset/chips/free_text changed -> full profile reset
+                profile_state = self.profile_manager.create_cold_start_profile(onboarding)
+                self.profile_store.save_state(profile_state, declared_sig)
+                profile_reset_reason = "declared_changed"
+            else:
+                profile_state = loaded[0]
+                profile_reset_reason = None
+
+            req["user_id"] = user_id
+            req["weight_preset"] = profile_state.weight_preset
+
         result = run_recommendation_demo(
             req,
             candidates=self.rec_candidates,
-            sample_embeddings=self.dual_assets.sample_branch.embeddings,
+            sample_embeddings=self._sample_embeddings,
             embedder=self.embedder,
             credit_provider=self.demo_credit_provider,
             config=self.rec_config,
             chip_vec_cache=self.rec_chip_vec_cache,
+            profile_state=profile_state,
+            explainer=self.explainer,
         )
         result["pipeline_summary"]["data_source"] = "database"
         result["pipeline_summary"]["db_path"] = self.db_path.name
+        if profile_state is not None:
+            result["profile_learning"] = self._format_profile_learning(
+                profile_state,
+                profile_reset_reason=profile_reset_reason,
+            )
+        else:
+            p_used = result["profile_used"]
+            result["profile_learning"] = {
+                "user_id": p_used["user_id"],
+                "current_weights": dict(p_used["weights"]),
+                "declared_weights": dict(p_used["weights"]),
+                "weight_preset": p_used["weight_preset"],
+                "behavior_count": 0,
+                "attribution_summary": [],
+                "profile_reset_reason": None,
+            }
         return result
 
     def run_mmr_selection(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Dedicated P7 MMR Selector endpoint (`POST /api/recommendation/mmr`) on `drl_database.db`."""
+        """Dedicated P7 MMR Selector endpoint (`POST /api/recommendation/mmr`)."""
         req = dict(payload or {})
         mmr_cfg = dict(req.get("mmr") or {})
         mmr_cfg["enabled"] = True
         req["mmr"] = mmr_cfg
         return self.run_recommendation(req)
+
+    def record_recommendation_behavior(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Record one user interaction (`POST /api/recommendation/behavior`) per §7."""
+        req = dict(payload or {})
+        user_id = str(req.get("user_id") or "").strip()
+        if not user_id:
+            raise ValueError("Thiếu user_id.")
+        loaded = self.profile_store.load_state(user_id)
+        if loaded is None:
+            raise ValueError(
+                f"Chưa khởi tạo hồ sơ user_id='{user_id}'; hãy chạy đề xuất trước."
+            )
+        state, declared_sig = loaded
+
+        event_id = str(req.get("event_id") or "").strip()
+        if not event_id:
+            raise ValueError("Thiếu event_id.")
+
+        action = str(req.get("action") or "").strip()
+        if action not in VALID_BEHAVIOR_ACTIONS:
+            raise ValueError(
+                f"Hành vi không hợp lệ '{action}'. Hợp lệ: {list(VALID_BEHAVIOR_ACTIONS)}."
+            )
+
+        raw_reason = req.get("dismiss_reason")
+        clean_reason = str(raw_reason).strip() if raw_reason not in (None, "") else None
+        boosts_map = (
+            ((self.rec_config.get("profile") or {}).get("weight_adaptation") or {}).get(
+                "dismiss_reason_boosts"
+            )
+            or {}
+        )
+        valid_reasons = set(boosts_map.keys())
+        if clean_reason is not None and clean_reason not in valid_reasons:
+            raise ValueError(
+                f"dismiss_reason không hợp lệ '{clean_reason}'. "
+                f"Hợp lệ: {sorted(valid_reasons)}."
+            )
+
+        raw_sc = req.get("score_components")
+        score_components: Optional[Dict[str, float]] = None
+        if raw_sc is not None:
+            if not isinstance(raw_sc, dict):
+                raise ValueError("score_components phải là object hoặc null.")
+            score_components = {str(k): float(v) for k, v in raw_sc.items()}
+
+        event_vec: Optional[List[float]] = None
+        fallback_title: Optional[str] = None
+        for cand in self.rec_candidates:
+            if str(cand.event.event_id) == event_id:
+                event_vec = cand.event_vec
+                fallback_title = cand.event.title
+                break
+        event_title = str(req.get("event_title") or "").strip() or fallback_title
+
+        weights_before = state.profile.weights.to_dict()
+        updates_before = state.weight_update_count
+
+        signal = BehaviorSignal(
+            event_id=event_id,
+            action=action,
+            event_vector=event_vec,
+            score_components=score_components,
+            dismiss_reason=clean_reason,
+            event_title=event_title,
+        )
+        self.profile_manager.record_behavior(state, signal)
+
+        weights_after = state.profile.weights.to_dict()
+        weights_changed = state.weight_update_count > updates_before
+
+        self.profile_store.save_state(state, declared_sig)
+        log_id = self.profile_store.append_behavior(
+            user_id=user_id,
+            event_id=event_id,
+            action=action,
+            dismiss_reason=clean_reason,
+            score_components=score_components,
+            weights_before=weights_before,
+            weights_after=weights_after,
+        )
+        return {
+            "profile_learning": self._format_profile_learning(state, profile_reset_reason=None),
+            "weights_changed": weights_changed,
+            "log_id": log_id,
+        }
+
+    def reset_recommendation_profile(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Reset learned behavior back to declared weights (`POST /api/recommendation/profile/reset`)."""
+        req = dict(payload or {})
+        user_id = str(req.get("user_id") or "").strip()
+        if not user_id:
+            raise ValueError("Thiếu user_id.")
+        loaded = self.profile_store.load_state(user_id)
+        if loaded is None:
+            raise ValueError(
+                f"Chưa khởi tạo hồ sơ user_id='{user_id}'; hãy chạy đề xuất trước."
+            )
+        state, declared_sig = loaded
+        self.profile_manager.reset_learned_behavior(state)
+        self.profile_store.save_state(state, declared_sig)
+        return {
+            "profile_learning": self._format_profile_learning(state, profile_reset_reason=None),
+        }
+
+    def get_recommendation_profile(self, user_id: str) -> Dict[str, Any]:
+        """Return persisted P4 profile summary (`GET /api/recommendation/profile?user_id=...`)."""
+        uid = str(user_id or "").strip()
+        if not uid:
+            raise ValueError("Thiếu tham số user_id.")
+        loaded = self.profile_store.load_state(uid)
+        if loaded is None:
+            return {
+                "exists": False,
+                "profile_learning": None,
+                "saved_event_ids": [],
+                "hidden_event_ids": [],
+                "participated_event_ids": [],
+            }
+        state, _sig = loaded
+        return {
+            "exists": True,
+            "profile_learning": self._format_profile_learning(state, profile_reset_reason=None),
+            "saved_event_ids": list(state.profile.saved_event_ids),
+            "hidden_event_ids": list(state.profile.hidden_event_ids),
+            "participated_event_ids": list(state.profile.participated_event_ids),
+        }
 
 
 def make_handler(service: PrototypeService):
@@ -683,7 +1022,8 @@ def make_handler(service: PrototypeService):
             return json.loads(raw.decode("utf-8"))
 
         def do_GET(self) -> None:  # noqa: N802
-            path = urlparse(self.path).path
+            parsed = urlparse(self.path)
+            path = parsed.path
 
             if path in ("/", "/index.html"):
                 self._send_file(PROTOTYPE_DIR / "index.html", "text/html; charset=utf-8")
@@ -697,6 +1037,13 @@ def make_handler(service: PrototypeService):
                 self._send_json(service.get_dual_branch_events())
             elif path == "/api/recommendation/bootstrap":
                 self._send_json(service.get_recommendation_bootstrap())
+            elif path == "/api/recommendation/profile":
+                try:
+                    qs = parse_qs(parsed.query)
+                    uid = (qs.get("user_id") or [""])[0]
+                    self._send_json(service.get_recommendation_profile(uid))
+                except Exception as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
             else:
                 self.send_error(HTTPStatus.NOT_FOUND, f"Unknown route: {path}")
 
@@ -714,6 +1061,10 @@ def make_handler(service: PrototypeService):
                     self._send_json(service.run_recommendation(body))
                 elif path == "/api/recommendation/mmr":
                     self._send_json(service.run_mmr_selection(body))
+                elif path == "/api/recommendation/behavior":
+                    self._send_json(service.record_recommendation_behavior(body))
+                elif path == "/api/recommendation/profile/reset":
+                    self._send_json(service.reset_recommendation_profile(body))
                 else:
                     self.send_error(HTTPStatus.NOT_FOUND, f"Unknown route: {path}")
             except Exception as exc:

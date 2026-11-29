@@ -22,6 +22,26 @@ from src.recommendation.demo_profile import (
     create_mandatory_shcd_demo_event,
     resolve_demo_weights,
 )
+from src.recommendation.explain_smoother import (
+    ExplainSmoother,
+    SmoothConfig,
+    SmoothResult,
+    TextSmootherProvider,
+)
+from src.recommendation.explain_templates import (
+    load_templates_config,
+    validate_templates_config,
+)
+from src.recommendation.explainer import (
+    EventExplanation,
+    Explainer,
+    ListExplanation,
+    ProfileBanner,
+    ReasonItem,
+    WarningItem,
+    WhyNotExplanation,
+    WhyNotItem,
+)
 from src.recommendation.filter import (
     DroppedCandidate,
     EligibleCandidate,
@@ -36,6 +56,10 @@ from src.recommendation.pipeline import (
     load_recommendation_candidate_pool,
     load_recommendation_candidate_pool_from_db,
     run_recommendation_demo,
+)
+from src.recommendation.profile_store import (
+    RecProfileStore,
+    compute_declared_signature,
 )
 from src.recommendation.rec_embedder import (
     DEFAULT_REC_PASSAGE_PREFIX,
@@ -57,6 +81,8 @@ from src.recommendation.scoring import (
     InterestCalibrationRange,
     MultiCriteriaScorer,
     ScoredCandidate,
+    ScoreTrace,
+    build_score_traces,
     compute_interest_calibration_range,
     scale_interest_clipped_minmax,
 )
@@ -75,6 +101,7 @@ from src.recommendation.selector import (
     select_top_n_mmr,
 )
 from src.recommendation.user_profile import (
+    AttributionEntry,
     BehaviorSignal,
     OnboardingInput,
     UserProfileManager,
@@ -82,6 +109,7 @@ from src.recommendation.user_profile import (
 )
 
 __all__ = [
+    "AttributionEntry",
     "BehaviorSignal",
     "ConflictCheckResult",
     "DEFAULT_RECOMMENDATION_CONFIG_PATH",
@@ -95,10 +123,14 @@ __all__ = [
     "DemoUserProfile",
     "DroppedCandidate",
     "EligibleCandidate",
+    "EventExplanation",
+    "ExplainSmoother",
+    "Explainer",
     "FilterReport",
     "FitAssessment",
     "HardConstraintFilter",
     "InterestCalibrationRange",
+    "ListExplanation",
     "LocalScheduleAdapter",
     "MMRConfig",
     "MMRMetrics",
@@ -107,23 +139,35 @@ __all__ = [
     "MandatoryPenaltyInfo",
     "MultiCriteriaScorer",
     "OnboardingInput",
+    "ProfileBanner",
     "REC_EMBEDDING_FIELDS",
+    "ReasonItem",
+    "RecProfileStore",
     "RecommendationCandidateInput",
     "RecommendationEmbeddingSet",
     "ScheduleProvider",
+    "ScoreTrace",
     "ScoredCandidate",
     "SelectedCandidate",
     "SelectionTrace",
     "SimilarityCalibration",
+    "SmoothConfig",
+    "SmoothResult",
+    "TextSmootherProvider",
     "UserProfileManager",
     "UserProfileState",
     "VALID_COSINE_RESCALE_MODES",
+    "WarningItem",
     "WeeklyBusySlot",
+    "WhyNotExplanation",
+    "WhyNotItem",
     "available_demo_personas",
     "build_demo_profile_from_db_user",
     "build_demo_user_vector",
     "build_recommendation_event_text",
+    "build_score_traces",
     "build_similarity_matrices",
+    "compute_declared_signature",
     "compute_interest_calibration_range",
     "compute_intra_list_diversity",
     "compute_rubric_similarity",
@@ -133,6 +177,7 @@ __all__ = [
     "load_recommendation_candidate_pool",
     "load_recommendation_candidate_pool_from_db",
     "load_recommendation_config",
+    "load_templates_config",
     "parse_ics_schedule",
     "parse_reference_now",
     "resolve_demo_weights",
@@ -140,4 +185,5 @@ __all__ = [
     "run_recommendation_demo",
     "scale_interest_clipped_minmax",
     "select_top_n_mmr",
+    "validate_templates_config",
 ]
