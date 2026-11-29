@@ -200,6 +200,30 @@ def _normalize_nfc(text):
     return unicodedata.normalize("NFC", text or "")
 
 
+def _normalize_vi_ascii(text):
+    """Lowercase, map `đ -> d`, strip Vietnamese diacritics, and collapse whitespace."""
+    raw = (text or "").lower().replace("đ", "d")
+    decomposed = unicodedata.normalize("NFD", raw)
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return re.sub(r"\s+", " ", stripped).strip()
+
+
+FOOTER_DIVIDER_RE = re.compile(r"\n\s*[_\-=~*]{5,}\s*\n")
+FOOTER_HEADING_ASCII_RE = re.compile(
+    r"\bthong\s+tin\s+(?:cuoc\s+thi|chuong\s+trinh|vong|su\s+kien|chi\s+tiet)\b",
+    re.IGNORECASE,
+)
+
+
+def strip_copy_pasted_footer(text):
+    """Drop copy-pasted event-info footers after divider lines so they cannot override non-event disqualifiers."""
+    raw = text or ""
+    m = FOOTER_DIVIDER_RE.search(raw)
+    if m and FOOTER_HEADING_ASCII_RE.search(_normalize_vi_ascii(raw[m.end():])):
+        return raw[:m.start()]
+    return raw
+
+
 def find_matched_keywords(text, keywords):
     """Return list of keywords found in text (case-insensitive, NFC-normalized, word-boundary matched)."""
     if not keywords or not text:
@@ -251,11 +275,12 @@ def passes_privacy_and_keyword_gate(from_addr, subject, body_text, config=None):
     if excluded_hits:
         return False, f"excluded_private_keyword:{excluded_hits[0]}", []
 
-    # Stage 2b: Empirical non-event check (overridden only if active registration CTA is present)
+    # Stage 2b: Empirical non-event check (overridden only if active registration CTA appears outside copy-pasted footers)
     if non_event_keywords:
         non_event_hits = find_matched_keywords(combined_text, non_event_keywords)
         if non_event_hits:
-            override_hits = find_matched_keywords(combined_text, active_cues) if active_cues else []
+            text_without_footer = strip_copy_pasted_footer(combined_text)
+            override_hits = find_matched_keywords(text_without_footer, active_cues) if active_cues else []
             if not override_hits:
                 return False, f"excluded_non_event_signal:{non_event_hits[0]}", []
 
@@ -358,6 +383,13 @@ BASELINE_NON_EVENT_KEYWORDS = [
     "kết quả tuyển dụng",
     "diễn ra thành công",
     "các diễn giả đã mang đến",
+    "xuất sắc đạt giải",
+    "xuất sắc giành giải",
+    "đạt giải nhất",
+    "đạt giải nhì",
+    "đạt giải ba",
+    "đạt giải khuyến khích",
+    "kết quả chung cuộc",
 ]
 
 BASELINE_ACTIVE_REGISTRATION_CUES = [
