@@ -18,6 +18,7 @@ from src.backend import (
     admin_router,
     auth_router,
     event_router,
+    inbox_router,
     manager,
     page_router,
     process_single_post_url,
@@ -97,6 +98,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(inbox_router)
 app.include_router(event_router)
 app.include_router(ws_router)
 app.include_router(page_router)

@@ -201,3 +201,34 @@ def require_admin_session(request: Request, x_admin_token: str = Header(default=
         raise HTTPException(status_code=503, detail="Admin is disabled: ADMIN_TOKEN is not configured on the server.")
     if not is_admin_authenticated(request, x_admin_token=x_admin_token):
         raise HTTPException(status_code=401, detail="Invalid admin session or token.")
+
+
+def verify_ingest_token_value(candidate: str) -> bool:
+    expected = os.environ.get("INGEST_API_KEY", "").strip()
+    clean_cand = (candidate or "").strip()
+    if not expected or not clean_cand:
+        return False
+    return hmac.compare_digest(clean_cand.encode("utf-8"), expected.encode("utf-8"))
+
+
+def require_inbox_caller(
+    request: Request,
+    x_ingest_token: str = Header(default=""),
+    x_admin_token: str = Header(default=""),
+) -> Dict[str, Any]:
+    """Authenticate an inbox sync caller via user session cookie, X-Ingest-Token, or admin credentials."""
+    user = get_current_user_optional(request)
+    if user is not None:
+        return {
+            "role": "user",
+            "client_id": str(user.user_id),
+            "username": user.username,
+        }
+    if x_ingest_token and verify_ingest_token_value(x_ingest_token):
+        return {"role": "ingest_client", "client_id": None}
+    if is_admin_authenticated(request, x_admin_token=x_admin_token):
+        return {"role": "admin", "client_id": None}
+    raise HTTPException(
+        status_code=401,
+        detail="Authentication required: provide user session cookie, X-Ingest-Token, or admin credentials.",
+    )

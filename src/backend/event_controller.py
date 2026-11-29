@@ -7,7 +7,6 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocke
 from fastapi.responses import FileResponse, JSONResponse
 
 from config import FEEDS_DIR, SCRAPE_TIMEZONE
-from events import ingest_email_message
 from scheduler import parse_scrape_hours, run_scrape_cycle
 from src.backend.runtime import (
     manager,
@@ -18,8 +17,6 @@ from src.backend.runtime import (
 )
 from src.model import (
     ADMIN_SESSION_COOKIE,
-    BatchEmailIngestRequest,
-    EmailIngestRequest,
     ExtractPostRequest,
     SubscribeRequest,
     build_feeds_directory_tree,
@@ -79,76 +76,6 @@ def api_get_schedule():
         "interval_seconds": cfg.interval_seconds,
         "scheduled_times_ict": [f"{h:02d}:{cfg.scrape_minute:02d}" for h in parsed_hours],
         "next_run_at": next_run,
-    }
-
-
-@router.post("/api/inbox")
-@router.post("/api/events/ingest-email")
-async def api_ingest_email(body: EmailIngestRequest):
-    """Receive an event-related email entry and run unified extraction (Admin only)."""
-    if not body.content or not body.content.strip():
-        raise HTTPException(status_code=400, detail="Email content must not be empty.")
-
-    try:
-        get_or_create_user(body.client_id or "anonymous")
-        result = await asyncio.to_thread(
-            ingest_email_message,
-            content=body.content,
-            subject=body.subject,
-            client_id=body.client_id,
-            message_id=body.message_id,
-            sender=body.sender,
-            received_at=body.received_at,
-            media_urls=body.media_urls,
-        )
-    except HTTPException:
-        raise
-    except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Inbox extraction failed: {exc}") from exc
-
-    await manager.broadcast_to_all(
-        {
-            "event": "inbox_updated",
-            "result": result,
-            "refresh_tree": True,
-        }
-    )
-    if result.get("is_updated") and result.get("event"):
-        await manager.broadcast_event_updated(result["event"], result.get("changes"))
-    return result
-
-
-@router.post("/api/inbox/batch")
-async def api_ingest_email_batch(body: BatchEmailIngestRequest):
-    """Batch upload endpoint for filtered emails (Admin only)."""
-    results = []
-    for item in body.emails:
-        if not item.content or not item.content.strip():
-            continue
-        get_or_create_user(item.client_id or "anonymous")
-        res = await asyncio.to_thread(
-            ingest_email_message,
-            content=item.content,
-            subject=item.subject,
-            client_id=item.client_id,
-            message_id=item.message_id,
-            sender=item.sender,
-            received_at=item.received_at,
-            media_urls=item.media_urls,
-        )
-        results.append(res)
-
-    await manager.broadcast_to_all({"event": "inbox_updated", "refresh_tree": True})
-    for res in results:
-        if res.get("is_updated") and res.get("event"):
-            await manager.broadcast_event_updated(res["event"], res.get("changes"))
-    return {
-        "processed": len(results),
-        "created": sum(1 for r in results if r["status"] == "created"),
-        "updated": sum(1 for r in results if r["status"] == "updated"),
-        "duplicates": sum(1 for r in results if r["status"] == "duplicate"),
-        "ignored": sum(1 for r in results if r["status"] == "ignored"),
-        "results": results,
     }
 
 

@@ -3,6 +3,7 @@ from .admin_controller import router as admin_router
 from .auth_controller import router as auth_router
 from .event_controller import router as event_router
 from .event_controller import ws_router
+from .inbox_controller import router as inbox_router
 from .page_controller import router as page_router
 from .runtime import (
     ConnectionManager,
@@ -24,6 +25,7 @@ __all__ = [
     "admin_router",
     "auth_router",
     "event_router",
+    "inbox_router",
     "manager",
     "page_router",
     "process_single_post_url",

@@ -81,6 +81,7 @@ outputs/
 logs/
 *.log
 tmp/
+data/email_seen_hashes.json
 
 # =============================================================================
 # Jupyter
