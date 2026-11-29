@@ -53,11 +53,19 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
-    """Verify a plaintext password against a stored PBKDF2-HMAC-SHA256 hash."""
+    """Verify a plaintext password against PBKDF2-HMAC-SHA256 or raw SHA-256 hex hashes in `drl_database.db`."""
     if not password or not stored_hash:
         return False
+    clean_hash = stored_hash.strip()
+    if "$" not in clean_hash and len(clean_hash) == 64:
+        try:
+            int(clean_hash, 16)
+            candidate_sha256 = hashlib.sha256(password.encode("utf-8")).hexdigest()
+            return hmac.compare_digest(candidate_sha256.lower(), clean_hash.lower())
+        except ValueError:
+            pass
     try:
-        algo, iter_str, salt, hex_hash = stored_hash.split("$", 3)
+        algo, iter_str, salt, hex_hash = clean_hash.split("$", 3)
         if algo != "pbkdf2_sha256":
             return False
         dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), int(iter_str))

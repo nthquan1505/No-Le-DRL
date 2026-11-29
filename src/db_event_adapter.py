@@ -135,7 +135,7 @@ def fetch_events_from_db(
     params: List[Any] = []
 
     if exclude_cancelled:
-        clauses.append("is_cancelled = 0")
+        clauses.append("is_cancelled = FALSE")
     if only_unclassified:
         clauses.append("category IS NULL")
     if only_classified:
@@ -157,18 +157,47 @@ def fetch_events_from_db(
 
 
 def fetch_user_from_db(
-    user_id: str,
+    user_id: Optional[str] = None,
     db: Optional[DRLDatabaseManager] = None,
     *,
     db_path: Optional[Union[str, Path]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Fetch one user row from `users` table (JSON list columns decoded automatically)."""
+    """Fetch one user row from `users` table by `user_id` or `username` (or the first user when `user_id` is None)."""
     manager = db if db is not None else get_drl_db(db_path=db_path)
-    return manager.fetch_one(
+    if user_id is None or not str(user_id).strip():
+        return manager.fetch_one(
+            "SELECT * FROM users ORDER BY user_id ASC LIMIT 1;",
+            table="users",
+            fallback=None,
+        )
+    ident = str(user_id).strip()
+    found = manager.fetch_one(
         "SELECT * FROM users WHERE user_id = ?;",
-        params=(str(user_id),),
+        params=(ident,),
         table="users",
         fallback=None,
+    )
+    if found is not None:
+        return found
+    return manager.fetch_one(
+        "SELECT * FROM users WHERE username = ?;",
+        params=(ident,),
+        table="users",
+        fallback=None,
+    )
+
+
+def fetch_all_users_from_db(
+    db: Optional[DRLDatabaseManager] = None,
+    *,
+    db_path: Optional[Union[str, Path]] = None,
+) -> List[Dict[str, Any]]:
+    """Fetch all user rows from `users` table ordered by `user_id`."""
+    manager = db if db is not None else get_drl_db(db_path=db_path)
+    return manager.fetch_all(
+        "SELECT * FROM users ORDER BY user_id ASC;",
+        table="users",
+        fallback=[],
     )
 
 

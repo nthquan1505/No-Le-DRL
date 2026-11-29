@@ -17,12 +17,14 @@ from scheduler import build_daily_cron_trigger
 from src.backend import (
     admin_router,
     auth_router,
+    connect_server_pipeline_signals,
     event_router,
     manager,
     page_router,
     process_single_post_url,
     scheduled_scrape_task,
     scheduler,
+    sync_pending_classification_and_credits,
     sync_settings_from_server_module,
     trigger_background_scrape,
     trigger_unified_scrape,
@@ -39,33 +41,38 @@ SERVER_AUTO_SCRAPE: bool = True
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
-    await asyncio.to_thread(sync_all_event_folders)
-    cfg = sync_settings_from_server_module()
-    if cfg.auto_scrape:
-        if cfg.interval_seconds is not None:
-            scheduler.add_job(
-                scheduled_scrape_task,
-                trigger="interval",
-                seconds=cfg.interval_seconds,
-                id="server_scheduled_scrape",
-                max_instances=1,
-                coalesce=True,
-                misfire_grace_time=SCRAPE_MISFIRE_GRACE_SECONDS,
-            )
-        else:
-            scheduler.add_job(
-                scheduled_scrape_task,
-                trigger=build_daily_cron_trigger(hours_str=cfg.scrape_hours, minute=cfg.scrape_minute),
-                id="server_scheduled_scrape",
-                max_instances=1,
-                coalesce=True,
-                misfire_grace_time=SCRAPE_MISFIRE_GRACE_SECONDS,
-            )
-        scheduler.start()
-    yield
-    if scheduler.running:
-        scheduler.shutdown(wait=False)
+    db = init_db()
+    unsubscribe_signals = connect_server_pipeline_signals(db=db)
+    try:
+        await asyncio.to_thread(sync_pending_classification_and_credits, db)
+        await asyncio.to_thread(sync_all_event_folders)
+        cfg = sync_settings_from_server_module()
+        if cfg.auto_scrape:
+            if cfg.interval_seconds is not None:
+                scheduler.add_job(
+                    scheduled_scrape_task,
+                    trigger="interval",
+                    seconds=cfg.interval_seconds,
+                    id="server_scheduled_scrape",
+                    max_instances=1,
+                    coalesce=True,
+                    misfire_grace_time=SCRAPE_MISFIRE_GRACE_SECONDS,
+                )
+            else:
+                scheduler.add_job(
+                    scheduled_scrape_task,
+                    trigger=build_daily_cron_trigger(hours_str=cfg.scrape_hours, minute=cfg.scrape_minute),
+                    id="server_scheduled_scrape",
+                    max_instances=1,
+                    coalesce=True,
+                    misfire_grace_time=SCRAPE_MISFIRE_GRACE_SECONDS,
+                )
+            scheduler.start()
+        yield
+    finally:
+        if scheduler.running:
+            scheduler.shutdown(wait=False)
+        unsubscribe_signals()
 
 
 app = FastAPI(

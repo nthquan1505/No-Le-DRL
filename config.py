@@ -33,17 +33,15 @@ except Exception:
 
 LOCAL_TIMEZONE = datetime.now().astimezone().tzinfo or SCRAPE_TIMEZONE
 
-# SQLite Database Configuration
-DB_PATH = BASE_DIR / "rss_bot.db"
-DATABASE_URL = f"sqlite:///{DB_PATH.as_posix()}"
-
-# Web App Database (tables: events, users, event_subscriptions, fanpages)
-WEBAPP_DB_PATH = BASE_DIR / "webapp.db"
-WEBAPP_DATABASE_URL = f"sqlite:///{WEBAPP_DB_PATH.as_posix()}"
-
-# DRL System Architecture Database (tables: events, users, event_subscription, fanpages, notifications, rubric)
+# Unified DRL System Architecture Database (tables: events, users, event_subscription, fanpages, notifications, rubric)
 DRL_DB_PATH = BASE_DIR / "drl_database.db"
 DRL_DATABASE_URL = os.environ.get("DRL_DATABASE_URL", "").strip() or f"sqlite:///{DRL_DB_PATH.as_posix()}"
+
+# Backward-compatible aliases pointing strictly to `drl_database.db` (legacy webapp.db / rss_bot.db retired)
+DB_PATH = DRL_DB_PATH
+DATABASE_URL = DRL_DATABASE_URL
+WEBAPP_DB_PATH = DRL_DB_PATH
+WEBAPP_DATABASE_URL = DRL_DATABASE_URL
 
 # RSS XML Output Directory
 FEEDS_DIR = BASE_DIR / "feeds"

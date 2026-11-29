@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 
 SIGNAL_EXTRACTION_COMPLETED = "extraction.completed"
 SIGNAL_CLASSIFICATION_COMPLETED = "classification.completed"
+SIGNAL_CREDIT_COMPLETED = "credit.completed"
 
 SignalListener = Callable[[Any], Any]
 
@@ -60,6 +61,14 @@ class ClassificationCompletedSignal:
     total_queried_events: int
     db_categories_updated: int
     status_counts: Dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class CreditCompletedSignal:
+    """Emitted by `CreditCalculator.update_missing_min_credits` after populating `events.min_credit`."""
+
+    db: Any
+    min_credits_updated: int
 
 
 class SignalBus:

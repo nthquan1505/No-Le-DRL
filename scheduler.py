@@ -109,7 +109,7 @@ async def run_scrape_cycle(
             total_new_posts += len(new_posts)
 
             try:
-                ev = await asyncio.to_thread(analyze_fanpage_posts, fp.id)
+                ev = await asyncio.to_thread(analyze_fanpage_posts, fp.id, scraped_items=scraped_items)
                 console.print(
                     f"[magenta]   Events: {ev['events']} found, {ev['llm_calls']} LLM call(s), "
                     f"{ev['analyzed']} post(s) analyzed[/magenta]"
@@ -156,7 +156,7 @@ async def run_scrape_cycle(
     console.print(summary_table)
     console.print(
         f"[bold green]Cycle complete![/bold green] Added [bold]{total_new_posts}[/bold] new post(s). "
-        f"Events saved to webapp.db & JSON folder: [cyan]{FEEDS_DIR}[/cyan]\n"
+        f"Events saved to drl_database.db & JSON folder: [cyan]{FEEDS_DIR}[/cyan]\n"
     )
     return total_new_posts
 

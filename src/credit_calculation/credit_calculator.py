@@ -27,10 +27,20 @@ from dataclasses import dataclass
 from datetime import datetime
 import json
 import re
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
 import unicodedata
 
 from database import DRLDatabaseManager, decode_json_list, encode_json_list, get_drl_db
+from src.signals import (
+    ClassificationCompletedSignal,
+    CreditCompletedSignal,
+    ExtractionCompletedSignal,
+    SIGNAL_CLASSIFICATION_COMPLETED,
+    SIGNAL_CREDIT_COMPLETED,
+    SIGNAL_EXTRACTION_COMPLETED,
+    SignalBus,
+    signal_bus as default_signal_bus,
+)
 
 # Default HCMUS 5-category caps (Muc 1..5 in Quy che 1028/QD-KHTN-CTSV): 30, 20, 25, 25, 30
 DEFAULT_MAX_CREDIT: Tuple[int, int, int, int, int] = (30, 20, 25, 25, 30)
@@ -1419,12 +1429,22 @@ class CreditCalculator:
     # SYSTEM_ARCHITECTURE.md Database Workflows (`CRD(S)` & `CRD(U)`)
     # ------------------------------------------------------------------
 
-    def update_missing_min_credits(self, *, backfill_null_category: bool = False) -> int:
-        """CRD(S) workflow step 3: populate `events.min_credit` for active events where `min_credit IS NULL`."""
-        rows = self.db.fetch_all(
-            "SELECT * FROM events WHERE is_cancelled = FALSE AND min_credit IS NULL ORDER BY event_id ASC;",
-            table="events",
-        )
+    def update_missing_min_credits(
+        self,
+        *,
+        backfill_null_category: bool = False,
+        signal_bus: Optional[SignalBus] = None,
+    ) -> int:
+        """CRD(S) workflow step 4: populate `events.min_credit` for classified active events (`category > 0 AND min_credit IS NULL`)."""
+        if backfill_null_category:
+            sql = "SELECT * FROM events WHERE is_cancelled = FALSE AND min_credit IS NULL ORDER BY event_id ASC;"
+        else:
+            sql = (
+                "SELECT * FROM events "
+                "WHERE is_cancelled = FALSE AND category IS NOT NULL AND category > 0 AND min_credit IS NULL "
+                "ORDER BY event_id ASC;"
+            )
+        rows = self.db.fetch_all(sql, table="events")
         updated = 0
         for ev in rows:
             est = self.estimate_event_credit(ev, role="participant")
@@ -1434,6 +1454,12 @@ class CreditCalculator:
             changed = self.db.update_records("events", updates, {"event_id": ev["event_id"]})
             if changed > 0:
                 updated += 1
+        active_bus = signal_bus if signal_bus is not None else default_signal_bus
+        if updated > 0:
+            active_bus.emit(
+                SIGNAL_CREDIT_COMPLETED,
+                CreditCompletedSignal(db=self.db, min_credits_updated=updated),
+            )
         return updated
 
     def finalize_completed_subscriptions(self, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -1604,11 +1630,53 @@ def update_missing_min_credits(
     *,
     backfill_null_category: bool = False,
     db: Optional[DRLDatabaseManager] = None,
+    signal_bus: Optional[SignalBus] = None,
 ) -> int:
-    """CRD(S): Populate `events.min_credit` where `min_credit IS NULL`."""
+    """CRD(S): Populate `events.min_credit` where `category IS NOT NULL AND category > 0 AND min_credit IS NULL`."""
     return CreditCalculator(db=db).update_missing_min_credits(
         backfill_null_category=backfill_null_category,
+        signal_bus=signal_bus,
     )
+
+
+def connect_classifier_to_credit(
+    *,
+    db: Optional[DRLDatabaseManager] = None,
+    bus: Optional[SignalBus] = None,
+    also_listen_extraction: bool = True,
+) -> Callable[[], None]:
+    """Subscribe `[CRD]` to `SIGNAL_CLASSIFICATION_COMPLETED` (and post-CLF `SIGNAL_EXTRACTION_COMPLETED`).
+
+    Once `[CLF]` finishes assigning `events.category` (`1..5`), `[CRD]` queries active events
+    where `category IS NOT NULL AND category > 0 AND min_credit IS NULL` and populates `min_credit`.
+    """
+    active_bus = bus if bus is not None else default_signal_bus
+
+    def _on_classification_completed(sig: ClassificationCompletedSignal) -> int:
+        if db is not None and sig.db is not None and sig.db is not db:
+            return 0
+        target_db = sig.db or db
+        return CreditCalculator(db=target_db).update_missing_min_credits(signal_bus=active_bus)
+
+    def _on_extraction_completed(sig: ExtractionCompletedSignal) -> int:
+        if db is not None and sig.db is not None and sig.db is not db:
+            return 0
+        target_db = sig.db or db
+        return CreditCalculator(db=target_db).update_missing_min_credits(signal_bus=active_bus)
+
+    unsub_cls = active_bus.subscribe(SIGNAL_CLASSIFICATION_COMPLETED, _on_classification_completed)
+    unsub_ext = (
+        active_bus.subscribe(SIGNAL_EXTRACTION_COMPLETED, _on_extraction_completed)
+        if also_listen_extraction
+        else None
+    )
+
+    def _unsubscribe_all() -> None:
+        unsub_cls()
+        if unsub_ext is not None:
+            unsub_ext()
+
+    return _unsubscribe_all
 
 
 def finalize_completed_subscriptions(

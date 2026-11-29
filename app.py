@@ -29,7 +29,12 @@ from urllib.parse import urlparse
 import numpy as np
 
 from configs.model_config import MODEL_DEVICE, MODEL_ID, PROJECT_ROOT
-from src.credit_calculation import AttributeExtractor, RubricCreditEngine
+from src.credit_calculation import (
+    AttributeExtractor,
+    RubricCreditEngine,
+    connect_classifier_to_credit,
+    update_missing_min_credits,
+)
 from src.classification.algorithms.algorithm_registry import build_default_registry
 from src.classification.data.loaders import load_all_assets
 from src.classification.data.validators import validate_loaded_assets
@@ -49,6 +54,7 @@ from src.recommendation import (
     DemoCreditProvider,
     DemoScheduleProvider,
     MMRConfig,
+    available_db_user_personas,
     available_demo_personas,
     load_recommendation_candidate_pool_from_db,
     load_recommendation_config,
@@ -132,11 +138,12 @@ class PrototypeService:
         self.rec_candidates: List[Any] = []
 
         self._load_dual_branch_batch_from_db()
-        # Subscribe live web service to extraction completion signals (in-process)
+        # Subscribe live web service to extraction & classification completion signals (in-process)
         self._unsubscribe_extraction_signal = signal_bus.subscribe(
             SIGNAL_EXTRACTION_COMPLETED,
             self._handle_extraction_signal,
         )
+        self._unsubscribe_credit_signal = connect_classifier_to_credit(bus=signal_bus)
 
     def _handle_extraction_signal(self, sig: Optional[ExtractionCompletedSignal] = None) -> Dict[str, Any]:
         """Re-query `drl_database.db`, classify unclassified/active events, and refresh Rec pool."""
@@ -209,6 +216,11 @@ class PrototypeService:
                     self.dual_multi_vectors_by_post_id[pid] = prof_map
                     if "title_description" in prof_map:
                         self.dual_query_vectors_by_post_id[pid] = prof_map["title_description"]
+
+        if write_back_db:
+            from database import get_drl_db
+
+            update_missing_min_credits(db=get_drl_db(db_path=self.db_path))
 
         self._reload_recommendation_pool_from_db()
         return result
@@ -615,15 +627,24 @@ class PrototypeService:
         summary = self._dual_branch_summary()
         status_counts = summary.get("status_counts") or {}
         db_rows = fetch_events_from_db(db_path=self.db_path, exclude_cancelled=True)
+        db_users = available_db_user_personas(db_path=self.db_path, config=self.rec_config)
+        default_user = db_users[0] if db_users else None
+        active_group_caps = (
+            dict(default_user["group_caps"])
+            if default_user and default_user.get("group_caps")
+            else self.demo_credit_provider.group_caps
+        )
         return {
             "data_source": "database",
             "db_path": self.db_path.name,
             "interest_chips": interest_chips,
-            "personas": available_demo_personas(),
+            "db_users": db_users,
+            "default_user_id": default_user["id"] if default_user else "balanced_cs1",
+            "personas": [*db_users, *available_demo_personas()],
             "weight_presets": dict(self.rec_config.get("weight_presets") or {}),
             "schedule_presets": DemoScheduleProvider.available_presets(),
             "credit_presets": DemoCreditProvider.available_presets(),
-            "group_caps": self.demo_credit_provider.group_caps,
+            "group_caps": active_group_caps,
             "reference_now_presets": self._build_reference_now_presets(),
             "rec_embedding_fields": list(REC_EMBEDDING_FIELDS),
             "mmr_defaults": MMRConfig.from_config(self.rec_config).to_dict(),
@@ -651,6 +672,7 @@ class PrototypeService:
             credit_provider=self.demo_credit_provider,
             config=self.rec_config,
             chip_vec_cache=self.rec_chip_vec_cache,
+            db_path=self.db_path,
         )
         result["pipeline_summary"]["data_source"] = "database"
         result["pipeline_summary"]["db_path"] = self.db_path.name

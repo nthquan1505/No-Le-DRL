@@ -20,6 +20,7 @@ from src.db_event_adapter import (
     DB_CATEGORY_TO_GROUP_ID,
     compute_events_fingerprint,
     db_row_to_event_normalized,
+    fetch_all_users_from_db,
     fetch_events_from_db,
     fetch_school_rubric_from_db,
     fetch_user_from_db,
@@ -169,8 +170,116 @@ def load_recommendation_candidate_pool_from_db(
     return pool
 
 
+def _serialize_db_user_record(
+    user_row: Dict[str, Any],
+    *,
+    db: Any = None,
+    db_path: Optional[Union[str, Path]] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Hydrate a single `users` + `rubric` + `event_subscription` record into a UI/pipeline persona dict."""
+    uid = str(user_row["user_id"])
+    username = str(user_row.get("username") or uid)
+    subs = fetch_user_subscriptions_from_db(uid, db=db, db_path=db_path or DEFAULT_DB_PATH)
+    participated = [f"db_{s['event_id']}" for s in subs if s.get("status") == "done"]
+
+    credits_list = user_row.get("credits") or [0, 0, 0, 0, 0]
+    current_by_group = {
+        f"C{i + 1}": float(credits_list[i]) if i < len(credits_list) else 0.0
+        for i in range(5)
+    }
+
+    school_name = "HCMUS"
+    group_caps = {"C1": 30.0, "C2": 20.0, "C3": 25.0, "C4": 25.0, "C5": 30.0}
+    if user_row.get("school_id") is not None:
+        rubric_row = fetch_school_rubric_from_db(
+            int(user_row["school_id"]), db=db, db_path=db_path or DEFAULT_DB_PATH
+        )
+        if rubric_row:
+            if rubric_row.get("school_name"):
+                school_name = str(rubric_row["school_name"])
+            mc = rubric_row.get("max_credit")
+            if isinstance(mc, list) and mc:
+                group_caps = {
+                    f"C{i + 1}": float(mc[i]) if i < len(mc) else 20.0
+                    for i in range(5)
+                }
+
+    target_by_group = dict(group_caps)
+    target_total = min(100.0, sum(group_caps.values()))
+
+    pref_topics = [str(t) for t in (user_row.get("preferred_topics") or []) if str(t).strip()]
+    pref_formats = [str(f) for f in (user_row.get("preferred_formats") or []) if str(f).strip()]
+    pref_parts: List[str] = []
+    if pref_topics:
+        pref_parts.append(f"Chủ đề yêu thích: {', '.join(pref_topics)}")
+    if pref_formats:
+        pref_parts.append(f"Hình thức yêu thích: {', '.join(pref_formats)}")
+    free_text = ". ".join(pref_parts)
+
+    w_raw = user_row.get("weights") or [0.25, 0.25, 0.25, 0.25]
+    # SYSTEM_ARCHITECTURE users.weights order is [w1_gain, w2_fit, w3_interested, w4_urgency]
+    custom_w = {
+        "w1_gain": float(w_raw[0]) if len(w_raw) > 0 else 0.25,
+        "w2_interest": float(w_raw[2]) if len(w_raw) > 2 else 0.25,
+        "w3_fit": float(w_raw[1]) if len(w_raw) > 1 else 0.25,
+        "w4_urgency": float(w_raw[3]) if len(w_raw) > 3 else 0.25,
+    }
+    preset_name, resolved_w = resolve_demo_weights("custom", custom_w, config=config)
+
+    start_year = user_row.get("start_year")
+    cohort = f"K{str(start_year)[-2:]}" if start_year else ""
+    default_coord = str(user_row.get("default_coordinate") or "").strip() or "cs1_nvc"
+
+    return {
+        "id": uid,
+        "user_id": uid,
+        "username": username,
+        "email": user_row.get("email"),
+        "school_id": user_row.get("school_id"),
+        "school_name": school_name,
+        "is_db_user": True,
+        "label": f"DB User · {username} ({uid})",
+        "subtitle": f"{cohort or 'SV'} · {school_name} · {sum(current_by_group.values()):g}/{target_total:g}đ",
+        "cohort": cohort or None,
+        "interest_chips": [],
+        "preferred_topics": pref_topics,
+        "preferred_formats": pref_formats,
+        "free_text": free_text,
+        "home_campus": default_coord,
+        "default_coordinate": default_coord if "," in default_coord else None,
+        "max_travel_min": 45,
+        "strict_max_travel": True,
+        "max_budget_vnd": None,
+        "pref_hours": [8.0, 21.0],
+        "participated_event_ids": participated,
+        "credit_preset": "db_user",
+        "current_by_group": current_by_group,
+        "group_caps": group_caps,
+        "target_by_group": target_by_group,
+        "target_total": target_total,
+        "schedule_preset": "light_schedule",
+        "weight_preset": preset_name,
+        "weights": resolved_w.to_dict(),
+        "db_weights_raw": list(w_raw),
+        "reference_now": "2026-10-01T08:00:00+07:00",
+        "include_mandatory_demo": False,
+    }
+
+
+def available_db_user_personas(
+    *,
+    db: Any = None,
+    db_path: Optional[Union[str, Path]] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Return all user records from `drl_database.db` (`users` table) formatted for Recommendation."""
+    rows = fetch_all_users_from_db(db=db, db_path=db_path or DEFAULT_DB_PATH)
+    return [_serialize_db_user_record(r, db=db, db_path=db_path, config=config) for r in rows]
+
+
 def build_demo_profile_from_db_user(
-    user_id: str,
+    user_id: Optional[str] = None,
     *,
     db: Any = None,
     db_path: Optional[Union[str, Path]] = None,
@@ -182,67 +291,27 @@ def build_demo_profile_from_db_user(
     if user_row is None:
         return None
 
-    subs = fetch_user_subscriptions_from_db(user_id, db=db, db_path=db_path or DEFAULT_DB_PATH)
-    participated = [f"db_{s['event_id']}" for s in subs if s.get("status") == "done"]
-
-    credits_list = user_row.get("credits") or [0, 0, 0, 0, 0]
-    current_by_group = {
-        f"C{i + 1}": float(credits_list[i]) if i < len(credits_list) else 0.0
-        for i in range(5)
-    }
-
-    target_by_group: Dict[str, float] = {}
-    if user_row.get("school_id") is not None:
-        rubric_row = fetch_school_rubric_from_db(
-            int(user_row["school_id"]), db=db, db_path=db_path or DEFAULT_DB_PATH
-        )
-        if rubric_row and isinstance(rubric_row.get("max_credit"), list):
-            mc = rubric_row["max_credit"]
-            target_by_group = {
-                f"C{i + 1}": float(mc[i]) if i < len(mc) else 20.0
-                for i in range(5)
-            }
-
-    pref_topics = [str(t) for t in (user_row.get("preferred_topics") or []) if str(t).strip()]
-    pref_formats = [str(f) for f in (user_row.get("preferred_formats") or []) if str(f).strip()]
-    pref_parts: List[str] = []
-    if pref_topics:
-        pref_parts.append(f"Chủ đề yêu thích: {', '.join(pref_topics)}")
-    if pref_formats:
-        pref_parts.append(f"Hình thức yêu thích: {', '.join(pref_formats)}")
-    free_text = ". ".join(pref_parts) if pref_parts else None
-
+    serialized = _serialize_db_user_record(user_row, db=db, db_path=db_path, config=config)
+    free_text = serialized["free_text"] or None
     user_vec = (
         l2_normalize(embedder.encode_query(free_text))
         if (embedder is not None and free_text)
         else None
     )
-
-    w_raw = user_row.get("weights") or [0.40, 0.25, 0.20, 0.15]
-    # Note: SYSTEM_ARCHITECTURE users.weights order is [w1_gain, w2_fit, w3_interested, w4_urgency]
-    custom_w = {
-        "w1_gain": float(w_raw[0]) if len(w_raw) > 0 else 0.40,
-        "w2_interest": float(w_raw[2]) if len(w_raw) > 2 else 0.25,
-        "w3_fit": float(w_raw[1]) if len(w_raw) > 1 else 0.20,
-        "w4_urgency": float(w_raw[3]) if len(w_raw) > 3 else 0.15,
-    }
-    preset_name, resolved_w = resolve_demo_weights("custom", custom_w, config=config)
-
-    start_year = user_row.get("start_year")
-    cohort = f"K{str(start_year)[-2:]}" if start_year else None
-    default_coord = str(user_row.get("default_coordinate") or "").strip() or None
+    _, resolved_w = resolve_demo_weights("custom", serialized["weights"], config=config)
 
     return DemoUserProfile(
-        user_id=str(user_row["user_id"]),
-        cohort=cohort,
+        user_id=serialized["user_id"],
+        cohort=serialized["cohort"],
         interest_chips=[],
         free_text=free_text,
         user_vec=user_vec,
-        home_campus=default_coord or "cs1_nvc",
-        participated_event_ids=participated,
-        current_by_group=current_by_group,
-        target_by_group=target_by_group,
-        weight_preset=preset_name,
+        home_campus=serialized["home_campus"],
+        participated_event_ids=serialized["participated_event_ids"],
+        current_by_group=serialized["current_by_group"],
+        target_total=serialized["target_total"],
+        target_by_group=serialized["target_by_group"],
+        weight_preset="custom",
         weights=resolved_w,
     )
 
@@ -365,20 +434,51 @@ def run_recommendation_demo(
     credit_provider: Optional[DemoCreditProvider] = None,
     config: Optional[Dict[str, Any]] = None,
     chip_vec_cache: Optional[Dict[str, List[float]]] = None,
+    db: Any = None,
+    db_path: Optional[Union[str, Path]] = None,
 ) -> Dict[str, Any]:
-    """Run full Demo Recommendation pipeline (P4 -> Demo M4/M6 -> P5 -> P6) and return JSON dict."""
+    """Run full Recommendation pipeline (`SCH(U)` -> `CRD(U)` -> `RCM(U)` P5/P6/P7) and return JSON dict."""
     t0 = time.perf_counter()
     cfg = config if config is not None else load_recommendation_config()
     pen_cfg = (cfg.get("scoring") or {}).get("penalty_mandatory") or {}
 
-    if credit_provider is None:
+    # 1. Resolve UserProfile: prefer real DB user record (`users` + `rubric`) when `db`/`db_path` is bound
+    persona_id = str(payload.get("persona_id") or "").strip()
+    req_user_id = str(payload.get("user_id") or "").strip()
+    db_user_dict: Optional[Dict[str, Any]] = None
+    has_db_binding = (db is not None) or (db_path is not None) or bool(payload.get("use_db_user", False))
+
+    if persona_id in DEMO_PERSONAS:
+        base = dict(DEMO_PERSONAS[persona_id])
+    elif has_db_binding:
+        lookup_uid = (
+            req_user_id
+            if req_user_id and req_user_id not in ("demo_user", "demo_sv_01") and req_user_id not in DEMO_PERSONAS
+            else (persona_id if persona_id else None)
+        )
+        user_row = fetch_user_from_db(lookup_uid, db=db, db_path=db_path or DEFAULT_DB_PATH)
+        if user_row is None and lookup_uid is not None:
+            # Fallback to default first user in `users` table (e.g., 'U001')
+            user_row = fetch_user_from_db(None, db=db, db_path=db_path or DEFAULT_DB_PATH)
+        if user_row is not None:
+            db_user_dict = _serialize_db_user_record(user_row, db=db, db_path=db_path, config=cfg)
+            base = dict(db_user_dict)
+        else:
+            base = {}
+    else:
+        base = {}
+
+    if db_user_dict is not None:
+        credit_provider = DemoCreditProvider(
+            credit_engine=credit_provider.engine if credit_provider is not None else None,
+            enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False)),
+            group_caps_override=db_user_dict.get("group_caps"),
+            prefer_db_min_credit=True,
+        )
+    elif credit_provider is None:
         credit_provider = DemoCreditProvider(
             enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False))
         )
-
-    # 1. Resolve DemoUserProfile (optionally starting from a named persona)
-    persona_id = str(payload.get("persona_id") or "").strip()
-    base = dict(DEMO_PERSONAS[persona_id]) if persona_id in DEMO_PERSONAS else {}
 
     def _pick(key: str, default: Any) -> Any:
         if key in payload and payload[key] is not None:
@@ -387,10 +487,12 @@ def run_recommendation_demo(
             return base[key]
         return default
 
-    interest_chips = list(_pick("interest_chips", ["ai_tech", "academic_nckh"]))
+    default_chips = [] if db_user_dict is not None else ["ai_tech", "academic_nckh"]
+    interest_chips = list(_pick("interest_chips", default_chips))
     free_text = _pick("free_text", "")
-    weight_preset_req = str(_pick("weight_preset", "balanced"))
-    custom_weights = payload.get("custom_weights") or payload.get("weights")
+    default_preset = "custom" if db_user_dict is not None else "balanced"
+    weight_preset_req = str(_pick("weight_preset", default_preset))
+    custom_weights = payload.get("custom_weights") or payload.get("weights") or base.get("weights")
     resolved_preset, weights = resolve_demo_weights(
         weight_preset_req,
         custom_weights if weight_preset_req == "custom" else None,
@@ -429,8 +531,19 @@ def run_recommendation_demo(
     ref_now_str = str(_pick("reference_now", "2026-10-01T08:00:00+07:00"))
     ref_now_dt = parse_reference_now(ref_now_str)
 
+    participated_ids = list(
+        payload.get("participated_event_ids")
+        if payload.get("participated_event_ids") is not None
+        else (base.get("participated_event_ids") or [])
+    )
+    resolved_uid = (
+        db_user_dict["user_id"]
+        if (db_user_dict is not None and req_user_id in ("", "demo_user", "demo_sv_01"))
+        else str(_pick("user_id", persona_id or "demo_sv_01"))
+    )
+
     profile = DemoUserProfile(
-        user_id=str(_pick("user_id", persona_id or "demo_sv_01")),
+        user_id=resolved_uid,
         cohort=str(_pick("cohort", "")).strip() or None,
         faculty=str(_pick("faculty", "")).strip() or None,
         class_id=str(_pick("class_id", "")).strip() or None,
@@ -442,7 +555,7 @@ def run_recommendation_demo(
         strict_max_travel=bool(_pick("strict_max_travel", True)),
         max_budget_vnd=max_budget_vnd,
         pref_hours=pref_hours,
-        participated_event_ids=list(payload.get("participated_event_ids") or []),
+        participated_event_ids=participated_ids,
         hidden_event_ids=list(payload.get("hidden_event_ids") or []),
         credit_preset=str(_pick("credit_preset", "mid_semester")),
         current_by_group=current_by_group,
@@ -561,7 +674,12 @@ def run_recommendation_demo(
         return route_memo[key]
 
     home_address = (
-        str(payload.get("home_address") or (sched_payload.get("home_address") if isinstance(sched_payload, dict) else "") or "").strip()
+        str(
+            payload.get("home_address")
+            or (sched_payload.get("home_address") if isinstance(sched_payload, dict) else "")
+            or (db_user_dict.get("default_coordinate") if db_user_dict is not None else "")
+            or ""
+        ).strip()
         or None
     )
     schedule_engine = ScheduleEngine(

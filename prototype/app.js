@@ -726,7 +726,9 @@ function applyRecPersona(personaId) {
   const p = personas.find((x) => x.id === personaId);
   if (!p) return;
   state.recActivePersonaId = personaId;
-  state.recParticipatedIds = [];
+  state.recParticipatedIds = Array.isArray(p.participated_event_ids)
+    ? [...p.participated_event_ids]
+    : [];
   state.recHiddenIds = [];
 
   document.querySelectorAll("#recPersonaBar .persona-btn").forEach((b) => {
@@ -743,9 +745,20 @@ function applyRecPersona(personaId) {
   });
   $("#recFreeText").value = p.free_text || "";
 
-  // Constraints
+  // Constraints & DB user default_coordinate support
   $("#recRefNow").value = String(p.reference_now || "2026-10-01").slice(0, 10);
-  $("#recHomeCampus").value = p.home_campus || "cs1_nvc";
+  const homeSelect = $("#recHomeCampus");
+  const targetHome = p.home_campus || "cs1_nvc";
+  if (homeSelect) {
+    const hasOpt = Array.from(homeSelect.options).some((opt) => opt.value === targetHome);
+    if (!hasOpt) {
+      const opt = document.createElement("option");
+      opt.value = targetHome;
+      opt.textContent = `Tọa độ User DB (${targetHome})`;
+      homeSelect.insertBefore(opt, homeSelect.firstChild);
+    }
+    homeSelect.value = targetHome;
+  }
   $("#recCohort").value = p.cohort || "";
   $("#recMaxTravel").value = p.max_travel_min ?? 45;
   $("#recMaxBudget").value = p.max_budget_vnd ?? "";
@@ -754,17 +767,38 @@ function applyRecPersona(personaId) {
   $("#recStrictTravel").checked = Boolean(p.strict_max_travel);
   $("#recIncludeMandatory").checked = Boolean(p.include_mandatory_demo);
 
-  // Demo M6
-  $("#recCreditPreset").value = p.credit_preset || "mid_semester";
-  applyCreditPresetToForm(p.credit_preset || "mid_semester");
+  // Credits (real DB user vs synthetic preset)
+  if (p.is_db_user) {
+    if ($("#recCreditPreset")) $("#recCreditPreset").value = "db_user";
+    const g = p.current_by_group || {};
+    $("#recPtsC1").value = g.C1 ?? 0;
+    $("#recPtsC2").value = g.C2 ?? 0;
+    $("#recPtsC3").value = g.C3 ?? 0;
+    $("#recPtsC4").value = g.C4 ?? 0;
+    $("#recPtsC5").value = g.C5 ?? 0;
+    $("#recTargetTotal").value = p.target_total ?? 100;
+    updateRecCurrentTotalBadge();
+  } else {
+    $("#recCreditPreset").value = p.credit_preset || "mid_semester";
+    applyCreditPresetToForm(p.credit_preset || "mid_semester");
+  }
 
-  // Demo M4
+  // Schedule
   $("#recSchedulePreset").value = p.schedule_preset || "light_schedule";
   applySchedulePresetToForm(p.schedule_preset || "light_schedule");
 
-  // Weights
-  $("#recWeightPreset").value = p.weight_preset || "balanced";
-  applyWeightPresetToForm(p.weight_preset || "balanced");
+  // Weights (real DB user weights vs named preset)
+  if (p.is_db_user && p.weights) {
+    $("#recWeightPreset").value = "custom";
+    $("#recW1").value = p.weights.w1_gain ?? 0.25;
+    $("#recW2").value = p.weights.w2_interest ?? 0.25;
+    $("#recW3").value = p.weights.w3_fit ?? 0.25;
+    $("#recW4").value = p.weights.w4_urgency ?? 0.25;
+    $("#recWeightSummaryBadge").textContent = `db:${p.username || p.id}`;
+  } else {
+    $("#recWeightPreset").value = p.weight_preset || "balanced";
+    applyWeightPresetToForm(p.weight_preset || "balanced");
+  }
 
   renderRecUserActionState();
 }
@@ -807,14 +841,20 @@ function buildRecPayloadFromForm({ includeMmr = false } = {}) {
 
   const budgetRaw = $("#recMaxBudget").value.trim();
   const travelRaw = $("#recMaxTravel").value.trim();
+  const personas = (state.recBootstrap && state.recBootstrap.personas) || [];
+  const activePersona = personas.find((x) => x.id === state.recActivePersonaId) || null;
+  const isDbUser = Boolean(activePersona && activePersona.is_db_user);
 
   const payload = {
     data_source: "database",
-    user_id: state.recActivePersonaId || "demo_user",
+    use_db_user: isDbUser,
+    persona_id: !isDbUser && activePersona ? activePersona.id : undefined,
+    user_id: state.recActivePersonaId || "U001",
     cohort: $("#recCohort").value.trim() || null,
     interest_chips: chips,
     free_text: $("#recFreeText").value.trim(),
     home_campus: $("#recHomeCampus").value,
+    home_address: isDbUser && activePersona.default_coordinate ? activePersona.default_coordinate : undefined,
     max_travel_min: travelRaw === "" ? null : Number(travelRaw),
     strict_max_travel: $("#recStrictTravel").checked,
     max_budget_vnd: budgetRaw === "" ? null : Number(budgetRaw),
@@ -832,6 +872,7 @@ function buildRecPayloadFromForm({ includeMmr = false } = {}) {
       C5: Number($("#recPtsC5").value || 0),
     },
     target_total: Number($("#recTargetTotal").value || 85),
+    target_by_group: isDbUser && activePersona.target_by_group ? activePersona.target_by_group : undefined,
     schedule_preset: $("#recSchedulePreset").value,
     schedule: {
       preset_id: $("#recSchedulePreset").value,
@@ -1474,10 +1515,16 @@ function initRecommendationControls(recBoot) {
     )
     .join("");
 
-  // Credit presets
-  $("#recCreditPreset").innerHTML = (recBoot.credit_presets || [])
-    .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`)
-    .join("");
+  // Credit presets (+ DB user option when present)
+  const dbUserOpt =
+    recBoot.db_users && recBoot.db_users.length
+      ? `<option value="db_user">Từ bảng users &amp; rubric (drl_database.db)</option>`
+      : "";
+  $("#recCreditPreset").innerHTML =
+    dbUserOpt +
+    (recBoot.credit_presets || [])
+      .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.label)}</option>`)
+      .join("");
 
   // Schedule presets
   $("#recSchedulePreset").innerHTML = (recBoot.schedule_presets || [])
@@ -1489,9 +1536,9 @@ function initRecommendationControls(recBoot) {
   $("#recWeightPreset").innerHTML =
     wEntries
       .map(([k, v]) => `<option value="${escapeHtml(k)}">${escapeHtml(v.label || k)}</option>`)
-      .join("") + `<option value="custom">Tùy chỉnh tay (custom)</option>`;
+      .join("") + `<option value="custom">Tùy chỉnh tay / DB User (custom)</option>`;
 
-  applyRecPersona("balanced_cs1");
+  applyRecPersona(recBoot.default_user_id || "balanced_cs1");
   applyMmrDefaultsToForm(recBoot.mmr_defaults);
 }
 
@@ -1635,7 +1682,11 @@ function setupListeners() {
   });
 
   $("#recCreditPreset").addEventListener("change", (e) => {
-    applyCreditPresetToForm(e.target.value);
+    if (e.target.value === "db_user") {
+      applyRecPersona(state.recBootstrap?.default_user_id || state.recActivePersonaId);
+    } else {
+      applyCreditPresetToForm(e.target.value);
+    }
   });
 
   ["#recPtsC1", "#recPtsC2", "#recPtsC3", "#recPtsC4", "#recPtsC5", "#recTargetTotal"].forEach(
@@ -1710,9 +1761,9 @@ function setupListeners() {
   });
 
   $("#btnRecReset").addEventListener("click", async () => {
-    applyRecPersona("balanced_cs1");
+    applyRecPersona((state.recBootstrap && state.recBootstrap.default_user_id) || "balanced_cs1");
     await runRecommendationQuery();
-    showToast("Đã đặt lại cấu hình Scoring mặc định");
+    showToast("Đã đặt lại cấu hình theo User DB mặc định");
   });
 
   // --- Tab 4: Dedicated MMR Selector (P7) Listeners ---

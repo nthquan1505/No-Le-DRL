@@ -10,7 +10,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
-from config import FEEDS_DIR, SCROLL_COUNT, WEBAPP_DB_PATH
+from config import DRL_DB_PATH, FEEDS_DIR, SCROLL_COUNT
 from events import analyze_fanpage_posts, purge_fanpage_events, reclassify_all_events, sync_all_event_folders
 from scraper import is_facebook_post_url, scrape_fanpage
 from src.backend.runtime import manager, process_single_post_url, trigger_unified_scrape
@@ -72,16 +72,16 @@ def admin_logout(response: Response):
     return {"ok": True, "authenticated": False}
 
 
-def _create_webapp_db_snapshot_bytes() -> bytes:
-    """Create a consistent SQLite online backup of `webapp.db`, read its bytes, and clean up the temp file."""
+def _create_drl_db_snapshot_bytes() -> bytes:
+    """Create a consistent SQLite online backup of `drl_database.db`, read its bytes, and clean up the temp file."""
     init_db()
-    if not WEBAPP_DB_PATH.is_file():
-        raise FileNotFoundError("webapp.db does not exist on the server.")
-    fd, tmp_str = tempfile.mkstemp(prefix="webapp_snapshot_", suffix=".db")
+    if not DRL_DB_PATH.is_file():
+        raise FileNotFoundError("drl_database.db does not exist on the server.")
+    fd, tmp_str = tempfile.mkstemp(prefix="drl_snapshot_", suffix=".db")
     os.close(fd)
     tmp_path = Path(tmp_str)
     try:
-        with closing(sqlite3.connect(str(WEBAPP_DB_PATH))) as src_conn, closing(
+        with closing(sqlite3.connect(str(DRL_DB_PATH))) as src_conn, closing(
             sqlite3.connect(str(tmp_path))
         ) as dst_conn:
             src_conn.backup(dst_conn)
@@ -90,21 +90,22 @@ def _create_webapp_db_snapshot_bytes() -> bytes:
         tmp_path.unlink(missing_ok=True)
 
 
+@router.get("/api/admin/download-drl-db", dependencies=[Depends(require_admin)])
 @router.get("/api/admin/download-webapp-db", dependencies=[Depends(require_admin)])
-async def admin_download_webapp_db():
-    """Download a consistent snapshot of the current `webapp.db` SQLite database."""
+async def admin_download_drl_db():
+    """Download a consistent snapshot of the current `drl_database.db` SQLite database."""
     try:
-        db_bytes = await asyncio.to_thread(_create_webapp_db_snapshot_bytes)
+        db_bytes = await asyncio.to_thread(_create_drl_db_snapshot_bytes)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to snapshot webapp.db: {exc}") from exc
+        raise HTTPException(status_code=500, detail=f"Failed to snapshot drl_database.db: {exc}") from exc
 
     return Response(
         content=db_bytes,
         media_type="application/vnd.sqlite3",
         headers={
-            "Content-Disposition": 'attachment; filename="webapp.db"',
+            "Content-Disposition": 'attachment; filename="drl_database.db"',
             "Cache-Control": "no-store",
         },
     )
@@ -200,6 +201,7 @@ async def admin_refetch_and_extract(body: RefetchExtractRequest):
                     fp.id,
                     limit=body.limit,
                     force_recheck=body.force_recheck,
+                    scraped_items=latest_items,
                 )
                 total_events += int(ev_stats.get("events", 0))
                 total_llm += int(ev_stats.get("llm_calls", 0))
@@ -290,6 +292,7 @@ async def admin_import_crawl(body: ImportCrawlRequest):
             fp.id,
             limit=body.extract_limit,
             force_recheck=body.force_recheck,
+            scraped_items=scraped_items,
         )
         total_events += int(ev_stats.get("events", 0))
         fanpages_synced += 1

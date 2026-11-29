@@ -147,6 +147,7 @@ class ClassificationPipeline:
         write_back_db: Optional[bool] = None,
         write_output_files: bool = False,
         embedder: Any = None,
+        signal_bus: Optional[SignalBus] = None,
     ) -> Dict[str, Any]:
         """Run dual-branch 3-vector Classification directly against `drl_database.db`.
 
@@ -283,15 +284,16 @@ class ClassificationPipeline:
             output_json_path = self._resolve_path(paths_cfg["output_classification_json"])
             write_classification_events(output_events, output_json_path)
 
-        default_signal_bus.emit(
-            SIGNAL_CLASSIFICATION_COMPLETED,
-            ClassificationCompletedSignal(
-                db=db,
-                total_queried_events=len(assets.events),
-                db_categories_updated=db_categories_updated,
-                status_counts=dict(status_counts),
-            ),
+        cls_signal = ClassificationCompletedSignal(
+            db=db,
+            total_queried_events=len(assets.events),
+            db_categories_updated=db_categories_updated,
+            status_counts=dict(status_counts),
         )
+        active_bus = signal_bus if signal_bus is not None else default_signal_bus
+        active_bus.emit(SIGNAL_CLASSIFICATION_COMPLETED, cls_signal)
+        if active_bus is not default_signal_bus:
+            default_signal_bus.emit(SIGNAL_CLASSIFICATION_COMPLETED, cls_signal)
 
         return {
             "source_mode": "database",
@@ -561,6 +563,7 @@ def connect_extractor_to_classifier(
             write_back_db=True,
             write_output_files=False,
             embedder=embedder,
+            signal_bus=active_bus,
         )
 
     return active_bus.subscribe(SIGNAL_EXTRACTION_COMPLETED, _on_extraction_completed)

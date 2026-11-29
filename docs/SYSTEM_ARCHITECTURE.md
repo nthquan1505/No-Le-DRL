@@ -97,8 +97,9 @@
 
 ### On Server (3 times a day)
 1. **ING(S)** crawls fanpage posts and receives client inbox emails, forwarding raw text/media to **EXT(S)**, which inserts/updates records in `events` (or sets `is_cancelled = 1` if cancelled).
-2. **CLF(S)** queries active records in `events` where `category IS NULL` and runs the classification function to set `category` (`1..5`).
-3. **CRD(S)** queries active records in `events` where `min_credit IS NULL` and runs `credit_calc(event_id, role='participant')` to populate `min_credit`.
+2. After **EXT(S)** finishes extracting, it emits `SIGNAL_EXTRACTION_COMPLETED` to **CLF(S)** (and once **CLF(S)** finishes classifying, it emits `SIGNAL_CLASSIFICATION_COMPLETED` to **CRD(S)**).
+3. **CLF(S)** queries active records in `events` where `category IS NULL` and runs the classification function to set `category` (`1..5`).
+4. **CRD(S)** queries active records in `events` where `category IS NOT NULL AND category > 0 AND min_credit IS NULL` and runs `credit_calc(event_id, role='participant')` to populate `min_credit`.
 
 ### On Local / Client (when user opens the dashboard)
 1. **SCH(U)** matches active candidate events against the user's external calendar and coordinates, producing `(schedule_free_type, distance, fit)` in-memory.
@@ -108,7 +109,7 @@
 5. At `reg_start_datetime`, **NTF(U)** reminds the user to register. After `reg_end_datetime`, **PRG(U)** asks whether the user registered and updates `status` to `'registered'` or removes the subscription row.
 6. At `event_start_datetime`, **NTF(U)** reminds the user to attend; once past `event_start_datetime`, `status` becomes `'in_progress'`. After `event_end_datetime`, **PRG(U)** asks whether the user completed the event and confirms their `role`, updating `status` to `'done'` or removing the subscription row.
 7. **CRD(U)** queries rows in `event_subscription` where `status = 'done'` **and `credit IS NULL`**, calls `credit_calc(event_id, role)`, writes the finalized integer into `event_subscription.credit`, and updates `users.credits[category - 1] = min(rubric.max_credit[category - 1], users.credits[category - 1] + credit)` so each completed event is counted exactly once while preserving manual baseline credits.
-8. **DSH(U)** renders the updated feed, notifications, and rubric progress charts.
+8. **DSH(U)** renders the updated feed, notifications, and rubric progress charts. Users can use Gmail/Outlook API to foward their event-related email to server. These inboxes will be received by **ING(S)**, perform a shallow comparision to remove deduplications, then send to **EXT(S)** as source from email.
 
 ---
 

@@ -380,11 +380,15 @@ _default_pipeline: Optional[ExtractionPipeline] = None
 def get_extraction_pipeline(auto_connect_classifier: bool = True) -> ExtractionPipeline:
     global _default_pipeline
     if _default_pipeline is None:
-        _default_pipeline = ExtractionPipeline()
+        _default_pipeline = ExtractionPipeline(
+            seen_hashes_path=Path(__file__).resolve().parent.parent.parent / "data" / "generated" / "ext_seen_hashes.json"
+        )
         if auto_connect_classifier:
             from src.classification.pipeline.classification_pipeline import connect_extractor_to_classifier
+            from src.credit_calculation.credit_calculator import connect_classifier_to_credit
 
             connect_extractor_to_classifier(db=_default_pipeline.db, bus=_default_pipeline.signal_bus)
+            connect_classifier_to_credit(db=_default_pipeline.db, bus=_default_pipeline.signal_bus)
     return _default_pipeline
 
 

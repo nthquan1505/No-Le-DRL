@@ -84,11 +84,23 @@ class DemoCreditProvider(CreditCalculatorProtocol):
         credit_engine: Optional[RubricCreditEngine] = None,
         *,
         enable_item_2_2_penalty_link: bool = False,
+        group_caps_override: Optional[Dict[str, float]] = None,
+        prefer_db_min_credit: bool = False,
     ) -> None:
-        if credit_engine is None:
-            credit_engine = RubricCreditEngine(attribute_extractor=AttributeExtractor())
+        if credit_engine is None or group_caps_override is not None:
+            base_extractor = (
+                credit_engine.attribute_extractor
+                if credit_engine is not None
+                else AttributeExtractor()
+            )
+            credit_engine = RubricCreditEngine(attribute_extractor=base_extractor)
+        if group_caps_override:
+            for grp in POSITIVE_GROUPS:
+                if grp in group_caps_override and group_caps_override[grp] is not None:
+                    credit_engine.group_caps[grp] = max(0.0, float(group_caps_override[grp]))
         self.engine = credit_engine
         self.enable_item_2_2_penalty_link = enable_item_2_2_penalty_link
+        self.prefer_db_min_credit = prefer_db_min_credit
 
     @property
     def group_caps(self) -> Dict[str, float]:
@@ -157,7 +169,13 @@ class DemoCreditProvider(CreditCalculatorProtocol):
         # Fallback for DB-only rows that have `events.category (1..5)` + `events.min_credit`
         # without a fine-grained criterion_ref yet (per SYSTEM_ARCHITECTURE.md).
         meta = event.metadata or {}
-        if not rubric_item_id and meta.get("db_category") is not None and meta.get("db_min_credit") is not None:
+        has_db_min_credit = meta.get("db_category") is not None and meta.get("db_min_credit") is not None
+        is_mandatory_ref = rubric_item_id == "6.4" or bool(meta.get("is_mandatory", False))
+        if (
+            not is_mandatory_ref
+            and has_db_min_credit
+            and (not rubric_item_id or self.prefer_db_min_credit)
+        ):
             cat_int = int(meta["db_category"])
             grp = f"C{cat_int}" if 1 <= cat_int <= 5 else None
             raw_pts = max(0.0, float(meta["db_min_credit"]))
@@ -178,7 +196,7 @@ class DemoCreditProvider(CreditCalculatorProtocol):
                         eff_pts, capped_by = rem_total, "total"
             return CreditEstimate(
                 event_id=event.event_id,
-                rubric_item_id=None,
+                rubric_item_id=rubric_item_id,
                 group_id=grp,
                 is_credit_eligible=raw_pts > 0.0 and (eff_pts > 0.0 or ledger is None),
                 expected_points=raw_pts,

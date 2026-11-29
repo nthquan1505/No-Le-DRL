@@ -32,6 +32,7 @@ from src.recommendation.filter import (
     resolve_effective_deadline,
 )
 from src.recommendation.pipeline import (
+    available_db_user_personas,
     build_demo_profile_from_db_user,
     load_recommendation_candidate_pool,
     load_recommendation_candidate_pool_from_db,
@@ -119,6 +120,7 @@ __all__ = [
     "UserProfileState",
     "VALID_COSINE_RESCALE_MODES",
     "WeeklyBusySlot",
+    "available_db_user_personas",
     "available_demo_personas",
     "build_demo_profile_from_db_user",
     "build_demo_user_vector",
