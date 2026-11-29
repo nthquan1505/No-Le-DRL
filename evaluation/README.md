@@ -24,6 +24,10 @@ evaluation/
     ├── eval_dedup_bench.py            # Sequential NEW/DUPLICATE/UPDATE/CANCEL + notification benchmark
     ├── results.csv                    # UTF-8-BOM CSV sequence trace
     └── REPORT.md                      # Generated per-action metrics & trace
+└── email_ingestion_sanity/
+    ├── fixtures.json                  # Shared language-agnostic email privacy & parsing fixtures
+    ├── eval_email_ingestion_sanity.py # Zero-cost email_ingestion regex, HTML/URL, hash & query checks
+    └── REPORT.md                      # Generated pass/fail matrix & failure diagnostics
 ```
 
 *(Planned next modular subfolder after these fixes are committed: `description_clf/` + standalone `json_to_csv` helper if needed for Tân's raw dumps.)*
@@ -45,6 +49,9 @@ python3 evaluation/extraction_bench/eval_extraction_bench.py --input evaluation/
 # 3. Sequential Deduplication, Update, Soft-Cancel & Notification benchmark
 python3 evaluation/dedup_bench/eval_dedup_bench.py --smoke
 python3 evaluation/dedup_bench/eval_dedup_bench.py --input evaluation/datasets/dedup_101_150.json
+
+# 4. Zero-cost email_ingestion privacy, HTML/URL, hash & provider query checks
+python3 evaluation/email_ingestion_sanity/eval_email_ingestion_sanity.py --report-only
 ```
 
 ---
