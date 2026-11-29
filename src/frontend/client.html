@@ -416,109 +416,130 @@
        MODAL 1: CHI TIẾT HOẠT ĐỘNG (`ui_4_modal_detail.png`)
        ====================================================================== -->
   <div id="detailModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'detailModal')">
-    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
-      <div class="modal-top">
-        <div class="modal-eyebrow-row">
-          <span id="detailModalEyebrow" class="modal-eyebrow">CHI TIẾT HOẠT ĐỘNG</span>
-          <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('detailModal')">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 6 6 18" /><path d="m6 6 12 12" />
-            </svg>
-          </button>
-        </div>
-        <h2 id="detailModalTitle" class="modal-title">Tên hoạt động</h2>
-        <div class="modal-sub-row">
-          <span id="detailModalOrg" class="modal-org">Đơn vị tổ chức</span>
-          <span id="detailModalBadge" class="badge-mint">+5 điểm ĐRL · Mục 1</span>
+    <div id="detailModalDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+      <!-- Left Event Image Column (shown only when `images_url` is non-empty) -->
+      <div id="detailImagePane" class="modal-image-pane" hidden>
+        <div class="modal-image-stage">
+          <img id="detailMainImage" class="modal-main-img" alt="Ảnh poster hoạt động" />
+          <button type="button" id="detailImgPrevBtn" class="modal-img-nav prev" hidden onclick="stepDetailImage(-1)" aria-label="Ảnh trước">‹</button>
+          <button type="button" id="detailImgNextBtn" class="modal-img-nav next" hidden onclick="stepDetailImage(1)" aria-label="Ảnh tiếp theo">›</button>
+          <span id="detailImgCounter" class="modal-img-counter" hidden>1 / 1</span>
         </div>
       </div>
 
-      <div class="modal-body">
-        <div class="detail-meta-grid">
-          <div class="detail-meta-cell">
-            <span class="detail-meta-icon" aria-hidden="true">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect width="18" height="18" x="3" y="4" rx="2" /><line x1="16" x2="16" y1="2" y2="6" /><line x1="8" x2="8" y1="2" y2="6" /><line x1="3" x2="21" y1="10" y2="10" />
-              </svg>
-            </span>
-            <div>
-              <div class="detail-meta-label">Thời gian</div>
-              <div id="detailMetaTime" class="detail-meta-val">Đang cập nhật</div>
+      <!-- Right Details Column (occupies 100% width when `images_url` is null/empty) -->
+      <div class="modal-detail-pane">
+        <div class="modal-top">
+          <div class="modal-eyebrow-row">
+            <div style="display:inline-flex; align-items:center; gap:8px;">
+              <span id="detailModalEyebrow" class="modal-eyebrow">CHI TIẾT HOẠT ĐỘNG</span>
+              <span id="detailModalModeBadge" class="mode-pill offline">Offline</span>
             </div>
+            <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('detailModal')">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+              </svg>
+            </button>
           </div>
-
-          <div class="detail-meta-cell">
-            <span class="detail-meta-icon" aria-hidden="true">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" />
-              </svg>
-            </span>
-            <div>
-              <div class="detail-meta-label">Địa điểm</div>
-              <div id="detailMetaLocation" class="detail-meta-val">Đang cập nhật</div>
-            </div>
-          </div>
-
-          <div class="detail-meta-cell">
-            <span class="detail-meta-icon" aria-hidden="true">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-              </svg>
-            </span>
-            <div>
-              <div class="detail-meta-label">Hạn đăng ký</div>
-              <div id="detailMetaDeadline" class="detail-meta-val">Không giới hạn</div>
-            </div>
-          </div>
-
-          <div class="detail-meta-cell">
-            <span class="detail-meta-icon" aria-hidden="true">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
-              </svg>
-            </span>
-            <div>
-              <div class="detail-meta-label">Đối tượng &amp; Lệ phí</div>
-              <div id="detailMetaAudience" class="detail-meta-val">Toàn thể sinh viên · Miễn phí</div>
-            </div>
+          <h2 id="detailModalTitle" class="modal-title">Tên hoạt động</h2>
+          <div class="modal-sub-row">
+            <span id="detailModalOrg" class="modal-org">Đơn vị tổ chức</span>
+            <span id="detailModalBadge" class="badge-mint">+5 điểm ĐRL · Mục 1</span>
           </div>
         </div>
 
-        <h3 class="detail-section-title">Về hoạt động</h3>
-        <p id="detailAboutText" class="detail-paragraph"></p>
+        <div class="modal-body">
+          <div class="detail-meta-grid">
+            <div class="detail-meta-cell">
+              <span class="detail-meta-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="18" height="18" x="3" y="4" rx="2" /><line x1="16" x2="16" y1="2" y2="6" /><line x1="8" x2="8" y1="2" y2="6" /><line x1="3" x2="21" y1="10" y2="10" />
+                </svg>
+              </span>
+              <div>
+                <div class="detail-meta-label">Thời gian</div>
+                <div id="detailMetaTime" class="detail-meta-val">Đang cập nhật</div>
+              </div>
+            </div>
 
-        <h3 class="detail-section-title">Điều kiện ghi nhận</h3>
-        <p id="detailAwardText" class="detail-paragraph"></p>
+            <div class="detail-meta-cell">
+              <span class="detail-meta-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" />
+                </svg>
+              </span>
+              <div>
+                <div class="detail-meta-label">Địa điểm</div>
+                <div id="detailMetaLocation" class="detail-meta-val">Đang cập nhật</div>
+              </div>
+            </div>
 
-        <!-- Role & Lifecycle Bar (when subscribing or already subscribed) -->
-        <div id="detailRoleRow" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:10px 14px; background:var(--surface-subtle); border-radius:10px;">
-          <div style="display:flex; align-items:center; gap:10px;">
-            <label for="detailRoleSelect" style="font-size:12.5px; font-weight:700; color:var(--text);">Vai trò tham gia:</label>
-            <select id="detailRoleSelect" class="filter-select" style="width:auto; padding:6px 30px 6px 10px; background-color:#fff;">
-              <option value="participant">Người tham gia</option>
-              <option value="collaborator">Cộng tác viên / Tình nguyện viên</option>
-              <option value="host">Ban tổ chức (BTC)</option>
-            </select>
+            <div class="detail-meta-cell">
+              <span class="detail-meta-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
+                </svg>
+              </span>
+              <div>
+                <div class="detail-meta-label">Hạn đăng ký</div>
+                <div id="detailMetaDeadline" class="detail-meta-val">Không giới hạn</div>
+              </div>
+            </div>
+
+            <div class="detail-meta-cell">
+              <span class="detail-meta-icon" aria-hidden="true">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                </svg>
+              </span>
+              <div>
+                <div class="detail-meta-label">Đối tượng &amp; Lệ phí</div>
+                <div id="detailMetaAudience" class="detail-meta-val">Toàn thể sinh viên · Miễn phí</div>
+              </div>
+            </div>
           </div>
-          <div id="detailLifecycleControls" style="display:flex; align-items:center; gap:8px;"></div>
+
+          <h3 class="detail-section-title">Về hoạt động</h3>
+          <p id="detailAboutText" class="detail-paragraph"></p>
+
+          <div id="detailChipsSection" style="margin-bottom: 16px;" hidden>
+            <h3 class="detail-section-title">Chủ đề &amp; Hình thức</h3>
+            <div id="detailChipsContainer" class="event-chips-row"></div>
+          </div>
+
+          <h3 class="detail-section-title">Điều kiện ghi nhận</h3>
+          <p id="detailAwardText" class="detail-paragraph"></p>
+
+          <!-- Role & Lifecycle Bar (when subscribing or already subscribed) -->
+          <div id="detailRoleRow" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:10px 14px; background:var(--surface-subtle); border-radius:10px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <label for="detailRoleSelect" style="font-size:12.5px; font-weight:700; color:var(--text);">Vai trò tham gia:</label>
+              <select id="detailRoleSelect" class="filter-select" style="width:auto; padding:6px 30px 6px 10px; background-color:#fff;">
+                <option value="participant">Người tham gia</option>
+                <option value="collaborator">Cộng tác viên / Tình nguyện viên</option>
+                <option value="host">Ban tổ chức (BTC)</option>
+              </select>
+            </div>
+            <div id="detailLifecycleControls" style="display:flex; align-items:center; gap:8px;"></div>
+          </div>
+
+          <div id="detailRelatedLinkSection">
+            <h3 class="detail-section-title">Đường dẫn liên quan</h3>
+            <a id="detailRelatedLink" class="related-link-bar" href="#" target="_blank" rel="noopener noreferrer">
+              <span id="detailRelatedLinkText">Cổng thông tin &amp; biểu mẫu đăng ký chính thức</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
         </div>
 
-        <div id="detailRelatedLinkSection">
-          <h3 class="detail-section-title">Đường dẫn liên quan</h3>
-          <a id="detailRelatedLink" class="related-link-bar" href="#" target="_blank" rel="noopener noreferrer">
-            <span id="detailRelatedLinkText">Cổng thông tin &amp; biểu mẫu đăng ký chính thức</span>
-            <span aria-hidden="true">↗</span>
-          </a>
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <span id="detailFooterStatus" class="modal-footer-note">Đang mở đăng ký</span>
-        <div class="modal-footer-btns">
-          <button type="button" class="btn btn-outline" onclick="closeModal('detailModal')">Đóng</button>
-          <button type="button" id="detailPrimaryBtn" class="btn btn-primary" onclick="onDetailPrimaryAction()">
-            Đăng ký tham gia ↗
-          </button>
+        <div class="modal-footer">
+          <span id="detailFooterStatus" class="modal-footer-note">Đang mở đăng ký</span>
+          <div class="modal-footer-btns">
+            <button type="button" class="btn btn-outline" onclick="closeModal('detailModal')">Đóng</button>
+            <button type="button" id="detailPrimaryBtn" class="btn btn-primary" onclick="onDetailPrimaryAction()">
+              Đăng ký tham gia ↗
+            </button>
+          </div>
         </div>
       </div>
     </div>

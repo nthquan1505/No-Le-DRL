@@ -22,6 +22,8 @@ const state = {
   autoRelaxedOpenFilter: false,
   openAccordions: new Set([1]),
   activeDetailEventId: null,
+  activeDetailImages: [],
+  activeDetailImageIdx: 0,
   activeEvidenceEventId: null,
   settingsMode: 'profile',
   toastTimer: null,
@@ -761,53 +763,95 @@ function renderDiscoverFeed() {
 
   feedEl.innerHTML = pageItems
     .map((ev) => {
+      const eid = Number(ev.event_id);
       const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
       const pts = Number(ev.min_credit || 0);
       const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
-      const isPeach = ev.icon_kind === 'heart';
+      const isOnline = Boolean(ev.is_online);
+      const modeLabel = isOnline ? 'Online' : 'Offline';
+      const modeClass = isOnline ? 'online' : 'offline';
       const sub = ev.subscription;
 
-      let rightSubtext = '';
-      if (sub && sub.status) {
-        rightSubtext = statusLabelVN(sub.status);
-      } else if (ev.reg_end_datetime) {
-        rightSubtext = `Hạn ${formatDateVN(ev.reg_end_datetime)}`;
-      } else if (ev.fee && ev.fee !== 'Miễn phí') {
-        rightSubtext = ev.fee;
-      } else {
-        rightSubtext = 'Miễn phí';
+      const startStr = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime);
+      const locStr = ev.location || (isOnline ? 'Trực tuyến (Online)' : 'Đang cập nhật');
+      const descStr = (ev.description || '').trim();
+
+      const regDeadlineStr = ev.reg_end_datetime
+        ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, ev.is_open)}`
+        : ev.is_open
+        ? 'Hạn đăng ký: Mở tự do / Không giới hạn'
+        : 'Hạn đăng ký: Đã đóng';
+
+      const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
+      const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
+      const chipsHtml = [
+        ...topics.map((t) => `<span class="event-chip topic">${escapeHtml(t)}</span>`),
+        ...formats.map((f) => `<span class="event-chip format">${escapeHtml(f)}</span>`),
+      ].join('');
+
+      const extLinks = [];
+      if (ev.registration_url) {
+        extLinks.push(
+          `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Đăng ký ↗</a>`
+        );
+      }
+      if (ev.post_url) {
+        extLinks.push(
+          `<a class="event-ext-link" href="${escapeHtml(ev.post_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
+        );
+      }
+      if (!extLinks.length) {
+        extLinks.push(`<span style="font-size:12px; color:var(--muted);">Nhấn để xem chi tiết hoạt động</span>`);
       }
 
+      const subBtnHtml =
+        sub && sub.status
+          ? `<button type="button" class="event-sub-btn subscribed" onclick="event.stopPropagation(); openEventDetailModal(${eid})">✓ ${escapeHtml(statusLabelVN(sub.status))}</button>`
+          : `<button type="button" class="event-sub-btn" onclick="quickSubscribeEvent(event, ${eid})">+ ${ev.registration_url ? 'Quan tâm' : 'Đăng ký'}</button>`;
+
       return `
-        <article class="card event-card" onclick="openEventDetailModal(${Number(ev.event_id)})">
-          <div class="event-icon-box ${isPeach ? 'peach' : ''}" aria-hidden="true">
-            ${eventIconSvg(ev.icon_kind)}
-          </div>
-
-          <div style="min-width:0;">
-            <div class="event-tag">${escapeHtml(ev.tag_label || 'HOẠT ĐỘNG')}</div>
-            <h3 class="event-title">${escapeHtml(ev.title)}</h3>
-            <div class="event-org">${escapeHtml(ev.organizer)}</div>
-            <div class="event-meta-row">
-              <span class="event-meta-item">
-                <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
-                ${escapeHtml(formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime))}
-              </span>
-              <span class="event-meta-item">
-                <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-                ${escapeHtml(ev.location || 'Đang cập nhật')}
-              </span>
-            </div>
-          </div>
-
-          <div class="event-right">
-            <div class="event-right-info">
+        <article class="card event-card" onclick="openEventDetailModal(${eid})">
+          <!-- Top Bar: Organizer + DRL Pill + Online/Offline Mode Pill -->
+          <div class="event-card-top">
+            <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
+            <div class="event-top-badges">
               <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
-              <span class="event-subtext">${escapeHtml(rightSubtext)}</span>
+              <span class="mode-pill ${modeClass}">${modeLabel}</span>
             </div>
-            <span class="event-arrow" aria-hidden="true">
-              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          </div>
+
+          <!-- High-Attention Primary Info: Title, Description, Start Date-Time & Location -->
+          <h3 class="event-title">${escapeHtml(ev.title)}</h3>
+          ${descStr ? `<p class="event-desc">${escapeHtml(descStr)}</p>` : ''}
+
+          <div class="event-primary-logistics">
+            <span class="event-logistic-item">
+              <span class="event-logistic-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+              </span>
+              <span>${escapeHtml(startStr)}</span>
             </span>
+            <span class="event-logistic-item">
+              <span class="event-logistic-icon pin" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+              </span>
+              <span>${escapeHtml(locStr)}</span>
+            </span>
+          </div>
+
+          <!-- Smaller Secondary Info: Registration Deadline + Topics & Formats -->
+          <div class="event-secondary-meta">
+            <div class="event-deadline-line">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
+              <span>${escapeHtml(regDeadlineStr)}</span>
+            </div>
+            ${chipsHtml ? `<div class="event-chips-row">${chipsHtml}</div>` : ''}
+          </div>
+
+          <!-- Bottom Quick Links & Subscribe Bar -->
+          <div class="event-card-footer">
+            <div class="event-ext-links">${extLinks.join('')}</div>
+            ${subBtnHtml}
           </div>
         </article>
       `;
@@ -1149,14 +1193,121 @@ function findEventAndSubscription(eventId) {
   return { ev, subEntry };
 }
 
+function extractValidImageUrls(ev) {
+  const raw = ev?.images_url;
+  if (!raw) return [];
+  const arr = Array.isArray(raw) ? raw : typeof raw === 'string' ? [raw] : [];
+  return arr
+    .map((u) => String(u || '').trim())
+    .filter((u) => u && u.toLowerCase() !== 'null' && u.toLowerCase() !== 'none');
+}
+
+function collapseDetailImagePaneToSingleLayout() {
+  const dialog = document.getElementById('detailModalDialog');
+  const pane = document.getElementById('detailImagePane');
+  const img = document.getElementById('detailMainImage');
+  if (dialog) dialog.classList.remove('has-image');
+  if (pane) pane.hidden = true;
+  if (img) img.removeAttribute('src');
+}
+
+function renderDetailImageStage() {
+  const urls = state.activeDetailImages || [];
+  const dialog = document.getElementById('detailModalDialog');
+  const pane = document.getElementById('detailImagePane');
+  const img = document.getElementById('detailMainImage');
+  const prevBtn = document.getElementById('detailImgPrevBtn');
+  const nextBtn = document.getElementById('detailImgNextBtn');
+  const counter = document.getElementById('detailImgCounter');
+
+  if (!urls.length || !dialog || !pane || !img) {
+    collapseDetailImagePaneToSingleLayout();
+    return;
+  }
+
+  const idx = ((state.activeDetailImageIdx % urls.length) + urls.length) % urls.length;
+  state.activeDetailImageIdx = idx;
+
+  dialog.classList.add('has-image');
+  pane.hidden = false;
+
+  img.onerror = () => {
+    // Remove broken/expired image URL; if none remain, stick to details-only single panel
+    state.activeDetailImages.splice(idx, 1);
+    if (state.activeDetailImageIdx >= state.activeDetailImages.length) {
+      state.activeDetailImageIdx = 0;
+    }
+    renderDetailImageStage();
+  };
+  img.src = urls[idx];
+
+  const multi = urls.length > 1;
+  if (prevBtn) prevBtn.hidden = !multi;
+  if (nextBtn) nextBtn.hidden = !multi;
+  if (counter) {
+    counter.hidden = !multi;
+    counter.textContent = `${idx + 1} / ${urls.length}`;
+  }
+}
+
+function stepDetailImage(delta) {
+  if (!state.activeDetailImages.length) return;
+  state.activeDetailImageIdx =
+    (state.activeDetailImageIdx + Number(delta || 0) + state.activeDetailImages.length) %
+    state.activeDetailImages.length;
+  renderDetailImageStage();
+}
+
+async function quickSubscribeEvent(domEvent, eventId) {
+  if (domEvent) domEvent.stopPropagation();
+  const eid = Number(eventId);
+  const { ev, subEntry } = findEventAndSubscription(eid);
+  if (!ev) return;
+  if (subEntry) {
+    openEventDetailModal(eid);
+    return;
+  }
+  try {
+    const res = await apiJson('/api/client/subscriptions', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: eid,
+        role: 'participant',
+        gain: ev.gain,
+        fit: ev.fit,
+        interested: ev.interested,
+        urgency: ev.urgency,
+      }),
+    });
+    applyDashboardPayload(res.dashboard);
+    if (res.registration_url) {
+      showToast('Đã lưu vào Quan tâm! Nhấn "Đăng ký ↗" để điền biểu mẫu.');
+    } else {
+      showToast('Đã đăng ký tham gia hoạt động!');
+    }
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
 function openEventDetailModal(eventId) {
   const { ev, subEntry } = findEventAndSubscription(eventId);
   if (!ev) return;
 
   state.activeDetailEventId = Number(ev.event_id);
+  state.activeDetailImages = extractValidImageUrls(ev);
+  state.activeDetailImageIdx = 0;
+  renderDetailImageStage();
 
   document.getElementById('detailModalTitle').textContent = ev.title || 'Hoạt động';
   document.getElementById('detailModalOrg').textContent = ev.organizer || 'Nhà trường';
+
+  const modeBadge = document.getElementById('detailModalModeBadge');
+  if (modeBadge) {
+    const isOnline = Boolean(ev.is_online);
+    modeBadge.textContent = isOnline ? 'Online' : 'Offline';
+    modeBadge.className = `mode-pill ${isOnline ? 'online' : 'offline'}`;
+  }
 
   const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
   const pts = subEntry ? Number(subEntry.display_points || ev.min_credit || 0) : Number(ev.min_credit || 0);
@@ -1176,13 +1327,32 @@ function openEventDetailModal(eventId) {
 
   document.getElementById('detailAboutText').textContent =
     ev.description || 'Thông tin chi tiết về hoạt động được cập nhật tại đường dẫn chính thức của Ban tổ chức.';
+
+  const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
+  const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
+  const chipsSec = document.getElementById('detailChipsSection');
+  const chipsBox = document.getElementById('detailChipsContainer');
+  if (chipsSec && chipsBox) {
+    const chipsHtml = [
+      ...topics.map((t) => `<span class="event-chip topic">${escapeHtml(t)}</span>`),
+      ...formats.map((f) => `<span class="event-chip format">${escapeHtml(f)}</span>`),
+    ].join('');
+    chipsSec.hidden = !chipsHtml;
+    chipsBox.innerHTML = chipsHtml;
+  }
+
   document.getElementById('detailAwardText').textContent =
     ev.award || 'Tham gia đầy đủ thời lượng và điểm danh theo quy định của Ban tổ chức để được ghi nhận điểm rèn luyện.';
 
   // Role select & lifecycle quick actions
   const roleSelect = document.getElementById('detailRoleSelect');
   if (roleSelect) {
-    roleSelect.value = subEntry?.role === 'host' ? 'organizer' : subEntry?.role || 'participant';
+    roleSelect.value =
+      subEntry?.role === 'organizer'
+        ? 'host'
+        : subEntry?.role === 'volunteer'
+        ? 'collaborator'
+        : subEntry?.role || 'participant';
     roleSelect.onchange = () => {
       if (subEntry) {
         updateSubscriptionLifecycle(ev.event_id, null, roleSelect.value);

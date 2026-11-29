@@ -378,6 +378,10 @@ class TestWorkflowSignalsAndDBUser(unittest.TestCase):
                 "event_end_datetime": "2031-01-10T16:30:00+07:00",
                 "location": "Hội trường A · Cơ sở chính",
                 "registration_url": "https://forms.gle/ngayhoidoc2026",
+                "topic": ["học thuật", "văn hóa"],
+                "format": ["ngày hội", "offline"],
+                "images_url": ["https://example.com/poster-ngay-hoi-doc.jpg"],
+                "is_online": False,
                 "is_cancelled": False,
             },
             raise_on_error=True,
@@ -445,6 +449,7 @@ class TestWorkflowSignalsAndDBUser(unittest.TestCase):
                 self.assertIn("Tổng quan", client_page.text)
                 self.assertIn("Khám phá", client_page.text)
                 self.assertIn("Lịch sử &amp; minh chứng", client_page.text)
+                self.assertIn('id="detailImagePane"', client_page.text)
 
                 # 1. Dashboard summary
                 dash_resp = client.get("/api/client/dashboard")
@@ -455,11 +460,17 @@ class TestWorkflowSignalsAndDBUser(unittest.TestCase):
                 self.assertEqual(dash["summary"]["total_score"], 15)
                 self.assertEqual(len(dash["summary"]["categories"]), 5)
 
-                # 2. Discover feed
+                # 2. Discover feed (verifies primary/secondary card fields & images_url presence vs empty)
                 disc_resp = client.post("/api/client/discover", json={})
                 self.assertEqual(disc_resp.status_code, 200)
                 disc = disc_resp.json()
                 self.assertEqual(disc["count"], 2)
+                by_id = {int(item["event_id"]): item for item in disc["events"]}
+                self.assertEqual(by_id[ev_with_form]["images_url"], ["https://example.com/poster-ngay-hoi-doc.jpg"])
+                self.assertEqual(by_id[ev_with_form]["topic"], ["học thuật", "văn hóa"])
+                self.assertEqual(by_id[ev_with_form]["format"], ["ngày hội", "offline"])
+                self.assertFalse(by_id[ev_with_form]["is_online"])
+                self.assertEqual(by_id[ev_walkin]["images_url"], [])
 
                 # 3. Step 4 Subscription: event with `registration_url` -> `interested` + `NTF(U)` reg reminder
                 sub1 = client.post(
