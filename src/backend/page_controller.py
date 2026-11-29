@@ -1,9 +1,9 @@
 """Page view controller: `/` serves Login first, `/client` serves blank client page, `/admin` serves full Admin Console."""
-from fastapi import APIRouter, Request
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
 
 from src.model import get_current_user_optional, is_admin_authenticated
-from src.frontend import render_view
+from src.frontend import VIEW_DIR, render_view
 
 router = APIRouter(tags=["pages"])
 
@@ -28,10 +28,26 @@ def serve_login_page():
 
 @router.get("/client")
 def serve_client_page(request: Request):
-    """Render the blank Client workspace (requires an active user session)."""
+    """Render the Rèn luyện Student Dashboard (requires an active user session)."""
     if get_current_user_optional(request) is None:
         return RedirectResponse(url="/login", status_code=302)
     return render_view("client.html")
+
+
+@router.get("/client.css", include_in_schema=False)
+def serve_client_css():
+    target = VIEW_DIR / "client.css"
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="client.css not found")
+    return FileResponse(target, media_type="text/css; charset=utf-8")
+
+
+@router.get("/client.js", include_in_schema=False)
+def serve_client_js():
+    target = VIEW_DIR / "client.js"
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="client.js not found")
+    return FileResponse(target, media_type="application/javascript; charset=utf-8")
 
 
 @router.get("/admin")

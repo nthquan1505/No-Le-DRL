@@ -107,7 +107,7 @@ def normalize_role(role: Optional[str]) -> str:
         return ROLE_ALIASES[norm]
     if "ban to chuc" in norm or norm == "btc" or "host" in norm or "organizer" in norm:
         return "host"
-    if "cong tac vien" in norm or norm == "ctv" or "collaborat" in norm:
+    if "cong tac vien" in norm or norm == "ctv" or "collaborat" in norm or "volunteer" in norm or "tinh nguyen vien" in norm:
         return "collaborator"
     return "participant"
 

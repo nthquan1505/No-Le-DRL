@@ -135,6 +135,8 @@ class PrototypeService:
         db_path: Optional[Path] = None,
         embedder: Optional[BaseEmbedder] = None,
         embedder_status: Optional[EmbedderStatus] = None,
+        write_back_db: bool = False,
+        write_output_files: bool = False,
     ) -> None:
         # 1. Unified shared E5 embedder (384d L2-normalized)
         if embedder is not None and embedder_status is not None:
@@ -159,7 +161,15 @@ class PrototypeService:
         validate_loaded_assets(self.dual_assets)
         paths_cfg = self.dual_assets.config.get("paths") or {}
         raw_db = Path(str(paths_cfg.get("db_path", "drl_database.db")))
-        self.db_path = db_path if db_path is not None else (raw_db if raw_db.is_absolute() else PROJECT_ROOT / raw_db)
+        default_prod_db = raw_db if raw_db.is_absolute() else PROJECT_ROOT / raw_db
+        self.db_path = db_path if db_path is not None else default_prod_db
+        is_isolated_db = self.db_path.resolve() != default_prod_db.resolve()
+        self.rec_embeddings_path = (
+            self.db_path.parent / "events_rec_embeddings.npy" if is_isolated_db else DEFAULT_REC_EMB_PATH
+        )
+        self.rec_metadata_path = (
+            self.db_path.parent / "events_rec_metadata.json" if is_isolated_db else DEFAULT_REC_META_PATH
+        )
 
         self.dual_sample_retriever = SampleRetriever(self.dual_assets.sample_branch)
         self.dual_rubric_retriever = RubricRetriever(
@@ -206,7 +216,10 @@ class PrototypeService:
         self.rec_candidates: List[Any] = []
         self._pool_dirty: bool = False
 
-        self._load_dual_branch_batch_from_db()
+        self._load_dual_branch_batch_from_db(
+            write_back_db=write_back_db,
+            write_output_files=write_output_files,
+        )
 
         # Keep candidate pool synchronized in-process when EXT/CLF/CRD mutate the DB
         self._unsubscribe_cls_signal = signal_bus.subscribe(
@@ -247,8 +260,8 @@ class PrototypeService:
             embedder=self.embedder,
             classification_by_event_id=self.dual_classification_by_event_id,
             exclude_cancelled=True,
-            rec_embeddings_path=DEFAULT_REC_EMB_PATH,
-            rec_metadata_path=DEFAULT_REC_META_PATH,
+            rec_embeddings_path=self.rec_embeddings_path,
+            rec_metadata_path=self.rec_metadata_path,
             reuse_existing_embeddings=True,
         )
 

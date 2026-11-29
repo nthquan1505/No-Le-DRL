@@ -1,30 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Sign In — Event Extractor Web App</title>
+  <title>Đăng nhập — Rèn luyện</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --bg: #f6f3ff;
+      --bg: #f7f8f7;
       --card: #ffffff;
-      --accent: #7c69ef;
-      --accent-soft: #ece8ff;
-      --mint: #d6f5e8;
-      --mint-text: #1f7a58;
-      --rose: #ffdce6;
-      --rose-text: #b83b5e;
-      --sky: #dcecff;
-      --sky-text: #2e62a6;
-      --text: #2f2a44;
-      --muted: #7e7896;
-      --border: #e5dff7;
+      --accent: #146c54;
+      --accent-hover: #0f5642;
+      --accent-soft: #e8f3ef;
+      --mint: #e8f3ef;
+      --mint-text: #146c54;
+      --rose: #fceee9;
+      --rose-text: #b94a48;
+      --sky: #eaf0fb;
+      --sky-text: #3f629d;
+      --text: #14241e;
+      --muted: #6e7c76;
+      --border: #eaeeec;
+      --border-strong: #dce3df;
     }
     * { box-sizing: border-box; }
     body {
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: linear-gradient(135deg, #f6f3ff 0%, #eaf4ff 55%, #fff1f6 100%);
-      background-attachment: fixed;
+      font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top left, #eef6f2 0%, #f7f8f7 55%, #f3f6f4 100%);
       color: var(--text);
       margin: 0;
       min-height: 100vh;
@@ -32,24 +36,57 @@
       align-items: center;
       justify-content: center;
       padding: 24px;
+      -webkit-font-smoothing: antialiased;
     }
     .auth-shell {
-      width: min(480px, 96vw);
+      width: min(470px, 96vw);
       background: var(--card);
-      border-radius: 22px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
       padding: 32px 34px;
-      box-shadow: 0 12px 36px #b8a9e833;
+      box-shadow: 0 16px 42px rgba(16, 36, 28, 0.07);
     }
-    h2 { margin: 0 0 6px 0; font-size: 23px; }
-    .sub { color: var(--muted); font-size: 13.5px; margin-bottom: 20px; }
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      margin-bottom: 18px;
+    }
+    .brand-mark {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .brand-title {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+    }
+    .brand-sub {
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+    h2 { margin: 0 0 6px 0; font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
+    .sub { color: var(--muted); font-size: 13.5px; margin-bottom: 20px; line-height: 1.5; }
     .session-banner {
       display: none;
-      background: #f8f6ff;
-      border: 1.5px solid var(--border);
-      border-radius: 14px;
+      background: #f5faf7;
+      border: 1px solid #d5e8df;
+      border-radius: 12px;
       padding: 12px 14px;
       margin-bottom: 18px;
-      font-size: 13.5px;
+      font-size: 13px;
     }
     .session-banner-row {
       display: flex;
@@ -57,66 +94,74 @@
       align-items: center;
       gap: 8px;
       flex-wrap: wrap;
-      margin-top: 6px;
+      margin-top: 8px;
     }
     .tabs {
       display: grid;
       grid-template-columns: 1fr 1fr 1fr;
-      gap: 8px;
-      background: #f5f2ff;
-      padding: 6px;
-      border-radius: 14px;
+      gap: 6px;
+      background: #f2f5f3;
+      padding: 5px;
+      border-radius: 12px;
       margin-bottom: 20px;
     }
     .tab-btn {
       background: transparent;
       color: var(--muted);
       border: none;
-      padding: 10px 12px;
-      border-radius: 10px;
+      padding: 9px 10px;
+      border-radius: 9px;
       cursor: pointer;
       font-weight: 600;
-      font-size: 13.5px;
+      font-size: 13px;
+      font-family: inherit;
       transition: background .15s, color .15s;
     }
     .tab-btn.active {
       background: var(--card);
       color: var(--accent);
-      box-shadow: 0 2px 8px #b8a9e82b;
+      box-shadow: 0 1px 4px rgba(16, 36, 28, 0.08);
     }
     label {
       display: block;
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--muted);
-      margin-bottom: 5px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 6px;
     }
     .field { margin-bottom: 14px; }
     input {
       width: 100%;
-      background: #faf9ff;
-      border: 2px solid var(--border);
+      background: #fafbfa;
+      border: 1.5px solid var(--border-strong);
       color: var(--text);
       padding: 11px 14px;
-      border-radius: 12px;
-      font-size: 14.5px;
+      border-radius: 10px;
+      font-size: 14px;
       outline: none;
       font-family: inherit;
+      transition: border-color .15s, background .15s;
     }
-    input:focus { border-color: var(--accent); }
+    input:focus {
+      border-color: var(--accent);
+      background: #fff;
+    }
     button.primary {
       width: 100%;
       background: var(--accent);
       color: #fff;
       border: none;
       padding: 12px 18px;
-      border-radius: 12px;
+      border-radius: 10px;
       cursor: pointer;
-      font-weight: 600;
-      font-size: 15px;
-      margin-top: 4px;
+      font-weight: 700;
+      font-size: 14.5px;
+      font-family: inherit;
+      margin-top: 6px;
+      transition: background .15s;
     }
-    button.primary:hover { filter: brightness(1.05); }
+    button.primary:hover { background: var(--accent-hover); }
+    button.primary:disabled { opacity: 0.65; cursor: default; }
     button.small {
       background: var(--accent-soft);
       color: var(--accent);
@@ -125,7 +170,8 @@
       border-radius: 8px;
       cursor: pointer;
       font-weight: 600;
-      font-size: 12.5px;
+      font-size: 12px;
+      font-family: inherit;
     }
     button.small.danger {
       background: var(--rose);
@@ -136,7 +182,7 @@
       padding: 4px 10px;
       border-radius: 999px;
       font-size: 12px;
-      font-weight: 600;
+      font-weight: 700;
       background: var(--mint);
       color: var(--mint-text);
     }
@@ -144,66 +190,79 @@
     #msg {
       margin-top: 14px;
       min-height: 20px;
-      font-size: 13.5px;
+      font-size: 13px;
+      font-weight: 500;
       text-align: center;
     }
   </style>
 </head>
 <body>
   <div class="auth-shell">
-    <h2>Welcome</h2>
-    <div class="sub">Sign in or register as a Client user, or log into the Server Admin Console.</div>
+    <div class="brand-row">
+      <span class="brand-mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+      </span>
+      <div>
+        <div class="brand-title">Rèn luyện</div>
+        <div class="brand-sub">KHÔNG NGỪNG TIẾN BỘ</div>
+      </div>
+    </div>
+
+    <h2>Chào mừng trở lại</h2>
+    <div class="sub">Đăng nhập tài khoản sinh viên để theo dõi điểm rèn luyện, khám phá hoạt động và quản lý minh chứng.</div>
 
     <!-- Active Session Status -->
     <div id="sessionBanner" class="session-banner">
-      <strong>Active Session(s)</strong>
+      <strong>Phiên đang hoạt động</strong>
       <div id="userSessionRow" class="session-banner-row" style="display:none;">
         <span id="userSessionLabel" class="badge"></span>
         <div style="display:flex; gap:6px;">
-          <button class="small" onclick="window.location.href='/client'">Open Client Page</button>
-          <button class="small danger" onclick="logoutUser()">Logout User</button>
+          <button class="small" onclick="window.location.href='/client'">Mở trang Sinh viên</button>
+          <button class="small danger" onclick="logoutUser()">Đăng xuất</button>
         </div>
       </div>
       <div id="adminSessionRow" class="session-banner-row" style="display:none;">
-        <span class="badge sky">🔐 Admin Session Active</span>
+        <span class="badge sky">Quản trị viên đang hoạt động</span>
         <div style="display:flex; gap:6px;">
-          <button class="small" onclick="window.location.href='/admin'">Open Admin Console</button>
-          <button class="small danger" onclick="logoutAdmin()">Logout Admin</button>
+          <button class="small" onclick="window.location.href='/admin'">Mở Admin Console</button>
+          <button class="small danger" onclick="logoutAdmin()">Đăng xuất</button>
         </div>
       </div>
     </div>
 
     <!-- Role / Mode Tabs -->
     <div class="tabs">
-      <button id="tabSignin" class="tab-btn active" onclick="switchMode('signin')">User Sign In</button>
-      <button id="tabSignup" class="tab-btn" onclick="switchMode('signup')">User Sign Up</button>
-      <button id="tabAdmin" class="tab-btn" onclick="switchMode('admin')">Admin Login</button>
+      <button id="tabSignin" class="tab-btn active" onclick="switchMode('signin')">Đăng nhập</button>
+      <button id="tabSignup" class="tab-btn" onclick="switchMode('signup')">Đăng ký</button>
+      <button id="tabAdmin" class="tab-btn" onclick="switchMode('admin')">Quản trị (Admin)</button>
     </div>
 
     <!-- User Sign In / Sign Up Form -->
     <div id="userForm">
       <div class="field">
-        <label for="username">Username</label>
-        <input id="username" autocomplete="username" placeholder="e.g. student_k24" onkeydown="if(event.key==='Enter') submitForm()" />
+        <label for="username">Tên đăng nhập</label>
+        <input id="username" autocomplete="username" placeholder="Ví dụ: vttaan" onkeydown="if(event.key==='Enter') submitForm()" />
       </div>
       <div class="field">
-        <label for="password">Password</label>
-        <input id="password" type="password" autocomplete="current-password" placeholder="Enter password" onkeydown="if(event.key==='Enter') submitForm()" />
+        <label for="password">Mật khẩu</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" onkeydown="if(event.key==='Enter') submitForm()" />
       </div>
       <div class="field" id="startYearField" style="display:none;">
-        <label for="startYear">Enrollment / Start Year</label>
-        <input id="startYear" type="number" min="2000" max="2035" value="2024" onkeydown="if(event.key==='Enter') submitForm()" />
+        <label for="startYear">Năm nhập học</label>
+        <input id="startYear" type="number" min="2000" max="2035" value="2025" onkeydown="if(event.key==='Enter') submitForm()" />
       </div>
-      <button id="userSubmitBtn" class="primary" onclick="submitForm()">Sign In</button>
+      <button id="userSubmitBtn" class="primary" onclick="submitForm()">Đăng nhập</button>
     </div>
 
     <!-- Admin Session Form -->
     <div id="adminForm" style="display:none;">
       <div class="field">
-        <label for="adminToken">Server Admin Token (<code>ADMIN_TOKEN</code>)</label>
-        <input id="adminToken" type="password" placeholder="Enter ADMIN_TOKEN" onkeydown="if(event.key==='Enter') submitForm()" />
+        <label for="adminToken">Mã quản trị máy chủ (<code>ADMIN_TOKEN</code>)</label>
+        <input id="adminToken" type="password" placeholder="Nhập ADMIN_TOKEN" onkeydown="if(event.key==='Enter') submitForm()" />
       </div>
-      <button id="adminSubmitBtn" class="primary" onclick="submitForm()">Sign In as Admin</button>
+      <button id="adminSubmitBtn" class="primary" onclick="submitForm()">Đăng nhập Quản trị</button>
     </div>
 
     <div id="msg"></div>
@@ -247,7 +306,7 @@
       document.getElementById('userForm').style.display = mode === 'admin' ? 'none' : 'block';
       document.getElementById('adminForm').style.display = mode === 'admin' ? 'block' : 'none';
       document.getElementById('startYearField').style.display = mode === 'signup' ? 'block' : 'none';
-      document.getElementById('userSubmitBtn').textContent = mode === 'signup' ? 'Create Account & Sign In' : 'Sign In';
+      document.getElementById('userSubmitBtn').textContent = mode === 'signup' ? 'Tạo tài khoản & Đăng nhập' : 'Đăng nhập';
       setMsg('');
     }
 
@@ -260,7 +319,7 @@
 
         if (s.user_authenticated && s.user) {
           uRow.style.display = 'flex';
-          document.getElementById('userSessionLabel').textContent = `👤 ${s.user.username} (Start ${s.user.start_year})`;
+          document.getElementById('userSessionLabel').textContent = `${s.user.username} · K${String(s.user.start_year || 2025).slice(-2)}`;
         } else {
           uRow.style.display = 'none';
         }
@@ -274,10 +333,10 @@
       const nextUrl = params.get('next');
       if (mode === 'admin') {
         const token = document.getElementById('adminToken').value.trim();
-        if (!token) return setMsg('Please enter ADMIN_TOKEN.', true);
+        if (!token) return setMsg('Vui lòng nhập ADMIN_TOKEN.', true);
         const btn = document.getElementById('adminSubmitBtn');
         btn.disabled = true;
-        setMsg('Authenticating admin session...');
+        setMsg('Đang xác thực phiên quản trị...');
         try {
           await apiJson('/api/admin/login', { method: 'POST', body: JSON.stringify({ token }) });
           sessionStorage.setItem('adminToken', token);
@@ -292,12 +351,12 @@
 
       const username = document.getElementById('username').value.trim();
       const password = document.getElementById('password').value;
-      const start_year = parseInt(document.getElementById('startYear').value || '2024', 10) || 2024;
-      if (!username || !password) return setMsg('Username and password are required.', true);
+      const start_year = parseInt(document.getElementById('startYear').value || '2025', 10) || 2025;
+      if (!username || !password) return setMsg('Vui lòng nhập tên đăng nhập và mật khẩu.', true);
 
       const btn = document.getElementById('userSubmitBtn');
       btn.disabled = true;
-      setMsg(mode === 'signup' ? 'Creating account...' : 'Signing in...');
+      setMsg(mode === 'signup' ? 'Đang khởi tạo tài khoản...' : 'Đang đăng nhập...');
       try {
         const endpoint = mode === 'signup' ? '/api/auth/register' : '/api/auth/login';
         const payload = mode === 'signup' ? { username, password, start_year } : { username, password };

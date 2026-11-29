@@ -1,0 +1,1640 @@
+/* ==========================================================================
+   Rèn luyện — Student DRL Frontend Controller (`src/frontend/client.js`)
+   Implements:
+   - Tab 1 (`Tổng quan`): 5-segment SVG horseshoe gauge, rubric bars, goal tracker
+   - Tab 2 (`Khám phá`): `SCH(U) + CRD(U) + RCM(U) (MMR)` feed, filters, pagination
+   - Tab 3 (`Lịch sử & minh chứng`): 5-category accordions, lifecycle, dossier export
+   - Modals: Event Detail (`POST/PATCH/DELETE subscriptions`), Evidence (`PDF/PNG/JPG`),
+     Settings (`.ics` local schedule + `users.weights` + Email forwarding `EML(U)`)
+   ========================================================================== */
+
+const LOCAL_ICS_KEY = 'nole_drl_ics_text';
+const LOCAL_ICS_NAME_KEY = 'nole_drl_ics_filename';
+const DISCOVER_PAGE_SIZE = 6;
+
+const state = {
+  activeTab: 'overview',
+  dashboard: null,
+  allEvents: [],
+  filteredEvents: [],
+  discoverPage: 1,
+  openOnly: true,
+  autoRelaxedOpenFilter: false,
+  openAccordions: new Set([1]),
+  activeDetailEventId: null,
+  activeEvidenceEventId: null,
+  settingsMode: 'profile',
+  toastTimer: null,
+};
+
+/* --------------------------------------------------------------------------
+   HTTP & Formatting Helpers
+   -------------------------------------------------------------------------- */
+
+async function apiJson(url, options = {}) {
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      'ngrok-skip-browser-warning': 'true',
+      ...(options.headers || {}),
+    },
+  });
+  if (res.status === 401) {
+    window.location.href = '/login';
+    throw new Error('Phiên đăng nhập đã hết hạn.');
+  }
+  const raw = await res.text();
+  let data = {};
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch (_) {
+    data = {};
+  }
+  if (!res.ok) {
+    throw new Error(data.detail || data.message || `Lỗi máy chủ (${res.status})`);
+  }
+  return data;
+}
+
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showToast(message) {
+  const el = document.getElementById('clientToast');
+  if (!el) return;
+  el.textContent = message;
+  el.hidden = false;
+  if (state.toastTimer) clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => {
+    el.hidden = true;
+  }, 3200);
+}
+
+function parseIsoDate(iso) {
+  if (!iso || typeof iso !== 'string') return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function formatDateVN(iso) {
+  const d = parseIsoDate(iso);
+  if (!d) return '';
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
+function formatTimeVN(iso) {
+  const d = parseIsoDate(iso);
+  if (!d) return '';
+  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
+function formatEventDateTimeShort(startIso, endIso) {
+  const s = parseIsoDate(startIso);
+  const e = parseIsoDate(endIso);
+  if (!s && !e) return 'Thời gian linh hoạt';
+  if (s && !e) {
+    const t = formatTimeVN(startIso);
+    return t !== '00:00' ? `${formatDateVN(startIso)} · ${t}` : formatDateVN(startIso);
+  }
+  if (!s && e) return `Đến ${formatDateVN(endIso)}`;
+
+  const sameDay =
+    s.getFullYear() === e.getFullYear() &&
+    s.getMonth() === e.getMonth() &&
+    s.getDate() === e.getDate();
+
+  if (sameDay) {
+    return `${formatDateVN(startIso)} · ${formatTimeVN(startIso)}–${formatTimeVN(endIso)}`;
+  }
+  return `${formatDateVN(startIso)} – ${formatDateVN(endIso)}`;
+}
+
+function formatDeadlineLabel(regEndIso, isOpen) {
+  const d = parseIsoDate(regEndIso);
+  if (!d) return isOpen ? 'Đang mở đăng ký' : 'Đã kết thúc';
+  const hm = formatTimeVN(regEndIso);
+  return `${hm !== '00:00' ? `${hm}, ` : ''}${formatDateVN(regEndIso)}`;
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes || 0);
+  if (!n || n <= 0) return 'Ghi chú';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
+}
+
+function statusLabelVN(status) {
+  switch (status) {
+    case 'done':
+      return 'Đã hoàn thành';
+    case 'in_progress':
+      return 'Đang diễn ra';
+    case 'registered':
+      return 'Đã đăng ký';
+    case 'interested':
+      return 'Quan tâm';
+    default:
+      return 'Chưa đăng ký';
+  }
+}
+
+function roleLabelVN(role) {
+  switch (role) {
+    case 'organizer':
+    case 'host':
+      return 'Ban tổ chức';
+    case 'collaborator':
+    case 'volunteer':
+      return 'Cộng tác viên';
+    default:
+      return 'Người tham gia';
+  }
+}
+
+function eventIconSvg(kind) {
+  switch (kind) {
+    case 'heart':
+      return `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>`;
+    case 'award':
+      return `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="6"/><path d="M15.477 12.89 17 22l-5-3-5 3 1.523-9.11"/></svg>`;
+    case 'leaf':
+      return `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/></svg>`;
+    case 'users':
+      return `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`;
+    case 'shield':
+      return `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>`;
+    default:
+      return `<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>`;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Navigation, Popovers & Modals
+   -------------------------------------------------------------------------- */
+
+function switchTab(tabName) {
+  state.activeTab = tabName;
+  const tabs = ['overview', 'discover', 'history'];
+  tabs.forEach((t) => {
+    const view = document.getElementById(`tab-${t}`);
+    if (view) view.classList.toggle('active', t === tabName);
+  });
+  document.getElementById('navTabOverview')?.classList.toggle('active', tabName === 'overview');
+  document.getElementById('navTabDiscover')?.classList.toggle('active', tabName === 'discover');
+  document.getElementById('navTabHistory')?.classList.toggle('active', tabName === 'history');
+
+  closePopovers();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function closePopovers() {
+  const np = document.getElementById('notifPopover');
+  const ud = document.getElementById('userDropdown');
+  if (np) np.hidden = true;
+  if (ud) ud.hidden = true;
+}
+
+function toggleNotifPopover(ev) {
+  ev.stopPropagation();
+  const np = document.getElementById('notifPopover');
+  const ud = document.getElementById('userDropdown');
+  if (ud) ud.hidden = true;
+  if (np) np.hidden = !np.hidden;
+}
+
+function toggleUserDropdown(ev) {
+  ev.stopPropagation();
+  const np = document.getElementById('notifPopover');
+  const ud = document.getElementById('userDropdown');
+  if (np) np.hidden = true;
+  if (ud) ud.hidden = !ud.hidden;
+}
+
+document.addEventListener('click', (ev) => {
+  const navActions = document.querySelector('.nav-actions');
+  if (navActions && !navActions.contains(ev.target)) {
+    closePopovers();
+  }
+});
+
+document.addEventListener('keydown', (ev) => {
+  if (ev.key === 'Escape') {
+    closePopovers();
+    ['detailModal', 'evidenceModal', 'settingsModal'].forEach(closeModal);
+  }
+});
+
+function closeModal(modalId) {
+  const el = document.getElementById(modalId);
+  if (el) el.hidden = true;
+}
+
+function onBackdropClick(ev, modalId) {
+  if (ev.target && ev.target.id === modalId) {
+    closeModal(modalId);
+  }
+}
+
+function syncSemesterSelection(val) {
+  const yearSel = document.getElementById('historyYearSelect');
+  const termSel = document.getElementById('historyTermSelect');
+  if (!yearSel || !termSel) return;
+  if (val === 'HK1_2627') {
+    yearSel.value = '2026-2027';
+    termSel.value = 'HK1';
+  } else if (val === 'HK2_2526') {
+    yearSel.value = '2025-2026';
+    termSel.value = 'HK2';
+  } else if (val === 'HK1_2526') {
+    yearSel.value = '2025-2026';
+    termSel.value = 'HK1';
+  }
+  renderHistoryTab();
+}
+
+/* --------------------------------------------------------------------------
+   SVG Horseshoe Gauge (`Tổng quan`)
+   -------------------------------------------------------------------------- */
+
+function polarToCartesian(cx, cy, r, angleDeg) {
+  const rad = (angleDeg * Math.PI) / 180;
+  return {
+    x: cx + r * Math.cos(rad),
+    y: cy + r * Math.sin(rad),
+  };
+}
+
+function describeArc(cx, cy, r, startDeg, endDeg) {
+  const span = Math.max(0.01, endDeg - startDeg);
+  const start = polarToCartesian(cx, cy, r, startDeg);
+  const end = polarToCartesian(cx, cy, r, startDeg + span);
+  const largeArc = span > 180 ? 1 : 0;
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+}
+
+function renderHorseshoeGauge(categories) {
+  const svg = document.getElementById('overviewGaugeSvg');
+  if (!svg || !Array.isArray(categories) || categories.length === 0) return;
+
+  const cx = 120;
+  const cy = 108;
+  const r = 84;
+  const strokeW = 14;
+  const startAngle = 138;
+  const totalSweep = 264; // 138° -> 402° (42°), open at bottom like CT UI.png
+  const gapDeg = 6.5;
+  const usableSweep = totalSweep - gapDeg * (categories.length - 1);
+  const sumMax = categories.reduce((acc, c) => acc + Math.max(1, Number(c.max_credit || 20)), 0);
+
+  let cursor = startAngle;
+  const parts = [];
+
+  categories.forEach((cat) => {
+    const maxC = Math.max(1, Number(cat.max_credit || 20));
+    const achC = Math.min(maxC, Math.max(0, Number(cat.achieved || 0)));
+    const segSpan = (maxC / sumMax) * usableSweep;
+    const segStart = cursor;
+    const segEnd = cursor + segSpan;
+    const color = cat.color || '#146C54';
+
+    // Tinted background segment track so all 5 rubric sections are clearly visible
+    parts.push(
+      `<path d="${describeArc(cx, cy, r, segStart, segEnd)}" fill="none" stroke="${color}" stroke-opacity="0.20" stroke-width="${strokeW}" stroke-linecap="round" />`
+    );
+
+    if (achC > 0) {
+      const ratio = Math.min(1, achC / maxC);
+      const fillSpan = Math.max(1.8, segSpan * ratio);
+      parts.push(
+        `<path d="${describeArc(cx, cy, r, segStart, segStart + fillSpan)}" fill="none" stroke="${color}" stroke-width="${strokeW}" stroke-linecap="round" />`
+      );
+    }
+
+    cursor = segEnd + gapDeg;
+  });
+
+  svg.innerHTML = parts.join('');
+}
+
+/* --------------------------------------------------------------------------
+   Render Dashboard (`Navbar`, `PRG`, `Tổng quan`, `Lịch sử & minh chứng`)
+   -------------------------------------------------------------------------- */
+
+function applyDashboardPayload(payload) {
+  if (!payload) return;
+  state.dashboard = payload;
+
+  const { user, summary, notifications, prg_prompts: prgPrompts } = payload;
+
+  // 1. Navbar Profile & Notifications
+  if (user) {
+    const uNameEl = document.getElementById('navUserName');
+    const uMetaEl = document.getElementById('navUserMeta');
+    if (uNameEl) uNameEl.textContent = user.username || user.user_id;
+    if (uMetaEl) uMetaEl.textContent = `Sinh viên · ${user.cohort || 'K25'}`;
+
+    // Sync weight sliders from DB user weights `[w1, w2, w3, w4]`
+    const w = Array.isArray(user.weights) && user.weights.length === 4 ? user.weights : [0.25, 0.25, 0.25, 0.25];
+    w.forEach((val, idx) => {
+      const pct = Math.round(Number(val || 0.25) * 100);
+      const slider = document.getElementById(`wSlider${idx}`);
+      const label = document.getElementById(`wVal${idx}`);
+      if (slider) slider.value = String(pct);
+      if (label) label.textContent = `${pct}%`;
+    });
+  }
+
+  renderNotifications(notifications);
+  renderPrgPrompts(prgPrompts || []);
+  renderOverviewTab(summary);
+  renderHistoryTab();
+
+  // Keep subscription badges on Discover cards in sync
+  if (state.allEvents.length > 0) {
+    const subByEventId = new Map(
+      (payload.subscriptions || []).map((s) => [
+        Number(s.event_id),
+        {
+          status: s.status,
+          role: s.role,
+          credit: s.credit,
+          evidence_count: s.evidence_count,
+        },
+      ])
+    );
+    state.allEvents = state.allEvents.map((ev) => ({
+      ...ev,
+      subscription: subByEventId.get(Number(ev.event_id)) || null,
+    }));
+    applyDiscoverFiltersAndRender(false);
+  }
+}
+
+function renderNotifications(notifObj) {
+  const badge = document.getElementById('notifBadge');
+  const body = document.getElementById('notifListBody');
+  const unread = Number(notifObj?.unread_count || 0);
+  const items = notifObj?.items || [];
+
+  if (badge) {
+    badge.hidden = unread <= 0;
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+  }
+  if (!body) return;
+
+  if (!items.length) {
+    body.innerHTML = `<div class="empty-box" style="padding:20px 10px;">Chưa có thông báo nhắc nhở nào.</div>`;
+    return;
+  }
+
+  body.innerHTML = items
+    .map((n) => {
+      const isUnread = !n.is_read;
+      const nid = Number(n.notification_id);
+      const eid = n.event_id != null ? Number(n.event_id) : null;
+      return `
+        <div class="notif-item ${isUnread ? 'unread' : ''}" style="cursor:pointer;" onclick="onClickNotification(${nid}, ${eid})">
+          <div style="font-weight:${isUnread ? '700' : '500'}; color:var(--text);">${escapeHtml(n.content)}</div>
+          <div class="notif-time">${escapeHtml(formatDateVN(n.created_at) || 'Gần đây')}</div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+async function onClickNotification(notificationId, eventId) {
+  try {
+    const res = await apiJson('/api/client/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify({ notification_id: notificationId }),
+    });
+    renderNotifications(res);
+  } catch (_) {}
+  closePopovers();
+  if (eventId) {
+    openEventDetailModal(eventId);
+  }
+}
+
+async function markAllNotificationsRead() {
+  try {
+    const res = await apiJson('/api/client/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    renderNotifications(res);
+    showToast('Đã đánh dấu đọc tất cả thông báo.');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function renderPrgPrompts(prompts) {
+  const container = document.getElementById('prgPromptsContainer');
+  if (!container) return;
+  if (!prompts.length) {
+    container.innerHTML = '';
+    return;
+  }
+
+  // Show top PRG check-in prompt cleanly above active tab
+  const p = prompts[0];
+  const eid = Number(p.event_id);
+  if (p.prompt_type === 'confirm_registration') {
+    container.innerHTML = `
+      <div class="prg-banner">
+        <div class="prg-banner-text">
+          <strong>Kiểm tra đăng ký:</strong> ${escapeHtml(p.message)}
+        </div>
+        <div class="prg-banner-actions">
+          <button type="button" class="btn btn-primary btn-sm" onclick="updateSubscriptionLifecycle(${eid}, 'registered')">Đã đăng ký</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="removeSubscription(${eid})">Chưa đăng ký (Xóa)</button>
+        </div>
+      </div>
+    `;
+  } else {
+    container.innerHTML = `
+      <div class="prg-banner">
+        <div class="prg-banner-text">
+          <strong>Xác nhận hoàn thành:</strong> ${escapeHtml(p.message)}
+        </div>
+        <div class="prg-banner-actions">
+          <select id="prgRoleSelect_${eid}" class="filter-select" style="width:auto; padding:5px 28px 5px 10px; background-color:#fff;">
+            <option value="participant" ${p.current_role === 'participant' ? 'selected' : ''}>Người tham gia</option>
+            <option value="volunteer" ${p.current_role === 'volunteer' ? 'selected' : ''}>Cộng tác viên</option>
+            <option value="organizer" ${p.current_role === 'organizer' || p.current_role === 'host' ? 'selected' : ''}>Ban tổ chức</option>
+          </select>
+          <button type="button" class="btn btn-primary btn-sm" onclick="confirmPrgCompletion(${eid})">Hoàn thành &amp; Cộng điểm</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="removeSubscription(${eid})">Không tham gia</button>
+        </div>
+      </div>
+    `;
+  }
+}
+
+async function confirmPrgCompletion(eventId) {
+  const roleSel = document.getElementById(`prgRoleSelect_${eventId}`);
+  const role = roleSel ? roleSel.value : 'participant';
+  await updateSubscriptionLifecycle(eventId, 'done', role);
+}
+
+function renderOverviewTab(summary) {
+  if (!summary) return;
+  const total = Number(summary.total_score || 0);
+  const rank = summary.rank_label || 'Chưa xếp loại';
+  const penalty = Number(summary.penalty_points || 0);
+  const categories = summary.categories || [];
+
+  const totalEl = document.getElementById('overviewTotalScore');
+  const rankEl = document.getElementById('overviewRankBadge');
+  if (totalEl) totalEl.textContent = String(total);
+  if (rankEl) rankEl.textContent = rank;
+
+  renderHorseshoeGauge(categories);
+
+  const listEl = document.getElementById('overviewCriteriaList');
+  if (listEl) {
+    listEl.innerHTML = categories
+      .map((cat) => {
+        const ach = Number(cat.achieved || 0);
+        const maxC = Math.max(1, Number(cat.max_credit || 20));
+        const pct = Math.min(100, Math.round((ach / maxC) * 100));
+        return `
+          <div class="criteria-row">
+            <div class="criteria-name">
+              <span class="cat-dot" style="background:${escapeHtml(cat.color)};"></span>
+              <span>${escapeHtml(cat.title)}</span>
+            </div>
+            <div class="criteria-bar-track">
+              <div class="criteria-bar-fill" style="width:${pct}%; background:${escapeHtml(cat.color)};"></div>
+            </div>
+            <div class="criteria-pts">
+              <strong>${ach}</strong> / ${maxC}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  const penEl = document.getElementById('overviewPenaltyVal');
+  if (penEl) {
+    if (penalty < 0) {
+      penEl.textContent = `${penalty} điểm`;
+      penEl.classList.remove('zero');
+    } else {
+      penEl.textContent = '0 điểm';
+      penEl.classList.add('zero');
+    }
+  }
+
+  // Goal Banner (`MỤC TIÊU HỌC KỲ`)
+  const target = total < 90 ? 90 : 100;
+  const diff = Math.max(0, target - total);
+  const goalHeadline = document.getElementById('goalHeadline');
+  const goalMarker = document.getElementById('goalMarker');
+  const goalMarkerLabel = document.getElementById('goalMarkerLabel');
+  const goalFill = document.getElementById('goalFillBar');
+  const goalCurrent = document.getElementById('goalCurrentLabel');
+
+  if (goalHeadline) {
+    if (total >= 90) {
+      goalHeadline.textContent =
+        total >= 100
+          ? 'Xuất sắc! Bạn đã đạt tối đa 100/100 điểm rèn luyện'
+          : `Đã chạm mốc Xuất sắc! Còn ${diff} điểm để đạt tối đa 100`;
+    } else {
+      goalHeadline.textContent = `Chỉ còn ${diff} điểm để chạm mốc Xuất sắc`;
+    }
+  }
+  if (goalMarker) goalMarker.style.left = `${target}%`;
+  if (goalMarkerLabel) goalMarkerLabel.textContent = `Mục tiêu: ${target}`;
+  if (goalFill) goalFill.style.width = `${Math.min(100, Math.max(0, total))}%`;
+  if (goalCurrent) {
+    const clampedPos = Math.min(86, Math.max(14, total));
+    goalCurrent.style.left = `${clampedPos}%`;
+    goalCurrent.textContent = `Hiện tại: ${total} điểm`;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Tab 2: KHÁM PHÁ (`POST /api/client/discover`, Filters & Pagination)
+   -------------------------------------------------------------------------- */
+
+async function loadDiscoverEvents() {
+  const icsText = localStorage.getItem(LOCAL_ICS_KEY) || '';
+  const payload = {};
+  if (icsText.trim()) {
+    payload.schedule = { ics_text: icsText };
+  }
+  try {
+    const res = await apiJson('/api/client/discover', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    state.allEvents = Array.isArray(res.events) ? res.events : [];
+
+    // Smart initial fallback: if sample DB only has archived/past-date events, relax `openOnly` once so feed isn't blank
+    if (!state.autoRelaxedOpenFilter && state.openOnly && state.allEvents.length > 0) {
+      const hasAnyOpen = state.allEvents.some((e) => Boolean(e.is_open));
+      if (!hasAnyOpen) {
+        state.openOnly = false;
+        state.autoRelaxedOpenFilter = true;
+        document.getElementById('openOnlyPill')?.classList.remove('active');
+      }
+    }
+
+    applyDiscoverFiltersAndRender(true);
+  } catch (err) {
+    const feed = document.getElementById('discoverFeedList');
+    if (feed) {
+      feed.innerHTML = `<div class="card empty-box">Không thể tải danh sách hoạt động: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+}
+
+function getSelectedCategories() {
+  const allCb = document.getElementById('catCheckAll');
+  if (allCb && allCb.checked) return null; // null => all categories
+  const cbs = Array.from(document.querySelectorAll('.cat-filter-cb'));
+  const picked = cbs.filter((cb) => cb.checked).map((cb) => Number(cb.value));
+  return picked.length ? new Set(picked) : null;
+}
+
+function syncCategoryCheckRowStyles() {
+  const allCb = document.getElementById('catCheckAll');
+  document.getElementById('catRowAll')?.classList.toggle('checked', Boolean(allCb?.checked));
+  for (let i = 1; i <= 5; i += 1) {
+    const cb = document.querySelector(`.cat-filter-cb[value="${i}"]`);
+    document.getElementById(`catRow${i}`)?.classList.toggle('checked', Boolean(cb?.checked));
+  }
+  const noConflict = document.getElementById('noConflictCheck');
+  document.getElementById('fitOnlyRow')?.classList.toggle('checked', Boolean(noConflict?.checked));
+}
+
+function onToggleAllCategories(checked) {
+  const cbs = Array.from(document.querySelectorAll('.cat-filter-cb'));
+  if (checked) {
+    cbs.forEach((cb) => {
+      cb.checked = false;
+    });
+  }
+  syncCategoryCheckRowStyles();
+  applyDiscoverFiltersAndRender(true);
+}
+
+function onToggleCategoryCheckbox() {
+  const cbs = Array.from(document.querySelectorAll('.cat-filter-cb'));
+  const anyChecked = cbs.some((cb) => cb.checked);
+  const allCb = document.getElementById('catCheckAll');
+  if (allCb) allCb.checked = !anyChecked;
+  syncCategoryCheckRowStyles();
+  applyDiscoverFiltersAndRender(true);
+}
+
+function toggleOpenOnlyFilter() {
+  state.openOnly = !state.openOnly;
+  document.getElementById('openOnlyPill')?.classList.toggle('active', state.openOnly);
+  applyDiscoverFiltersAndRender(true);
+}
+
+function resetDiscoverFilters() {
+  const sortSel = document.getElementById('discoverSortSelect');
+  if (sortSel) sortSel.value = 'ai';
+  const searchInput = document.getElementById('discoverSearchInput');
+  if (searchInput) searchInput.value = '';
+  const allCb = document.getElementById('catCheckAll');
+  if (allCb) allCb.checked = true;
+  document.querySelectorAll('.cat-filter-cb').forEach((cb) => {
+    cb.checked = false;
+  });
+  const noConflict = document.getElementById('noConflictCheck');
+  if (noConflict) noConflict.checked = false;
+
+  const hasAnyOpen = state.allEvents.some((e) => Boolean(e.is_open));
+  state.openOnly = hasAnyOpen;
+  document.getElementById('openOnlyPill')?.classList.toggle('active', state.openOnly);
+  syncCategoryCheckRowStyles();
+  applyDiscoverFiltersAndRender(true);
+}
+
+function onDiscoverFilterChange() {
+  syncCategoryCheckRowStyles();
+  applyDiscoverFiltersAndRender(true);
+}
+
+function onDiscoverSearchInput() {
+  applyDiscoverFiltersAndRender(true);
+}
+
+function applyDiscoverFiltersAndRender(resetPage = false) {
+  if (resetPage) state.discoverPage = 1;
+
+  const query = (document.getElementById('discoverSearchInput')?.value || '').trim().toLowerCase();
+  const sortMode = document.getElementById('discoverSortSelect')?.value || 'ai';
+  const catSet = getSelectedCategories();
+  const noConflict = Boolean(document.getElementById('noConflictCheck')?.checked);
+
+  let items = state.allEvents.filter((ev) => {
+    if (state.openOnly && !ev.is_open) return false;
+    if (catSet && !catSet.has(Number(ev.category || 0))) return false;
+    if (noConflict && ev.fit != null && Number(ev.fit) < 0.35) return false;
+    if (query) {
+      const hay = `${ev.title || ''} ${ev.organizer || ''} ${ev.tag_label || ''} ${ev.location || ''} ${ev.description || ''}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  items = items.slice().sort((a, b) => {
+    if (sortMode === 'newest') {
+      return Number(b.event_id || 0) - Number(a.event_id || 0);
+    }
+    if (sortMode === 'credit') {
+      return Number(b.min_credit || 0) - Number(a.min_credit || 0) || Number(b.event_id || 0) - Number(a.event_id || 0);
+    }
+    if (sortMode === 'fit') {
+      return Number(b.fit ?? -1) - Number(a.fit ?? -1) || Number(b.score_total ?? -1) - Number(a.score_total ?? -1);
+    }
+    if (sortMode === 'deadline') {
+      const da = parseIsoDate(a.reg_end_datetime || a.event_start_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const db = parseIsoDate(b.reg_end_datetime || b.event_start_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      return da - db;
+    }
+    // Default `ai`: MMR-diversified top picks first, then `score_total`, then `gain`, then `event_id`
+    if (a.is_mmr_selected !== b.is_mmr_selected) return a.is_mmr_selected ? -1 : 1;
+    if (a.is_mmr_selected && b.is_mmr_selected) {
+      return Number(a.mmr_rank || 999) - Number(b.mmr_rank || 999);
+    }
+    const sa = Number(a.score_total ?? -1);
+    const sb = Number(b.score_total ?? -1);
+    if (sb !== sa) return sb - sa;
+    const ga = Number(a.gain ?? -1);
+    const gb = Number(b.gain ?? -1);
+    if (gb !== ga) return gb - ga;
+    return Number(b.event_id || 0) - Number(a.event_id || 0);
+  });
+
+  state.filteredEvents = items;
+  renderDiscoverFeed();
+}
+
+function renderDiscoverFeed() {
+  const total = state.filteredEvents.length;
+  const totalPages = Math.max(1, Math.ceil(total / DISCOVER_PAGE_SIZE));
+  if (state.discoverPage > totalPages) state.discoverPage = totalPages;
+
+  const startIdx = (state.discoverPage - 1) * DISCOVER_PAGE_SIZE;
+  const pageItems = state.filteredEvents.slice(startIdx, startIdx + DISCOVER_PAGE_SIZE);
+
+  const totalLabel = document.getElementById('discoverTotalLabel');
+  const rangeLabel = document.getElementById('discoverRangeLabel');
+  if (totalLabel) totalLabel.textContent = `${total} hoạt động dành cho bạn`;
+  if (rangeLabel) {
+    rangeLabel.textContent =
+      total === 0
+        ? 'Hiển thị 0–0 trong 0 hoạt động'
+        : `Hiển thị ${startIdx + 1}–${startIdx + pageItems.length} trong ${total} hoạt động`;
+  }
+
+  const feedEl = document.getElementById('discoverFeedList');
+  if (!feedEl) return;
+
+  if (!pageItems.length) {
+    feedEl.innerHTML = `<div class="card empty-box">Không tìm thấy hoạt động phù hợp với bộ lọc hiện tại.</div>`;
+    renderDiscoverPagination(0, 1);
+    return;
+  }
+
+  feedEl.innerHTML = pageItems
+    .map((ev) => {
+      const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
+      const pts = Number(ev.min_credit || 0);
+      const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
+      const isPeach = ev.icon_kind === 'heart';
+      const sub = ev.subscription;
+
+      let rightSubtext = '';
+      if (sub && sub.status) {
+        rightSubtext = statusLabelVN(sub.status);
+      } else if (ev.reg_end_datetime) {
+        rightSubtext = `Hạn ${formatDateVN(ev.reg_end_datetime)}`;
+      } else if (ev.fee && ev.fee !== 'Miễn phí') {
+        rightSubtext = ev.fee;
+      } else {
+        rightSubtext = 'Miễn phí';
+      }
+
+      return `
+        <article class="card event-card" onclick="openEventDetailModal(${Number(ev.event_id)})">
+          <div class="event-icon-box ${isPeach ? 'peach' : ''}" aria-hidden="true">
+            ${eventIconSvg(ev.icon_kind)}
+          </div>
+
+          <div style="min-width:0;">
+            <div class="event-tag">${escapeHtml(ev.tag_label || 'HOẠT ĐỘNG')}</div>
+            <h3 class="event-title">${escapeHtml(ev.title)}</h3>
+            <div class="event-org">${escapeHtml(ev.organizer)}</div>
+            <div class="event-meta-row">
+              <span class="event-meta-item">
+                <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+                ${escapeHtml(formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime))}
+              </span>
+              <span class="event-meta-item">
+                <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+                ${escapeHtml(ev.location || 'Đang cập nhật')}
+              </span>
+            </div>
+          </div>
+
+          <div class="event-right">
+            <div class="event-right-info">
+              <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
+              <span class="event-subtext">${escapeHtml(rightSubtext)}</span>
+            </div>
+            <span class="event-arrow" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </span>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  renderDiscoverPagination(total, totalPages);
+}
+
+function renderDiscoverPagination(total, totalPages) {
+  const bar = document.getElementById('discoverPagination');
+  if (!bar) return;
+  if (total <= DISCOVER_PAGE_SIZE) {
+    bar.innerHTML = '';
+    return;
+  }
+
+  const cur = state.discoverPage;
+  const pages = [];
+  for (let p = 1; p <= totalPages; p += 1) {
+    if (p === 1 || p === totalPages || Math.abs(p - cur) <= 1) {
+      pages.push(p);
+    } else if (pages[pages.length - 1] !== '...') {
+      pages.push('...');
+    }
+  }
+
+  const numsHtml = pages
+    .map((p) => {
+      if (p === '...') {
+        return `<span style="color:var(--muted); padding:0 4px;">…</span>`;
+      }
+      return `<button type="button" class="page-num-btn ${p === cur ? 'active' : ''}" onclick="goToDiscoverPage(${p})">${p}</button>`;
+    })
+    .join('');
+
+  bar.innerHTML = `
+    <button type="button" class="page-nav-link" ${cur <= 1 ? 'disabled' : ''} onclick="goToDiscoverPage(${cur - 1})">
+      ← Trước
+    </button>
+    <div class="page-numbers">${numsHtml}</div>
+    <button type="button" class="page-nav-link" ${cur >= totalPages ? 'disabled' : ''} onclick="goToDiscoverPage(${cur + 1})">
+      Sau →
+    </button>
+  `;
+}
+
+function goToDiscoverPage(page) {
+  state.discoverPage = Math.max(1, Number(page || 1));
+  renderDiscoverFeed();
+  window.scrollTo({ top: 120, behavior: 'smooth' });
+}
+
+/* Recommendation Weights Panel (`users.weights`) */
+
+function toggleWeightPanel() {
+  const panel = document.getElementById('weightSlidersPanel');
+  const btn = document.getElementById('toggleWeightBtn');
+  if (!panel) return;
+  panel.hidden = !panel.hidden;
+  if (btn) btn.textContent = panel.hidden ? 'Tùy chỉnh' : 'Thu gọn';
+}
+
+function previewWeights() {
+  for (let i = 0; i < 4; i += 1) {
+    const v = Number(document.getElementById(`wSlider${i}`)?.value || 25);
+    const lbl = document.getElementById(`wVal${i}`);
+    if (lbl) lbl.textContent = `${v}%`;
+  }
+}
+
+async function saveRecommendationWeights() {
+  const raw = [0, 1, 2, 3].map((i) => Number(document.getElementById(`wSlider${i}`)?.value || 0));
+  const sum = raw.reduce((a, b) => a + b, 0);
+  const weights = sum > 0 ? raw.map((x) => x / sum) : [0.25, 0.25, 0.25, 0.25];
+  try {
+    const dash = await apiJson('/api/client/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ weights }),
+    });
+    applyDashboardPayload(dash);
+    await loadDiscoverEvents();
+    showToast('Đã lưu trọng số và cập nhật gợi ý AI.');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Tab 3: LỊCH SỬ & MINH CHỨNG (`ui_3_lichsu.png`)
+   -------------------------------------------------------------------------- */
+
+function toggleAccordion(catNum) {
+  if (state.openAccordions.has(catNum)) {
+    state.openAccordions.delete(catNum);
+  } else {
+    state.openAccordions.add(catNum);
+  }
+  renderHistoryTab();
+}
+
+function matchesEvaluationPeriod(isoStr, yearVal, termVal) {
+  if (yearVal === 'all' && termVal === 'all') return true;
+  const d = parseIsoDate(isoStr);
+  if (!d) return true; // Keep undated activities visible
+  const y = d.getFullYear();
+  const m = d.getMonth() + 1;
+
+  if (yearVal !== 'all') {
+    const [yStart] = yearVal.split('-').map(Number);
+    const acadStartYear = m >= 8 ? y : y - 1;
+    if (acadStartYear !== yStart) return false;
+  }
+  if (termVal === 'HK1' && !(m >= 8 || m === 1)) return false;
+  if (termVal === 'HK2' && !(m >= 2 && m <= 7)) return false;
+  return true;
+}
+
+function renderHistoryTab() {
+  const dash = state.dashboard;
+  if (!dash || !dash.summary) return;
+
+  const summary = dash.summary;
+  const subs = dash.subscriptions || [];
+  const categories = summary.categories || [];
+
+  // Left card score + rank + missing evidence callout
+  const hScore = document.getElementById('historyTotalScore');
+  const hRank = document.getElementById('historyRankBadge');
+  if (hScore) hScore.textContent = String(summary.total_score || 0);
+  if (hRank) hRank.textContent = summary.rank_label || 'Chưa xếp loại';
+
+  const missingCount = Number(summary.missing_evidence_count || 0);
+  const callout = document.getElementById('missingEvidenceCallout');
+  const calloutDesc = document.getElementById('missingEvidenceDesc');
+  if (callout) {
+    callout.hidden = missingCount <= 0;
+    if (calloutDesc && missingCount > 0) {
+      calloutDesc.textContent = `${missingCount} hoạt động chưa có minh chứng đính kèm. Bổ sung để đảm bảo điểm được ghi nhận.`;
+    }
+  }
+
+  // Filters
+  const q = (document.getElementById('historySearchInput')?.value || '').trim().toLowerCase();
+  const yearVal = document.getElementById('historyYearSelect')?.value || 'all';
+  const termVal = document.getElementById('historyTermSelect')?.value || 'all';
+
+  const byCat = new Map([[1, []], [2, []], [3, []], [4, []], [5, []]]);
+  subs.forEach((s) => {
+    const ev = s.event || {};
+    if (q) {
+      const hay = `${ev.title || ''} ${ev.organizer || ''} ${ev.rubric_item_id || ''}`.toLowerCase();
+      if (!hay.includes(q)) return;
+    }
+    const refDate = ev.event_start_datetime || ev.created_at;
+    if (!matchesEvaluationPeriod(refDate, yearVal, termVal)) return;
+
+    const cat = [1, 2, 3, 4, 5].includes(Number(ev.category)) ? Number(ev.category) : 1;
+    byCat.get(cat).push(s);
+  });
+
+  const stack = document.getElementById('historyAccordionStack');
+  if (stack) {
+    stack.innerHTML = categories
+      .map((catMeta) => {
+        const cNum = Number(catMeta.category);
+        const rows = byCat.get(cNum) || [];
+        const isOpen = state.openAccordions.has(cNum);
+        const ach = Number(catMeta.achieved || 0);
+        const maxC = Number(catMeta.max_credit || 20);
+
+        const chevron = isOpen
+          ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
+          : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
+
+        let bodyHtml = '';
+        if (!rows.length) {
+          bodyHtml = `<div class="empty-box" style="padding:20px 10px;">Chưa có hoạt động nào được ghi nhận ở mục này.</div>`;
+        } else {
+          const trs = rows
+            .map((s) => {
+              const ev = s.event || {};
+              const eid = Number(s.event_id);
+              const subRef = ev.rubric_item_id || `${cNum}.1`;
+              const datePart = formatDateVN(ev.event_start_datetime || ev.created_at) || 'Đang cập nhật';
+              const evCount = Number(s.evidence_count || 0);
+              const evPill =
+                evCount > 0
+                  ? `<span class="badge-mint">${evCount} minh chứng</span>`
+                  : `<span class="badge-amber">Chưa có</span>`;
+
+              const pts = Number(s.display_points || 0);
+              const isDone = s.status === 'done';
+
+              return `
+                <tr>
+                  <td>
+                    <div class="hist-act-cell">
+                      <span class="hist-sub-ref">${escapeHtml(subRef)}</span>
+                      <div>
+                        <div class="hist-act-title">${escapeHtml(ev.title)}</div>
+                        <div class="hist-act-sub">
+                          ${escapeHtml(datePart)} · ${escapeHtml(ev.organizer || 'Nhà trường')}
+                          · <span class="badge-neutral">${escapeHtml(statusLabelVN(s.status))} (${escapeHtml(roleLabelVN(s.role))})</span>
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>${evPill}</td>
+                  <td>
+                    <div class="hist-actions">
+                      <button type="button" class="icon-btn" title="Xem chi tiết & cập nhật trạng thái" onclick="openEventDetailModal(${eid})">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                      </button>
+                      <button type="button" class="icon-btn doc-btn" title="Quản lý minh chứng" onclick="openEvidenceModal(${eid})">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                      </button>
+                    </div>
+                  </td>
+                  <td style="font-weight:700; color:${isDone ? 'var(--brand)' : 'var(--text-secondary)'}; font-variant-numeric:tabular-nums;">
+                    ${pts}${isDone ? '' : ' (tạm tính)'}
+                  </td>
+                </tr>
+              `;
+            })
+            .join('');
+
+          bodyHtml = `
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th>HOẠT ĐỘNG</th>
+                  <th style="width:140px;">MINH CHỨNG</th>
+                  <th style="width:96px;">THAO TÁC</th>
+                  <th style="width:105px;">ĐIỂM</th>
+                </tr>
+              </thead>
+              <tbody>${trs}</tbody>
+            </table>
+          `;
+        }
+
+        return `
+          <div class="acc-section ${isOpen ? 'open' : ''}">
+            <button type="button" class="acc-header" onclick="toggleAccordion(${cNum})">
+              <span class="acc-title-wrap">
+                <span style="color:var(--muted); display:inline-flex;">${chevron}</span>
+                <span>${escapeHtml(catMeta.title)}</span>
+              </span>
+              <span class="acc-pts">${ach} / ${maxC}</span>
+            </button>
+            <div class="acc-body">${bodyHtml}</div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // Bottom Totals Strip
+  const posEl = document.getElementById('historyPositiveSumLabel');
+  const penEl = document.getElementById('historyPenaltyLabel');
+  const finEl = document.getElementById('historyFinalTotalLabel');
+  if (posEl) posEl.textContent = `Tổng điểm các tiêu chí: ${summary.raw_positive_sum || 0}`;
+  if (penEl) penEl.textContent = `Điểm trừ: ${summary.penalty_points || 0}`;
+  if (finEl) finEl.textContent = `Điểm rèn luyện: ${summary.total_score || 0} / 100`;
+}
+
+function exportEvidenceDossier() {
+  const dash = state.dashboard;
+  if (!dash) return;
+  const u = dash.user || {};
+  const s = dash.summary || {};
+  const subs = dash.subscriptions || [];
+
+  const rowsHtml = subs
+    .map((item, idx) => {
+      const ev = item.event || {};
+      const files = (item.evidence_files || []).map((f) => escapeHtml(f.filename)).join(', ') || 'Chưa đính kèm';
+      return `
+        <tr>
+          <td>${idx + 1}</td>
+          <td>Mục ${ev.category || 1} (${escapeHtml(ev.rubric_item_id || '')})</td>
+          <td><strong>${escapeHtml(ev.title)}</strong><br/><small>${escapeHtml(ev.organizer)}</small></td>
+          <td>${escapeHtml(roleLabelVN(item.role))}</td>
+          <td>${escapeHtml(statusLabelVN(item.status))}</td>
+          <td>${Number(item.display_points || 0)}</td>
+          <td>${files}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const htmlDoc = `<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <title>Hồ sơ Điểm rèn luyện — ${escapeHtml(u.username || u.user_id)}</title>
+  <style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #14241e; padding: 32px; max-width: 960px; margin: 0 auto; }
+    h1 { color: #146c54; margin-bottom: 4px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 13px; }
+    th, td { border: 1px solid #dce3df; padding: 10px; text-align: left; vertical-align: top; }
+    th { background: #eaf3ee; color: #146c54; }
+  </style>
+</head>
+<body>
+  <h1>HỒ SƠ TỔNG HỢP ĐIỂM RÈN LUYỆN &amp; MINH CHỨNG</h1>
+  <p><strong>Sinh viên:</strong> ${escapeHtml(u.username)} (${escapeHtml(u.user_id)}) · <strong>Khóa:</strong> ${escapeHtml(u.cohort)} · <strong>Trường:</strong> ${escapeHtml(u.school_name)}</p>
+  <p><strong>Tổng điểm tạm tính:</strong> ${Number(s.total_score || 0)} / 100 (${escapeHtml(s.rank_label)})</p>
+  <table>
+    <thead>
+      <tr><th>#</th><th>Tiêu chí</th><th>Hoạt động</th><th>Vai trò</th><th>Trạng thái</th><th>Điểm</th><th>Tệp minh chứng</th></tr>
+    </thead>
+    <tbody>${rowsHtml || '<tr><td colspan="7">Chưa có hoạt động nào.</td></tr>'}</tbody>
+  </table>
+</body>
+</html>`;
+
+  const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `ho-so-minh-chung-${u.username || 'sinhvien'}.html`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(a.href);
+  showToast('Đã xuất hồ sơ minh chứng (.html).');
+}
+
+/* --------------------------------------------------------------------------
+   Modal 1: CHI TIẾT HOẠT ĐỘNG (`ui_4_modal_detail.png`)
+   -------------------------------------------------------------------------- */
+
+function findEventAndSubscription(eventId) {
+  const eid = Number(eventId);
+  const subEntry = (state.dashboard?.subscriptions || []).find((s) => Number(s.event_id) === eid) || null;
+  const discoverEv = state.allEvents.find((e) => Number(e.event_id) === eid) || null;
+  const ev = discoverEv || subEntry?.event || null;
+  return { ev, subEntry };
+}
+
+function openEventDetailModal(eventId) {
+  const { ev, subEntry } = findEventAndSubscription(eventId);
+  if (!ev) return;
+
+  state.activeDetailEventId = Number(ev.event_id);
+
+  document.getElementById('detailModalTitle').textContent = ev.title || 'Hoạt động';
+  document.getElementById('detailModalOrg').textContent = ev.organizer || 'Nhà trường';
+
+  const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
+  const pts = subEntry ? Number(subEntry.display_points || ev.min_credit || 0) : Number(ev.min_credit || 0);
+  document.getElementById('detailModalBadge').textContent = `+${pts} điểm ĐRL · ${catText}`;
+
+  document.getElementById('detailMetaTime').textContent = formatEventDateTimeShort(
+    ev.event_start_datetime,
+    ev.event_end_datetime
+  );
+  document.getElementById('detailMetaLocation').textContent = ev.location || 'Đang cập nhật';
+  document.getElementById('detailMetaDeadline').textContent = formatDeadlineLabel(ev.reg_end_datetime, ev.is_open);
+
+  const audList = Array.isArray(ev.target_audience) && ev.target_audience.length
+    ? ev.target_audience.join(', ')
+    : 'Toàn thể sinh viên';
+  document.getElementById('detailMetaAudience').textContent = `${audList} · ${ev.fee || 'Miễn phí'}`;
+
+  document.getElementById('detailAboutText').textContent =
+    ev.description || 'Thông tin chi tiết về hoạt động được cập nhật tại đường dẫn chính thức của Ban tổ chức.';
+  document.getElementById('detailAwardText').textContent =
+    ev.award || 'Tham gia đầy đủ thời lượng và điểm danh theo quy định của Ban tổ chức để được ghi nhận điểm rèn luyện.';
+
+  // Role select & lifecycle quick actions
+  const roleSelect = document.getElementById('detailRoleSelect');
+  if (roleSelect) {
+    roleSelect.value = subEntry?.role === 'host' ? 'organizer' : subEntry?.role || 'participant';
+    roleSelect.onchange = () => {
+      if (subEntry) {
+        updateSubscriptionLifecycle(ev.event_id, null, roleSelect.value);
+      }
+    };
+  }
+
+  const lcBox = document.getElementById('detailLifecycleControls');
+  if (lcBox) {
+    if (!subEntry) {
+      lcBox.innerHTML = `<span class="badge-neutral">Chưa lưu vào lịch sử</span>`;
+    } else {
+      const st = subEntry.status;
+      const btns = [];
+      if (st === 'interested') {
+        btns.push(
+          `<button type="button" class="btn btn-outline btn-sm" onclick="updateSubscriptionLifecycle(${ev.event_id}, 'registered')">Xác nhận đã ĐK</button>`
+        );
+      }
+      if (st !== 'done') {
+        btns.push(
+          `<button type="button" class="btn btn-primary btn-sm" onclick="updateSubscriptionLifecycle(${ev.event_id}, 'done')">Đánh dấu Hoàn thành</button>`
+        );
+      } else {
+        btns.push(`<span class="badge-mint">✓ Đã cộng điểm ĐRL</span>`);
+      }
+      btns.push(
+        `<button type="button" class="btn btn-outline btn-sm" onclick="closeModal('detailModal'); openEvidenceModal(${ev.event_id})">Minh chứng (${subEntry.evidence_count || 0})</button>`
+      );
+      btns.push(
+        `<button type="button" class="icon-btn danger" title="Xóa khỏi lịch sử" onclick="removeSubscription(${ev.event_id})">✕</button>`
+      );
+      lcBox.innerHTML = btns.join('');
+    }
+  }
+
+  // Related Link Bar
+  const linkUrl = ev.registration_url || ev.post_url || '';
+  const linkSec = document.getElementById('detailRelatedLinkSection');
+  const linkEl = document.getElementById('detailRelatedLink');
+  const linkTxt = document.getElementById('detailRelatedLinkText');
+  if (linkUrl && linkSec && linkEl && linkTxt) {
+    linkSec.hidden = false;
+    linkEl.href = linkUrl;
+    linkTxt.textContent = linkUrl.replace(/^https?:\/\//i, '').slice(0, 68);
+  } else if (linkSec) {
+    linkSec.hidden = true;
+  }
+
+  // Footer status & Primary CTA
+  const footerNote = document.getElementById('detailFooterStatus');
+  const primaryBtn = document.getElementById('detailPrimaryBtn');
+  if (footerNote) {
+    footerNote.textContent = subEntry
+      ? `Trạng thái của bạn: ${statusLabelVN(subEntry.status)}`
+      : ev.is_open
+      ? 'Đang mở đăng ký'
+      : 'Đã qua hạn đăng ký (vẫn có thể lưu lịch sử)';
+  }
+  if (primaryBtn) {
+    if (!subEntry) {
+      primaryBtn.textContent = ev.registration_url ? 'Đăng ký tham gia ↗' : 'Lưu đăng ký tham gia';
+      primaryBtn.disabled = false;
+    } else if (ev.registration_url && subEntry.status === 'interested') {
+      primaryBtn.textContent = 'Mở form đăng ký ↗';
+      primaryBtn.disabled = false;
+    } else {
+      primaryBtn.textContent = 'Quản lý minh chứng';
+      primaryBtn.disabled = false;
+    }
+  }
+
+  document.getElementById('detailModal').hidden = false;
+}
+
+async function onDetailPrimaryAction() {
+  const eid = state.activeDetailEventId;
+  if (!eid) return;
+  const { ev, subEntry } = findEventAndSubscription(eid);
+  if (!ev) return;
+
+  if (subEntry) {
+    if (ev.registration_url && subEntry.status === 'interested') {
+      window.open(ev.registration_url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    closeModal('detailModal');
+    openEvidenceModal(eid);
+    return;
+  }
+
+  const role = document.getElementById('detailRoleSelect')?.value || 'participant';
+  const btn = document.getElementById('detailPrimaryBtn');
+  if (btn) btn.disabled = true;
+
+  try {
+    const res = await apiJson('/api/client/subscriptions', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: eid,
+        role,
+        gain: ev.gain,
+        fit: ev.fit,
+        interested: ev.interested,
+        urgency: ev.urgency,
+      }),
+    });
+    applyDashboardPayload(res.dashboard);
+    if (res.registration_url) {
+      window.open(res.registration_url, '_blank', 'noopener,noreferrer');
+      showToast('Đã lưu vào mục Quan tâm và mở biểu mẫu đăng ký.');
+    } else {
+      showToast('Đã đăng ký tham gia hoạt động!');
+    }
+    openEventDetailModal(eid);
+  } catch (err) {
+    showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function updateSubscriptionLifecycle(eventId, status, explicitRole = null) {
+  const role = explicitRole || document.getElementById('detailRoleSelect')?.value || null;
+  const body = {};
+  if (status) body.status = status;
+  if (role) body.role = role;
+
+  try {
+    const res = await apiJson(`/api/client/subscriptions/${Number(eventId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(body),
+    });
+    applyDashboardPayload(res.dashboard);
+    if (!document.getElementById('detailModal').hidden && state.activeDetailEventId === Number(eventId)) {
+      openEventDetailModal(eventId);
+    }
+    if (status === 'done') {
+      showToast('Đã xác nhận hoàn thành và cập nhật Điểm rèn luyện!');
+    } else {
+      showToast('Đã cập nhật trạng thái hoạt động.');
+    }
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+async function removeSubscription(eventId) {
+  try {
+    const res = await apiJson(`/api/client/subscriptions/${Number(eventId)}`, {
+      method: 'DELETE',
+    });
+    applyDashboardPayload(res.dashboard);
+    closeModal('detailModal');
+    showToast('Đã xóa hoạt động khỏi lịch sử cá nhân.');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Modal 2: QUẢN LÝ MINH CHỨNG (`ui_5_modal_evidence.png`)
+   -------------------------------------------------------------------------- */
+
+function openEvidenceModal(eventId) {
+  const eid = Number(eventId);
+  const { ev, subEntry } = findEventAndSubscription(eid);
+  if (!subEntry) {
+    showToast('Hãy đăng ký hoạt động trước khi tải lên minh chứng.');
+    return;
+  }
+  state.activeEvidenceEventId = eid;
+  document.getElementById('evidenceModalActivityName').textContent = ev?.title || `Hoạt động #${eid}`;
+  renderEvidenceModalList(subEntry.evidence_files || []);
+  document.getElementById('evidenceUploadStatus').textContent = 'Các thay đổi được lưu tự động.';
+  document.getElementById('evidenceModal').hidden = false;
+}
+
+function renderEvidenceModalList(files) {
+  const badge = document.getElementById('evidenceCountBadge');
+  const listEl = document.getElementById('evidenceFileList');
+  const count = Array.isArray(files) ? files.length : 0;
+
+  if (badge) {
+    badge.textContent = `${count} minh chứng`;
+    badge.className = count > 0 ? 'badge-mint' : 'badge-amber';
+  }
+  if (!listEl) return;
+
+  if (!count) {
+    listEl.innerHTML = '';
+    return;
+  }
+
+  const eid = state.activeEvidenceEventId;
+  listEl.innerHTML = files
+    .map((f) => {
+      const ftype = String(f.file_type || 'PDF').toUpperCase();
+      const isPdf = ftype === 'PDF';
+      const dateStr = formatDateVN(f.uploaded_at);
+      const metaText = [ftype, formatBytes(f.size_bytes), dateStr ? `Tải lên ${dateStr}` : '']
+        .filter(Boolean)
+        .join(' · ');
+
+      const iconSvg = isPdf
+        ? `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`
+        : `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>`;
+
+      return `
+        <div class="evidence-file-card">
+          <div class="evidence-file-left">
+            <div class="file-type-box ${isPdf ? 'pdf' : 'img'}" aria-hidden="true">${iconSvg}</div>
+            <div style="min-width:0;">
+              <div class="evidence-filename" title="${escapeHtml(f.filename)}">${escapeHtml(f.filename)}</div>
+              <div class="evidence-filemeta">${escapeHtml(metaText)}</div>
+            </div>
+          </div>
+          <div class="hist-actions">
+            ${
+              f.url
+                ? `<a class="icon-btn" href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" title="Xem minh chứng">
+                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                   </a>`
+                : ''
+            }
+            <button type="button" class="icon-btn danger" title="Xóa minh chứng" onclick="deleteEvidenceFile(${eid}, '${escapeHtml(f.file_id)}')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+async function onEvidenceFilesSelected(fileList) {
+  const eid = state.activeEvidenceEventId;
+  if (!eid || !fileList || !fileList.length) return;
+
+  const statusEl = document.getElementById('evidenceUploadStatus');
+  const files = Array.from(fileList);
+
+  for (const file of files) {
+    if (file.size > 10 * 1024 * 1024) {
+      showToast(`Tệp "${file.name}" vượt quá giới hạn 10 MB.`);
+      continue;
+    }
+    if (statusEl) statusEl.textContent = `Đang tải lên "${file.name}"...`;
+
+    try {
+      const res = await fetch(
+        `/api/client/subscriptions/${eid}/evidence?filename=${encodeURIComponent(file.name)}`,
+        {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': file.type || 'application/octet-stream',
+            'ngrok-skip-browser-warning': 'true',
+          },
+          body: file,
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.detail || `Không thể tải lên ${file.name}`);
+      }
+      applyDashboardPayload(data.dashboard);
+      renderEvidenceModalList(data.evidence_files || []);
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  if (statusEl) statusEl.textContent = 'Các thay đổi được lưu tự động.';
+  const input = document.getElementById('evidenceFileInput');
+  if (input) input.value = '';
+}
+
+async function deleteEvidenceFile(eventId, fileId) {
+  try {
+    const res = await apiJson(
+      `/api/client/subscriptions/${Number(eventId)}/evidence/${encodeURIComponent(fileId)}`,
+      { method: 'DELETE' }
+    );
+    applyDashboardPayload(res.dashboard);
+    renderEvidenceModalList(res.evidence_files || []);
+    showToast('Đã xóa tệp minh chứng.');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
+function wireEvidenceDropzone() {
+  const dz = document.getElementById('evidenceDropzone');
+  if (!dz) return;
+  ['dragenter', 'dragover'].forEach((evName) => {
+    dz.addEventListener(evName, (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      dz.classList.add('dragover');
+    });
+  });
+  ['dragleave', 'drop'].forEach((evName) => {
+    dz.addEventListener(evName, (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      dz.classList.remove('dragover');
+    });
+  });
+  dz.addEventListener('drop', (ev) => {
+    const dt = ev.dataTransfer;
+    if (dt && dt.files && dt.files.length) {
+      onEvidenceFilesSelected(dt.files);
+    }
+  });
+}
+
+/* --------------------------------------------------------------------------
+   Modal 3: HỒ SƠ, LỊCH (.ICS) & CHUYỂN TIẾP EMAIL (`SCH(U)` & `EML(U)`)
+   -------------------------------------------------------------------------- */
+
+function openSettingsModal(mode = 'profile') {
+  closePopovers();
+  state.settingsMode = mode;
+  const isEmail = mode === 'email';
+
+  document.getElementById('settingsModalEyebrow').textContent = isEmail
+    ? 'ĐÓNG GÓP DỮ LIỆU HOẠT ĐỘNG'
+    : 'THIẾT LẬP CÁ NHÂN';
+  document.getElementById('settingsModalTitle').textContent = isEmail
+    ? 'Chuyển tiếp Email hoạt động'
+    : 'Hồ sơ & Lịch học cá nhân';
+  document.getElementById('settingsProfilePane').hidden = isEmail;
+  document.getElementById('settingsEmailPane').hidden = !isEmail;
+  document.getElementById('settingsPrimaryBtn').textContent = isEmail
+    ? 'Gửi & Trích xuất sự kiện'
+    : 'Lưu thiết lập';
+  document.getElementById('settingsFooterMsg').textContent = '';
+
+  if (!isEmail && state.dashboard?.user) {
+    const u = state.dashboard.user;
+    document.getElementById('setCoordInput').value = u.default_coordinate || '';
+    document.getElementById('setTopicsInput').value = (u.preferred_topics || []).join(', ');
+    document.getElementById('setFormatsInput').value = (u.preferred_formats || []).join(', ');
+    refreshIcsStatusLabel();
+  }
+
+  document.getElementById('settingsModal').hidden = false;
+}
+
+function refreshIcsStatusLabel() {
+  const lbl = document.getElementById('icsStatusLabel');
+  if (!lbl) return;
+  const savedName = localStorage.getItem(LOCAL_ICS_NAME_KEY);
+  const savedText = localStorage.getItem(LOCAL_ICS_KEY);
+  if (savedText) {
+    lbl.textContent = `Đang áp dụng lịch: ${savedName || 'schedule.ics'} (${Math.round(savedText.length / 1024)} KB)`;
+  } else {
+    lbl.textContent = 'Chưa tải tệp .ics nào.';
+  }
+}
+
+async function onIcsFileLoaded(files) {
+  if (!files || !files.length) return;
+  const file = files[0];
+  const text = await file.text();
+  localStorage.setItem(LOCAL_ICS_KEY, text);
+  localStorage.setItem(LOCAL_ICS_NAME_KEY, file.name);
+  refreshIcsStatusLabel();
+  showToast(`Đã nạp thời khóa biểu "${file.name}" trên trình duyệt.`);
+}
+
+function clearLocalIcs() {
+  localStorage.removeItem(LOCAL_ICS_KEY);
+  localStorage.removeItem(LOCAL_ICS_NAME_KEY);
+  const inp = document.getElementById('icsFileInput');
+  if (inp) inp.value = '';
+  refreshIcsStatusLabel();
+  showToast('Đã xóa thời khóa biểu .ics cục bộ.');
+}
+
+async function submitSettingsModal() {
+  const btn = document.getElementById('settingsPrimaryBtn');
+  const msg = document.getElementById('settingsFooterMsg');
+  if (btn) btn.disabled = true;
+
+  try {
+    if (state.settingsMode === 'email') {
+      const subject = document.getElementById('fwdSubjectInput').value.trim();
+      const sender = document.getElementById('fwdSenderInput').value.trim();
+      const content = document.getElementById('fwdBodyInput').value.trim();
+      if (!content) throw new Error('Vui lòng nhập nội dung email hoạt động.');
+      if (msg) msg.textContent = 'Đang trích xuất & phân loại sự kiện...';
+      await apiJson('/api/client/inbox', {
+        method: 'POST',
+        body: JSON.stringify({ subject, sender, content }),
+      });
+      document.getElementById('fwdSubjectInput').value = '';
+      document.getElementById('fwdBodyInput').value = '';
+      closeModal('settingsModal');
+      await loadDiscoverEvents();
+      showToast('Đã gửi email và cập nhật danh sách hoạt động!');
+    } else {
+      const default_coordinate = document.getElementById('setCoordInput').value.trim();
+      const preferred_topics = document
+        .getElementById('setTopicsInput')
+        .value.split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const preferred_formats = document
+        .getElementById('setFormatsInput')
+        .value.split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const dash = await apiJson('/api/client/profile', {
+        method: 'PATCH',
+        body: JSON.stringify({ default_coordinate, preferred_topics, preferred_formats }),
+      });
+      applyDashboardPayload(dash);
+      closeModal('settingsModal');
+      await loadDiscoverEvents();
+      showToast('Đã cập nhật hồ sơ cá nhân & tính toán lại độ phù hợp.');
+    }
+  } catch (err) {
+    if (msg) msg.textContent = err.message;
+    showToast(err.message);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function logoutStudent() {
+  try {
+    await apiJson('/api/auth/logout', { method: 'POST' });
+  } catch (_) {}
+  window.location.href = '/login';
+}
+
+/* --------------------------------------------------------------------------
+   Bootstrap
+   -------------------------------------------------------------------------- */
+
+async function bootstrapClientApp() {
+  wireEvidenceDropzone();
+  try {
+    const dash = await apiJson('/api/client/dashboard', { method: 'GET' });
+    applyDashboardPayload(dash);
+    await loadDiscoverEvents();
+  } catch (err) {
+    showToast(err.message || 'Không thể tải dữ liệu bảng điều khiển.');
+  }
+}
+
+window.addEventListener('DOMContentLoaded', bootstrapClientApp);

@@ -1,0 +1,989 @@
+"""Student / Client (`U`) Dashboard, Subscription, Progress (`PRG`), Notification (`NTF`), & Evidence API.
+
+Implements the end-to-end client workflow in `docs/SYSTEM_ARCHITECTURE.md` on `drl_database.db`:
+- Step 1–3 (`POST /api/client/discover`): Combines active `events` with `SCH(U)` + `CRD(U)` + `RCM(U)` (`MMR`).
+- Step 4 (`PATCH /api/client/profile`, `POST /api/client/subscriptions`): Saves `users.weights` and inserts
+  `event_subscription` (`status = 'registered'` when `registration_url IS NULL`, else `'interested'`).
+- Step 5–6 (`sync_user_lifecycle_and_notifications`): Generates idempotent `reg_start` & `event_start`
+  reminders in `notifications` (`NTF(U)`), transitions started events to `'in_progress'`, and surfaces
+  post-deadline / post-event confirmation prompts (`PRG(U)`).
+- Step 7 (`PATCH /api/client/subscriptions/{event_id}`): Finalizes `'done'` events once via
+  `finalize_completed_subscriptions()` (`CRD(U)`), updating `event_subscription.credit` & `users.credits`.
+- Evidence Management: Stores PDF/PNG/JPG files (`<= 10 MB`) in `feeds/evidence/` and metadata in
+  `event_subscription.other_awards`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+from datetime import datetime, timedelta
+import json
+from pathlib import Path
+import re
+import shutil
+from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import unquote
+import uuid
+
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import FileResponse
+
+from config import FEEDS_DIR
+from database import (
+    DRLDatabaseManager,
+    decode_json_list,
+    encode_json_list,
+    get_drl_db,
+    now_iso_utc7,
+)
+from database.drl_db_manager import UTC7_TIMEZONE
+from src.backend.recommendation_controller import get_prototype_service
+from src.credit_calculation.credit_calculator import (
+    DEFAULT_MAX_CREDIT,
+    CreditCalculator,
+    finalize_completed_subscriptions,
+    infer_rubric_item,
+    normalize_role,
+)
+from src.db_event_adapter import _extract_organizer_from_sources
+from src.model import User, require_current_user
+
+router = APIRouter(tags=["student-dashboard"])
+
+EVIDENCE_ROOT: Path = FEEDS_DIR / "evidence"
+MAX_EVIDENCE_BYTES: int = 10 * 1024 * 1024  # 10 MB per file
+ALLOWED_EVIDENCE_EXTS: Dict[str, str] = {
+    ".pdf": "application/pdf",
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+}
+
+RUBRIC_CATEGORY_META: Tuple[Dict[str, Any], ...] = (
+    {
+        "category": 1,
+        "code": "C1",
+        "title": "Mục 1 · Ý thức học tập",
+        "short_title": "Mục 1 · Học tập",
+        "tag_label": "HỌC TẬP",
+        "color": "#146C54",
+    },
+    {
+        "category": 2,
+        "code": "C2",
+        "title": "Mục 2 · Chấp hành nội quy, quy chế",
+        "short_title": "Mục 2 · Nội quy, quy chế",
+        "tag_label": "NỘI QUY",
+        "color": "#3C9A7E",
+    },
+    {
+        "category": 3,
+        "code": "C3",
+        "title": "Mục 3 · Hoạt động chính trị, xã hội",
+        "short_title": "Mục 3 · Hoạt động xã hội",
+        "tag_label": "HOẠT ĐỘNG XÃ HỘI",
+        "color": "#E8B84B",
+    },
+    {
+        "category": 4,
+        "code": "C4",
+        "title": "Mục 4 · Ý thức công dân, cộng đồng",
+        "short_title": "Mục 4 · Cộng đồng",
+        "tag_label": "CỘNG ĐỒNG",
+        "color": "#7B8FB2",
+    },
+    {
+        "category": 5,
+        "code": "C5",
+        "title": "Mục 5 · Công tác lớp, đoàn thể",
+        "short_title": "Mục 5 · Công tác đoàn thể",
+        "tag_label": "ĐOÀN THỂ",
+        "color": "#BA85A8",
+    },
+)
+
+
+def _parse_iso_utc7(val: Any) -> Optional[datetime]:
+    if not val or not isinstance(val, str):
+        return None
+    s = val.strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(s)
+        return dt.replace(tzinfo=UTC7_TIMEZONE) if dt.tzinfo is None else dt.astimezone(UTC7_TIMEZONE)
+    except ValueError:
+        return None
+
+
+def _safe_segment(val: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9._-]", "_", (val or "").strip()) or "item"
+
+
+def _parse_evidence_list(other_awards_raw: Any) -> List[Dict[str, Any]]:
+    """Decode structured evidence file records stored in `event_subscription.other_awards`."""
+    if not other_awards_raw:
+        return []
+    if isinstance(other_awards_raw, list):
+        return [x for x in other_awards_raw if isinstance(x, dict)]
+    text = str(other_awards_raw).strip()
+    if not text or text.lower() == "none":
+        return []
+    if text.startswith("["):
+        try:
+            parsed = json.loads(text)
+            if isinstance(parsed, list):
+                return [x for x in parsed if isinstance(x, dict)]
+        except Exception:
+            return []
+    return [
+        {
+            "file_id": "note_1",
+            "filename": text,
+            "file_type": "NOTE",
+            "size_bytes": 0,
+            "uploaded_at": None,
+            "url": None,
+        }
+    ]
+
+
+def _serialize_evidence_list(items: List[Dict[str, Any]]) -> str:
+    return json.dumps(items, ensure_ascii=False) if items else ""
+
+
+def _rank_label_for_score(score: int) -> str:
+    if score >= 90:
+        return "Xếp loại Xuất sắc"
+    if score >= 80:
+        return "Xếp loại Giỏi"
+    if score >= 65:
+        return "Xếp loại Khá"
+    if score >= 50:
+        return "Xếp loại Trung bình"
+    if score >= 35:
+        return "Xếp loại Yếu"
+    return "Chưa xếp loại"
+
+
+def _derive_topic_tag(ev_row: Dict[str, Any], cat_int: Optional[int]) -> Tuple[str, str]:
+    """Return `(uppercase_badge_label, icon_kind)` for an event card."""
+    topics = " ".join(str(x).lower() for x in decode_json_list(ev_row.get("topic"), []))
+    formats = " ".join(str(x).lower() for x in decode_json_list(ev_row.get("format"), []))
+    title_low = str(ev_row.get("title") or "").lower()
+    merged = f"{topics} {formats} {title_low}"
+
+    if any(k in merged for k in ("tình nguyện", "thiện nguyện", "hiến máu", "mùa hè xanh", "xuân tình nguyện", "chủ nhật xanh")):
+        return "TÌNH NGUYỆN", "heart"
+    if any(k in merged for k in ("môi trường", "sống xanh", "cộng đồng", "quyên góp", "gây quỹ")):
+        return "CỘNG ĐỒNG", "leaf"
+    if any(k in merged for k in ("kỹ năng", "workshop", "hướng nghiệp", "talkshow", "tọa đàm")):
+        return "KỸ NĂNG", "award"
+    if any(k in merged for k in ("thể thao", "văn nghệ", "ca nhạc", "ngày hội", "hội trại")):
+        return "PHONG TRÀO", "users"
+    if cat_int and 1 <= cat_int <= 5:
+        meta = RUBRIC_CATEGORY_META[cat_int - 1]
+        icon_map = {1: "book", 2: "shield", 3: "users", 4: "leaf", 5: "award"}
+        return meta["tag_label"], icon_map.get(cat_int, "book")
+    return "HOẠT ĐỘNG", "book"
+
+
+def _clamp01(val: Any) -> Optional[float]:
+    if val is None:
+        return None
+    try:
+        f = float(val)
+        return round(max(0.0, min(1.0, f)), 6)
+    except (TypeError, ValueError):
+        return None
+
+
+def sync_user_lifecycle_and_notifications(
+    db: DRLDatabaseManager,
+    user_id: str,
+    *,
+    now_dt: Optional[datetime] = None,
+) -> List[Dict[str, Any]]:
+    """Execute `NTF(U)` (Steps 5–6), `PRG(U)` status checks, and `CRD(U)` (Step 7) on dashboard open."""
+    now = now_dt or datetime.now(UTC7_TIMEZONE)
+    now_iso = now.isoformat()
+
+    # Step 7 first: finalize any already-done subscriptions where credit IS NULL
+    finalize_completed_subscriptions(user_id, db=db)
+
+    subs = db.fetch_all(
+        "SELECT * FROM event_subscription WHERE user_id = ? ORDER BY event_id DESC;",
+        (user_id,),
+        table="event_subscription",
+    )
+    if not subs:
+        return []
+
+    existing_notifs = db.fetch_all(
+        "SELECT event_id, type, content FROM notifications WHERE user_id = ?;",
+        (user_id,),
+        table="notifications",
+    )
+    seen_reminders = {
+        (int(n["event_id"]), str(n.get("type") or ""))
+        for n in existing_notifs
+        if n.get("event_id") is not None
+    }
+
+    prg_prompts: List[Dict[str, Any]] = []
+
+    for sub in subs:
+        eid = int(sub["event_id"])
+        status = str(sub.get("status") or "interested")
+        role = normalize_role(sub.get("role"))
+        ev = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (eid,), table="events")
+        if not ev or bool(ev.get("is_cancelled", False)):
+            continue
+
+        title = str(ev.get("title") or f"Sự kiện #{eid}")
+        reg_start = _parse_iso_utc7(ev.get("reg_start_datetime"))
+        reg_end = _parse_iso_utc7(ev.get("reg_end_datetime"))
+        ev_start = _parse_iso_utc7(ev.get("event_start_datetime"))
+        ev_end = _parse_iso_utc7(ev.get("event_end_datetime"))
+        if ev_end is None and ev_start is not None:
+            ev_end = ev_start + timedelta(hours=3)
+
+        # Step 5A: NTF(U) registration-open reminder
+        if status == "interested" and reg_start is not None and now >= reg_start:
+            if (reg_end is None or now <= reg_end) and (eid, "reminder_reg") not in seen_reminders:
+                db.insert_record(
+                    "notifications",
+                    {
+                        "user_id": user_id,
+                        "type": "reminder_reg",
+                        "content": f"Sự kiện '{title}' đã mở cổng đăng ký. Hãy hoàn tất biểu mẫu trước hạn chót!",
+                        "event_id": eid,
+                        "is_read": False,
+                        "created_at": now_iso,
+                    },
+                )
+                seen_reminders.add((eid, "reminder_reg"))
+
+        # Step 6A: NTF(U) attendance reminder + auto-transition to `in_progress`
+        if status in ("registered", "in_progress") and ev_start is not None:
+            if (ev_start - timedelta(hours=24)) <= now <= (ev_end or ev_start + timedelta(hours=3)):
+                if (eid, "reminder_attend") not in seen_reminders:
+                    db.insert_record(
+                        "notifications",
+                        {
+                            "user_id": user_id,
+                            "type": "reminder_attend",
+                            "content": f"Nhắc nhở tham dự sự kiện '{title}' ({ev.get('location') or 'Online'}).",
+                            "event_id": eid,
+                            "is_read": False,
+                            "created_at": now_iso,
+                        },
+                    )
+                    seen_reminders.add((eid, "reminder_attend"))
+
+            if status == "registered" and now >= ev_start and (ev_end is None or now <= ev_end):
+                db.update_records(
+                    "event_subscription",
+                    {"status": "in_progress"},
+                    {"user_id": user_id, "event_id": eid},
+                )
+                status = "in_progress"
+
+        # Step 6B: PRG(U) post-event completion & role verification prompt
+        if status in ("registered", "in_progress", "interested") and ev_end is not None and now > ev_end:
+            prg_prompts.append(
+                {
+                    "prompt_type": "confirm_completion",
+                    "event_id": eid,
+                    "title": title,
+                    "current_status": status,
+                    "current_role": role,
+                    "ended_at": ev_end.isoformat(),
+                    "message": f"Sự kiện '{title}' đã kết thúc. Bạn có hoàn thành hoạt động này không?",
+                }
+            )
+        # Step 5B: PRG(U) post-registration-deadline verification prompt
+        elif status == "interested" and reg_end is not None and now > reg_end:
+            prg_prompts.append(
+                {
+                    "prompt_type": "confirm_registration",
+                    "event_id": eid,
+                    "title": title,
+                    "current_status": status,
+                    "current_role": role,
+                    "deadline_at": reg_end.isoformat(),
+                    "message": f"Đã qua hạn đăng ký '{title}'. Bạn đã đăng ký thành công chưa?",
+                }
+            )
+
+    return prg_prompts
+
+
+def _format_event_for_client(
+    ev_row: Dict[str, Any],
+    *,
+    calc: CreditCalculator,
+    rec_info: Optional[Dict[str, Any]] = None,
+    sub_row: Optional[Dict[str, Any]] = None,
+    now_dt: Optional[datetime] = None,
+) -> Dict[str, Any]:
+    now = now_dt or datetime.now(UTC7_TIMEZONE)
+    eid = int(ev_row["event_id"])
+    inferred_ref, inferred_cat = infer_rubric_item(ev_row)
+    cat_int = int(ev_row["category"]) if ev_row.get("category") in (1, 2, 3, 4, 5) else inferred_cat
+    if rec_info and rec_info.get("rubric_item_id"):
+        inferred_ref = str(rec_info["rubric_item_id"])
+    if not inferred_ref and cat_int:
+        inferred_ref = {1: "1.9", 2: "2.3", 3: "3.5", 4: "4.3", 5: "5.2"}.get(cat_int)
+
+    min_cred = ev_row.get("min_credit")
+    if min_cred is None:
+        min_cred = calc.credit_calc(ev_row, role="participant")
+    est_points = int(min_cred or 0)
+
+    tag_label, icon_kind = _derive_topic_tag(ev_row, cat_int)
+    organizer = _extract_organizer_from_sources(ev_row.get("sources")) or "Nhà trường / Đoàn - Hội"
+    reg_end = _parse_iso_utc7(ev_row.get("reg_end_datetime"))
+    ev_start = _parse_iso_utc7(ev_row.get("event_start_datetime"))
+    ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
+
+    effective_close = reg_end or ev_end or ev_start
+    is_open = True if effective_close is None else (effective_close >= now)
+
+    comps = (rec_info or {}).get("components") or {}
+    return {
+        "event_id": eid,
+        "title": str(ev_row.get("title") or ""),
+        "description": str(ev_row.get("description") or ""),
+        "organizer": organizer,
+        "sources": ev_row.get("sources"),
+        "is_online": bool(ev_row.get("is_online", False)),
+        "is_cancelled": bool(ev_row.get("is_cancelled", False)),
+        "reg_start_datetime": ev_row.get("reg_start_datetime"),
+        "reg_end_datetime": ev_row.get("reg_end_datetime"),
+        "event_start_datetime": ev_row.get("event_start_datetime"),
+        "event_end_datetime": ev_row.get("event_end_datetime"),
+        "location": str(ev_row.get("location") or ("Trực tuyến (Online)" if ev_row.get("is_online") else "Đang cập nhật")),
+        "coordinate": ev_row.get("coordinate"),
+        "fee": str(ev_row.get("fee") or "Miễn phí"),
+        "target_audience": decode_json_list(ev_row.get("target_audience"), []),
+        "topic": decode_json_list(ev_row.get("topic"), []),
+        "format": decode_json_list(ev_row.get("format"), []),
+        "award": str(ev_row.get("award") or "Cộng điểm rèn luyện khi tham gia đầy đủ và điểm danh theo quy định của BTC."),
+        "registration_url": ev_row.get("registration_url"),
+        "post_url": ev_row.get("post_url"),
+        "images_url": decode_json_list(ev_row.get("images_url"), []),
+        "created_at": ev_row.get("created_at"),
+        "category": cat_int,
+        "rubric_item_id": inferred_ref,
+        "min_credit": est_points,
+        "tag_label": tag_label,
+        "icon_kind": icon_kind,
+        "is_open": is_open,
+        "score_total": rec_info.get("score_total") if rec_info else None,
+        "is_mmr_selected": bool(rec_info.get("is_mmr_selected")) if rec_info else False,
+        "mmr_rank": rec_info.get("mmr_rank") if rec_info else None,
+        "gain": comps.get("gain"),
+        "fit": comps.get("fit"),
+        "interested": comps.get("interest"),
+        "urgency": comps.get("urgency"),
+        "reasoning_headline": ((rec_info or {}).get("reasoning") or {}).get("headline"),
+        "subscription": (
+            {
+                "status": sub_row.get("status"),
+                "role": sub_row.get("role"),
+                "credit": sub_row.get("credit"),
+                "evidence_count": len(_parse_evidence_list(sub_row.get("other_awards"))),
+            }
+            if sub_row
+            else None
+        ),
+    }
+
+
+def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, Any]:
+    now = datetime.now(UTC7_TIMEZONE)
+    prg_prompts = sync_user_lifecycle_and_notifications(db, user_id, now_dt=now)
+
+    u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user_id,), table="users")
+    if not u_row:
+        raise HTTPException(status_code=404, detail="User record not found.")
+
+    max_caps = list(DEFAULT_MAX_CREDIT)
+    school_name = "HCMUS"
+    school_id = u_row.get("school_id")
+    if school_id is not None:
+        r_row = db.fetch_one("SELECT * FROM rubric WHERE school_id = ?;", (int(school_id),), table="rubric")
+        if r_row:
+            if r_row.get("school_name"):
+                school_name = str(r_row["school_name"])
+            decoded_mc = decode_json_list(r_row.get("max_credit"), list(DEFAULT_MAX_CREDIT))
+            max_caps = [int(decoded_mc[i]) if i < len(decoded_mc) else DEFAULT_MAX_CREDIT[i] for i in range(5)]
+
+    raw_credits = decode_json_list(u_row.get("credits"), [0, 0, 0, 0, 0])
+    user_credits = [min(max_caps[i], max(0, int(raw_credits[i]) if i < len(raw_credits) else 0)) for i in range(5)]
+    weights = [float(x) for x in decode_json_list(u_row.get("weights"), [0.25, 0.25, 0.25, 0.25])]
+    while len(weights) < 4:
+        weights.append(0.25)
+
+    calc = CreditCalculator(db=db)
+    subs_raw = db.fetch_all(
+        "SELECT * FROM event_subscription WHERE user_id = ? ORDER BY event_id DESC;",
+        (user_id,),
+        table="event_subscription",
+    )
+
+    subscriptions: List[Dict[str, Any]] = []
+    missing_evidence_count = 0
+
+    for s in subs_raw:
+        eid = int(s["event_id"])
+        ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (eid,), table="events")
+        if not ev_row:
+            continue
+        ev_client = _format_event_for_client(ev_row, calc=calc, sub_row=s, now_dt=now)
+        ev_files = _parse_evidence_list(s.get("other_awards"))
+        if len(ev_files) == 0:
+            missing_evidence_count += 1
+        role = normalize_role(s.get("role"))
+        est_role_pts = (
+            int(s["credit"])
+            if s.get("credit") is not None
+            else calc.credit_calc(ev_row, role=role)
+        )
+        subscriptions.append(
+            {
+                "user_id": user_id,
+                "event_id": eid,
+                "status": str(s.get("status") or "interested"),
+                "role": role,
+                "gain": s.get("gain"),
+                "fit": s.get("fit"),
+                "interested": s.get("interested"),
+                "urgency": s.get("urgency"),
+                "credit": s.get("credit"),
+                "display_points": est_role_pts,
+                "evidence_files": ev_files,
+                "evidence_count": len(ev_files),
+                "event": ev_client,
+            }
+        )
+
+    categories_summary: List[Dict[str, Any]] = []
+    for idx, meta in enumerate(RUBRIC_CATEGORY_META):
+        categories_summary.append(
+            {
+                **meta,
+                "achieved": user_credits[idx],
+                "max_credit": max_caps[idx],
+            }
+        )
+
+    raw_sum = sum(user_credits)
+    penalty_points = 0
+    total_score = min(100, max(0, raw_sum + penalty_points))
+    target_score = 90 if total_score < 90 else 100
+
+    notifs = db.fetch_all(
+        "SELECT * FROM notifications WHERE user_id = ? ORDER BY notification_id DESC LIMIT 50;",
+        (user_id,),
+        table="notifications",
+    )
+    unread_count = sum(1 for n in notifs if not bool(n.get("is_read", False)))
+
+    start_year = int(u_row.get("start_year") or 2025)
+    cohort = f"K{str(start_year)[-2:]}"
+
+    return {
+        "user": {
+            "user_id": str(u_row["user_id"]),
+            "username": str(u_row.get("username") or u_row["user_id"]),
+            "email": u_row.get("email"),
+            "school_id": school_id,
+            "school_name": school_name,
+            "start_year": start_year,
+            "cohort": cohort,
+            "default_coordinate": u_row.get("default_coordinate"),
+            "weights": weights[:4],
+            "credits": user_credits,
+            "preferred_topics": decode_json_list(u_row.get("preferred_topics"), []),
+            "preferred_formats": decode_json_list(u_row.get("preferred_formats"), []),
+        },
+        "rubric": {
+            "school_id": school_id,
+            "school_name": school_name,
+            "max_credit": max_caps,
+        },
+        "summary": {
+            "total_score": total_score,
+            "raw_positive_sum": raw_sum,
+            "penalty_points": penalty_points,
+            "max_total": 100,
+            "rank_label": _rank_label_for_score(total_score),
+            "target_score": target_score,
+            "points_to_target": max(0, target_score - total_score),
+            "missing_evidence_count": missing_evidence_count,
+            "categories": categories_summary,
+        },
+        "subscriptions": subscriptions,
+        "notifications": {
+            "unread_count": unread_count,
+            "items": notifs,
+        },
+        "prg_prompts": prg_prompts,
+    }
+
+
+@router.get("/api/client/dashboard")
+async def api_get_client_dashboard(user: User = Depends(require_current_user)):
+    """Load student overview, rubric progress, subscriptions, notifications, and PRG prompts."""
+    db = get_drl_db()
+    return await asyncio.to_thread(_build_dashboard_payload, db, user.user_id)
+
+
+@router.post("/api/client/discover")
+async def api_discover_events(
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Return active `events` enriched with live `SCH(U) + CRD(U) + RCM(U) (MMR)` scores for `Khám phá`."""
+    def _run_discover() -> Dict[str, Any]:
+        db = get_drl_db()
+        now = datetime.now(UTC7_TIMEZONE)
+        calc = CreditCalculator(db=db)
+
+        req = dict(payload or {})
+        req["use_db_user"] = True
+        req["user_id"] = user.user_id
+        req.pop("persona_id", None)
+        if "reference_now" not in req:
+            req["reference_now"] = now.isoformat()
+        mmr_cfg = dict(req.get("mmr") or {})
+        mmr_cfg.setdefault("enabled", True)
+        mmr_cfg.setdefault("top_n", 24)
+        req["mmr"] = mmr_cfg
+
+        rec_by_db_id: Dict[int, Dict[str, Any]] = {}
+        try:
+            svc = get_prototype_service()
+            rec_out = svc.run_recommendation(req)
+            mmr_ranks: Dict[str, int] = {
+                str(ev["event_id"]): idx
+                for idx, ev in enumerate(rec_out.get("selected_events") or [], start=1)
+            }
+            for item in rec_out.get("ranked_events") or []:
+                eid_str = str(item.get("event_id") or "")
+                if eid_str.startswith("db_") and eid_str[3:].isdigit():
+                    db_id = int(eid_str[3:])
+                    enriched = dict(item)
+                    enriched["is_mmr_selected"] = eid_str in mmr_ranks
+                    enriched["mmr_rank"] = mmr_ranks.get(eid_str)
+                    rec_by_db_id[db_id] = enriched
+        except Exception:
+            rec_by_db_id = {}
+
+        subs_map = {
+            int(s["event_id"]): s
+            for s in db.fetch_all(
+                "SELECT * FROM event_subscription WHERE user_id = ?;",
+                (user.user_id,),
+                table="event_subscription",
+            )
+        }
+        rows = db.fetch_all(
+            "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
+            table="events",
+        )
+
+        # Fallback gain calculation when an event was filtered out of P5 (e.g. past test date)
+        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        events_out: List[Dict[str, Any]] = []
+        for r in rows:
+            eid = int(r["event_id"])
+            item = _format_event_for_client(
+                r,
+                calc=calc,
+                rec_info=rec_by_db_id.get(eid),
+                sub_row=subs_map.get(eid),
+                now_dt=now,
+            )
+            if item["gain"] is None and u_row is not None:
+                item["gain"] = round(calc.gain_calc(r, u_row), 4)
+            events_out.append(item)
+
+        return {
+            "count": len(events_out),
+            "events": events_out,
+        }
+
+    return await asyncio.to_thread(_run_discover)
+
+
+@router.patch("/api/client/profile")
+async def api_update_client_profile(
+    body: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Update `users.weights`, `preferred_topics`, `preferred_formats`, `default_coordinate`, or baseline `credits`."""
+    def _update() -> Dict[str, Any]:
+        db = get_drl_db()
+        updates: Dict[str, Any] = {}
+
+        if "weights" in body and isinstance(body["weights"], list) and len(body["weights"]) == 4:
+            raw_w = [max(0.0, float(x)) for x in body["weights"]]
+            s = sum(raw_w)
+            norm_w = [round(x / s, 4) for x in raw_w] if s > 0 else [0.25, 0.25, 0.25, 0.25]
+            diff = round(1.0 - sum(norm_w), 4)
+            norm_w[0] = round(max(0.0, norm_w[0] + diff), 4)
+            updates["weights"] = norm_w
+
+        if "preferred_topics" in body and isinstance(body["preferred_topics"], list):
+            updates["preferred_topics"] = [str(x).strip() for x in body["preferred_topics"] if str(x).strip()]
+
+        if "preferred_formats" in body and isinstance(body["preferred_formats"], list):
+            updates["preferred_formats"] = [str(x).strip() for x in body["preferred_formats"] if str(x).strip()]
+
+        if "default_coordinate" in body:
+            coord = str(body["default_coordinate"] or "").strip()
+            updates["default_coordinate"] = coord or None
+
+        if "credits" in body and isinstance(body["credits"], list) and len(body["credits"]) == 5:
+            updates["credits"] = [max(0, int(x)) for x in body["credits"]]
+
+        if updates:
+            db.update_records("users", updates, {"user_id": user.user_id})
+        return _build_dashboard_payload(db, user.user_id)
+
+    return await asyncio.to_thread(_update)
+
+
+@router.post("/api/client/subscriptions")
+async def api_subscribe_event(
+    body: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Client Step 4: Subscribe to an event (`registered` if `registration_url IS NULL`, else `interested`)."""
+    if body.get("event_id") is None:
+        raise HTTPException(status_code=400, detail="event_id is required.")
+    eid = int(body["event_id"])
+
+    def _subscribe() -> Dict[str, Any]:
+        db = get_drl_db()
+        ev = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (eid,), table="events")
+        if not ev or bool(ev.get("is_cancelled", False)):
+            raise HTTPException(status_code=404, detail="Event not found or cancelled.")
+
+        existing = db.fetch_one(
+            "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+            (user.user_id, eid),
+            table="event_subscription",
+        )
+        reg_url = str(ev.get("registration_url") or "").strip()
+        initial_status = "registered" if not reg_url else "interested"
+        if body.get("status") in ("interested", "registered", "in_progress", "done"):
+            initial_status = str(body["status"])
+
+        role = normalize_role(body.get("role") or (existing.get("role") if existing else "participant"))
+        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        calc = CreditCalculator(db=db)
+        gain_val = _clamp01(body.get("gain"))
+        if gain_val is None and u_row is not None:
+            gain_val = round(calc.gain_calc(ev, u_row), 6)
+
+        record = {
+            "user_id": user.user_id,
+            "event_id": eid,
+            "gain": gain_val,
+            "fit": _clamp01(body.get("fit")),
+            "interested": _clamp01(body.get("interested")),
+            "urgency": _clamp01(body.get("urgency")),
+            "role": role,
+            "status": existing["status"] if (existing and not body.get("status")) else initial_status,
+            "credit": existing.get("credit") if existing else None,
+            "other_awards": existing.get("other_awards") if existing else "",
+        }
+        db.insert_record("event_subscription", record, or_replace=True, raise_on_error=True)
+        if record["status"] == "done" and record["credit"] is None:
+            finalize_completed_subscriptions(user.user_id, db=db)
+
+        return {
+            "ok": True,
+            "subscription_status": record["status"],
+            "registration_url": reg_url or None,
+            "dashboard": _build_dashboard_payload(db, user.user_id),
+        }
+
+    return await asyncio.to_thread(_subscribe)
+
+
+@router.patch("/api/client/subscriptions/{event_id}")
+async def api_update_subscription_lifecycle(
+    event_id: int,
+    body: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Client Steps 5–7 (`PRG(U)` + `CRD(U)`): Update subscription `status`/`role` and finalize `'done'` credits."""
+    def _update_sub() -> Dict[str, Any]:
+        db = get_drl_db()
+        existing = db.fetch_one(
+            "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+            (user.user_id, int(event_id)),
+            table="event_subscription",
+        )
+        if not existing:
+            raise HTTPException(status_code=404, detail="Subscription not found.")
+
+        updates: Dict[str, Any] = {}
+        if body.get("role"):
+            updates["role"] = normalize_role(body["role"])
+        if body.get("status"):
+            st = str(body["status"]).strip()
+            if st not in ("interested", "registered", "in_progress", "done"):
+                raise HTTPException(status_code=400, detail=f"Invalid status '{st}'.")
+            updates["status"] = st
+
+        if updates:
+            db.update_records(
+                "event_subscription",
+                updates,
+                {"user_id": user.user_id, "event_id": int(event_id)},
+            )
+
+        finalized = []
+        if updates.get("status") == "done":
+            finalized = finalize_completed_subscriptions(user.user_id, db=db)
+
+        return {
+            "ok": True,
+            "finalized": finalized,
+            "dashboard": _build_dashboard_payload(db, user.user_id),
+        }
+
+    return await asyncio.to_thread(_update_sub)
+
+
+@router.delete("/api/client/subscriptions/{event_id}")
+async def api_remove_subscription(
+    event_id: int,
+    user: User = Depends(require_current_user),
+):
+    """Remove an `event_subscription` row (e.g. when student declines a `PRG(U)` registration/attendance prompt)."""
+    def _remove() -> Dict[str, Any]:
+        db = get_drl_db()
+        db.delete_records("event_subscription", {"user_id": user.user_id, "event_id": int(event_id)})
+        ev_dir = EVIDENCE_ROOT / _safe_segment(user.user_id) / str(int(event_id))
+        shutil.rmtree(ev_dir, ignore_errors=True)
+        return {"ok": True, "dashboard": _build_dashboard_payload(db, user.user_id)}
+
+    return await asyncio.to_thread(_remove)
+
+
+@router.post("/api/client/subscriptions/{event_id}/evidence")
+async def api_upload_evidence_file(
+    event_id: int,
+    request: Request,
+    filename: str = Query("", description="Original filename (.pdf, .png, .jpg)"),
+    x_filename: str = Header(default=""),
+    user: User = Depends(require_current_user),
+):
+    """Upload a PDF/PNG/JPG evidence file (`<= 10 MB`) for a subscribed activity."""
+    content_type = (request.headers.get("content-type") or "").lower()
+    raw_bytes: bytes
+    orig_name = unquote(filename or x_filename or "").strip()
+
+    if "application/json" in content_type:
+        body = await request.json()
+        orig_name = str(body.get("filename") or orig_name).strip()
+        b64_data = str(body.get("data_base64") or "")
+        if "," in b64_data:
+            b64_data = b64_data.split(",", 1)[1]
+        try:
+            raw_bytes = base64.b64decode(b64_data)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid base64 payload: {exc}") from exc
+    else:
+        raw_bytes = await request.body()
+
+    if not orig_name:
+        raise HTTPException(status_code=400, detail="Thiếu tên tệp minh chứng.")
+    ext = Path(orig_name).suffix.lower()
+    if ext not in ALLOWED_EVIDENCE_EXTS:
+        raise HTTPException(status_code=400, detail="Chỉ hỗ trợ tệp PDF, PNG hoặc JPG.")
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Tệp minh chứng rỗng.")
+    if len(raw_bytes) > MAX_EVIDENCE_BYTES:
+        raise HTTPException(status_code=413, detail="Dung lượng tệp vượt quá giới hạn 10 MB.")
+
+    def _save_evidence() -> Dict[str, Any]:
+        db = get_drl_db()
+        sub = db.fetch_one(
+            "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+            (user.user_id, int(event_id)),
+            table="event_subscription",
+        )
+        if not sub:
+            raise HTTPException(status_code=404, detail="Bạn chưa đăng ký hoạt động này.")
+
+        file_id = uuid.uuid4().hex[:12]
+        safe_stem = _safe_segment(Path(orig_name).stem)[:80]
+        stored_name = f"{file_id}_{safe_stem}{ext}"
+        target_dir = EVIDENCE_ROOT / _safe_segment(user.user_id) / str(int(event_id))
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target_path = target_dir / stored_name
+        target_path.write_bytes(raw_bytes)
+
+        ev_list = _parse_evidence_list(sub.get("other_awards"))
+        entry = {
+            "file_id": file_id,
+            "stored_name": stored_name,
+            "filename": Path(orig_name).name,
+            "file_type": "PDF" if ext == ".pdf" else ext.lstrip(".").upper(),
+            "size_bytes": len(raw_bytes),
+            "uploaded_at": now_iso_utc7(),
+            "url": f"/api/client/evidence/{int(event_id)}/{file_id}",
+        }
+        ev_list.append(entry)
+        db.update_records(
+            "event_subscription",
+            {"other_awards": _serialize_evidence_list(ev_list)},
+            {"user_id": user.user_id, "event_id": int(event_id)},
+        )
+        return {
+            "ok": True,
+            "file": entry,
+            "evidence_files": ev_list,
+            "dashboard": _build_dashboard_payload(db, user.user_id),
+        }
+
+    return await asyncio.to_thread(_save_evidence)
+
+
+@router.get("/api/client/evidence/{event_id}/{file_id}")
+def api_preview_evidence_file(
+    event_id: int,
+    file_id: str,
+    user: User = Depends(require_current_user),
+):
+    """Serve an uploaded evidence file inline for previewing (`👁`)."""
+    db = get_drl_db()
+    sub = db.fetch_one(
+        "SELECT other_awards FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+        (user.user_id, int(event_id)),
+        table="event_subscription",
+    )
+    if not sub:
+        raise HTTPException(status_code=404, detail="Subscription not found.")
+    ev_list = _parse_evidence_list(sub.get("other_awards"))
+    matched = next((f for f in ev_list if str(f.get("file_id")) == file_id), None)
+    if not matched or not matched.get("stored_name"):
+        raise HTTPException(status_code=404, detail="Evidence file not found.")
+
+    base = (EVIDENCE_ROOT / _safe_segment(user.user_id) / str(int(event_id))).resolve()
+    target = (base / str(matched["stored_name"])).resolve()
+    if base not in target.parents or not target.is_file():
+        raise HTTPException(status_code=404, detail="Evidence file missing on disk.")
+
+    media_type = ALLOWED_EVIDENCE_EXTS.get(target.suffix.lower(), "application/octet-stream")
+    return FileResponse(target, media_type=media_type, filename=matched.get("filename"))
+
+
+@router.delete("/api/client/subscriptions/{event_id}/evidence/{file_id}")
+async def api_delete_evidence_file(
+    event_id: int,
+    file_id: str,
+    user: User = Depends(require_current_user),
+):
+    """Delete an uploaded evidence file (`🗑`) and update `event_subscription.other_awards`."""
+    def _delete_ev() -> Dict[str, Any]:
+        db = get_drl_db()
+        sub = db.fetch_one(
+            "SELECT other_awards FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+            (user.user_id, int(event_id)),
+            table="event_subscription",
+        )
+        if not sub:
+            raise HTTPException(status_code=404, detail="Subscription not found.")
+        ev_list = _parse_evidence_list(sub.get("other_awards"))
+        kept: List[Dict[str, Any]] = []
+        for f in ev_list:
+            if str(f.get("file_id")) == file_id:
+                sname = f.get("stored_name")
+                if sname:
+                    p = EVIDENCE_ROOT / _safe_segment(user.user_id) / str(int(event_id)) / str(sname)
+                    p.unlink(missing_ok=True)
+            else:
+                kept.append(f)
+
+        db.update_records(
+            "event_subscription",
+            {"other_awards": _serialize_evidence_list(kept)},
+            {"user_id": user.user_id, "event_id": int(event_id)},
+        )
+        return {
+            "ok": True,
+            "evidence_files": kept,
+            "dashboard": _build_dashboard_payload(db, user.user_id),
+        }
+
+    return await asyncio.to_thread(_delete_ev)
+
+
+@router.post("/api/client/notifications/read")
+async def api_mark_notifications_read(
+    body: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Mark a single notification (`notification_id`) or all notifications as read."""
+    def _mark() -> Dict[str, Any]:
+        db = get_drl_db()
+        nid = body.get("notification_id")
+        if nid is not None:
+            db.update_records(
+                "notifications",
+                {"is_read": True},
+                {"user_id": user.user_id, "notification_id": int(nid)},
+            )
+        else:
+            db.update_records("notifications", {"is_read": True}, {"user_id": user.user_id})
+        notifs = db.fetch_all(
+            "SELECT * FROM notifications WHERE user_id = ? ORDER BY notification_id DESC LIMIT 50;",
+            (user.user_id,),
+            table="notifications",
+        )
+        return {
+            "ok": True,
+            "unread_count": sum(1 for n in notifs if not bool(n.get("is_read", False))),
+            "items": notifs,
+        }
+
+    return await asyncio.to_thread(_mark)
+
+
+@router.post("/api/client/inbox")
+async def api_client_forward_email(
+    body: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Client Step 8 (`EML(U) -> EXT(S) -> CLF(S) -> CRD(S)`): Forward an event email from a student session."""
+    content = str(body.get("content") or "").strip()
+    if not content:
+        raise HTTPException(status_code=400, detail="Nội dung email không được để trống.")
+    subject = str(body.get("subject") or "").strip() or None
+    sender = str(body.get("sender") or "").strip() or None
+    message_id = str(body.get("message_id") or "").strip() or None
+
+    from events import ingest_email_message
+
+    result = await asyncio.to_thread(
+        ingest_email_message,
+        content=content,
+        subject=subject,
+        client_id=user.user_id,
+        message_id=message_id,
+        sender=sender,
+    )
+    return {"ok": True, "result": result}
+

@@ -1,70 +1,666 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Client Workspace</title>
-  <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      min-height: 100vh;
-      background: #ffffff;
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      color: #2f2a44;
-    }
-    .session-bar {
-      position: fixed;
-      top: 14px;
-      right: 18px;
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      font-size: 13px;
-      color: #7e7896;
-    }
-    .logout-btn {
-      background: #f5f2ff;
-      color: #7c69ef;
-      border: 1px solid #e5dff7;
-      padding: 6px 12px;
-      border-radius: 8px;
-      cursor: pointer;
-      font-weight: 600;
-      font-size: 12.5px;
-    }
-    .logout-btn:hover { filter: brightness(0.97); }
-  </style>
+  <title>Rèn luyện — Không ngừng tiến bộ</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/client.css" />
 </head>
 <body>
-  <div class="session-bar">
-    <span id="clientLabel"></span>
-    <button class="logout-btn" onclick="logoutClient()">Logout</button>
+  <!-- ======================================================================
+       TOP NAVIGATION BAR (Matches `testing_data/CT UI.png`)
+       ====================================================================== -->
+  <header class="top-nav">
+    <div class="top-nav-inner">
+      <a class="brand-link" href="#overview" onclick="switchTab('overview'); return false;">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 6 9 17l-5-5" />
+          </svg>
+        </span>
+        <span class="brand-text-wrap">
+          <span class="brand-title">Rèn luyện</span>
+          <span class="brand-subtitle">KHÔNG NGỪNG TIẾN BỘ</span>
+        </span>
+      </a>
+
+      <nav class="nav-tabs" aria-label="Điều hướng chính">
+        <button type="button" id="navTabOverview" class="nav-tab-btn active" onclick="switchTab('overview')">
+          Tổng quan
+        </button>
+        <button type="button" id="navTabDiscover" class="nav-tab-btn" onclick="switchTab('discover')">
+          Khám phá
+        </button>
+        <button type="button" id="navTabHistory" class="nav-tab-btn" onclick="switchTab('history')">
+          Lịch sử &amp; minh chứng
+        </button>
+      </nav>
+
+      <div class="nav-actions">
+        <!-- Notification Bell (`NTF(U)`) -->
+        <button type="button" id="notifBtn" class="notif-btn" title="Thông báo & nhắc nhở" onclick="toggleNotifPopover(event)">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
+            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
+          </svg>
+          <span id="notifBadge" class="notif-badge" hidden>0</span>
+        </button>
+
+        <!-- Notification Popover -->
+        <div id="notifPopover" class="popover-panel" hidden>
+          <div class="popover-head">
+            <span>Thông báo &amp; Nhắc nhở</span>
+            <button type="button" class="link-btn" onclick="markAllNotificationsRead()">Đánh dấu đã đọc</button>
+          </div>
+          <div id="notifListBody" class="popover-body">
+            <div class="empty-box">Chưa có thông báo mới.</div>
+          </div>
+        </div>
+
+        <!-- User Profile Menu -->
+        <button type="button" id="userMenuBtn" class="user-menu-btn" onclick="toggleUserDropdown(event)">
+          <div>
+            <div id="navUserName" class="user-name">Sinh viên</div>
+            <div id="navUserMeta" class="user-meta">Sinh viên · K25</div>
+          </div>
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--muted);">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+
+        <!-- User Dropdown -->
+        <div id="userDropdown" class="popover-panel user-dropdown" hidden>
+          <button type="button" class="dropdown-item" onclick="openSettingsModal('profile')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+            </svg>
+            Hồ sơ &amp; Lịch cá nhân (.ics)
+          </button>
+          <button type="button" class="dropdown-item" onclick="openSettingsModal('email')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect width="20" height="16" x="2" y="4" rx="2" />
+              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
+            </svg>
+            Đóng góp hoạt động qua Email
+          </button>
+          <div class="dropdown-divider"></div>
+          <button type="button" class="dropdown-item danger" onclick="logoutStudent()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" x2="9" y1="12" y2="12" />
+            </svg>
+            Đăng xuất
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ======================================================================
+       MAIN WORKSPACE CONTAINER
+       ====================================================================== -->
+  <main class="page-shell">
+    <!-- Dynamic PRG(U) Post-Deadline / Post-Event Check-in Banner -->
+    <div id="prgPromptsContainer"></div>
+
+    <!-- ====================================================================
+         TAB 1: TỔNG QUAN (`ui_1_tongquan.png`)
+         ==================================================================== -->
+    <section id="tab-overview" class="tab-view active" aria-labelledby="navTabOverview">
+      <div class="page-header-row">
+        <h1 class="page-title">Tổng quan</h1>
+        <select id="overviewSemesterSelect" class="pill-select" aria-label="Chọn học kỳ" onchange="syncSemesterSelection(this.value)">
+          <option value="HK1_2627">Học kỳ I, 2026–2027</option>
+          <option value="HK2_2526">Học kỳ II, 2025–2026</option>
+          <option value="HK1_2526">Học kỳ I, 2025–2026</option>
+        </select>
+      </div>
+
+      <div class="overview-grid">
+        <!-- Left Card: 5-Segment Horseshoe Gauge -->
+        <div class="card overview-card">
+          <h2 class="card-heading">Điểm rèn luyện của bạn</h2>
+          <p class="card-subheading">Tạm tính theo hoạt động đã ghi nhận</p>
+
+          <div class="gauge-wrap">
+            <svg id="overviewGaugeSvg" class="gauge-svg" viewBox="0 0 240 205" role="img" aria-label="Biểu đồ điểm rèn luyện 5 tiêu chí"></svg>
+            <div class="gauge-center">
+              <div id="overviewTotalScore" class="gauge-score">0</div>
+              <div class="gauge-denom">/ 100 điểm</div>
+              <span id="overviewRankBadge" class="badge-mint">Chưa xếp loại</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Card: 5 Rubric Criteria Progress Bars + Penalty Row -->
+        <div class="card overview-card">
+          <div class="criteria-head-row">
+            <h2 class="card-heading">Điểm theo từng tiêu chí</h2>
+            <span class="criteria-col-label">ĐÃ ĐẠT / TỐI ĐA</span>
+          </div>
+
+          <div id="overviewCriteriaList" class="criteria-list"></div>
+
+          <div class="criteria-penalty-row">
+            <span>Điểm trừ</span>
+            <span id="overviewPenaltyVal" class="penalty-val zero">0 điểm</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Semester Goal Banner -->
+      <div class="goal-banner">
+        <div class="goal-top">
+          <div>
+            <div class="goal-eyebrow">MỤC TIÊU HỌC KỲ</div>
+            <h3 id="goalHeadline" class="goal-headline">Chỉ còn 90 điểm để chạm mốc Xuất sắc</h3>
+          </div>
+          <button type="button" class="btn btn-primary" onclick="switchTab('discover')">
+            Khám phá hoạt động
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+
+        <div class="goal-track-wrap">
+          <div id="goalMarker" class="goal-marker" style="left: 90%;">
+            <span id="goalMarkerLabel" class="goal-marker-label">Mục tiêu: 90</span>
+            <span class="goal-marker-tick"></span>
+          </div>
+          <div class="goal-track">
+            <div id="goalFillBar" class="goal-fill" style="width: 0%;"></div>
+          </div>
+          <div class="goal-scale-labels">
+            <span>0</span>
+            <span id="goalCurrentLabel" class="goal-current-label" style="left: 50%;">Hiện tại: 0 điểm</span>
+            <span>100</span>
+          </div>
+        </div>
+      </div>
+
+      <p class="disclaimer-note">
+        Điểm hiển thị mang tính tham khảo. Kết quả chính thức theo xác nhận của nhà trường.
+      </p>
+    </section>
+
+    <!-- ====================================================================
+         TAB 2: KHÁM PHÁ (`ui_2_khampha.png`)
+         ==================================================================== -->
+    <section id="tab-discover" class="tab-view" aria-labelledby="navTabDiscover">
+      <div class="page-header-row">
+        <h1 class="page-title">Khám phá</h1>
+      </div>
+
+      <div class="sidebar-layout">
+        <!-- Left Filter Card -->
+        <aside class="card sidebar-card" aria-label="Bộ lọc hoạt động">
+          <div class="sidebar-head">
+            <h2 class="sidebar-title">Bộ lọc</h2>
+            <button type="button" class="link-btn" onclick="resetDiscoverFilters()">Đặt lại</button>
+          </div>
+
+          <div class="filter-group">
+            <label for="discoverSortSelect" class="filter-label">Sắp xếp theo</label>
+            <select id="discoverSortSelect" class="filter-select" onchange="onDiscoverFilterChange()">
+              <option value="ai">Đề xuất phù hợp (AI · MMR)</option>
+              <option value="newest">Mới nhất</option>
+              <option value="deadline">Hạn đăng ký gần nhất</option>
+              <option value="credit">Điểm ĐRL cao nhất</option>
+              <option value="fit">Phù hợp lịch trình nhất</option>
+            </select>
+          </div>
+
+          <div class="filter-divider"></div>
+
+          <div class="filter-group">
+            <span class="filter-label">Tiêu chí rèn luyện</span>
+            <div class="check-list">
+              <label id="catRowAll" class="check-row checked">
+                <input type="checkbox" id="catCheckAll" checked onchange="onToggleAllCategories(this.checked)" />
+                <span>Tất cả tiêu chí</span>
+              </label>
+              <label id="catRow1" class="check-row">
+                <input type="checkbox" class="cat-filter-cb" value="1" onchange="onToggleCategoryCheckbox()" />
+                <span>Mục 1 · Học tập</span>
+              </label>
+              <label id="catRow2" class="check-row">
+                <input type="checkbox" class="cat-filter-cb" value="2" onchange="onToggleCategoryCheckbox()" />
+                <span>Mục 2 · Nội quy, quy chế</span>
+              </label>
+              <label id="catRow3" class="check-row">
+                <input type="checkbox" class="cat-filter-cb" value="3" onchange="onToggleCategoryCheckbox()" />
+                <span>Mục 3 · Hoạt động xã hội</span>
+              </label>
+              <label id="catRow4" class="check-row">
+                <input type="checkbox" class="cat-filter-cb" value="4" onchange="onToggleCategoryCheckbox()" />
+                <span>Mục 4 · Cộng đồng</span>
+              </label>
+              <label id="catRow5" class="check-row">
+                <input type="checkbox" class="cat-filter-cb" value="5" onchange="onToggleCategoryCheckbox()" />
+                <span>Mục 5 · Công tác đoàn thể</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="filter-divider"></div>
+
+          <div class="filter-group">
+            <span class="filter-label">Trạng thái</span>
+            <button type="button" id="openOnlyPill" class="status-toggle-pill active" onclick="toggleOpenOnlyFilter()">
+              Đang mở đăng ký
+            </button>
+            <label id="fitOnlyRow" class="check-row" style="margin-top: 4px;">
+              <input type="checkbox" id="noConflictCheck" onchange="onDiscoverFilterChange()" />
+              <span>Không trùng lịch cá nhân</span>
+            </label>
+          </div>
+
+          <div class="filter-divider"></div>
+
+          <!-- Collapsible Personalized Recommendation Weights (`users.weights`) -->
+          <div class="filter-group">
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <span class="filter-label" style="margin-bottom:0;">Trọng số đề xuất</span>
+              <button type="button" class="link-btn" onclick="toggleWeightPanel()" id="toggleWeightBtn">Tùy chỉnh</button>
+            </div>
+            <div id="weightSlidersPanel" hidden style="margin-top:10px;">
+              <div class="weight-slider-row">
+                <div class="weight-slider-head"><span>Điểm thiếu (Gain)</span><strong id="wVal0">25%</strong></div>
+                <input type="range" id="wSlider0" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
+              </div>
+              <div class="weight-slider-row">
+                <div class="weight-slider-head"><span>Lịch &amp; vị trí (Fit)</span><strong id="wVal1">25%</strong></div>
+                <input type="range" id="wSlider1" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
+              </div>
+              <div class="weight-slider-row">
+                <div class="weight-slider-head"><span>Sở thích (Interest)</span><strong id="wVal2">25%</strong></div>
+                <input type="range" id="wSlider2" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
+              </div>
+              <div class="weight-slider-row">
+                <div class="weight-slider-head"><span>Độ gấp (Urgency)</span><strong id="wVal3">25%</strong></div>
+                <input type="range" id="wSlider3" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" style="width:100%; margin-top:10px;" onclick="saveRecommendationWeights()">
+                Lưu &amp; cập nhật gợi ý
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Search + Event Feed + Pagination -->
+        <div>
+          <div class="search-box">
+            <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              type="search"
+              id="discoverSearchInput"
+              class="search-input"
+              placeholder="Tìm tên hoạt động, đơn vị tổ chức..."
+              oninput="onDiscoverSearchInput()"
+            />
+          </div>
+
+          <div class="feed-meta-row">
+            <span id="discoverTotalLabel" class="feed-count-strong">0 hoạt động dành cho bạn</span>
+            <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
+          </div>
+
+          <div id="discoverFeedList" class="event-feed-list">
+            <div class="card empty-box">Đang tải danh sách hoạt động...</div>
+          </div>
+
+          <div id="discoverPagination" class="pagination-bar"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ====================================================================
+         TAB 3: LỊCH SỬ & MINH CHỨNG (`ui_3_lichsu.png`)
+         ==================================================================== -->
+    <section id="tab-history" class="tab-view" aria-labelledby="navTabHistory">
+      <div class="page-header-row">
+        <h1 class="page-title">Lịch sử &amp; minh chứng</h1>
+        <button type="button" class="btn btn-primary" onclick="exportEvidenceDossier()">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" x2="12" y1="3" y2="15" />
+          </svg>
+          Xuất hồ sơ minh chứng
+        </button>
+      </div>
+
+      <div class="sidebar-layout">
+        <!-- Left Evaluation Period & Summary Card -->
+        <aside class="card sidebar-card" aria-label="Thời gian đánh giá">
+          <h2 class="sidebar-title" style="margin-bottom: 14px;">Thời gian đánh giá</h2>
+
+          <div class="filter-group">
+            <label for="historyYearSelect" class="filter-label" style="font-weight:500; color:var(--muted);">Năm học</label>
+            <select id="historyYearSelect" class="filter-select" onchange="renderHistoryTab()">
+              <option value="all">Tất cả năm học</option>
+              <option value="2026-2027" selected>2026–2027</option>
+              <option value="2025-2026">2025–2026</option>
+            </select>
+          </div>
+
+          <div class="filter-group">
+            <label for="historyTermSelect" class="filter-label" style="font-weight:500; color:var(--muted);">Học kỳ</label>
+            <select id="historyTermSelect" class="filter-select" onchange="renderHistoryTab()">
+              <option value="all" selected>Tất cả học kỳ</option>
+              <option value="HK1">Học kỳ I</option>
+              <option value="HK2">Học kỳ II</option>
+            </select>
+          </div>
+
+          <div class="history-score-block">
+            <div class="history-score-eyebrow">ĐIỂM RÈN LUYỆN</div>
+            <div class="history-big-score">
+              <strong id="historyTotalScore">0</strong>
+              <span>/ 100</span>
+            </div>
+            <span id="historyRankBadge" class="badge-mint">Chưa xếp loại</span>
+          </div>
+
+          <div id="missingEvidenceCallout" class="missing-callout" hidden>
+            <div class="missing-callout-title">Còn thiếu minh chứng</div>
+            <div id="missingEvidenceDesc" class="missing-callout-desc">
+              Một số hoạt động chưa có minh chứng đính kèm. Bổ sung để đảm bảo điểm được ghi nhận.
+            </div>
+          </div>
+        </aside>
+
+        <!-- Right Search + 5-Category Accordions + Totals Strip -->
+        <div>
+          <div class="search-box">
+            <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              type="search"
+              id="historySearchInput"
+              class="search-input"
+              placeholder="Tìm hoạt động đã tham gia..."
+              oninput="renderHistoryTab()"
+            />
+          </div>
+
+          <div class="feed-meta-row">
+            <span class="feed-range-muted">Hoạt động được nhóm theo tiêu chí rèn luyện</span>
+            <span class="feed-range-muted">Điểm tạm tính</span>
+          </div>
+
+          <div id="historyAccordionStack" class="accordion-stack"></div>
+
+          <div class="history-footer-strip">
+            <span id="historyPositiveSumLabel">Tổng điểm các tiêu chí: 0</span>
+            <div style="display:flex; align-items:center; gap:20px;">
+              <span id="historyPenaltyLabel" style="color: var(--danger); font-weight: 600;">Điểm trừ: 0</span>
+              <span id="historyFinalTotalLabel" class="history-footer-total">Điểm rèn luyện: 0 / 100</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ======================================================================
+       MODAL 1: CHI TIẾT HOẠT ĐỘNG (`ui_4_modal_detail.png`)
+       ====================================================================== -->
+  <div id="detailModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'detailModal')">
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+      <div class="modal-top">
+        <div class="modal-eyebrow-row">
+          <span id="detailModalEyebrow" class="modal-eyebrow">CHI TIẾT HOẠT ĐỘNG</span>
+          <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('detailModal')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <h2 id="detailModalTitle" class="modal-title">Tên hoạt động</h2>
+        <div class="modal-sub-row">
+          <span id="detailModalOrg" class="modal-org">Đơn vị tổ chức</span>
+          <span id="detailModalBadge" class="badge-mint">+5 điểm ĐRL · Mục 1</span>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <div class="detail-meta-grid">
+          <div class="detail-meta-cell">
+            <span class="detail-meta-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect width="18" height="18" x="3" y="4" rx="2" /><line x1="16" x2="16" y1="2" y2="6" /><line x1="8" x2="8" y1="2" y2="6" /><line x1="3" x2="21" y1="10" y2="10" />
+              </svg>
+            </span>
+            <div>
+              <div class="detail-meta-label">Thời gian</div>
+              <div id="detailMetaTime" class="detail-meta-val">Đang cập nhật</div>
+            </div>
+          </div>
+
+          <div class="detail-meta-cell">
+            <span class="detail-meta-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" />
+              </svg>
+            </span>
+            <div>
+              <div class="detail-meta-label">Địa điểm</div>
+              <div id="detailMetaLocation" class="detail-meta-val">Đang cập nhật</div>
+            </div>
+          </div>
+
+          <div class="detail-meta-cell">
+            <span class="detail-meta-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
+              </svg>
+            </span>
+            <div>
+              <div class="detail-meta-label">Hạn đăng ký</div>
+              <div id="detailMetaDeadline" class="detail-meta-val">Không giới hạn</div>
+            </div>
+          </div>
+
+          <div class="detail-meta-cell">
+            <span class="detail-meta-icon" aria-hidden="true">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
+              </svg>
+            </span>
+            <div>
+              <div class="detail-meta-label">Đối tượng &amp; Lệ phí</div>
+              <div id="detailMetaAudience" class="detail-meta-val">Toàn thể sinh viên · Miễn phí</div>
+            </div>
+          </div>
+        </div>
+
+        <h3 class="detail-section-title">Về hoạt động</h3>
+        <p id="detailAboutText" class="detail-paragraph"></p>
+
+        <h3 class="detail-section-title">Điều kiện ghi nhận</h3>
+        <p id="detailAwardText" class="detail-paragraph"></p>
+
+        <!-- Role & Lifecycle Bar (when subscribing or already subscribed) -->
+        <div id="detailRoleRow" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:10px 14px; background:var(--surface-subtle); border-radius:10px;">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <label for="detailRoleSelect" style="font-size:12.5px; font-weight:700; color:var(--text);">Vai trò tham gia:</label>
+            <select id="detailRoleSelect" class="filter-select" style="width:auto; padding:6px 30px 6px 10px; background-color:#fff;">
+              <option value="participant">Người tham gia</option>
+              <option value="collaborator">Cộng tác viên / Tình nguyện viên</option>
+              <option value="host">Ban tổ chức (BTC)</option>
+            </select>
+          </div>
+          <div id="detailLifecycleControls" style="display:flex; align-items:center; gap:8px;"></div>
+        </div>
+
+        <div id="detailRelatedLinkSection">
+          <h3 class="detail-section-title">Đường dẫn liên quan</h3>
+          <a id="detailRelatedLink" class="related-link-bar" href="#" target="_blank" rel="noopener noreferrer">
+            <span id="detailRelatedLinkText">Cổng thông tin &amp; biểu mẫu đăng ký chính thức</span>
+            <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span id="detailFooterStatus" class="modal-footer-note">Đang mở đăng ký</span>
+        <div class="modal-footer-btns">
+          <button type="button" class="btn btn-outline" onclick="closeModal('detailModal')">Đóng</button>
+          <button type="button" id="detailPrimaryBtn" class="btn btn-primary" onclick="onDetailPrimaryAction()">
+            Đăng ký tham gia ↗
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 
-  <script>
-    async function checkSession() {
-      try {
-        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
-        const data = await res.json();
-        if (!data.authenticated || !data.user) {
-          window.location.href = '/login';
-          return;
-        }
-        document.getElementById('clientLabel').textContent = data.user.username;
-      } catch (e) {
-        window.location.href = '/login';
-      }
-    }
+  <!-- ======================================================================
+       MODAL 2: QUẢN LÝ MINH CHỨNG (`ui_5_modal_evidence.png`)
+       ====================================================================== -->
+  <div id="evidenceModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'evidenceModal')">
+    <div class="modal-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="evidenceModalTitle">
+      <div class="modal-top">
+        <div class="modal-eyebrow-row">
+          <span class="modal-eyebrow">QUẢN LÝ MINH CHỨNG</span>
+          <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('evidenceModal')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <h2 id="evidenceModalTitle" class="modal-title">Minh chứng của bạn</h2>
+        <div class="modal-sub-row">
+          <span id="evidenceModalActivityName" class="modal-org">Tên hoạt động</span>
+          <span id="evidenceCountBadge" class="badge-mint">0 minh chứng</span>
+        </div>
+      </div>
 
-    async function logoutClient() {
-      try {
-        await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-      } catch (e) {}
-      window.location.href = '/login';
-    }
+      <div class="modal-body">
+        <div id="evidenceFileList" class="evidence-list"></div>
 
-    checkSession();
-  </script>
+        <input
+          type="file"
+          id="evidenceFileInput"
+          accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+          multiple
+          hidden
+          onchange="onEvidenceFilesSelected(this.files)"
+        />
+        <div
+          id="evidenceDropzone"
+          class="dropzone"
+          role="button"
+          tabindex="0"
+          onclick="document.getElementById('evidenceFileInput').click()"
+          onkeydown="if(event.key==='Enter'||event.key===' ') document.getElementById('evidenceFileInput').click()"
+        >
+          <div style="color: var(--brand);" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" x2="12" y1="3" y2="15" />
+            </svg>
+          </div>
+          <div class="dropzone-title">Thêm minh chứng</div>
+          <div class="dropzone-sub">Kéo thả tệp vào đây hoặc chọn tệp từ thiết bị</div>
+        </div>
+        <div class="dropzone-hint">Hỗ trợ PDF, PNG, JPG · Tối đa 10 MB/tệp</div>
+      </div>
+
+      <div class="modal-footer">
+        <span id="evidenceUploadStatus" class="modal-footer-note">Các thay đổi được lưu tự động.</span>
+        <div class="modal-footer-btns">
+          <button type="button" class="btn btn-primary" onclick="closeModal('evidenceModal')">Hoàn tất</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 3: HỒ SƠ CÁ NHÂN, LỊCH (.ICS) & CHUYỂN TIẾP EMAIL (`SCH(U)` & `EML(U)`)
+       ====================================================================== -->
+  <div id="settingsModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'settingsModal')">
+    <div class="modal-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+      <div class="modal-top">
+        <div class="modal-eyebrow-row">
+          <span id="settingsModalEyebrow" class="modal-eyebrow">THIẾT LẬP CÁ NHÂN</span>
+          <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('settingsModal')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <h2 id="settingsModalTitle" class="modal-title">Hồ sơ &amp; Lịch học cá nhân</h2>
+      </div>
+
+      <div class="modal-body">
+        <!-- Profile & Local `.ics` Schedule Panel -->
+        <div id="settingsProfilePane">
+          <div class="field-block">
+            <label for="setCoordInput" class="field-label">Tọa độ xuất phát mặc định (Vĩ độ, Kinh độ)</label>
+            <input id="setCoordInput" class="text-input" placeholder="Ví dụ: 10.7629, 106.6822 (Cơ sở Nguyễn Văn Cừ)" />
+          </div>
+          <div class="field-block">
+            <label for="setTopicsInput" class="field-label">Chủ đề quan tâm (phân cách bằng dấu phẩy)</label>
+            <input id="setTopicsInput" class="text-input" placeholder="Ví dụ: tình nguyện, học thuật, AI, kỹ năng mềm" />
+          </div>
+          <div class="field-block">
+            <label for="setFormatsInput" class="field-label">Hình thức yêu thích (phân cách bằng dấu phẩy)</label>
+            <input id="setFormatsInput" class="text-input" placeholder="Ví dụ: workshop, seminar, chiến dịch" />
+          </div>
+          <div class="field-block">
+            <label for="icsFileInput" class="field-label">Tệp thời khóa biểu cá nhân (.ics — lưu cục bộ trên trình duyệt)</label>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <input type="file" id="icsFileInput" accept=".ics,text/calendar" onchange="onIcsFileLoaded(this.files)" />
+              <button type="button" class="link-btn" onclick="clearLocalIcs()">Xóa lịch .ics</button>
+            </div>
+            <div id="icsStatusLabel" style="font-size:12px; color:var(--muted); margin-top:4px;">Chưa tải tệp .ics nào.</div>
+          </div>
+        </div>
+
+        <!-- Forward Event Email (`EML(U)`) Panel -->
+        <div id="settingsEmailPane" hidden>
+          <p class="detail-paragraph" style="margin-bottom:12px;">
+            Chuyển tiếp thông báo hoạt động từ email trường/khoa để hệ thống tự động trích xuất sự kiện, phân loại tiêu chí và ước lượng điểm ĐRL.
+          </p>
+          <div class="field-block">
+            <label for="fwdSubjectInput" class="field-label">Tiêu đề email</label>
+            <input id="fwdSubjectInput" class="text-input" placeholder="Ví dụ: [Đoàn Khoa CNTT] Phát động Ngày hội Văn hóa đọc" />
+          </div>
+          <div class="field-block">
+            <label for="fwdSenderInput" class="field-label">Người gửi (tùy chọn)</label>
+            <input id="fwdSenderInput" class="text-input" placeholder="Ví dụ: doankhoa@fit.hcmus.edu.vn" />
+          </div>
+          <div class="field-block">
+            <label for="fwdBodyInput" class="field-label">Nội dung thông báo</label>
+            <textarea id="fwdBodyInput" class="textarea-input" rows="6" placeholder="Dán toàn bộ nội dung email thông báo hoạt động vào đây..."></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span id="settingsFooterMsg" class="modal-footer-note"></span>
+        <div class="modal-footer-btns">
+          <button type="button" class="btn btn-outline" onclick="closeModal('settingsModal')">Đóng</button>
+          <button type="button" id="settingsPrimaryBtn" class="btn btn-primary" onclick="submitSettingsModal()">Lưu thiết lập</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Feedback -->
+  <div id="clientToast" class="toast" hidden></div>
+
+  <script src="/client.js"></script>
 </body>
 </html>

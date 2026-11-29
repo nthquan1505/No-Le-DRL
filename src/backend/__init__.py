@@ -1,6 +1,7 @@
 """MVC Controller layer: FastAPI routers and runtime orchestration."""
 from .admin_controller import router as admin_router
 from .auth_controller import router as auth_router
+from .client_controller import router as client_router
 from .event_controller import router as event_router
 from .event_controller import ws_router
 from .page_controller import router as page_router
@@ -37,6 +38,7 @@ __all__ = [
     "SharedLazyEmbedder",
     "admin_router",
     "auth_router",
+    "client_router",
     "connect_server_pipeline_signals",
     "event_router",
     "get_prototype_service",
