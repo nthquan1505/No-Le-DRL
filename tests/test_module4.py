@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from src.schedule import BusyInterval, FitCache, FitEvaluator, ScheduleContext, ScheduleEngine, WeeklyBusySlot
 from src.schedule.calendar import add_calendar_events
@@ -90,6 +91,26 @@ class ScheduleTests(unittest.TestCase):
 
 
 class RoutingTests(unittest.TestCase):
+    def test_public_osrm_default_and_override(self):
+        with patch.dict("os.environ", {}, clear=True):
+            router = CarRouting.from_environment()
+            self.assertEqual(router.osrm_url, "https://router.project-osrm.org")
+            with patch.object(router, "_json", return_value={"code": "Ok", "routes": [{"duration": 721}]}) as request:
+                self.assertEqual(router.estimate("10.7628,106.6825", "10.8761,106.7959"), RouteEstimate(13, "osrm"))
+                self.assertIn("/106.6825,10.7628;106.7959,10.8761", request.call_args.args[0].full_url)
+        with patch.dict("os.environ", {"MODULE4_OSRM_URL": "http://127.0.0.1:5000"}, clear=True):
+            self.assertEqual(CarRouting.from_environment().osrm_url, "http://127.0.0.1:5000")
+        with patch.dict("os.environ", {"MODULE4_OSRM_URL": ""}, clear=True):
+            self.assertFalse(CarRouting.from_environment().osrm_url)
+
+    def test_invalid_osrm_response_is_not_a_travel_estimate(self):
+        for payload in ({"code": "NoRoute"}, {"code": "Ok", "routes": []},
+                        {"code": "Ok", "routes": [{"duration": -1}]},
+                        {"code": "Ok", "routes": [{"duration": float("nan")}] }):
+            with self.subTest(payload=payload):
+                router = CarRouting(osrm_url="https://osrm.invalid", request_json=lambda _: payload)
+                self.assertIsNone(router.estimate("cs1_nvc", "cs2_lt"))
+
     def test_osrm_precedes_google_and_budget_is_shared(self):
         requests = []
         osrm_available = False
@@ -101,7 +122,7 @@ class RoutingTests(unittest.TestCase):
                 return {"routes": [{"duration": "3300s"}]}
             if not osrm_available:
                 return {"code": "NoRoute"}
-            return {"routes": [{"duration": 2399.5}]}
+            return {"code": "Ok", "routes": [{"duration": 2399.5}]}
 
         with TemporaryDirectory() as directory:
             settings = dict(
@@ -125,7 +146,7 @@ class RoutingTests(unittest.TestCase):
                 "id": "guest", "address": "Guest campus", "aliases": ["Guest"],
                 "longitude": 106.8, "latitude": 10.8,
             }], "travel_minutes": [{"origin": "cs2_lt", "destination": "guest", "minutes": 7}]},
-            request_json=lambda _: {"routes": [{"duration": 721}]},
+            request_json=lambda _: {"code": "Ok", "routes": [{"duration": 721}]},
         )
         self.assertEqual(router.estimate("cs2_lt", "Guest").source, "catalog")
         self.assertEqual(router("Guest", "cs2_lt"), 13)

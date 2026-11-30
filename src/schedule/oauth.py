@@ -3,12 +3,22 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import tempfile
 
 from .calendar import CalendarReadError
 
 
-CALENDAR_SCOPES = ("https://www.googleapis.com/auth/calendar.events",)
+CALENDAR_SCOPES = ("https://www.googleapis.com/auth/calendar.events",
+                   "https://www.googleapis.com/auth/calendar.calendarlist.readonly")
+
+
+def calendar_token_for_user(user_id):
+    directory = os.getenv("MODULE4_CALENDAR_TOKEN_DIR")
+    if not directory or not re.fullmatch(r"[A-Za-z0-9_-]+", user_id):
+        return None
+    path = Path(directory).expanduser() / f"{user_id}.json"
+    return path if path.is_file() else None
 
 
 def token_path():
@@ -43,6 +53,10 @@ def load_calendar_service(token=None):
     from google.auth.exceptions import GoogleAuthError
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
+
+    if isinstance(token, dict):
+        credentials = Credentials(token=token["access_token"])
+        return build("calendar", "v3", credentials=credentials, static_discovery=True)
 
     path = Path(token) if token else token_path()
     try:

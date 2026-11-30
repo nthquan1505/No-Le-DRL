@@ -105,4 +105,6 @@ __pycache__/
 .module4-route-quota.db*
 runtime/module4/
 calendar-token.json
+/server/data/
+/server/runtime/
 client_secret*.json

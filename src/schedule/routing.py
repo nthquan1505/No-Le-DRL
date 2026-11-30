@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from hashlib import sha256
 from math import ceil
+from math import isfinite
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,8 @@ CAMPUSES = {
     "cs1_nvc": ("227 Nguyễn Văn Cừ, TP.HCM, Việt Nam", (106.6825, 10.7628)),
     "cs2_lt": ("Trường Đại học Khoa học Tự nhiên, cơ sở Linh Trung, TP.HCM, Việt Nam", (106.7959, 10.8761)),
 }
+
+PUBLIC_OSRM_URL = "https://router.project-osrm.org"
 
 
 @dataclass(frozen=True)
@@ -84,7 +87,8 @@ class CarRouting:
         geocode = cls.nominatim_geocoder(nominatim) if nominatim else None
         return cls(
             google_key=os.getenv("MODULE4_GOOGLE_ROUTES_KEY"),
-            osrm_url=os.getenv("MODULE4_OSRM_URL"),
+            # Empty explicitly disables OSRM; an unset variable uses the demo service.
+            osrm_url=os.getenv("MODULE4_OSRM_URL", PUBLIC_OSRM_URL),
             geocode=geocode,
             quota_db=Path(os.getenv("MODULE4_QUOTA_DB", ".module4-route-quota.db")),
             catalog=json.loads(Path(catalog_path).read_text(encoding="utf-8")) if catalog_path else None,
@@ -108,7 +112,7 @@ class CarRouting:
 
     @staticmethod
     def _request_json(request):
-        with urlopen(request, timeout=3) as response:
+        with urlopen(request, timeout=10) as response:
             return json.load(response)
 
     @staticmethod
@@ -161,8 +165,17 @@ class CarRouting:
                 first, second = self._coordinates(origin), self._coordinates(destination)
                 if first and second:
                     points = quote(f"{first[0]},{first[1]};{second[0]},{second[1]}", safe=",;.")
-                    request = Request(f"{self.osrm_url.rstrip('/')}/route/v1/driving/{points}?overview=false")
-                    return RouteEstimate(max(0, ceil(float(self._json(request)["routes"][0]["duration"]) / 60)), "osrm")
+                    request = Request(
+                        f"{self.osrm_url.rstrip('/')}/route/v1/driving/{points}?overview=false",
+                        headers={"User-Agent": "No-Le-DRL-Module4/1.0"},
+                    )
+                    payload = self._json(request)
+                    if payload.get("code") != "Ok":
+                        raise ValueError("OSRM did not return a route")
+                    seconds = float(payload["routes"][0]["duration"])
+                    if not isfinite(seconds) or seconds < 0:
+                        raise ValueError("Invalid OSRM duration")
+                    return RouteEstimate(ceil(seconds / 60), "osrm")
             except (URLError, OSError, ValueError, TypeError, KeyError, IndexError, OverflowError):
                 pass
 

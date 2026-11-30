@@ -106,6 +106,8 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     )
 
 
+from src.backend.google_web import router as google_router
+app.include_router(google_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(client_router)

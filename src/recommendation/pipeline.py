@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, time as clock_time, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Union
 
@@ -58,7 +59,7 @@ from src.schedule import (
     ScheduleEngine,
     WeeklyBusySlot as Module4WeeklyBusySlot,
 )
-from src.schedule.calendar import add_calendar_events
+from src.schedule.calendar import CalendarReadError, add_calendar_events, read_all_calendars
 from src.schedule.routing import CarRouting
 from src.schemas import EventNormalized
 from src.vector_ops import l2_normalize
@@ -436,6 +437,7 @@ def run_recommendation_demo(
     chip_vec_cache: Optional[Dict[str, List[float]]] = None,
     db: Any = None,
     db_path: Optional[Union[str, Path]] = None,
+    calendar_token: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Run full Recommendation pipeline (`SCH(U)` -> `CRD(U)` -> `RCM(U)` P5/P6/P7) and return JSON dict."""
     t0 = time.perf_counter()
@@ -663,6 +665,32 @@ def run_recommendation_demo(
         sched_sec["campus_travel_minutes"] = campus_mins
         engine_cfg["schedule"] = sched_sec
 
+    calendar_status = "local"
+    if calendar_token is not None:
+        schedule = ScheduleEngine(schedule_context, config=engine_cfg)
+        windows = [
+            window for item in candidates
+            if (window := schedule._window(item.event)) and window[1] > ref_now_dt
+        ]
+        if windows:
+            options = sched_payload if isinstance(sched_payload, dict) else {}
+            padding = timedelta(minutes=max(0, schedule_context.default_travel_buffer_min))
+            first = (min(start for start, _ in windows) - padding).date()
+            last = (max(end for _, end in windows) + padding).date()
+            try:
+                from src.schedule.oauth import load_calendar_service
+
+                schedule_context = read_all_calendars(
+                    load_calendar_service(calendar_token), schedule_context,
+                    time_min=datetime.combine(first, clock_time.min, schedule._tz),
+                    time_max=datetime.combine(last + timedelta(days=1), clock_time.min, schedule._tz),
+                    exam_event_ids=options.get("calendar_exam_event_ids", ()),
+                    exclude_event_ids=options.get("calendar_excluded_event_ids", ()),
+                )
+                calendar_status = "synced"
+            except (CalendarReadError, ImportError):
+                calendar_status = "unavailable"
+
     raw_router = CarRouting.from_environment()
     route_memo: Dict[Any, Any] = {}
 
@@ -801,6 +829,7 @@ def run_recommendation_demo(
             "preset_id": sched_provider.preset_id,
             "weekly_slots_count": len(m4_weekly),
             "busy_intervals_count": len(schedule_context.busy_intervals),
+            "calendar_status": calendar_status,
             "flexible_intervals_count": len(schedule_context.flexible_intervals),
             "exam_weeks": [list(p) for p in schedule_context.exam_weeks],
             "default_travel_buffer_min": schedule_context.default_travel_buffer_min,

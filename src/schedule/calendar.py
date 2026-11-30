@@ -19,7 +19,7 @@ def read_calendar(service, context: ScheduleContext, *, time_min, time_max, cale
             page = service.events().list(
                 calendarId=calendar_id, timeMin=time_min.isoformat(), timeMax=time_max.isoformat(),
                 singleEvents=True, showDeleted=False, pageToken=token,
-                fields="nextPageToken,items(id,status,transparency,summary,location,start,end)",
+                fields="nextPageToken,items(id,status,transparency,eventType,attendees(self,responseStatus),summary,location,start,end)",
             ).execute()
         except Exception as error:
             raise CalendarReadError("Không thể đồng bộ Google Calendar") from error
@@ -31,6 +31,23 @@ def read_calendar(service, context: ScheduleContext, *, time_min, time_max, cale
             )
 
 
+def read_all_calendars(service, context, **options):
+    token = None
+    while True:
+        try:
+            page = service.calendarList().list(
+                showHidden=True, pageToken=token, fields="nextPageToken,items(id,accessRole)"
+            ).execute()
+        except Exception as error:
+            raise CalendarReadError("Không thể đọc danh sách lịch") from error
+        for calendar in page.get("items", ()):
+            if calendar.get("accessRole") in {"owner", "writer", "reader"}:
+                context = read_calendar(service, context, calendar_id=calendar["id"], **options)
+        token = page.get("nextPageToken")
+        if not token:
+            return context
+
+
 def add_calendar_events(context: ScheduleContext, items, *, exam_event_ids=(), exclude_event_ids=()):
     """Merge expanded instances returned by an authorized calendar reader."""
     intervals = list(context.busy_intervals)
@@ -40,6 +57,10 @@ def add_calendar_events(context: ScheduleContext, items, *, exam_event_ids=(), e
     for item in items:
         event_id = item.get("id")
         if event_id in excluded or item.get("status") == "cancelled":
+            continue
+        if item.get("eventType") == "workingLocation" or any(
+            a.get("self") and a.get("responseStatus") == "declined" for a in item.get("attendees", ())
+        ):
             continue
         first, last = item.get("start", {}), item.get("end", {})
         start = first.get("dateTime") or first.get("date")

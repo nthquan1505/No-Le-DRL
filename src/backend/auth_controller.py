@@ -55,8 +55,11 @@ def api_auth_login(body: UserLoginRequest, response: Response):
 
 
 @router.post("/api/auth/logout")
-def api_auth_logout(response: Response):
+def api_auth_logout(request: Request, response: Response):
     """End the current client user session (and any admin cookie)."""
+    from .google_web import sessions
+    from src.model.session_model import USER_SESSION_COOKIE
+    sessions.pop(request.cookies.get(USER_SESSION_COOKIE), None)
     end_user_session(response)
     end_admin_session(response)
     return {"ok": True}

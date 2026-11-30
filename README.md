@@ -326,7 +326,7 @@ Remove-Variable key
 |---|---|
 | `MODULE4_GOOGLE_ROUTES_KEY` | Bật Google Compute Routes với `DRIVE` và `TRAFFIC_UNAWARE`. |
 | `MODULE4_QUOTA_DB` | Đường dẫn tệp SQLite đếm lượt gọi Google, mặc định `.module4-route-quota.db`. Module 4 giới hạn 250 lượt mỗi ngày UTC trên mỗi tệp quota. Các tiến trình dùng chung khóa nên dùng chung tệp. Bộ đếm chỉ theo dõi yêu cầu do Module 4 gửi. |
-| `MODULE4_OSRM_URL` | URL gốc của OSRM chạy profile ô tô. Module 4 thử OSRM trước Google khi có tọa độ cho cả hai đầu chặng. |
+| `MODULE4_OSRM_URL` | Mặc định `https://router.project-osrm.org`, gọi OSRM công cộng cho ô tô, không cần cài server. Có thể đổi sang URL riêng hoặc đặt chuỗi rỗng để tắt. Thử trước Google khi có tọa độ hai đầu chặng. |
 | `MODULE4_NOMINATIM_URL` | URL gốc của Nominatim riêng để tra tọa độ từ địa chỉ ngoài cơ sở khi cần gọi OSRM. |
 | `MODULE4_LOCATION_CATALOG` | Đường dẫn JSON tùy chọn để bổ sung địa điểm đã xác minh. Mục `places` nhận `id`, `address`, `latitude`, `longitude` và `aliases`. Mục `travel_minutes` nhận `origin`, `destination` và `minutes` cho từng chiều. |
 

@@ -766,7 +766,7 @@ class PrototypeService:
             },
         }
 
-    def run_recommendation(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def run_recommendation(self, payload: Dict[str, Any], *, calendar_token: Optional[Path] = None) -> Dict[str, Any]:
         """Execute `SCH(U) -> CRD(U) -> RCM(U)` pipeline strictly on the central DB."""
         req = dict(payload or {})
         if bool(req.get("refresh_db", False)):
@@ -783,6 +783,7 @@ class PrototypeService:
             config=self.rec_config,
             chip_vec_cache=self.rec_chip_vec_cache,
             db=self.db,
+            calendar_token=calendar_token,
         )
         result["pipeline_summary"]["data_source"] = "database"
         result["pipeline_summary"]["db_path"] = "postgresql" if self.db.is_postgres else self.db_path.name
@@ -861,6 +862,7 @@ async def api_client_bootstrap(user: User = Depends(require_current_user)):
 
 @router.post("/api/client/recommend")
 async def api_client_recommend(
+    request: Request,
     payload: Dict[str, Any] = Body(default_factory=dict),
     user: User = Depends(require_current_user),
 ):
@@ -873,6 +875,11 @@ async def api_client_recommend(
         req["mmr"] = {"enabled": True}
     svc = await asyncio.to_thread(get_prototype_service)
     try:
+        from src.backend.google_web import credential
+
+        token = credential(request)
+        if token is not None:
+            return await asyncio.to_thread(svc.run_recommendation, req, calendar_token=token)
         return await asyncio.to_thread(svc.run_recommendation, req)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -983,9 +990,18 @@ async def api_signal_extraction_completed(body: Dict[str, Any] = Body(default_fa
 
 
 @router.post("/api/recommendation/run")
-async def api_recommendation_run(body: Dict[str, Any] = Body(default_factory=dict)):
+async def api_recommendation_run(request: Request, body: Dict[str, Any] = Body(default_factory=dict)):
     svc = await asyncio.to_thread(get_prototype_service)
     try:
+        from src.backend.google_web import credential
+
+        user = get_current_user_optional(request)
+        if (user and body.get("user_id") in (None, "", user.user_id)
+                and body.get("persona_id") in (None, "", user.user_id)):
+            token = credential(request)
+            if token is not None:
+                req = {**body, "user_id": user.user_id, "use_db_user": True}
+                return await asyncio.to_thread(svc.run_recommendation, req, calendar_token=token)
         return await asyncio.to_thread(svc.run_recommendation, body)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

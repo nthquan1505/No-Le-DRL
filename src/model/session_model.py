@@ -138,7 +138,7 @@ def authenticate_user_credentials(username: str, password: str) -> Optional[User
 
 def start_user_session(response: Response, user: User) -> str:
     """Issue a signed user session token and bind it as an HTTP-only cookie."""
-    token = create_session_token({"role": "user", "user_id": user.user_id, "username": user.username})
+    token = create_session_token({"role": "user", "user_id": user.user_id, "username": user.username, "sid": secrets.token_urlsafe(16)})
     set_session_cookie(response, USER_SESSION_COOKIE, token)
     return token
 
