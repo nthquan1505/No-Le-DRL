@@ -56,3 +56,19 @@ def serve_admin_page(request: Request):
     if not is_admin_authenticated(request):
         return RedirectResponse(url="/login?tab=admin", status_code=302)
     return render_view("admin.html")
+
+
+@router.get("/admin.css", include_in_schema=False)
+def serve_admin_css():
+    target = VIEW_DIR / "admin.css"
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="admin.css not found")
+    return FileResponse(target, media_type="text/css; charset=utf-8")
+
+
+@router.get("/admin.js", include_in_schema=False)
+def serve_admin_js():
+    target = VIEW_DIR / "admin.js"
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail="admin.js not found")
+    return FileResponse(target, media_type="application/javascript; charset=utf-8")

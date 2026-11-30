@@ -323,6 +323,45 @@ def update_fanpage_metadata(fanpage_id: int, name: Optional[str] = None) -> Opti
     return resolved
 
 
+def update_fanpage(
+    fanpage_id: int,
+    *,
+    name: Optional[str] = None,
+    url: Optional[str] = None,
+) -> Optional[Fanpage]:
+    """Edit a fanpage's `fanpage_name` and/or `facebook_url` in `drl_database.db`."""
+    db = init_db()
+    row = db.fetch_one("SELECT * FROM fanpages WHERE fanpage_id = ?;", (int(fanpage_id),), table="fanpages")
+    if not row:
+        return None
+    fp = Fanpage.from_db_row(row)
+    updates: Dict[str, Any] = {}
+
+    if url is not None and url.strip():
+        canonical_url, _ = normalize_fb_url(url)
+        if canonical_url != fp.facebook_url:
+            conflict = db.fetch_one(
+                "SELECT fanpage_id FROM fanpages WHERE facebook_url = ? AND fanpage_id != ?;",
+                (canonical_url, fp.fanpage_id),
+                table="fanpages",
+            )
+            if conflict:
+                raise ValueError(f"Another fanpage already uses URL '{canonical_url}'.")
+            updates["facebook_url"] = canonical_url
+            fp.facebook_url = canonical_url
+
+    if name is not None:
+        cleaned = clean_fanpage_name(name)
+        new_name = cleaned or name.strip() or fp.slug
+        if new_name != fp.fanpage_name:
+            updates["fanpage_name"] = new_name
+            fp.fanpage_name = new_name
+
+    if updates:
+        db.update_records("fanpages", updates, {"fanpage_id": fp.fanpage_id})
+    return fp
+
+
 def _attach_fanpages_to_posts(posts: List[Post]) -> List[Post]:
     if not posts:
         return posts

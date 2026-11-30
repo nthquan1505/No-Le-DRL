@@ -10,7 +10,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
-from config import DRL_DB_PATH, FEEDS_DIR, SCROLL_COUNT
+from config import DRL_DB_PATH, FEEDS_DIR, LOCAL_TIMEZONE, SCROLL_COUNT
 from events import analyze_fanpage_posts, purge_fanpage_events, reclassify_all_events, sync_all_event_folders
 from scraper import is_facebook_post_url, scrape_fanpage
 from src.backend.runtime import manager, process_single_post_url, trigger_unified_scrape
@@ -20,10 +20,12 @@ from src.model import (
     ClassifyRequest,
     ImportCrawlRequest,
     RefetchExtractRequest,
+    UpdateFanpageRequest,
     add_fanpage,
     count_fanpage_events_file,
     end_admin_session,
     ensure_local_tz,
+    get_all_events,
     init_db,
     is_admin_authenticated,
     is_admin_configured,
@@ -34,6 +36,7 @@ from src.model import (
     require_admin_session,
     save_posts,
     start_admin_session,
+    update_fanpage,
     update_fanpage_metadata,
     verify_admin_token_value,
 )
@@ -318,10 +321,54 @@ async def admin_import_crawl(body: ImportCrawlRequest):
     }
 
 
+def _parse_event_dt(raw: Optional[str]) -> Optional[datetime]:
+    if not raw or not str(raw).strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=LOCAL_TIMEZONE)
+        return dt.astimezone(LOCAL_TIMEZONE)
+    except Exception:
+        return None
+
+
+def _count_ongoing_events_for_fanpage(fp, active_events, now_dt: datetime) -> int:
+    fp_slug = (fp.slug or "").lower()
+    fp_name = (fp.name or "").lower()
+    count = 0
+    for ev in active_events:
+        if ev.is_cancelled:
+            continue
+        src_low = (ev.sources or "").lower()
+        purl_low = (ev.post_url or "").lower()
+        matched = (
+            (fp_slug and (fp_slug in src_low or fp_slug in purl_low))
+            or (fp_name and fp_name in src_low)
+        )
+        if not matched:
+            continue
+        effective_close = (
+            _parse_event_dt(ev.reg_end_datetime)
+            or _parse_event_dt(ev.event_end_datetime)
+            or _parse_event_dt(ev.event_start_datetime)
+        )
+        if effective_close is None or effective_close >= now_dt:
+            count += 1
+    return count
+
+
 @router.get("/api/admin/fanpages", dependencies=[Depends(require_admin)])
 def admin_list_fanpages():
+    active_events = get_all_events(limit=2000)
+    now_dt = datetime.now(LOCAL_TIMEZONE)
     return [
-        {**fp.to_dict(), "post_count": count, "event_count": count_fanpage_events_file(fp.slug)}
+        {
+            **fp.to_dict(),
+            "post_count": count,
+            "event_count": count_fanpage_events_file(fp.slug),
+            "ongoing_event_count": _count_ongoing_events_for_fanpage(fp, active_events, now_dt),
+        }
         for fp, count in list_fanpages(active_only=False)
     ]
 
@@ -358,6 +405,21 @@ async def admin_add_fanpage(body: AddFanpageRequest):
         )
 
     return {"created": created, "scrape_mode": scrape_mode, "message": message, "fanpage": fp.to_dict()}
+
+
+@router.patch("/api/admin/fanpages/{fanpage_id}", dependencies=[Depends(require_admin)])
+@router.put("/api/admin/fanpages/{fanpage_id}", dependencies=[Depends(require_admin)])
+async def admin_update_fanpage(fanpage_id: int, body: UpdateFanpageRequest):
+    try:
+        updated = update_fanpage(fanpage_id, name=body.name, url=body.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Fanpage not found.")
+    await manager.broadcast_to_all(
+        {"event": "status", "message": f"Updated fanpage: {updated.name or updated.slug}", "refresh_tree": True}
+    )
+    return {"fanpage": updated.to_dict()}
 
 
 @router.delete("/api/admin/fanpages", dependencies=[Depends(require_admin)])

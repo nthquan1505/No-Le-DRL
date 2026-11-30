@@ -1,0 +1,335 @@
+/* ==========================================================================
+   Rèn luyện — Admin Console Stylesheet (`src/frontend/admin.css`)
+   Extends `/client.css` green theme for Admin management views.
+   ========================================================================== */
+
+.admin-page-shell {
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 24px 28px 56px;
+}
+
+.admin-scrape-banner {
+  background: var(--brand-banner);
+  border: 1px solid var(--brand-banner-border);
+  border-radius: var(--radius-lg);
+  padding: 16px 20px;
+  margin-bottom: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.admin-scrape-info {
+  min-width: 240px;
+  flex: 1;
+}
+
+.admin-scrape-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0 0 3px;
+}
+
+.admin-scrape-status {
+  font-size: 12.8px;
+  color: var(--text-secondary);
+  margin: 0;
+}
+
+.admin-scrape-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.admin-inline-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.admin-inline-field input[type="number"] {
+  width: 56px;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-weight: 700;
+  color: var(--text);
+  text-align: center;
+  padding: 0;
+}
+
+.admin-check-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.admin-check-inline input {
+  accent-color: var(--brand);
+}
+
+.ws-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.ws-status-pill.connected {
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-color: var(--brand-banner-border);
+}
+
+.ws-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+/* Fanpages Table */
+.fanpage-table-wrap {
+  overflow-x: auto;
+}
+
+.fanpage-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.fanpage-table th,
+.fanpage-table td {
+  padding: 13px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.fanpage-table th {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  background: var(--surface-subtle);
+}
+
+.fanpage-table tbody tr:hover {
+  background: #fafcfb;
+}
+
+.fp-name {
+  font-weight: 700;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.fp-url {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--brand);
+  text-decoration: none;
+  word-break: break-all;
+}
+
+.fp-url:hover {
+  text-decoration: underline;
+}
+
+.fp-rescrape-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fp-limit-input {
+  width: 54px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  background: var(--surface);
+}
+
+.fp-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-danger-soft {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid transparent;
+}
+
+.btn-danger-soft:hover {
+  background: #f8ded7;
+}
+
+/* Inbox Layout */
+.inbox-grid {
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .inbox-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.form-field {
+  margin-bottom: 12px;
+}
+
+.form-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-bottom: 5px;
+}
+
+.form-input,
+.form-textarea {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.15s ease;
+}
+
+.form-input:focus,
+.form-textarea:focus {
+  border-color: var(--brand);
+}
+
+.form-textarea {
+  min-height: 130px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 620px;
+  overflow-y: auto;
+}
+
+.inbox-item {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 14px 16px;
+  background: var(--surface-subtle);
+}
+
+.inbox-item-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.inbox-subject {
+  font-weight: 700;
+  color: var(--text);
+  font-size: 14px;
+}
+
+.inbox-meta {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+
+.inbox-body-preview {
+  font-size: 13px;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 110px;
+  overflow: hidden;
+}
+
+.inbox-changes {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  font-size: 12px;
+}
+
+.status-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.status-pill.updated {
+  background: var(--amber-pill);
+  color: var(--amber-text);
+}
+
+.status-pill.duplicate {
+  background: var(--blue-soft);
+  color: var(--blue-icon);
+}
+
+.status-pill.ignored {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.event-detail-images {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  margin-top: 12px;
+}
+
+.event-detail-images img {
+  max-height: 180px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+}

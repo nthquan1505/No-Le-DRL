@@ -159,9 +159,17 @@ def verify_admin_token_value(candidate: str) -> bool:
     return hmac.compare_digest(candidate.strip().encode("utf-8"), expected.encode("utf-8"))
 
 
-def start_admin_session(response: Response) -> str:
+def is_admin_user(user: Optional[User]) -> bool:
+    """Return True when the database user record represents the ADMIN account (`user_id == 'ADMIN'`)."""
+    return bool(user and str(user.user_id or "").strip().upper() == "ADMIN")
+
+
+def start_admin_session(response: Response, user_id: Optional[str] = None) -> str:
     """Issue a signed admin session token and bind it as an HTTP-only cookie."""
-    token = create_session_token({"role": "admin"})
+    payload: Dict[str, Any] = {"role": "admin"}
+    if user_id:
+        payload["user_id"] = user_id
+    token = create_session_token(payload)
     set_session_cookie(response, ADMIN_SESSION_COOKIE, token)
     return token
 
@@ -194,18 +202,22 @@ def require_current_user(request: Request) -> User:
 
 def is_admin_authenticated(request: Request, x_admin_token: str = "") -> bool:
     expected = os.environ.get("ADMIN_TOKEN", "")
-    if not expected:
-        return False
-    if x_admin_token and hmac.compare_digest(x_admin_token.encode("utf-8"), expected.encode("utf-8")):
+    if expected and x_admin_token and hmac.compare_digest(x_admin_token.encode("utf-8"), expected.encode("utf-8")):
         return True
     token = request.cookies.get(ADMIN_SESSION_COOKIE)
     data = verify_session_token(token)
-    return bool(data and data.get("role") == "admin")
+    if data and data.get("role") == "admin":
+        if str(data.get("user_id") or "").strip().upper() == "ADMIN" or expected:
+            return True
+    if is_admin_user(get_current_user_optional(request)):
+        return True
+    return False
 
 
 def require_admin_session(request: Request, x_admin_token: str = Header(default="")) -> None:
+    if is_admin_authenticated(request, x_admin_token=x_admin_token):
+        return
     expected = os.environ.get("ADMIN_TOKEN", "")
-    if not expected:
+    if not expected and x_admin_token:
         raise HTTPException(status_code=503, detail="Admin is disabled: ADMIN_TOKEN is not configured on the server.")
-    if not is_admin_authenticated(request, x_admin_token=x_admin_token):
-        raise HTTPException(status_code=401, detail="Invalid admin session or token.")
+    raise HTTPException(status_code=401, detail="Invalid admin session or token.")

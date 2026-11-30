@@ -18,6 +18,7 @@ from src.backend.runtime import (
 )
 from src.model import (
     ADMIN_SESSION_COOKIE,
+    USER_SESSION_COOKIE,
     BatchEmailIngestRequest,
     EmailIngestRequest,
     ExtractPostRequest,
@@ -51,7 +52,11 @@ def _is_ws_admin_authenticated(websocket: WebSocket) -> bool:
         return True
     cookie_tok = websocket.cookies.get(ADMIN_SESSION_COOKIE)
     data = verify_session_token(cookie_tok)
-    return bool(data and data.get("role") == "admin")
+    if data and data.get("role") == "admin":
+        return True
+    user_tok = websocket.cookies.get(USER_SESSION_COOKIE)
+    user_data = verify_session_token(user_tok)
+    return bool(user_data and str(user_data.get("user_id") or "").strip().upper() == "ADMIN")
 
 
 @router.get("/api/tree")
