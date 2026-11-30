@@ -315,3 +315,38 @@ python integration/smoke_module3.py
 pytest -q
 ```
 
+---
+
+# VM Production Deployment Architecture (2 vCPU / 4 GB RAM)
+
+For 24/7 hosting, the unified FastAPI + WebSocket server runs on a **2 vCPU / 4 GB RAM Ubuntu/Debian VM** fronted by Ngrok HTTPS, connected to Neon PostgreSQL, and optionally routed through a Tailscale residential proxy for Facebook scraping. See [VM_DEPLOYMENT_MANUAL.md](VM_DEPLOYMENT_MANUAL.md) for full setup commands.
+
+```mermaid
+flowchart LR
+    Users["Users / Browsers"] -->|HTTPS| Ngrok["nole-drl-ngrok.service<br/>(Ngrok Tunnel -> :8000)"]
+    Ngrok -->|"HTTP + X-Forwarded-Proto: https"| Server["nole-drl-server.service<br/>(main.py serve :8000, 1 worker)"]
+    Server -->|"DRL_DATABASE_URL"| Neon[("Neon PostgreSQL<br/>(or drl_database.db fallback)")]
+    Server -->|"FB_PROXY_URL (Tailscale)"| Proxy["Phone: Tailscale + Every Proxy<br/>(100.x.y.z:8080)"]
+    Proxy --> FB["Facebook Fanpages"]
+    Server -->|"Google OAuth / Calendar"| Google["Google OAuth2 & Calendar API"]
+    Cron["cron -> update.sh"] -->|"git fetch / reset --hard"| GitHub["GitHub Repo"]
+    Cron -->|"restart on new commit"| Server
+```
+
+## Key VM Components
+
+1. **Compute & Memory Tuning (`2 vCPU / 4 GB RAM`)**
+   - **4 GB Swap (`/swapfile`, `vm.swappiness=10`)**: Prevents OOM kills during `pip install` (`torch` / `sentence-transformers`) and concurrent Playwright Chromium + `intfloat/multilingual-e5-small` execution.
+   - **Single Uvicorn Worker + Thread Caps**: `main.py serve --host 0.0.0.0 --port 8000` runs 1 worker with `OMP_NUM_THREADS=2` and `MKL_NUM_THREADS=2` so `intfloat/multilingual-e5-small` is loaded once in RAM.
+   - **Non-Blocking Pre-Warm (`server.py`)**: `lifespan()` binds `:8000` immediately and pre-warms `PrototypeService` in a background `asyncio.create_task(...)` so Ngrok connects right away while the E5 model and recommendation pool initialize.
+2. **Database (`Neon PostgreSQL` / SQLite Fallback)**
+   - Configured via `DRL_DATABASE_URL` in `.env` (`postgresql://...?sslmode=require`). Local `drl_database.db` data can be migrated idempotently using `python -m database.migrate_sqlite_to_postgres`.
+3. **Public HTTPS & Google OAuth (`nole-drl-ngrok.service`)**
+   - `systemd` runs `ngrok http --url=<NGROK_DOMAIN> 8000`.
+   - `main.py serve` passes `proxy_headers=True, forwarded_allow_ips="*"` to Uvicorn so FastAPI detects `https://` from Ngrok's `X-Forwarded-Proto` header for `/auth/google` and `/auth/google/callback` (configured via `MODULE4_GOOGLE_CLIENT_FILE` and `MODULE4_GOOGLE_REDIRECT_URI`).
+4. **Residential Scraping Proxy (`Tailscale + Every Proxy`)**
+   - The VM joins the same Tailscale network as a mobile device running Every Proxy (`FB_PROXY_URL=http://<PHONE_TAILSCALE_IP>:8080`), allowing Playwright (`ING`) to scrape public Facebook fanpages through a residential IP.
+5. **Automated GitHub Sync (`update.sh` + `cron`)**
+   - `cron` runs `update.sh` periodically. It runs `git fetch` and compares `HEAD` vs `origin/<branch>` **before** stopping `nole-drl-server` (zero downtime on no-op checks).
+   - When new commits exist, it stops `nole-drl-server`, backs up any local `drl_database.db*` files before `git reset --hard`, restores them, updates `.venv` (`requirements.txt` + `.[ml]`), and restarts `nole-drl-server`.
+

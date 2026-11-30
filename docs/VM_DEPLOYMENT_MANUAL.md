@@ -16,7 +16,7 @@ Command to access VM:
 - Open PowerShell
 - icacls "pathtofile\NLDRL-hostVM_key.pem" /inheritance:r
 - icacls "pathtofile\NLDRL-hostVM_key.pem" /grant:r "$(whoami):R"
--  ssh -i "pathtofile\rss-event-vm_key.pem" vttaan@20.205.124.1
+- ssh -i "pathtofile\rss-event-vm_key.pem" vttaan@104.208.89.168
 Installing PyTorch/Transformers and running `intfloat/multilingual-e5-small` alongside Playwright Chromium can spike memory above 4 GB. Add a 4 GB swapfile first:
 
 ```bash
@@ -101,7 +101,7 @@ Key variables to set in `.env`:
 
 Running a **single Uvicorn worker** (`main.py serve` default) ensures `intfloat/multilingual-e5-small` is loaded **once** in RAM rather than duplicated per worker.
 
-Create `/etc/systemd/system/nole-drl-server.service` (replace `<USER>` with your actual Linux username, e.g., `ubuntu`):
+Create `/etc/systemd/system/nole-drl-server.service` (replace `<USER>` with your actual Linux username, e.g., `vttaan`):
 
 ```bash
 sudo tee /etc/systemd/system/nole-drl-server.service > /dev/null <<'EOF'
@@ -112,14 +112,14 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=<USER>
-WorkingDirectory=/home/<USER>/No-Le-DRL
-EnvironmentFile=/home/<USER>/No-Le-DRL/.env
+User=vttaan
+WorkingDirectory=/home/vttaan/No-Le-DRL
+EnvironmentFile=/home/vttaan/No-Le-DRL/.env
 Environment="PYTHONUNBUFFERED=1"
 Environment="OMP_NUM_THREADS=2"
 Environment="MKL_NUM_THREADS=2"
 Environment="TOKENIZERS_PARALLELISM=false"
-ExecStart=/home/<USER>/No-Le-DRL/.venv/bin/python main.py serve --host 0.0.0.0 --port 8000
+ExecStart=/home/vttaan/No-Le-DRL/.venv/bin/python main.py serve --host 0.0.0.0 --port 8000
 Restart=always
 RestartSec=5
 StandardOutput=journal
@@ -176,7 +176,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=<USER>
+User=vttaan
 ExecStart=/usr/local/bin/ngrok http --url=stimulus-rectangle-ship.ngrok-free.dev 8000 --log=stdout
 Restart=always
 RestartSec=5
@@ -221,7 +221,7 @@ chmod +x ~/No-Le-DRL/update.sh
 So `cron` can run `update.sh` unattended without a `sudo` password prompt:
 
 ```bash
-echo "<USER> ALL=(ALL) NOPASSWD: /bin/systemctl stop nole-drl-server, /bin/systemctl start nole-drl-server, /bin/systemctl restart nole-drl-server, /bin/systemctl status nole-drl-server*" \
+echo "vttaan ALL=(ALL) NOPASSWD: /bin/systemctl stop nole-drl-server, /bin/systemctl start nole-drl-server, /bin/systemctl restart nole-drl-server, /bin/systemctl status nole-drl-server*" \
   | sudo tee /etc/sudoers.d/nole-drl-update > /dev/null
 sudo chmod 440 /etc/sudoers.d/nole-drl-update
 ```

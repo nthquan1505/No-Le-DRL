@@ -187,7 +187,20 @@ function eventIconSvg(kind) {
    Navigation, Popovers & Modals
    -------------------------------------------------------------------------- */
 
-function switchTab(tabName) {
+const CLIENT_TAB_PATHS = {
+  overview: '/client/dashboard',
+  discover: '/client/feeds',
+  history: '/client/progress',
+};
+
+function _resolveClientTabFromPath(pathname = window.location.pathname) {
+  const path = String(pathname || '').replace(/\/+$/, '');
+  if (path === '/client/feeds') return 'discover';
+  if (path === '/client/progress') return 'history';
+  return 'overview';
+}
+
+function _applyActiveTabUi(tabName) {
   state.activeTab = tabName;
   const tabs = ['overview', 'discover', 'history'];
   tabs.forEach((t) => {
@@ -197,7 +210,16 @@ function switchTab(tabName) {
   document.getElementById('navTabOverview')?.classList.toggle('active', tabName === 'overview');
   document.getElementById('navTabDiscover')?.classList.toggle('active', tabName === 'discover');
   document.getElementById('navTabHistory')?.classList.toggle('active', tabName === 'history');
+}
 
+function switchTab(tabName) {
+  const targetPath = CLIENT_TAB_PATHS[tabName] || '/client/dashboard';
+  const currentPath = String(window.location.pathname || '').replace(/\/+$/, '');
+  if (currentPath !== targetPath) {
+    window.location.href = targetPath;
+    return;
+  }
+  _applyActiveTabUi(tabName);
   closePopovers();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1835,11 +1857,15 @@ async function logoutStudent() {
    -------------------------------------------------------------------------- */
 
 async function bootstrapClientApp() {
+  const initialTab = _resolveClientTabFromPath();
+  _applyActiveTabUi(initialTab);
   wireEvidenceDropzone();
   try {
     const dash = await apiJson('/api/client/dashboard', { method: 'GET' });
     applyDashboardPayload(dash);
-    await loadDiscoverEvents();
+    if (initialTab === 'discover') {
+      await loadDiscoverEvents();
+    }
   } catch (err) {
     showToast(err.message || 'Không thể tải dữ liệu bảng điều khiển.');
   }

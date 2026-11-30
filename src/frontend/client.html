@@ -15,7 +15,7 @@
        ====================================================================== -->
   <header class="top-nav">
     <div class="top-nav-inner">
-      <a class="brand-link" href="#overview" onclick="switchTab('overview'); return false;">
+      <a class="brand-link" href="/client/dashboard">
         <span class="brand-mark" aria-hidden="true">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
             <path d="M20 6 9 17l-5-5" />
@@ -28,7 +28,7 @@
       </a>
 
       <nav class="nav-tabs" aria-label="Điều hướng chính">
-        <button type="button" id="navTabOverview" class="nav-tab-btn active" onclick="switchTab('overview')">
+        <button type="button" id="navTabOverview" class="nav-tab-btn" onclick="switchTab('overview')">
           Tổng quan
         </button>
         <button type="button" id="navTabDiscover" class="nav-tab-btn" onclick="switchTab('discover')">
@@ -116,7 +116,7 @@
     <!-- ====================================================================
          TAB 1: TỔNG QUAN (`ui_1_tongquan.png`)
          ==================================================================== -->
-    <section id="tab-overview" class="tab-view active" aria-labelledby="navTabOverview">
+    <section id="tab-overview" class="tab-view" aria-labelledby="navTabOverview">
       <div class="page-header-row">
         <h1 class="page-title">Tổng quan</h1>
         <select id="overviewSemesterSelect" class="pill-select" aria-label="Chọn học kỳ" onchange="syncSemesterSelection(this.value)">
