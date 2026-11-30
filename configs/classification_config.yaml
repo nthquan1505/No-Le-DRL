@@ -69,6 +69,7 @@ algorithm:
 
     # Rubric Stage 2 type-stratified aggregation (prevents anchor-count bias)
     rubric_prototype_type_weights:
+      official_definition: 1.00
       criterion_definition: 1.00
       verified_anchor: 1.00
       partial_anchor: 0.85

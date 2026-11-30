@@ -15,6 +15,7 @@ import uvicorn
 
 import server
 from src.backend.recommendation_controller import (
+    BENCHMARK_RUNS_DIR,
     CLASSIFICATION_CONFIG_PATH,
     PROTOTYPE_DIR,
     PrototypeService,
@@ -24,6 +25,7 @@ from src.backend.recommendation_controller import (
 )
 
 __all__ = [
+    "BENCHMARK_RUNS_DIR",
     "CLASSIFICATION_CONFIG_PATH",
     "PROTOTYPE_DIR",
     "PrototypeService",
@@ -56,7 +58,14 @@ def main() -> None:
         f"  • 4-Tab Inspector     : http://{args.host}:{args.port}/prototype\n"
         f"  • Swagger API Docs    : http://{args.host}:{args.port}/docs"
     )
-    uvicorn.run(server.app, host=args.host, port=args.port, log_level="info")
+    uvicorn.run(
+        server.app,
+        host=args.host,
+        port=args.port,
+        log_level="info",
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+    )
 
 
 if __name__ == "__main__":

@@ -67,9 +67,18 @@
             </svg>
             <span>Bộ chọn MMR (P7)</span>
           </button>
+          <button class="nav-tab" role="tab" aria-selected="false" data-tab="benchmark">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="18" y1="20" x2="18" y2="10" />
+              <line x1="12" y1="20" x2="12" y2="4" />
+              <line x1="6" y1="20" x2="6" y2="14" />
+            </svg>
+            <span>Benchmark 3×3</span>
+          </button>
         </nav>
 
-        <div class="topbar-meta">
+        <div class="topbar-meta" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+          <span id="rubricStatusPill" class="badge badge-orange mono">Rubric: loading...</span>
           <span id="modelStatusPill" class="badge badge-teal mono">intfloat/multilingual-e5-small · 384d</span>
         </div>
       </div>
@@ -253,7 +262,7 @@
           </div>
 
           <div id="batchDetailPane" class="result-col">
-            <div class="card empty-state">Chọn một sự kiện ở cột bên trái để xem kết quả phân loại và ước tính điểm ĐRL (Demo Module 6).</div>
+            <div class="card empty-state">Chọn một sự kiện ở cột bên trái để xem kết quả phân loại và ước tính điểm ĐRL (Module 6 CreditCalculator).</div>
           </div>
         </div>
       </section>
@@ -272,7 +281,7 @@
               </div>
               <p class="helper-text">
                 Kiểm thử <strong>P4</strong> (User Profile), <strong>Demo M4</strong> (lịch &amp; di chuyển),
-                <strong>Demo M6</strong> (điểm &amp; trần từ <code>rubric.yaml</code>), <strong>P5</strong> (lọc cứng) và <strong>P6</strong> (chấm điểm xếp hạng thuần).
+                <strong>CreditCalculator M6</strong> (điểm &amp; trần từ <code>drl_scoring_rules.yaml</code> &amp; DB <code>min_credit</code>), <strong>P5</strong> (lọc cứng) và <strong>P6</strong> (chấm điểm xếp hạng thuần).
                 Chế độ chọn lọc đa dạng <strong>MMR (P7)</strong> được tách riêng ở tab <strong>Bộ chọn MMR (P7)</strong>.
               </p>
             </div>
@@ -290,7 +299,7 @@
                 <div id="recDbSourceBox" class="db-source-box">
                   <div class="badge-row">
                     <span class="badge badge-teal mono" id="recDbCountBadge">drl_database.db · 0 sự kiện</span>
-                    <span class="badge badge-muted mono">Demo M6 (rubric.yaml)</span>
+                    <span class="badge badge-muted mono">CreditCalculator M6 (drl_scoring_rules.yaml)</span>
                   </div>
                   <div id="recEmbeddingHint" class="helper-text mono" style="margin-top:6px;font-size:11.5px">
                     Event vector (passage): title + description + topic + format
@@ -372,10 +381,10 @@
                 <div id="recUserActionState" class="user-action-state" hidden></div>
               </div>
 
-              <!-- Demo Module 6 -->
+              <!-- Module 6 CreditCalculator -->
               <details class="collapsible-box" open>
                 <summary class="collapsible-summary">
-                  <span>3. Demo Module 6 · Điểm ĐRL hiện có</span>
+                  <span>3. Module 6 (CreditCalculator) · Điểm ĐRL hiện có</span>
                   <span id="recCurrentTotalBadge" class="badge badge-teal mono">57 / 85đ</span>
                 </summary>
                 <div class="collapsible-body">
@@ -583,6 +592,31 @@
           <div id="mmrResultPane" class="result-col">
             <div class="card empty-state">Bấm <strong>Chạy Chọn lọc MMR (P7)</strong> để so sánh Top-N sau MMR với bảng Scoring gốc P6.</div>
           </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 5: BENCHMARK 3x3 EVALUATION RESULTS (READ-ONLY)
+      ================================================================= -->
+      <section id="tab-benchmark" class="tab-panel" role="tabpanel">
+        <div id="benchToolbar" class="card bench-toolbar">
+          <div class="bench-toolbar-left">
+            <div>
+              <h1 class="card-title">Kết quả Benchmark 3×3 (Phân loại 2 nhánh · Rubric v2)</h1>
+              <p class="helper-text">
+                Đọc trực tiếp từ <code>outputs/benchmark_3x3_v2/runs/</code> (Train-only Sample index · Đóng băng Dev/Locked Test · Kiểm tra rò rỉ &amp; toàn vẹn).
+              </p>
+            </div>
+            <div id="benchStatusBadges" class="badge-row"></div>
+          </div>
+          <div class="bench-toolbar-controls">
+            <select id="benchRunSelect" class="input-text mono" aria-label="Chọn Run Benchmark"></select>
+            <button id="btnBenchRefresh" type="button" class="btn btn-ghost">Tải lại</button>
+          </div>
+        </div>
+
+        <div id="benchContentPane" class="result-col" style="margin-top:16px">
+          <div class="card empty-state">Chọn tab <strong>Benchmark 3×3</strong> để tải kết quả đánh giá...</div>
         </div>
       </section>
     </main>

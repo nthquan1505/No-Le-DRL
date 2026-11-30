@@ -163,9 +163,12 @@ def validate_loaded_assets(assets: LoadedAssets) -> ValidationReport:
         if isinstance(v, dict) and "ref" in v
     }
 
-    # Verify Sample branch refs/groups against rubric.yaml
+    # Verify Sample branch refs/groups against rubric.yaml (handles v2 unresolved event_matchable=null e.g. 3.6)
     sm = assets.sample_branch.metadata
+    rubric_version = str((assets.rubric.get("meta") or {}).get("version") or "")
+    is_rubric_v2 = rubric_version.startswith("rubric-v2")
     sample_ref_errors: List[str] = []
+    sample_unresolved_v2_count = 0
     for _, row in sm.iterrows():
         ref = str(row["criterion_ref"])
         key = str(row["criterion_key"])
@@ -176,16 +179,24 @@ def validate_loaded_assets(assets: LoadedAssets) -> ValidationReport:
             sample_ref_errors.append(f"sample {row['sample_id']}: unknown criterion_ref '{ref}'")
         else:
             rkey, ritem = ref_to_item[ref]
-            if rkey != key or str(ritem.get("group")) != grp or ritem.get("event_matchable") is not True:
+            em_val = ritem.get("event_matchable")
+            em_ok = (em_val is True) or (is_rubric_v2 and em_val is None)
+            if is_rubric_v2 and em_val is None:
+                sample_unresolved_v2_count += 1
+            if rkey != key or str(ritem.get("group")) != grp or not em_ok:
                 sample_ref_errors.append(
-                    f"sample {row['sample_id']}: rubric mismatch ({ref}, {key}, {grp}, em={ritem.get('event_matchable')})"
+                    f"sample {row['sample_id']}: rubric mismatch ({ref}, {key}, {grp}, em={em_val})"
                 )
+    sample_detail = (
+        f"All {len(sm)} samples valid against {rubric_version or 'rubric.yaml'}"
+        + (f" ({sample_unresolved_v2_count} rows on unresolved v2 event_matchable=null)" if sample_unresolved_v2_count else "")
+        if not sample_ref_errors
+        else "; ".join(sample_ref_errors[:5])
+    )
     report.add(
         "sample_rubric_referential_integrity",
         len(sample_ref_errors) == 0,
-        f"All {len(sm)} samples valid against rubric.yaml"
-        if not sample_ref_errors
-        else "; ".join(sample_ref_errors[:5]),
+        sample_detail,
     )
 
     # Verify Rubric branch refs/groups/stages against rubric.yaml (supports Schema v1 & v2)

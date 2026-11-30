@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RunManifest",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "framework_version",
+    "created_at_utc",
+    "git_commit",
+    "random_seed",
+    "input_hashes",
+    "rubric_hashes",
+    "sample_hashes",
+    "split_manifest_hash",
+    "event_family_mapping_hash",
+    "query_config_hash",
+    "retrieval_config_hash",
+    "model_info",
+    "runtime_versions"
+  ]
+}

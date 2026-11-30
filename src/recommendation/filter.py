@@ -16,15 +16,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
-from src.credit_calculation.interface import UserLedger
+from src.credit_calculation.interface import CreditCalculatorProtocol, UserLedger
 from src.schedule import FitAssessment as Module4FitAssessment, ScheduleEngine
 from src.contract_validator import parse_iso_datetime
 from src.recommendation.config import load_recommendation_config
 from src.recommendation.demo_module4 import DemoScheduleProvider
-from src.recommendation.demo_module6 import DemoCreditProvider, MandatoryPenaltyInfo
 from src.recommendation.demo_profile import DemoUserProfile
 from src.recommendation.schedule_adapter import ConflictCheckResult, ScheduleProvider
 from src.schemas import CreditEstimate, DropReason, EventNormalized
+from src.credit_calculation.credit_calculator import MandatoryPenaltyInfo
 
 DEFAULT_TZ = timezone(timedelta(hours=7))
 
@@ -211,7 +211,7 @@ class HardConstraintFilter:
         *,
         profile: DemoUserProfile,
         schedule_provider: ScheduleProvider,
-        credit_provider: DemoCreditProvider,
+        credit_provider: CreditCalculatorProtocol,
         ledger: UserLedger,
         reference_now: Optional[datetime] = None,
     ) -> FilterReport:

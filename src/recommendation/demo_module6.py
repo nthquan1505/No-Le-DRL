@@ -8,7 +8,6 @@ full evidence ledgers, while preserving full `CreditCalculatorProtocol` compatib
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from src.credit_calculation import (
@@ -20,6 +19,10 @@ from src.credit_calculation import (
     UserLedger,
 )
 from src.schemas import CreditEstimate, EventNormalized, GroupShortfall
+from src.credit_calculation.credit_calculator import (
+    DEFAULT_CREDIT_PRESETS as DEMO_CREDIT_PRESETS,
+    MandatoryPenaltyInfo,
+)
 
 POSITIVE_GROUPS = ("C1", "C2", "C3", "C4", "C5")
 
@@ -31,49 +34,6 @@ _SYNTHETIC_GROUP_REF: Dict[str, str] = {
     "C4": "4.1",
     "C5": "5.7",
 }
-
-DEMO_CREDIT_PRESETS: Dict[str, Dict[str, Any]] = {
-    "mid_semester": {
-        "id": "mid_semester",
-        "label": "Giữa kỳ — còn thiếu C3/C4 (57/85đ)",
-        "description": "C1 còn dư 8đ, C3 và C4 còn thiếu nhiều so với mục tiêu 85 điểm.",
-        "current_by_group": {"C1": 22.0, "C2": 15.0, "C3": 10.0, "C4": 10.0, "C5": 0.0},
-        "target_total": 85.0,
-        "target_by_group": {"C1": 25.0, "C2": 18.0, "C3": 22.0, "C4": 20.0, "C5": 0.0},
-    },
-    "c1_capped": {
-        "id": "c1_capped",
-        "label": "Chạm trần C1 (30/30đ) — cần C3/C4",
-        "description": "C1 đã đạt trần tối đa 30/30đ; P5 sẽ lọc toàn bộ hoạt động thuộc nhóm C1.",
-        "current_by_group": {"C1": 30.0, "C2": 15.0, "C3": 10.0, "C4": 10.0, "C5": 0.0},
-        "target_total": 85.0,
-        "target_by_group": {"C1": 30.0, "C2": 18.0, "C3": 22.0, "C4": 20.0, "C5": 0.0},
-    },
-    "near_target": {
-        "id": "near_target",
-        "label": "Gần đạt mục tiêu (83/85đ)",
-        "description": "Tổng điểm đã gần đạt mục tiêu 85; phù hợp test chế độ ưu tiên sở thích.",
-        "current_by_group": {"C1": 25.0, "C2": 18.0, "C3": 22.0, "C4": 18.0, "C5": 0.0},
-        "target_total": 85.0,
-        "target_by_group": {"C1": 26.0, "C2": 18.0, "C3": 23.0, "C4": 20.0, "C5": 0.0},
-    },
-}
-
-
-@dataclass(frozen=True)
-class MandatoryPenaltyInfo:
-    """High-mandatory penalty-avoidance metadata resolved by Demo Module 6."""
-
-    is_mandatory: bool
-    penalty_if_missed: Optional[float] = None  # negative points if missed (e.g. -20.0)
-    reason: str = ""
-
-    def to_dict(self) -> Dict[str, Any]:
-        return {
-            "is_mandatory": self.is_mandatory,
-            "penalty_if_missed": self.penalty_if_missed,
-            "reason": self.reason,
-        }
 
 
 class DemoCreditProvider(CreditCalculatorProtocol):

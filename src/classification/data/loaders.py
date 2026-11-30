@@ -136,6 +136,149 @@ def load_events_from_database(
     return events, fingerprint, resolved_db_path
 
 
+def _normalize_rubric_v2(
+    rubric: Dict[str, Any],
+    sample_metadata: pd.DataFrame,
+) -> Dict[str, Any]:
+    """Adapt source-first `rubric_v2.yaml` (`groups: list`, `criteria: list`) to internal v1 dict contract.
+
+    Leaves legacy `rubric.yaml` (already having `items: dict` and `groups: dict`) completely untouched.
+    """
+    if isinstance(rubric.get("items"), dict) and isinstance(rubric.get("groups"), dict):
+        return rubric
+    if not isinstance(rubric.get("criteria"), list):
+        return rubric
+
+    # Reuse canonical criterion_keys from sample_metadata when available so Sample & Rubric align 1:1
+    sample_ref_to_key: Dict[str, str] = {}
+    if "criterion_ref" in sample_metadata.columns and "criterion_key" in sample_metadata.columns:
+        for ref_v, key_v in zip(sample_metadata["criterion_ref"], sample_metadata["criterion_key"]):
+            if not pd.isna(ref_v) and not pd.isna(key_v):
+                sample_ref_to_key.setdefault(str(ref_v).strip(), str(key_v).strip())
+
+    groups_dict: Dict[str, Dict[str, Any]] = {}
+    for g in rubric.get("groups") or []:
+        if not isinstance(g, dict):
+            continue
+        gref = str(g.get("group_ref") or "").strip()
+        if not gref:
+            continue
+        groups_dict[gref] = {
+            "name": str(g.get("official_name") or gref),
+            "official_group_code": g.get("official_group_code"),
+            "max": g.get("max_points"),
+            "sign": g.get("sign", "positive"),
+            "tieu_chi": [tc.get("tieu_chi_ref") for tc in (g.get("tieu_chi") or []) if isinstance(tc, dict)],
+        }
+
+    items_dict: Dict[str, Dict[str, Any]] = {}
+    for c in rubric.get("criteria") or []:
+        if not isinstance(c, dict) or "ref" not in c:
+            continue
+        ref = str(c["ref"]).strip()
+        gref = str(c.get("group_ref") or "").strip()
+        ckey = sample_ref_to_key.get(ref) or f"{gref}.item_{ref.replace('.', '_')}"
+        unc = c.get("uncertainty") if isinstance(c.get("uncertainty"), dict) else {}
+        unc_notes = list(unc.get("notes") or [])
+        if unc.get("status") not in (None, "resolved") and not unc_notes:
+            unc_notes = [f"status={unc.get('status')}"]
+        items_dict[ckey] = {
+            "ref": ref,
+            "group": gref,
+            "tieu_chi": c.get("tieu_chi_ref"),
+            "name": str(c.get("official_name") or c.get("official_text") or ref),
+            "official_text": str(c.get("official_text") or ""),
+            "kind": "event" if c.get("event_matchable") is True else "non_event",
+            "event_matchable": c.get("event_matchable"),
+            "mvp_scope": "recommend" if c.get("event_matchable") is True else None,
+            "anchors_status": "official_definition",
+            "scope_note": c.get("plain_language_summary") or c.get("matchability_rationale"),
+            "uncertain": unc_notes,
+            "uncertainty_status": unc.get("status"),
+            "open_question_refs": list(unc.get("open_question_refs") or []),
+            "keywords": [],
+            "inclusion_rules": list(c.get("inclusion_rules") or []),
+            "exclusion_rules": list(c.get("exclusion_rules") or []),
+            "confusable_with": [],
+            "evidence_summary": c.get("evidence_summary") or {},
+        }
+
+    norm_open_questions: List[Dict[str, Any]] = []
+    for q in rubric.get("open_questions") or []:
+        if not isinstance(q, dict):
+            continue
+        summary = str(q.get("summary") or q.get("question") or q.get("topic") or "")
+        affected = [str(a).strip() for a in (q.get("affected") or []) if a is not None]
+        norm_open_questions.append(
+            {
+                "id": str(q.get("id") or ""),
+                "priority": q.get("priority"),
+                "affected": affected,
+                "topic": str(q.get("topic") or summary),
+                "question": str(q.get("question") or summary),
+            }
+        )
+
+    out = dict(rubric)
+    out["groups"] = groups_dict
+    out["items"] = items_dict
+    out["open_questions"] = norm_open_questions
+    return out
+
+
+def _normalize_rubric_branch_v2(
+    rubric_branch: ReferenceBranchDataset,
+    normalized_rubric: Dict[str, Any],
+) -> ReferenceBranchDataset:
+    """Enrich `rubric_embeddings_metadata_v2.parquet` in-memory with `criterion_key` & `anchor_status`."""
+    df = rubric_branch.metadata
+    needs_enrich = any(
+        col not in df.columns
+        for col in ("criterion_key", "anchor_status", "criterion_anchors_status", "is_positive_target", "has_uncertain")
+    )
+    if not needs_enrich:
+        return rubric_branch
+
+    ref_to_key: Dict[str, str] = {}
+    ref_to_unc: Dict[str, bool] = {}
+    for k, item in (normalized_rubric.get("items") or {}).items():
+        if isinstance(item, dict) and "ref" in item:
+            ref = str(item["ref"]).strip()
+            ref_to_key[ref] = k
+            ref_to_unc[ref] = bool(item.get("uncertain")) or (
+                item.get("uncertainty_status") not in (None, "resolved")
+            )
+
+    df_copy = df.copy()
+    if "criterion_key" not in df_copy.columns:
+        df_copy["criterion_key"] = [
+            ref_to_key.get(str(r).strip()) if (r is not None and not pd.isna(r)) else None
+            for r in df_copy["criterion_ref"]
+        ]
+    if "anchor_status" not in df_copy.columns:
+        if "source_support" in df_copy.columns:
+            df_copy["anchor_status"] = df_copy["source_support"].astype(str)
+        else:
+            df_copy["anchor_status"] = "official_definition"
+    if "criterion_anchors_status" not in df_copy.columns:
+        df_copy["criterion_anchors_status"] = "official_definition"
+    if "is_positive_target" not in df_copy.columns:
+        df_copy["is_positive_target"] = df_copy["group_id"].astype(str) != "P"
+    if "has_uncertain" not in df_copy.columns:
+        df_copy["has_uncertain"] = [
+            ref_to_unc.get(str(r).strip(), False) if (r is not None and not pd.isna(r)) else False
+            for r in df_copy["criterion_ref"]
+        ]
+
+    return ReferenceBranchDataset(
+        branch_name=rubric_branch.branch_name,
+        embeddings=rubric_branch.embeddings,
+        metadata=df_copy,
+        embeddings_path=rubric_branch.embeddings_path,
+        metadata_path=rubric_branch.metadata_path,
+    )
+
+
 def load_all_assets(
     config_path: Path,
     project_root: Path | None = None,
@@ -197,13 +340,15 @@ def load_all_assets(
         events = load_events(events_path)
         events_sha256 = sha256_file(events_path)
 
-    rubric = load_yaml_file(rubric_path)
+    rubric_raw = load_yaml_file(rubric_path)
     embedding_config = load_json_file(emb_cfg_path)
     if not isinstance(embedding_config, dict):
         raise ValueError(f"Expected JSON object in {emb_cfg_path}")
 
     sample_branch = load_reference_branch("sample", sample_emb_path, sample_meta_path)
-    rubric_branch = load_reference_branch("rubric", rubric_emb_path, rubric_meta_path)
+    rubric = _normalize_rubric_v2(rubric_raw, sample_branch.metadata)
+    rubric_branch_raw = load_reference_branch("rubric", rubric_emb_path, rubric_meta_path)
+    rubric_branch = _normalize_rubric_branch_v2(rubric_branch_raw, rubric)
 
     return LoadedAssets(
         config=config,

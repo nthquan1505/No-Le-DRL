@@ -1317,3 +1317,197 @@ details[open] > .tech-details-summary::before {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ==========================================================================
+   TAB 5: BENCHMARK 3x3 DASHBOARD
+   ========================================================================== */
+.bench-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.bench-toolbar-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bench-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bench-toolbar-controls select {
+  min-width: 300px;
+}
+
+.bench-alert {
+  border-radius: var(--radius-md);
+  padding: 12px 15px;
+  font-size: 13px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.bench-alert-warn {
+  background: #FFF7ED;
+  border-color: #FDBA74;
+  color: #9A3412;
+}
+
+.bench-alert-danger {
+  background: #FEF2F2;
+  border-color: #FCA5A5;
+  color: #991B1B;
+}
+
+.bench-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.bench-kpi-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+}
+
+.bench-subtabs {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bench-matrix-3x3 {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 8px;
+}
+
+.bench-matrix-3x3 th {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-muted);
+  text-align: center;
+  padding: 6px;
+}
+
+.bench-matrix-cell {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-subtle);
+  padding: 10px 12px;
+  vertical-align: top;
+}
+
+.bench-matrix-cell.selected {
+  border: 2px solid var(--color-primary);
+  background: #F0FDFA;
+}
+
+.bench-cell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.bench-cell-metrics {
+  font-size: 11.5px;
+  line-height: 1.55;
+}
+
+.cm-wrap {
+  overflow-x: auto;
+  margin-top: 8px;
+}
+
+.cm-table {
+  border-collapse: collapse;
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+}
+
+.cm-table th,
+.cm-table td {
+  border: 1px solid #E2E8F0;
+  padding: 5px 8px;
+  text-align: center;
+  min-width: 44px;
+}
+
+.cm-table th {
+  background: var(--color-surface-subtle);
+  color: var(--color-muted);
+  font-weight: 700;
+}
+
+.cm-table td.cm-diag {
+  background: #CCFBF1;
+  color: #134E4A;
+  font-weight: 700;
+}
+
+.cm-table td.cm-offdiag {
+  background: #FEE2E2;
+  color: #991B1B;
+  font-weight: 600;
+}
+
+.cm-table td.cm-abstain {
+  background: #FFEDD5;
+  color: #9A3412;
+}
+
+.bench-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.bench-bar-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: #E2E8F0;
+  overflow: hidden;
+}
+
+.bench-bar-fill {
+  height: 100%;
+  background: var(--color-primary);
+  border-radius: 999px;
+}
+
+.bench-md-pre {
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 460px;
+  overflow: auto;
+  margin-top: 8px;
+}
+
+@media (max-width: 960px) {
+  .bench-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

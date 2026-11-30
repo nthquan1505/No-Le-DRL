@@ -70,6 +70,14 @@ const state = {
   mmrLastResult: null,
   mmrSubTab: "selected", // "selected" (P7 MMR) | "ranked" (pre-MMR P6 comparison)
   mmrNeedsRefresh: true,
+  // Tab 5 (Benchmark 3x3 Read-Only) state
+  benchmarkRuns: [],
+  benchmarkSelectedRunId: null,
+  benchmarkDetail: null,
+  benchmarkSubTab: "matrix", // "matrix" | "criteria" | "errors" | "audit"
+  benchmarkCriteriaPartition: "test", // "test" | "dev"
+  benchmarkErrorFilter: "ALL",
+  benchmarkErrorSearch: "",
 };
 
 function escapeHtml(value) {
@@ -184,12 +192,18 @@ function renderClassificationResult(res) {
         ? `<span class="badge badge-orange">Xem trước theo ứng viên #1</span>`
         : `<span class="badge badge-muted">Chưa xác định mục</span>`;
 
+  const rMeta = res.rubric_meta || {};
+  const rubricPillHtml = rMeta.version
+    ? `<span class="badge badge-orange mono" title="${escapeHtml(rMeta.source || "")}">Rubric: ${escapeHtml(rMeta.version)} (${rMeta.total_prototypes ?? "?"} protos)</span>`
+    : "";
+
   return `
     <div class="card decision-card status-${escapeHtml(status)}">
       <div class="card-title-row">
         <div class="badge-row">
           <span class="badge ${statusBadgeClass(status)} mono">${escapeHtml(status)}</span>
           ${agreementBadge}
+          ${rubricPillHtml}
           <span class="badge badge-muted mono">provisional · chưa hiệu chỉnh</span>
         </div>
         <span class="mono text-muted" style="font-size:12px">${escapeHtml(res.elapsed_ms)} ms</span>
@@ -329,11 +343,15 @@ function renderClassificationResult(res) {
                         ? `<span class="text-muted mono">not_in_topK</span>`
                         : `<span class="mono">${fmtOptNum(c.sample_raw_score, 3)}</span>`;
                   const verBadge =
-                    c.evidence_verification_status === "verified_from_school_list"
-                      ? `<span class="badge badge-teal mono">verified</span>`
-                      : c.evidence_verification_status === "verified_partial"
-                        ? `<span class="badge badge-orange mono">partial</span>`
-                        : `<span class="badge badge-orange mono">draft_only</span>`;
+                    c.evidence_verification_status === "official_definition"
+                      ? `<span class="badge badge-teal mono">official_v2</span>`
+                      : c.evidence_verification_status === "verified_from_school_list"
+                        ? `<span class="badge badge-teal mono">verified</span>`
+                        : c.evidence_verification_status === "verified_partial"
+                          ? `<span class="badge badge-orange mono">partial</span>`
+                          : c.evidence_verification_status === "draft_only"
+                            ? `<span class="badge badge-orange mono">draft_only</span>`
+                            : `<span class="badge badge-muted mono">def_only</span>`;
                   return `
                     <tr class="${c.rank === 1 ? "selected-row" : ""}">
                       <td class="mono">#${c.rank}</td>
@@ -389,7 +407,8 @@ function renderClassificationResult(res) {
                               <span class="mono"><strong>${escapeHtml(p.criterion_ref)}</strong> · ${escapeHtml(p.prototype_type)}</span>
                               <span class="mono text-teal"><strong>${fmtOptNum(p.similarity, 4)}</strong></span>
                             </div>
-                            <div class="text-muted mono" style="font-size:11px">${escapeHtml(p.prototype_id)} · ${escapeHtml(p.anchor_status || "-")}</div>
+                            ${p.text ? `<div style="margin-top:2px">${escapeHtml(p.text)}</div>` : ""}
+                            <div class="text-muted mono" style="font-size:11px;margin-top:2px">${escapeHtml(p.prototype_id)} · ${escapeHtml(p.anchor_status || "-")}</div>
                           </div>
                         `
                       )
@@ -1091,7 +1110,7 @@ function renderRecEventCard(ev, { cal, isMmrView }) {
                 : ""
             }
             <div class="raw-params-strip mono">
-              <span><strong>M6:</strong> P_eff=${ce.effective_points}, P_use=${gd.p_use ?? 0}, m_gap=${fmtOptNum(gd.m_gap, 3)}, src=${escapeHtml(ce.source)}</span>
+              <span><strong>M6 (${escapeHtml(gd.engine ? "CreditCalculator" : "M6")}):</strong> P_eff=${ce.effective_points}, P_use=${gd.p_use ?? 0}${gd.db_min_credit !== undefined && gd.db_min_credit !== null ? `, min_credit=${gd.db_min_credit}` : ""}, m_gap=${fmtOptNum(gd.m_gap, 3)}, src=${escapeHtml(ce.source)}</span>
               <span><strong>E5:</strong> cos=${fmtOptNum(ev.interest_cos_raw, 4)} trong [${fmtOptNum(cal.c_min, 3)}, ${fmtOptNum(cal.c_max, 3)}]</span>
               <span><strong>M4:</strong> f_tr=${fmtOptNum(sub.f_travel, 2)}, f_sl=${fmtOptNum(sub.f_slack, 2)}, f_pr=${fmtOptNum(sub.f_pref, 2)}, f_ex=${fmtOptNum(sub.f_exam, 2)}</span>
               ${
@@ -1127,14 +1146,15 @@ function renderMmrProfileSummary() {
   }
   const sum = res.pipeline_summary || {};
   const w = (res.profile_used && res.profile_used.weights) || {};
-  const m6 = res.demo_module6_state || {};
+  const m6 = res.module6_state || res.demo_module6_state || {};
+  const m6Name = res.module6_provider || m6.provider || "CreditCalculator";
   box.innerHTML = `
     <div class="badge-row" style="margin-bottom:6px">
       <span class="badge badge-teal mono">drl_database.db · ${sum.eligible_after_p5 ?? 0} ứng viên P6</span>
       <span class="badge badge-muted mono">Mốc: ${fmtShortDateTime(sum.reference_now)}</span>
     </div>
     <div class="mono" style="font-size:11.5px">
-      ĐRL (Demo M6): <strong>${m6.current_total ?? 0}/${m6.target_total ?? 85}đ</strong> ·
+      ĐRL (${escapeHtml(m6Name)}): <strong>${m6.current_total ?? 0}/${m6.target_total ?? 85}đ</strong> ·
       w=(${fmtOptNum(w.w1_gain, 2)}, ${fmtOptNum(w.w2_interest, 2)}, ${fmtOptNum(w.w3_fit, 2)}, ${fmtOptNum(w.w4_urgency, 2)})
     </div>
   `;
@@ -1150,7 +1170,9 @@ function renderRecommendationResults() {
 
   const sum = res.pipeline_summary || {};
   const cal = res.interest_calibration || {};
-  const m6 = res.demo_module6_state || {};
+  const m6 = res.module6_state || res.demo_module6_state || {};
+  const m6Name = res.module6_provider || m6.provider || "CreditCalculator";
+  const m6RuleVer = res.module6_rule_version || m6.rule_version || "drl2025-mvp-v1";
   const ranked = res.ranked_events || [];
   const dropped = res.dropped_events || [];
   const reasonCounts = sum.drop_reason_counts || {};
@@ -1159,7 +1181,7 @@ function renderRecommendationResults() {
   const kpiHtml = `
     <div class="card">
       <div class="card-title-row">
-        <h2 class="card-title">Danh sách Scoring P6 · Chưa áp dụng MMR (P4 → Demo M4/M6 → P5 → P6)</h2>
+        <h2 class="card-title">Danh sách Scoring P6 · Chưa áp dụng MMR (P4 → M4 / CreditCalculator M6 → P5 → P6)</h2>
         <div class="badge-row">
           <span class="mono text-muted" style="font-size:12px">${escapeHtml(res.elapsed_ms)} ms · mốc ${fmtShortDateTime(sum.reference_now)}</span>
           <button type="button" class="btn btn-primary btn-sm" data-open-mmr="1">Mở Bộ chọn MMR (P7) →</button>
@@ -1168,7 +1190,7 @@ function renderRecommendationResults() {
       <div class="badge-row" style="margin-top:8px">
         <span class="badge badge-teal mono">Nguồn: drl_database.db (${sum.total_batch_events ?? 0} sự kiện)</span>
         <span class="badge badge-muted mono">Event vec (${escapeHtml((cal.event_embedding_prefix || "passage: ").trim())}): ${escapeHtml(embFields)}</span>
-        <span class="badge badge-muted mono">Module 6: DemoCreditProvider</span>
+        <span class="badge badge-muted mono">Module 6: ${escapeHtml(m6Name)} (${escapeHtml(m6RuleVer)})</span>
       </div>
       <div class="rec-kpi-grid" style="margin-top:12px">
         <div class="kpi-box">
@@ -1187,7 +1209,7 @@ function renderRecommendationResults() {
           <div class="helper-text" style="font-size:11px">${cal.sample_count} sample · ${escapeHtml(cal.mode)}</div>
         </div>
         <div class="kpi-box">
-          <div class="kpi-label">ĐRL hiện tại (Demo M6)</div>
+          <div class="kpi-label">ĐRL hiện tại (${escapeHtml(m6Name)})</div>
           <div class="kpi-val mono">${m6.current_total ?? 0} / ${m6.target_total ?? 85}đ</div>
           <div class="helper-text" style="font-size:11px">Dư C1:${m6.remaining_cap_by_group?.C1 ?? 0} · C3:${m6.remaining_cap_by_group?.C3 ?? 0} · C4:${m6.remaining_cap_by_group?.C4 ?? 0}</div>
         </div>
@@ -1543,6 +1565,545 @@ function initRecommendationControls(recBoot) {
 }
 
 /* =========================================================================
+   TAB 5: BENCHMARK 3x3 DASHBOARD (READ-ONLY)
+   ========================================================================= */
+
+function fmtPct(val, digits = 2) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+  return `${(Number(val) * 100).toFixed(digits)}%`;
+}
+
+function benchStatusBadgeClass(st) {
+  if (st === "VALID_ISOLATED_BENCHMARK" || st === "PASS") return "badge-teal";
+  if (st === "NEEDS_REVIEW") return "badge-orange";
+  if (st === "CRITICAL_INTEGRITY_FAILURE" || st === "INVALID_BENCHMARK" || st === "FAIL") return "badge-danger";
+  return "badge-muted";
+}
+
+async function loadBenchmarkTab(runId = null) {
+  const pane = $("#benchContentPane");
+  if (pane && !state.benchmarkDetail) {
+    pane.innerHTML = `<div class="card empty-state">Đang tải dữ liệu Benchmark 3×3...</div>`;
+  }
+  try {
+    const url = runId ? `/api/benchmark/run?run_id=${encodeURIComponent(runId)}` : "/api/benchmark/run";
+    const data = await apiGet(url);
+    state.benchmarkRuns = data.available_runs || [];
+    state.benchmarkSelectedRunId = data.run_id || null;
+    state.benchmarkDetail = data;
+
+    const sel = $("#benchRunSelect");
+    if (sel) {
+      if (!state.benchmarkRuns.length) {
+        sel.innerHTML = `<option value="">Chưa có benchmark run nào</option>`;
+      } else {
+        sel.innerHTML = state.benchmarkRuns
+          .map(
+            (r) =>
+              `<option value="${escapeHtml(r.run_id)}" ${r.run_id === state.benchmarkSelectedRunId ? "selected" : ""}>${escapeHtml(r.run_id)} · ${escapeHtml(r.selected_config_id || "?")} · ${escapeHtml(r.final_status || "?")}</option>`
+          )
+          .join("");
+      }
+    }
+    renderBenchmarkTab();
+  } catch (err) {
+    if (pane) {
+      pane.innerHTML = `<div class="card empty-state">Không tải được dữ liệu Benchmark 3×3: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+}
+
+function renderConfusionMatrixHtml(cm, title) {
+  if (!cm || !cm.rows || !cm.rows.length) {
+    return `<p class="helper-text">Chưa có ma trận nhầm lẫn cho mục này.</p>`;
+  }
+  return `
+    <div style="margin-top:12px">
+      <h3 class="card-subtitle">${escapeHtml(title)}</h3>
+      <div class="cm-wrap">
+        <table class="cm-table">
+          <thead>
+            <tr>
+              <th>Gold \\ Pred</th>
+              ${cm.cols.map((c) => `<th>${escapeHtml(c === "__ABSTAIN__" ? "ABSTAIN" : c)}</th>`).join("")}
+            </tr>
+          </thead>
+          <tbody>
+            ${cm.rows
+              .map((rLabel, ri) => {
+                const rowVals = cm.values[ri] || [];
+                return `
+                  <tr>
+                    <th>${escapeHtml(rLabel)}</th>
+                    ${cm.cols
+                      .map((cLabel, ci) => {
+                        const v = Number(rowVals[ci] ?? 0);
+                        let cls = "";
+                        if (v > 0) {
+                          if (cLabel === rLabel) cls = "cm-diag";
+                          else if (cLabel === "__ABSTAIN__") cls = "cm-abstain";
+                          else cls = "cm-offdiag";
+                        }
+                        return `<td class="${cls}">${v || ""}</td>`;
+                      })
+                      .join("")}
+                  </tr>
+                `;
+              })
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderBenchmarkTab() {
+  const pane = $("#benchContentPane");
+  const badgesEl = $("#benchStatusBadges");
+  const d = state.benchmarkDetail;
+  if (!pane) return;
+
+  if (!d || d.empty) {
+    if (badgesEl) badgesEl.innerHTML = "";
+    pane.innerHTML = `<div class="card empty-state">Chưa tìm thấy run nào trong <code>outputs/benchmark_3x3_v2/runs/</code>.</div>`;
+    return;
+  }
+
+  const selCfg = d.selected_configuration || {};
+  const integrity = d.integrity_after || {};
+  const splitLock = d.split_lock || {};
+  const manifest = d.run_manifest || {};
+  const testLog = d.locked_test_access || {};
+  const devList = d.dev_metrics || [];
+  const testRow = d.test_metrics || {};
+  const selId = selCfg.config_id || testRow.config_id || "E11";
+  const devSelRow = devList.find((r) => r.config_id === selId) || devList[0] || {};
+  const pCounts = splitLock.partition_counts || {};
+  const famCounts = splitLock.partition_family_counts || {};
+
+  if (badgesEl) {
+    badgesEl.innerHTML = `
+      <span class="badge ${benchStatusBadgeClass(d.final_status)} mono">Final: ${escapeHtml(d.final_status)}</span>
+      <span class="badge ${benchStatusBadgeClass(integrity.status)} mono">Integrity: ${escapeHtml(integrity.status || "?")} (${integrity.matched_files ?? "?"}/${integrity.total_checked_files ?? "?"})</span>
+      <span class="badge ${d.leakage_passed ? "badge-teal" : "badge-danger"} mono">Leakage: ${d.leakage_passed ? "PASS" : "FAIL"}</span>
+      <span class="badge badge-teal mono">Selected (Dev-only): ${escapeHtml(selId)} (${escapeHtml(selCfg.sample_variant || "V1")}/${escapeHtml(selCfg.rubric_variant || "V1")})</span>
+      <span class="badge badge-muted mono">Locked Test: ${escapeHtml(testLog.status || "NOT_RUN")}</span>
+    `;
+  }
+
+  // Transparent warning banners
+  const alerts = [];
+  if (integrity.status && integrity.status !== "PASS") {
+    const misNames = (integrity.mismatches || []).map((m) => `${m.path} (${m.reason})`).join(", ");
+    const gitNames = (integrity.unexpected_git_changes || []).join(", ");
+    alerts.push(`
+      <div class="bench-alert bench-alert-danger">
+        <strong>CRITICAL_INTEGRITY_FAILURE (${integrity.matched_files}/${integrity.total_checked_files} tệp khớp baseline):</strong>
+        ${misNames ? `Tệp sai khác: <code class="mono">${escapeHtml(misNames)}</code>.` : ""}
+        ${gitNames ? `<div class="mono" style="font-size:11.5px;margin-top:4px">Git deltas: ${escapeHtml(gitNames)}</div>` : ""}
+      </div>
+    `);
+  }
+  if (d.all_variants_identical) {
+    alerts.push(`
+      <div class="bench-alert bench-alert-warn">
+        <strong>Lưu ý dữ liệu hiện tại (V1 == V2 == V3):</strong> Bộ mẫu <code>activities_sample.csv</code> hiện chỉ có trường tiêu đề (<code>description = 0%</code>, <code>format = 0%</code>), nên cả 9 cấu hình Dev (<code>E11..E33</code>) cho kết quả giống hệt nhau. Quy tắc parsimony trên Dev đã chọn <code>${escapeHtml(selId)}</code>. Khung đánh giá sẽ tự tách biệt V1/V2/V3 khi cung cấp CSV có mô tả và hình thức.
+      </div>
+    `);
+  }
+
+  // Split + KPI strip
+  const summaryHtml = `
+    <div class="card">
+      <div class="card-title-row">
+        <h2 class="card-title">Tổng quan Split &amp; Hiệu năng (${escapeHtml(selId)} · Locked Test vs Dev)</h2>
+        <span class="mono text-muted" style="font-size:12px">
+          Seed=${escapeHtml(splitLock.random_seed ?? 42)} · Cohort=${escapeHtml(splitLock.total_primary_records ?? 0)} (+${escapeHtml(d.cohort_excluded_count ?? 0)} loại) · Families=${escapeHtml(splitLock.total_event_families ?? 0)}
+        </span>
+      </div>
+      <div class="badge-row" style="margin-top:8px">
+        <span class="badge badge-teal mono">Train: ${escapeHtml(pCounts.train ?? 0)} rec / ${escapeHtml(famCounts.train ?? 0)} fam</span>
+        <span class="badge badge-orange mono">Dev: ${escapeHtml(pCounts.dev ?? 0)} rec / ${escapeHtml(famCounts.dev ?? 0)} fam</span>
+        <span class="badge badge-purple mono">Locked Test: ${escapeHtml(pCounts.test ?? 0)} rec / ${escapeHtml(famCounts.test ?? 0)} fam</span>
+        <span class="badge badge-muted mono">Model: ${escapeHtml((manifest.model_info || {}).model_name || "e5-small")}</span>
+      </div>
+
+      <div class="bench-kpi-grid" style="margin-top:12px">
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Selective Precision (Test)</div>
+          <div class="kpi-val mono text-teal">${fmtPct(testRow.selective_precision)}</div>
+          <div class="helper-text mono">Dev: ${fmtPct(devSelRow.selective_precision)} · (${testRow.correct_auto_count ?? 0}/${testRow.predicted_count ?? 0})</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Auto Coverage (Test)</div>
+          <div class="kpi-val mono">${fmtPct(testRow.auto_coverage)}</div>
+          <div class="helper-text mono">Dev: ${fmtPct(devSelRow.auto_coverage)} · NEEDS_REVIEW: ${fmtPct(testRow.needs_review_rate)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Correct / Wrong Auto Rate</div>
+          <div class="kpi-val mono">${fmtPct(testRow.correct_auto_rate)} / <span style="color:var(--color-danger)">${fmtPct(testRow.wrong_auto_rate)}</span></div>
+          <div class="helper-text mono">Dev: ${fmtPct(devSelRow.correct_auto_rate)} / ${fmtPct(devSelRow.wrong_auto_rate)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Macro F1 E2E (gồm abstain)</div>
+          <div class="kpi-val mono">${fmtOptNum(testRow.macro_f1_end_to_end, 4)}</div>
+          <div class="helper-text mono">Dev: ${fmtOptNum(devSelRow.macro_f1_end_to_end, 4)} · Micro: ${fmtOptNum(testRow.micro_f1_end_to_end, 4)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Stage 1 Top-2 Group Recall</div>
+          <div class="kpi-val mono text-teal">${fmtPct(testRow.stage1_fused_top2_group_recall)}</div>
+          <div class="helper-text mono">Dev: ${fmtPct(devSelRow.stage1_fused_top2_group_recall)} · Top-1: ${fmtPct(testRow.stage1_fused_top1_group_acc)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Stage 2 Top-1 Candidate Acc</div>
+          <div class="kpi-val mono">${fmtPct(testRow.top1_candidate_accuracy)}</div>
+          <div class="helper-text mono">Dev: ${fmtPct(devSelRow.top1_candidate_accuracy)} · Recall@5: ${fmtPct(testRow.stage2_fused_top5_recall)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Sample vs Rubric Top-1</div>
+          <div class="kpi-val mono">${fmtPct(testRow.stage2_sample_top1_acc)} vs ${fmtPct(testRow.stage2_rubric_top1_acc)}</div>
+          <div class="helper-text mono">Branch Disagreement: ${fmtPct(testRow.branch_disagreement_rate)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Group Acc (Selective / E2E)</div>
+          <div class="kpi-val mono">${fmtPct(testRow.group_accuracy_selective)} / ${fmtPct(testRow.group_accuracy_end_to_end)}</div>
+          <div class="helper-text mono">Negative samples: 0 (NO_MATCH=N/A)</div>
+        </div>
+      </div>
+
+      <div class="bench-subtabs" style="margin-top:14px">
+        <div class="status-filter-pills">
+          <button type="button" class="filter-pill ${state.benchmarkSubTab === "matrix" ? "active" : ""}" data-bench-subtab="matrix">Ma trận Dev 3×3 &amp; Locked Test</button>
+          <button type="button" class="filter-pill ${state.benchmarkSubTab === "criteria" ? "active" : ""}" data-bench-subtab="criteria">Theo Tiêu chí &amp; Confusion Matrix</button>
+          <button type="button" class="filter-pill ${state.benchmarkSubTab === "errors" ? "active" : ""}" data-bench-subtab="errors">Phân tích lỗi Test (${(d.error_analysis || {}).total_error_and_abstained ?? 0})</button>
+          <button type="button" class="filter-pill ${state.benchmarkSubTab === "audit" ? "active" : ""}" data-bench-subtab="audit">Toàn vẹn &amp; Báo cáo Audit</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Sub-tab body
+  let bodyHtml = "";
+
+  if (state.benchmarkSubTab === "matrix") {
+    const devByPair = {};
+    devList.forEach((r) => {
+      devByPair[`${r.sample_variant}|${r.rubric_variant}`] = r;
+    });
+    const variants = ["V1", "V2", "V3"];
+    const varLabels = { V1: "V1: Title", V2: "V2: Title+Desc", V3: "V3: Title+Desc+Fmt" };
+
+    bodyHtml = `
+      <div class="card">
+        <h2 class="card-title">Lưới 3×3 trên tập Dev (136 sự kiện)</h2>
+        <p class="helper-text">Hàng = Vector truy vấn Nhánh Sample · Cột = Vector truy vấn Nhánh Rubric. Viền xanh là cấu hình được chọn từ Dev (<code>${escapeHtml(selId)}</code>).</p>
+        <div class="cm-wrap">
+          <table class="bench-matrix-3x3">
+            <thead>
+              <tr>
+                <th>Sample \\ Rubric</th>
+                ${variants.map((rv) => `<th>R-${escapeHtml(varLabels[rv])}</th>`).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${variants
+                .map(
+                  (sv) => `
+                  <tr>
+                    <th>S-${escapeHtml(varLabels[sv])}</th>
+                    ${variants
+                      .map((rv) => {
+                        const cell = devByPair[`${sv}|${rv}`];
+                        if (!cell) return `<td class="bench-matrix-cell">—</td>`;
+                        const isSel = cell.config_id === selId;
+                        return `
+                          <td class="bench-matrix-cell ${isSel ? "selected" : ""}">
+                            <div class="bench-cell-head">
+                              <strong class="mono">${escapeHtml(cell.config_id)}</strong>
+                              ${isSel ? `<span class="badge badge-teal mono">SELECTED</span>` : ""}
+                            </div>
+                            <div class="bench-cell-metrics mono">
+                              Sel Prec: <strong>${fmtPct(cell.selective_precision, 1)}</strong><br/>
+                              Auto Cov: ${fmtPct(cell.auto_coverage, 1)} (${cell.predicted_count}/${cell.total_records})<br/>
+                              Corr / Wrong: ${fmtPct(cell.correct_auto_rate, 1)} / ${fmtPct(cell.wrong_auto_rate, 1)}<br/>
+                              Macro F1: ${fmtOptNum(cell.macro_f1_end_to_end, 4)}
+                            </div>
+                          </td>
+                        `;
+                      })
+                      .join("")}
+                  </tr>
+                `
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="card-subtitle" style="margin-top:16px">Bảng chi tiết 9 cấu hình Dev</h3>
+        <div class="cm-wrap">
+          <table class="dual-table">
+            <thead>
+              <tr>
+                <th>Config</th>
+                <th>Sample</th>
+                <th>Rubric</th>
+                <th>PREDICTED</th>
+                <th>Selective Prec.</th>
+                <th>Auto Coverage</th>
+                <th>Correct Auto</th>
+                <th>Wrong Auto</th>
+                <th>Macro F1 (E2E)</th>
+                <th>Stage1 Top-2</th>
+                <th>Top-1 Cand Acc</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${devList
+                .map(
+                  (r) => `
+                  <tr class="${r.config_id === selId ? "selected-row" : ""}">
+                    <td class="mono"><strong>${escapeHtml(r.config_id)}</strong></td>
+                    <td class="mono">S-${escapeHtml(r.sample_variant)}</td>
+                    <td class="mono">R-${escapeHtml(r.rubric_variant)}</td>
+                    <td class="mono">${r.predicted_count}/${r.total_records}</td>
+                    <td class="mono"><strong>${fmtPct(r.selective_precision)}</strong></td>
+                    <td class="mono">${fmtPct(r.auto_coverage)}</td>
+                    <td class="mono">${fmtPct(r.correct_auto_rate)}</td>
+                    <td class="mono">${fmtPct(r.wrong_auto_rate)}</td>
+                    <td class="mono">${fmtOptNum(r.macro_f1_end_to_end, 4)}</td>
+                    <td class="mono">${fmtPct(r.stage1_fused_top2_group_recall)}</td>
+                    <td class="mono">${fmtPct(r.top1_candidate_accuracy)}</td>
+                  </tr>
+                `
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  } else if (state.benchmarkSubTab === "criteria") {
+    const isTestPart = state.benchmarkCriteriaPartition === "test";
+    const rows = isTestPart ? d.per_criterion_test || [] : d.per_criterion_dev_selected || [];
+    bodyHtml = `
+      <div class="card">
+        <div class="card-title-row">
+          <h2 class="card-title">Hiệu năng theo Tiêu chí (${isTestPart ? "Locked Test" : "Dev"} · ${escapeHtml(selId)})</h2>
+          <div class="status-filter-pills">
+            <button type="button" class="filter-pill ${isTestPart ? "active" : ""}" data-bench-crit-part="test">Locked Test (${(d.per_criterion_test || []).length})</button>
+            <button type="button" class="filter-pill ${!isTestPart ? "active" : ""}" data-bench-crit-part="dev">Dev (${escapeHtml(selId)})</button>
+          </div>
+        </div>
+        <div class="cm-wrap" style="margin-top:10px">
+          <table class="dual-table">
+            <thead>
+              <tr>
+                <th>Mã mục</th>
+                <th>Support</th>
+                <th>Predicted</th>
+                <th>Correct Auto</th>
+                <th>Wrong Auto</th>
+                <th>NEEDS_REVIEW</th>
+                <th>Auto Coverage</th>
+                <th>Selective Prec.</th>
+                <th>E2E F1</th>
+                <th>Top-1 Cand Recall</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows
+                .map(
+                  (r) => `
+                  <tr>
+                    <td class="mono"><strong>${escapeHtml(r.criterion_ref)}</strong></td>
+                    <td class="mono">${r.support ?? 0}</td>
+                    <td class="mono">${r.predicted_count ?? 0}</td>
+                    <td class="mono text-teal"><strong>${r.correct_auto_count ?? 0}</strong></td>
+                    <td class="mono" style="color:${Number(r.wrong_auto_count) > 0 ? "var(--color-danger)" : "inherit"}">${r.wrong_auto_count ?? 0}</td>
+                    <td class="mono">${r.needs_review_count ?? 0}</td>
+                    <td class="mono">${fmtPct(r.auto_coverage, 1)}</td>
+                    <td class="mono">${r.selective_precision !== null && r.selective_precision !== undefined ? fmtPct(r.selective_precision, 1) : "—"}</td>
+                    <td class="mono">${fmtOptNum(r.f1_e2e, 4)}</td>
+                    <td class="mono">${fmtPct(r.top1_candidate_recall, 1)}</td>
+                  </tr>
+                `
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+        ${renderConfusionMatrixHtml(d.confusion_matrix_test_group, `Ma trận nhầm lẫn cấp Nhóm (Locked Test · ${selId})`)}
+        ${renderConfusionMatrixHtml(d.confusion_matrix_test_criterion, `Ma trận nhầm lẫn cấp Tiêu chí (Locked Test · ${selId})`)}
+      </div>
+    `;
+  } else if (state.benchmarkSubTab === "errors") {
+    const ea = d.error_analysis || {};
+    const totalEa = Math.max(1, Number(ea.total_error_and_abstained || 0));
+    const catCounts = ea.category_counts || {};
+    const stageCounts = ea.failure_stage_counts || {};
+    const confs = ea.top_wrong_auto_confusions || [];
+    const searchLow = (state.benchmarkErrorSearch || "").trim().toLowerCase();
+    const cases = (ea.cases || []).filter((c) => {
+      if (state.benchmarkErrorFilter !== "ALL" && c.error_category !== state.benchmarkErrorFilter) return false;
+      if (searchLow) {
+        const hay = `${c.record_id} ${c.title} ${c.gold_criterion_ref} ${c.predicted_criterion_ref || ""} ${c.top_candidate_criterion_ref || ""}`.toLowerCase();
+        if (!hay.includes(searchLow)) return false;
+      }
+      return true;
+    });
+
+    bodyHtml = `
+      <div class="card">
+        <div class="card-title-row">
+          <h2 class="card-title">Phân tích Lỗi &amp; Abstention (Locked Test · ${escapeHtml(selId)})</h2>
+          <span class="mono text-muted" style="font-size:12px">Wrong Auto: ${ea.wrong_auto_count ?? 0} · Tổng chưa đúng tự động: ${ea.total_error_and_abstained ?? 0}</span>
+        </div>
+
+        <div class="split-layout" style="margin-top:12px;grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div>
+            <h3 class="card-subtitle">Phân bố Loại lỗi &amp; Nguồn gây lỗi</h3>
+            ${Object.entries(catCounts)
+              .map(
+                ([k, v]) => `
+                <div class="bench-bar-row">
+                  <span class="mono" style="width:220px">${escapeHtml(k)}</span>
+                  <div class="bench-bar-track"><div class="bench-bar-fill" style="width:${((v / totalEa) * 100).toFixed(1)}%"></div></div>
+                  <span class="mono" style="width:65px;text-align:right">${v} (${((v / totalEa) * 100).toFixed(1)}%)</span>
+                </div>
+              `
+              )
+              .join("")}
+            <hr style="border:none;border-top:1px solid #E2E8F0;margin:10px 0"/>
+            ${Object.entries(stageCounts)
+              .map(
+                ([k, v]) => `
+                <div class="bench-bar-row">
+                  <span class="mono" style="width:220px">${escapeHtml(k)}</span>
+                  <div class="bench-bar-track"><div class="bench-bar-fill" style="width:${((v / totalEa) * 100).toFixed(1)}%;background:var(--color-accent)"></div></div>
+                  <span class="mono" style="width:65px;text-align:right">${v} (${((v / totalEa) * 100).toFixed(1)}%)</span>
+                </div>
+              `
+              )
+              .join("")}
+          </div>
+
+          <div>
+            <h3 class="card-subtitle">Top cặp nhầm lẫn tự động (Gold → Predicted)</h3>
+            ${
+              confs.length
+                ? `<table class="dual-table" style="margin-top:8px">
+                    <thead><tr><th>Gold</th><th>Predicted</th><th>Số lần</th></tr></thead>
+                    <tbody>
+                      ${confs.map((p) => `<tr><td class="mono"><strong>${escapeHtml(p.gold)}</strong></td><td class="mono">${escapeHtml(p.predicted)}</td><td class="mono">${p.count}</td></tr>`).join("")}
+                    </tbody>
+                  </table>`
+                : `<p class="helper-text" style="margin-top:8px">Không có dự đoán tự động sai nào.</p>`
+            }
+          </div>
+        </div>
+
+        <div class="events-toolbar-actions" style="margin-top:16px">
+          <div class="status-filter-pills">
+            <button type="button" class="filter-pill ${state.benchmarkErrorFilter === "ALL" ? "active" : ""}" data-bench-err-filter="ALL">Tất cả (${(ea.cases || []).length})</button>
+            <button type="button" class="filter-pill ${state.benchmarkErrorFilter === "WRONG_AUTO_PREDICTION" ? "active" : ""}" data-bench-err-filter="WRONG_AUTO_PREDICTION">WRONG_AUTO (${ea.wrong_auto_count ?? 0})</button>
+            <button type="button" class="filter-pill ${state.benchmarkErrorFilter === "ABSTAIN_NEEDS_REVIEW" ? "active" : ""}" data-bench-err-filter="ABSTAIN_NEEDS_REVIEW">NEEDS_REVIEW (${catCounts.ABSTAIN_NEEDS_REVIEW ?? 0})</button>
+          </div>
+          <input id="benchErrorSearch" type="search" class="input-text search-input" value="${escapeHtml(state.benchmarkErrorSearch)}" placeholder="Tìm theo tên sự kiện, mã mục..." />
+        </div>
+
+        <div class="cm-wrap" style="margin-top:10px">
+          <table class="dual-table">
+            <thead>
+              <tr>
+                <th>Sự kiện</th>
+                <th>Gold</th>
+                <th>Status / Pred</th>
+                <th>Top-1 (S / R)</th>
+                <th>Giai đoạn lỗi &amp; Lý do</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${cases
+                .slice(0, 80)
+                .map(
+                  (c) => `
+                  <tr>
+                    <td>
+                      <div><strong>${escapeHtml(c.title)}</strong></div>
+                      <div class="mono text-muted" style="font-size:11px">${escapeHtml(c.record_id)}</div>
+                    </td>
+                    <td class="mono"><strong>${escapeHtml(c.gold_criterion_ref)}</strong> (${escapeHtml(c.gold_group_ref)})</td>
+                    <td>
+                      <span class="badge ${statusBadgeClass(c.status)} mono">${escapeHtml(c.status)}</span>
+                      <div class="mono" style="margin-top:3px;font-size:11.5px">
+                        ${c.predicted_criterion_ref ? `Pred: <strong>${escapeHtml(c.predicted_criterion_ref)}</strong>` : `Top1: <strong>${escapeHtml(c.top_candidate_criterion_ref || "—")}</strong>`}
+                      </div>
+                    </td>
+                    <td class="mono" style="font-size:11.5px">S: ${escapeHtml(c.stage2_sample_top1 || "—")}<br/>R: ${escapeHtml(c.stage2_rubric_top1 || "—")}</td>
+                    <td style="font-size:11.5px">
+                      <div class="mono"><strong>${escapeHtml(c.failure_stage)}</strong></div>
+                      <div class="text-muted">${(c.review_reasons || []).map((r) => escapeHtml(r)).join("; ")}</div>
+                    </td>
+                  </tr>
+                `
+                )
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  } else {
+    const docs = d.markdown_docs || {};
+    const docList = [
+      ["benchmark_report.md (Báo cáo tổng hợp)", docs.benchmark_report, true],
+      ["configuration_selection.md (Chọn cấu hình trên Dev)", docs.configuration_selection, false],
+      ["leakage_audit.md (Kiểm tra rò rỉ chéo phân hoạch)", docs.leakage_audit, false],
+      ["split_summary.md (Thống kê chia Train/Dev/Test)", docs.split_summary, false],
+      ["query_representation_audit.md (Kiểm tra V1/V2/V3)", docs.query_audit, false],
+      ["pipeline_reuse_inventory.md (Kiểm kê tái sử dụng pipeline)", docs.pipeline_reuse_inventory, false],
+    ];
+
+    bodyHtml = `
+      <div class="card">
+        <h2 class="card-title">Toàn vẹn Hệ thống, Provenance &amp; Báo cáo Audit</h2>
+        <div class="kpi-strip" style="margin-top:10px">
+          <div class="kpi-box">
+            <div class="kpi-label">Git Commit / Branch</div>
+            <div class="kpi-val mono" style="font-size:12.5px">${escapeHtml((manifest.git_commit || "").slice(0, 12))} (${escapeHtml(manifest.git_branch || "?")})</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">Tệp bảo vệ khớp hash</div>
+            <div class="kpi-val mono">${escapeHtml(integrity.matched_files ?? "?")} / ${escapeHtml(integrity.total_checked_files ?? "?")}</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">Sample CSV SHA-256</div>
+            <div class="kpi-val mono" style="font-size:11.5px">${escapeHtml(((manifest.input_hashes || {}).sample_dataset || "").slice(0, 16))}…</div>
+          </div>
+        </div>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:10px">
+          ${docList
+            .filter(([, txt]) => Boolean(txt))
+            .map(
+              ([title, txt, isOpen]) => `
+              <details class="collapsible-box" ${isOpen ? "open" : ""}>
+                <summary class="collapsible-summary"><span>${escapeHtml(title)}</span></summary>
+                <div class="collapsible-body"><pre class="bench-md-pre">${escapeHtml(txt)}</pre></div>
+              </details>
+            `
+            )
+            .join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  pane.innerHTML = alerts.join("") + summaryHtml + bodyHtml;
+}
+
+/* =========================================================================
    EVENT LISTENERS & INIT
    ========================================================================= */
 
@@ -1553,6 +2114,8 @@ function setupListeners() {
       switchTab(target);
       if (target === "mmr" && (state.mmrNeedsRefresh || !state.mmrLastResult)) {
         await runMmrQuery();
+      } else if (target === "benchmark" && !state.benchmarkDetail) {
+        await loadBenchmarkTab();
       }
     });
   });
@@ -1864,6 +2427,52 @@ function setupListeners() {
       }
     });
   }
+
+  // --- Tab 5: Benchmark 3x3 Listeners ---
+  if ($("#benchRunSelect")) {
+    $("#benchRunSelect").addEventListener("change", async (e) => {
+      await loadBenchmarkTab(e.target.value);
+    });
+  }
+  if ($("#btnBenchRefresh")) {
+    $("#btnBenchRefresh").addEventListener("click", async () => {
+      await loadBenchmarkTab(state.benchmarkSelectedRunId);
+      showToast("Đã tải lại kết quả Benchmark 3×3");
+    });
+  }
+  if ($("#benchContentPane")) {
+    $("#benchContentPane").addEventListener("click", (e) => {
+      const subBtn = e.target.closest("button[data-bench-subtab]");
+      if (subBtn) {
+        state.benchmarkSubTab = subBtn.dataset.benchSubtab;
+        renderBenchmarkTab();
+        return;
+      }
+      const partBtn = e.target.closest("button[data-bench-crit-part]");
+      if (partBtn) {
+        state.benchmarkCriteriaPartition = partBtn.dataset.benchCritPart;
+        renderBenchmarkTab();
+        return;
+      }
+      const errBtn = e.target.closest("button[data-bench-err-filter]");
+      if (errBtn) {
+        state.benchmarkErrorFilter = errBtn.dataset.benchErrFilter;
+        renderBenchmarkTab();
+      }
+    });
+    $("#benchContentPane").addEventListener("input", (e) => {
+      if (e.target && e.target.id === "benchErrorSearch") {
+        state.benchmarkErrorSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        renderBenchmarkTab();
+        const freshInput = $("#benchErrorSearch");
+        if (freshInput) {
+          freshInput.focus();
+          if (pos !== null) freshInput.setSelectionRange(pos, pos);
+        }
+      }
+    });
+  }
 }
 
 async function init() {
@@ -1879,6 +2488,12 @@ async function init() {
   const st = data.embedder_status;
   if (st) {
     $("#modelStatusPill").textContent = `${st.active_model} · ${st.dimension}d`;
+  }
+  const rPill = $("#rubricStatusPill");
+  if (rPill && state.dualBranchSummary) {
+    const sm = state.dualBranchSummary;
+    rPill.textContent = `Rubric: ${sm.rubric_version || "v1"} (${sm.rubric_total_prototypes ?? "?"} protos)`;
+    rPill.title = sm.rubric_source || "";
   }
 
   syncDefaultParams();

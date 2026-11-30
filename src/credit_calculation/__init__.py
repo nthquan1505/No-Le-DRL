@@ -4,9 +4,12 @@ from src.credit_calculation.attribute_extractor import AttributeExtractor
 from src.credit_calculation.credit_calculator import (
     CreditCalculator,
     CreditEstimate,
+    DEFAULT_CREDIT_PRESETS,
     DEFAULT_MAX_CREDIT,
+    MandatoryPenaltyInfo,
     SOURCE_RELIABILITY,
     TOTAL_MAX_SCORE,
+    complete_and_score_subscription,
     connect_classifier_to_credit,
     credit_calc,
     estimate_event_credit,
@@ -14,6 +17,7 @@ from src.credit_calculation.credit_calculator import (
     gain_calc,
     gain_calc_with_details,
     normalize_role,
+    normalize_role_strict,
     update_missing_min_credits,
 )
 from src.credit_calculation.credit_engine import RubricCreditEngine

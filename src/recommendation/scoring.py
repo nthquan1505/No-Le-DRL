@@ -22,14 +22,19 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from src.credit_calculation.interface import CreditCalculatorProtocol
 from src.recommendation.config import load_recommendation_config
 from src.schedule import FitAssessment as Module4FitAssessment, ScheduleEngine
 from src.recommendation.demo_module4 import DemoFitAssessment, DemoScheduleProvider
-from src.recommendation.demo_module6 import DemoCreditProvider, MandatoryPenaltyInfo
 from src.recommendation.demo_profile import DemoUserProfile
 from src.recommendation.filter import EligibleCandidate, parse_reference_now
 from src.recommendation.schedule_adapter import FitAssessment, ScheduleProvider
-from src.schemas import CreditEstimate, GroupShortfall, ScoredEvent, ScoringWeights
+from src.schemas import CreditEstimate, EventNormalized, GroupShortfall, ScoredEvent, ScoringWeights
+from src.credit_calculation.credit_calculator import (
+    CreditCalculator,
+    CreditEstimate as CalculatorCreditEstimate,
+    MandatoryPenaltyInfo,
+)
 
 DEFAULT_TZ = timezone(timedelta(hours=7))
 
@@ -214,57 +219,108 @@ class MultiCriteriaScorer:
         sched_cfg = cfg.get("schedule") or {}
         tz_hours = int(sched_cfg.get("default_timezone_offset_hours", 7))
         self._default_tz = timezone(timedelta(hours=tz_hours))
+        self._default_credit_calc: Optional[CreditCalculator] = None
+
+    def _get_credit_calculator(
+        self,
+        credit_provider: Optional[CreditCalculatorProtocol] = None,
+    ) -> CreditCalculator:
+        """Return active Module 6 `CreditCalculator` instance (using injected provider when compatible)."""
+        if isinstance(credit_provider, CreditCalculator) or (
+            credit_provider is not None and hasattr(credit_provider, "gain_calc_with_details")
+        ):
+            return credit_provider  # type: ignore[return-value]
+        if self._default_credit_calc is None:
+            self._default_credit_calc = CreditCalculator()
+        return self._default_credit_calc
 
     def compute_gain(
         self,
-        credit: CreditEstimate,
+        credit: Union[CreditEstimate, CalculatorCreditEstimate],
         shortfall: GroupShortfall,
         group_caps: Dict[str, float],
+        *,
+        credit_provider: Optional[CreditCalculatorProtocol] = None,
+        user_id: Optional[str] = None,
+        event: Optional[EventNormalized] = None,
     ) -> Tuple[float, Dict[str, Any]]:
-        """Compute normalized Gain in [0, 1] purely from Module 6 outputs."""
+        """Compute normalized Gain in [0, 1] by delegating to `CreditCalculator.gain_calc_with_details`."""
         gain_cfg = self._scoring_cfg.get("gain") or {}
         p_ref = max(1e-6, float(gain_cfg.get("p_ref", 10.0)))
         gap_floor = max(0.0, min(1.0, float(gain_cfg.get("gap_floor", 0.5))))
         fallback_min_w = max(0.0, min(1.0, float(gain_cfg.get("fallback_min_weight", 0.7))))
         src_rel_map = gain_cfg.get("source_reliability") or {}
 
-        if (not credit.is_credit_eligible) or credit.effective_points <= 0.0:
-            return 0.0, {
-                "p_use": 0.0,
-                "g_pts": 0.0,
-                "gap_ratio": 0.0,
-                "m_gap": 0.0,
-                "r_src": 0.0,
-                "reason": "no_positive_credit_points",
-            }
+        calc = self._get_credit_calculator(credit_provider)
+        default_caps = calc.group_caps
+        m_creds: List[float] = [
+            max(1.0, float(group_caps.get(grp, default_caps[grp])))
+            for grp in ("C1", "C2", "C3", "C4", "C5")
+        ]
 
-        if credit.source == "rule_fallback":
-            conservative = fallback_min_w * credit.min_points + (1.0 - fallback_min_w) * credit.expected_points
-            p_use = min(credit.effective_points, conservative)
+        # Reconstruct 5-slot user/target vectors from `GroupShortfall` while preserving
+        # `credit.effective_points` already capped against `UserLedger` in P5.
+        cur_map = shortfall.current_by_group or {}
+        rem_map = shortfall.remaining_cap_by_group or {}
+        gap_map = shortfall.target_gap_by_group or {}
+        has_cur = bool(cur_map) or bool(rem_map)
+
+        if has_cur:
+            u_creds_raw: List[float] = []
+            for idx, grp in enumerate(("C1", "C2", "C3", "C4", "C5")):
+                m_c = m_creds[idx]
+                if grp in cur_map:
+                    cur_c = max(0.0, float(cur_map[grp]))
+                elif grp in rem_map:
+                    cur_c = max(0.0, m_c - max(0.0, float(rem_map[grp])))
+                else:
+                    cur_c = 0.0
+                u_creds_raw.append(cur_c)
+            cur_total = sum(min(m_creds[i], u_creds_raw[i]) for i in range(5))
+            rem_total = float(calc.total_max) - cur_total
+            # Guard against negative ledger penalties or partial synthetic fixtures where sum(u_creds)
+            # leaves less headroom than `credit.effective_points` already approved by P5.
+            if (
+                credit.is_credit_eligible
+                and credit.effective_points > 0
+                and rem_total + 1e-6 < float(credit.effective_points)
+            ):
+                u_creds = [0.0, 0.0, 0.0, 0.0, 0.0]
+                t_creds = [
+                    min(m_creds[i], max(0.0, float(gap_map.get(f"C{i + 1}", 0.0))))
+                    for i in range(5)
+                ]
+            else:
+                u_creds = u_creds_raw
+                t_creds = [
+                    min(m_creds[i], u_creds[i] + max(0.0, float(gap_map.get(f"C{i + 1}", 0.0))))
+                    for i in range(5)
+                ]
         else:
-            p_use = credit.effective_points
+            u_creds = [0.0, 0.0, 0.0, 0.0, 0.0]
+            t_creds = [
+                min(m_creds[i], max(0.0, float(gap_map.get(f"C{i + 1}", 0.0))))
+                for i in range(5)
+            ]
 
-        g_pts = min(1.0, max(0.0, p_use / p_ref))
+        raw_db_min: Optional[int] = None
+        if event is not None and isinstance(event.metadata, dict):
+            mc_val = event.metadata.get("db_min_credit")
+            if isinstance(mc_val, (int, float)) and not isinstance(mc_val, bool):
+                raw_db_min = int(mc_val)
 
-        grp = credit.group_id or ""
-        grp_cap = max(1.0, float(group_caps.get(grp, 25.0)))
-        grp_gap = max(0.0, float(shortfall.target_gap_by_group.get(grp, 0.0)))
-        gap_ratio = max(0.0, min(1.0, grp_gap / grp_cap))
-        m_gap = gap_floor + (1.0 - gap_floor) * gap_ratio
-
-        default_rel = {"explicit": 1.00, "rule": 0.90, "rule_fallback": 0.80}
-        r_src = float(src_rel_map.get(credit.source, default_rel.get(credit.source, 0.90)))
-
-        gain = round(max(0.0, min(1.0, g_pts * m_gap * r_src)), 6)
-        return gain, {
-            "p_use": round(p_use, 4),
-            "g_pts": round(g_pts, 6),
-            "group_gap_points": round(grp_gap, 4),
-            "group_cap": round(grp_cap, 4),
-            "gap_ratio": round(gap_ratio, 6),
-            "m_gap": round(m_gap, 6),
-            "r_src": round(r_src, 6),
-        }
+        return calc.gain_calc_with_details(
+            credit,
+            user_id,
+            user_credits=u_creds,
+            max_credit=m_creds,
+            target_credits=t_creds,
+            p_ref=p_ref,
+            gap_floor=gap_floor,
+            fallback_min_weight=fallback_min_w,
+            source_reliability=src_rel_map,
+            db_min_credit=raw_db_min,
+        )
 
     def compute_interest(
         self,
@@ -395,8 +451,10 @@ class MultiCriteriaScorer:
                 if gap_pts > 0
                 else f"nhóm {grp} đã đủ mục tiêu (nhưng chưa chạm trần {grp_cap:g}đ nên vẫn cộng được)"
             )
+            db_mc = gain_details.get("db_min_credit")
+            min_note = f", min_credit={db_mc}" if db_mc is not None else ""
             gain_reason = (
-                f"Cộng dự kiến +{ce.effective_points:g}đ vào mục {ref} ({grp}{cap_note}); "
+                f"Cộng dự kiến +{ce.effective_points:g}đ vào mục {ref} ({grp}{cap_note}{min_note}); "
                 f"{gap_note}; nguồn {ce.source} (×{r_src:.2f})."
             )
             gain_verdict = self._level_tag(scored_event.gain)
@@ -601,7 +659,7 @@ class MultiCriteriaScorer:
         *,
         profile: DemoUserProfile,
         schedule_provider: ScheduleProvider,
-        credit_provider: DemoCreditProvider,
+        credit_provider: CreditCalculatorProtocol,
         shortfall: GroupShortfall,
         sample_embeddings: Optional[np.ndarray],
         reference_now: Optional[datetime] = None,
@@ -628,7 +686,14 @@ class MultiCriteriaScorer:
         scored_list: List[ScoredCandidate] = []
 
         for cand in eligible_candidates:
-            gain, gain_details = self.compute_gain(cand.credit_estimate, shortfall, group_caps)
+            gain, gain_details = self.compute_gain(
+                cand.credit_estimate,
+                shortfall,
+                group_caps,
+                credit_provider=credit_provider,
+                user_id=profile.user_id,
+                event=cand.event,
+            )
             interest, cos_raw = self.compute_interest(profile.user_vec, cand.event_vec, cal_range)
 
             if cand.fit_assessment is not None:

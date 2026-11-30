@@ -1,0 +1,1437 @@
+# =============================================================================
+# HCMUS Rule-Based Student Conduct (DRL) Scoring Configuration
+# =============================================================================
+# Deterministic scoring rule catalog derived from:
+#   res/drl2025.pdf — Decision 1028/QD-KHTN-CTSV (2020-09-04), HCMUS, VNU-HCM
+#   Approved as the MVP scoring reference by the project team.
+#
+# Separation of concerns:
+#   1. Classification category codes -> resolved to official criterion_id here.
+#   2. Role normalization & role-specific variants (1.7, 3.14, 4.4).
+#   3. Objective metadata requirements (level, duration, award tier, team count...).
+#   4. Scoring unit & repeatability / deduplication policy.
+#   5. Semester group caps, total cap, year/whole-course aggregation & Article 8.
+# =============================================================================
+
+rule_version: "drl2025-mvp-v1"
+
+source_document:
+  document: "res/drl2025.pdf"
+  official_title: "Quy che danh gia ket qua ren luyen sinh vien he chinh quy Truong DH KHTN, DHQG-HCM"
+  decision_number: "1028/QD-KHTN-CTSV"
+  issue_date: "2020-09-04"
+  mvp_status: "approved_by_project_team"
+
+defaults:
+  completion_default: "COMPLETED"
+  # Non-double-counting policy when an event's stored classification is a base activity
+  # (e.g. 1.6, 3.1..3.13, 4.2/4.3/4.5/4.6) and the student's role is ORGANIZER or COLLABORATOR:
+  #   ROLE_OVERRIDES_BASE_ACTIVITY: resolve to the single role-specific criterion (1.7 / 3.14 / 4.4)
+  #   and do NOT also award the generic participation score.
+  non_double_counting_policy: "ROLE_OVERRIDES_BASE_ACTIVITY"
+  # For criterion 4.3, allow computing hours from event_start_datetime/event_end_datetime ONLY
+  # when explicit volunteer_duration_hours is absent, while logging an explicit assumption.
+  allow_event_timestamp_duration_fallback: true
+
+classification_status_policy:
+  PREDICTED: "SCORE"
+  NEEDS_REVIEW: "NEEDS_REVIEW"
+  NO_MATCH: "SKIPPED"
+  NONE: "SKIPPED"
+  SKIPPED_NOT_EVENT: "SKIPPED"
+  REJECTED: "SKIPPED"
+
+# Controlled role normalization (case/diacritic-insensitive).
+# Unknown non-empty roles MUST NOT default to PARTICIPANT -> return NEEDS_REVIEW.
+role_normalization:
+  PARTICIPANT:
+    - "participant"
+    - "attendee"
+    - "member"
+    - "student"
+    - "volunteer"
+    - "tnv"
+    - "tinh nguyen vien"
+    - "tham gia"
+    - "du thi"
+    - "thi sinh"
+    - "nguoi tham du"
+    - "nguoi tham gia"
+    - "huy dong luc luong"
+    - "mobilized"
+    - "gay quy"
+    - "fundraiser"
+    - "dai bieu"
+    - "delegate"
+    - "author"
+    - "tac gia"
+    - "co_author"
+    - "dong tac gia"
+  ORGANIZER:
+    - "organizer"
+    - "organiser"
+    - "host"
+    - "btc"
+    - "ban to chuc"
+    - "thanh vien ban to chuc"
+    - "thanh vien btc"
+    - "thuong truc btc"
+    - "thuong truc ban to chuc"
+    - "truong ban to chuc"
+  COLLABORATOR:
+    - "collaborator"
+    - "ctv"
+    - "cong tac vien"
+    - "cong tac vien btc"
+    - "cong tac vien ban to chuc"
+
+# Controlled activity level normalization for criteria 3.1, 3.6, 3.14, 4.4, 5.3.
+# Distinct buckets: CLASS, FACULTY, UNIVERSITY, CITY_OR_ABOVE.
+# Note: UNIVERSITY_OR_ABOVE matches UNIVERSITY or CITY_OR_ABOVE.
+level_normalization:
+  CLASS:
+    - "class"
+    - "lop"
+    - "cap lop"
+    - "chi doan"
+    - "chi hoi"
+  FACULTY:
+    - "faculty"
+    - "khoa"
+    - "cap khoa"
+    - "lien chi doan"
+    - "lien chi hoi"
+    - "doan khoa"
+  UNIVERSITY:
+    - "university"
+    - "school"
+    - "truong"
+    - "cap truong"
+    - "university_or_above"
+    - "truong_tro_len"
+    - "cap truong tro len"
+    - "lien truong"
+    - "dhqg"
+    - "vnu"
+    - "vnu_hcm"
+    - "cap dhqg"
+  CITY_OR_ABOVE:
+    - "city"
+    - "city_or_above"
+    - "thanh_pho"
+    - "cap thanh"
+    - "cap thanh pho"
+    - "provincial"
+    - "tinh"
+    - "regional"
+    - "khu vuc"
+    - "national"
+    - "quoc_gia"
+    - "cap quoc gia"
+    - "toan quoc"
+    - "international"
+    - "quoc_te"
+    - "cap quoc te"
+
+groups:
+  C1:
+    official_code: "1"
+    name: "Participation in learning and scientific research"
+    direction: "POSITIVE"
+    max_points: 30
+    source:
+      document: "res/drl2025.pdf"
+      section: "Article 4.2a & Appendix - Group 1"
+      pdf_page: 2
+      printed_page: 117
+  C2:
+    official_code: "2"
+    name: "Compliance with university rules and regulations"
+    direction: "POSITIVE"
+    max_points: 20
+    source:
+      document: "res/drl2025.pdf"
+      section: "Article 4.2b & Appendix - Group 2"
+      pdf_page: 2
+      printed_page: 117
+  C3:
+    official_code: "3"
+    name: "Political, social, cultural, artistic, sports activities, and prevention of social evils"
+    direction: "POSITIVE"
+    max_points: 25
+    source:
+      document: "res/drl2025.pdf"
+      section: "Article 4.2c & Appendix - Group 3"
+      pdf_page: 2
+      printed_page: 117
+  C4:
+    official_code: "4"
+    name: "Community building and development"
+    direction: "POSITIVE"
+    max_points: 25
+    source:
+      document: "res/drl2025.pdf"
+      section: "Article 4.2d & Appendix - Group 4"
+      pdf_page: 2
+      printed_page: 117
+  C5:
+    official_code: "5"
+    name: "Encouragement criteria"
+    direction: "POSITIVE"
+    max_points: 30
+    source:
+      document: "res/drl2025.pdf"
+      section: "Article 4.2e & Appendix - Group 5"
+      pdf_page: 2
+      printed_page: 117
+  P:
+    official_code: "6"
+    name: "Deduction criteria (unlimited)"
+    direction: "NEGATIVE"
+    max_points: null
+    source:
+      document: "res/drl2025.pdf"
+      section: "Article 4.2f & Appendix - Group 6"
+      pdf_page: 2
+      printed_page: 117
+
+aggregation:
+  total_max: 100
+  # res/drl2025.pdf explicitly states total maximum = 100 (Article 4.3-4.4)
+  # and does NOT state a minimum lower bound. Keep lower-bound floor disabled
+  # by default so regulation fidelity is preserved; callers may explicitly enable
+  # `apply_lower_bound_floor=True` (floor=0) as a documented implementation assumption.
+  apply_lower_bound_floor: false
+  lower_bound_floor: 0
+  classification_bands:
+    - rank: "XUAT_SAC"
+      label_vi: "Xuất sắc"
+      label_en: "Excellent"
+      min_score: 90
+      max_score: 100
+    - rank: "TOT"
+      label_vi: "Tốt"
+      label_en: "Good"
+      min_score: 80
+      max_score: 89
+    - rank: "KHA"
+      label_vi: "Khá"
+      label_en: "Fair"
+      min_score: 65
+      max_score: 79
+    - rank: "TRUNG_BINH"
+      label_vi: "Trung bình"
+      label_en: "Average"
+      min_score: 50
+      max_score: 64
+    - rank: "YEU"
+      label_vi: "Yếu"
+      label_en: "Weak"
+      min_score: 35
+      max_score: 49
+    - rank: "KEM"
+      label_vi: "Kém"
+      label_en: "Poor"
+      min_score: null
+      max_score: 34
+  article8_overrides:
+    reprimand_max_rank: "KHA"
+    reprimand_max_score: 79
+    warning_max_rank: "TRUNG_BINH"
+    warning_max_score: 64
+    temporary_leave_or_no_courses_score: 50
+    valedictorian_whole_course_bonus: 10
+    national_award_whole_course_bonus: 5
+    source:
+      document: "res/drl2025.pdf"
+      section: "Articles 6, 7, 8"
+      pdf_pages: "4-6"
+      printed_pages: "119-121"
+
+# =============================================================================
+# COMPLETE CRITERION CATALOG (ALL 51 CRITERIA FROM APPENDIX, pp. 126-135)
+# =============================================================================
+criteria:
+  # ----------------------------- GROUP C1 ------------------------------------
+  "1.1":
+    group: "C1"
+    name: "No violation of academic regulations and examination rules"
+    scope: "SEMESTER"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 15
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["1.1", "C1.khong_vi_pham_quy_che_dao_tao", "C1.item_1_1"]
+    required_metadata: ["no_academic_violation"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 1.1"
+      pdf_page: 11
+      printed_page: 126
+    notes:
+      - "Semester-level compliance rule; not scorable from event_id and role."
+
+  "1.2":
+    group: "C1"
+    name: "Semester cumulative GPA"
+    scope: "SEMESTER"
+    direction: "POSITIVE"
+    point_rule: "gpa_band"
+    bands:
+      - {min_inclusive: 5.0, max_exclusive: 6.5, points: 5}
+      - {min_inclusive: 6.5, max_exclusive: 8.0, points: 7}
+      - {min_inclusive: 8.0, max_exclusive: 9.0, points: 10}
+      - {min_inclusive: 9.0, max_inclusive: 10.0, points: 15}
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["1.2", "C1.diem_trung_binh_hoc_ky", "C1.item_1_2"]
+    required_metadata: ["semester_gpa"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 1.2"
+      pdf_page: 11
+      printed_page: 126
+    notes:
+      - "Semester academic record rule; not scorable from event_id and role."
+
+  "1.3":
+    group: "C1"
+    name: "Maintain Excellent academic classification compared with previous semester"
+    scope: "SEMESTER"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["1.3", "C1.giu_xep_loai_xuat_sac", "C1.item_1_3"]
+    required_metadata: ["maintained_excellent_classification"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 1.3"
+      pdf_page: 11
+      printed_page: 126
+    notes:
+      - "Semester academic record rule; not scorable from event_id and role."
+
+  "1.4":
+    group: "C1"
+    name: "GPA improvement compared with previous semester"
+    scope: "SEMESTER"
+    direction: "POSITIVE"
+    point_rule: "gpa_delta_band"
+    bands:
+      - {min_inclusive: 0.1, max_exclusive: 0.2, points: 2}
+      - {min_inclusive: 0.2, max_exclusive: 0.4, points: 4}
+      - {min_inclusive: 0.4, max_exclusive: 0.6, points: 6}
+      - {min_inclusive: 0.6, max_exclusive: 0.8, points: 8}
+      - {min_inclusive: 0.8, max_inclusive: null, points: 10}
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["1.4", "C1.tang_diem_trung_binh", "C1.item_1_4"]
+    required_metadata: ["gpa_delta"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 1.4"
+      pdf_page: 11
+      printed_page: 126
+    notes:
+      - "Semester academic record rule; not scorable from event_id and role."
+
+  "1.5":
+    group: "C1"
+    name: "Author of scientific research project, thesis, or qualifying research competition (faculty+)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 15
+    unit: "PER_PROJECT"
+    repeatability: "REPEATABLE_PER_PROJECT"
+    dedup_key_fields: ["project_id", "event_id", "criterion_id", "role"]
+    category_codes: ["1.5", "C1.de_tai_nckh", "C1.item_1_5"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect: {}
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 1.5"
+      pdf_page: 12
+      printed_page: 127
+    notes:
+      - "Applies to authors/participants of qualifying scientific research projects or research competitions from faculty level upward."
+
+  "1.6":
+    group: "C1"
+    name: "Participate in academic competition from faculty level upward (complete first round)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_CONTEST"
+    repeatability: "REPEATABLE_PER_CONTEST"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["1.6", "C1.cuoc_thi_hoc_thuat", "C1.item_1_6"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "1.7"
+      COLLABORATOR: "1.7"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 1.6"
+      pdf_page: 12
+      printed_page: 127
+    notes:
+      - "Non-double-counting policy: ORGANIZER/COLLABORATOR roles redirect to 1.7 instead of adding 1.6 + 1.7."
+
+  "1.7":
+    group: "C1"
+    name: "Organizing committee member of an academic competition (faculty level upward)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "role_variant"
+    already_role_specific: true
+    role_variants:
+      ORGANIZER: 10
+      COLLABORATOR: 5
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["1.7", "C1.btc_cuoc_thi_hoc_thuat", "C1.item_1_7"]
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 1.7"
+      pdf_page: 12
+      printed_page: 127
+    notes:
+      - "Already role-specific; never adds duplicate role points."
+      - "Requires explicit ORGANIZER or COLLABORATOR role; PARTICIPANT returns NEEDS_REVIEW."
+
+  "1.8":
+    group: "C1"
+    name: "Regular participation in academic clubs, laboratories, or library (>= 3 times/month)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    dedup_key_fields: ["semester_id", "criterion_id"]
+    category_codes: ["1.8", "C1.cau_lac_bo_hoc_thuat", "C1.item_1_8"]
+    allowed_roles: ["PARTICIPANT", "ORGANIZER", "COLLABORATOR"]
+    role_redirect: {}
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 1.8"
+      pdf_page: 12
+      printed_page: 127
+    notes:
+      - "Semester-scoped unit (+5 / semester); semester aggregation counts at most once per semester."
+      - "MVP completion_default=COMPLETED assumes >= 3 times/month participation condition is met."
+
+  "1.9":
+    group: "C1"
+    name: "Participate in or organize academic sessions, seminars, workshops, skills, or career orientation"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["1.9", "C1.sinh_hoat_hoc_thuat", "C1.item_1_9"]
+    allowed_roles: ["PARTICIPANT", "ORGANIZER", "COLLABORATOR"]
+    role_redirect: {}
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 1.9"
+      pdf_page: 12
+      printed_page: 127
+    notes:
+      - "Regulation explicitly states 'Tham gia hoac to chuc' (+5 / activity); no separate organizer bonus."
+
+  # ----------------------------- GROUP C2 ------------------------------------
+  "2.1":
+    group: "C2"
+    name: "No violation of university rules and regulations (excluding 1.1)"
+    scope: "SEMESTER"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 15
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["2.1", "C2.khong_vi_pham_noi_quy", "C2.item_2_1"]
+    required_metadata: ["no_university_rule_violation"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 2.1"
+      pdf_page: 12
+      printed_page: 127
+    notes:
+      - "Semester-level compliance rule; not scorable from event_id and role."
+
+  "2.2":
+    group: "C2"
+    name: "Participate in course evaluation (> 50% of registered courses; plus program evaluation for final-year)"
+    scope: "SEMESTER"
+    direction: "POSITIVE"
+    point_rule: "course_evaluation_ratio"
+    points: 5
+    min_ratio_exclusive: 0.5
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["2.2", "C2.danh_gia_mon_hoc", "C2.item_2_2"]
+    required_metadata: ["evaluated_courses_ratio", "is_final_year", "completed_program_evaluation"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 2.2"
+      pdf_page: 13
+      printed_page: 128
+    notes:
+      - "Regulation strictly requires MORE THAN 50% (> 0.5), NOT >= 50%."
+      - "Final-year students must also complete program/course evaluation."
+      - "Semester-level evaluation record; not scorable from event_id and role."
+
+  "2.3":
+    group: "C2"
+    name: "Participate in social surveys or investigations (excluding 2.2)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_SURVEY"
+    repeatability: "REPEATABLE_PER_SURVEY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["2.3", "C2.khao_sat_dieu_tra", "C2.item_2_3"]
+    allowed_roles: ["PARTICIPANT", "ORGANIZER", "COLLABORATOR"]
+    role_redirect: {}
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 2.3"
+      pdf_page: 13
+      printed_page: 128
+    notes: []
+
+  # ----------------------------- GROUP C3 ------------------------------------
+  "3.1":
+    group: "C3"
+    name: "Participate in political, history, culture, arts, or sports competitions (complete first round)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "level_variant"
+    level_variants:
+      UNIVERSITY_OR_ABOVE: 10
+      FACULTY: 5
+    unit: "PER_CONTEST"
+    repeatability: "REPEATABLE_PER_CONTEST"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.1", "C3.cuoc_thi_ct_vhvn_tdtt", "C3.item_3_1"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: ["activity_level"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.1"
+      pdf_page: 13
+      printed_page: 128
+    notes:
+      - "University level or above: +10; Faculty level: +5. Missing or CLASS level returns NEEDS_REVIEW."
+      - "ORGANIZER/COLLABORATOR roles redirect to 3.14 under non-double-counting policy."
+
+  "3.2":
+    group: "C3"
+    name: "Receive physical-health certificate or title at sports festival (running challenges, Healthy Youth...)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_EVENT"
+    repeatability: "MVP_ONCE_PER_EVENT"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.2", "C3.chung_nhan_the_luc", "C3.item_3_2"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.2"
+      pdf_page: 13
+      printed_page: 128
+    notes:
+      - "Regulation states '+5 points' without explicit repetition unit; MVP policy allows once per distinct event_id (bounded by C3 cap 25)."
+
+  "3.3":
+    group: "C3"
+    name: "Participate in mobilization activities at university or faculty level"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.3", "C3.huy_dong_luc_luong", "C3.item_3_3"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.3"
+      pdf_page: 13
+      printed_page: 128
+    notes: []
+
+  "3.4":
+    group: "C3"
+    name: "Active and regular member of faculty+ hobby club or assigned security/order compliance team"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    dedup_key_fields: ["semester_id", "criterion_id"]
+    category_codes: ["3.4", "C3.clb_so_thich_doi_nhom", "C3.item_3_4"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.4"
+      pdf_page: 14
+      printed_page: 129
+    notes:
+      - "Regulation states '+5 points' for active membership without repetition frequency; MVP policy enforces ONCE_PER_SEMESTER."
+
+  "3.5":
+    group: "C3"
+    name: "Participate in class-level activities (confirmed by class executive committee or Union/Association)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.5", "C3.hoat_dong_cap_lop", "C3.item_3_5"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.5"
+      pdf_page: 14
+      printed_page: 129
+    notes: []
+
+  "3.6":
+    group: "C3"
+    name: "Member of university-level-or-higher team in a competition/program with >= 4 participating teams"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "team_threshold_and_level"
+    points: 15
+    min_participating_teams: 4
+    required_level: "UNIVERSITY_OR_ABOVE"
+    unit: "PER_CONTEST"
+    repeatability: "MVP_ONCE_PER_EVENT"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.6", "C3.doi_tuyen_cap_truong", "C3.item_3_6"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: ["participating_teams_count", "activity_level"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.6"
+      pdf_page: 14
+      printed_page: 129
+    notes:
+      - "Requires objective participating_teams_count >= 4 AND activity_level UNIVERSITY_OR_ABOVE."
+      - "Missing required metadata returns NEEDS_REVIEW; below threshold returns SKIPPED."
+
+  "3.7":
+    group: "C3"
+    name: "No violation or concealment of social evils"
+    scope: "SEMESTER"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 10
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["3.7", "C3.khong_vi_pham_te_nan", "C3.item_3_7"]
+    required_metadata: ["no_social_evils_violation"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.7"
+      pdf_page: 14
+      printed_page: 129
+    notes:
+      - "Semester/person-level compliance condition; not scorable from event_id and role."
+
+  "3.8":
+    group: "C3"
+    name: "Participate in admissions consultation or job-fair activities (faculty level upward)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.8", "C3.tu_van_tuyen_sinh_viec_lam", "C3.item_3_8"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.8"
+      pdf_page: 14
+      printed_page: 129
+    notes: []
+
+  "3.9":
+    group: "C3"
+    name: "Participate in competitions/programs about the history of HCMUS, its organizations, or VNU-HCM"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.9", "C3.tim_hieu_lich_su_truong", "C3.item_3_9"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.9"
+      pdf_page: 14
+      printed_page: 129
+    notes: []
+
+  "3.10":
+    group: "C3"
+    name: "Contribute to consultations on legal/internal documents or dialogues with university leaders"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 5
+    unit: "PER_OCCASION"
+    repeatability: "REPEATABLE_PER_OCCASION"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.10", "C3.gop_y_van_ban", "C3.item_3_10"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.10"
+      pdf_page: 14
+      printed_page: 129
+    notes: []
+
+  "3.11":
+    group: "C3"
+    name: "Author/co-author of communication product/project promoting HCMUS or VNU-HCM on official channels"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 15
+    unit: "PER_PROJECT"
+    repeatability: "REPEATABLE_PER_PROJECT"
+    dedup_key_fields: ["project_id", "event_id", "criterion_id", "role"]
+    category_codes: ["3.11", "C3.san_pham_truyen_thong", "C3.item_3_11"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.11"
+      pdf_page: 15
+      printed_page: 130
+    notes: []
+
+  "3.12":
+    group: "C3"
+    name: "Official delegate selected by HCMUS or VNU-HCM for regional/international exchange programs"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "selection_mode_match"
+    expected_selection_mode: "OFFICIAL_SELECTED"
+    points: 15
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.12", "C3.dai_bieu_duoc_tuyen_chon", "C3.item_3_12"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: ["selection_mode"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.12"
+      pdf_page: 15
+      printed_page: 130
+    notes:
+      - "Requires objective selection_mode=OFFICIAL_SELECTED (vs SELF_APPLIED under 3.13)."
+
+  "3.13":
+    group: "C3"
+    name: "Delegate in international cultural/academic exchange or scientific conference via personal application"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "selection_mode_match"
+    expected_selection_mode: "SELF_APPLIED"
+    points: 10
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.13", "C3.dai_bieu_tu_ung_tuyen", "C3.item_3_13"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "3.14"
+      COLLABORATOR: "3.14"
+    required_metadata: ["selection_mode"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.13"
+      pdf_page: 15
+      printed_page: 130
+    notes:
+      - "Requires objective selection_mode=SELF_APPLIED (vs OFFICIAL_SELECTED under 3.12)."
+
+  "3.14":
+    group: "C3"
+    name: "Organizing committee member of activities specified in criteria 3.1-3.13"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "role_level_variant"
+    already_role_specific: true
+    role_level_variants:
+      ORGANIZER:
+        UNIVERSITY_OR_ABOVE: 10
+        FACULTY: 5
+        CLASS: 5
+      COLLABORATOR:
+        UNIVERSITY_OR_ABOVE: 5
+        FACULTY: 3
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["3.14", "C3.btc_ctv_hoat_dong", "C3.item_3_14"]
+    required_metadata: ["activity_level"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 3.14"
+      pdf_page: 15
+      printed_page: 130
+    notes:
+      - "Explicit role x activity_level table: Organizer(Univ+)=10, Collaborator(Univ+)=5, Organizer(Class/Faculty)=5, Collaborator(Faculty)=3."
+      - "COLLABORATOR at CLASS level is not defined in the regulation -> returns NEEDS_REVIEW."
+
+  # ----------------------------- GROUP C4 ------------------------------------
+  "4.1":
+    group: "C4"
+    name: "No violation of the law"
+    scope: "SEMESTER"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 10
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["4.1", "C4.khong_vi_pham_phap_luat", "C4.item_4_1"]
+    required_metadata: ["no_law_violation"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 4.1"
+      pdf_page: 16
+      printed_page: 131
+    notes:
+      - "Semester/person-level compliance condition; not scorable from event_id and role."
+
+  "4.2":
+    group: "C4"
+    name: "Participate in voluntary blood donation (with certificate)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 10
+    unit: "PER_EVENT"
+    repeatability: "MVP_ONCE_PER_SEMESTER"
+    dedup_key_fields: ["semester_id", "criterion_id"]
+    category_codes: ["4.2", "C4.hien_mau", "C4.item_4_2"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "4.4"
+      COLLABORATOR: "4.4"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 4.2"
+      pdf_page: 16
+      printed_page: 131
+    notes:
+      - "Fixed criterion score (+10); regulation does not state unlimited repetition. MVP policy limits to ONCE_PER_SEMESTER in aggregation."
+
+  "4.3":
+    group: "C4"
+    name: "Volunteer in qualifying community programs (by actual working duration with beneficiaries)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "duration_variant"
+    duration_bands:
+      BELOW_24H: {min_exclusive: 0.0, max_exclusive: 24.0, points: 5}
+      24H_TO_BELOW_1W: {min_inclusive: 24.0, max_exclusive: 168.0, points: 10}
+      ONE_WEEK_OR_MORE: {min_inclusive: 168.0, max_inclusive: null, points: 15}
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["4.3", "C4.tinh_nguyen", "C4.item_4_3"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "4.4"
+      COLLABORATOR: "4.4"
+    required_metadata: ["volunteer_duration_hours"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 4.3"
+      pdf_page: 16
+      printed_page: 131
+    notes:
+      - "Duration boundaries: (0, 24h) -> +5; [24h, 168h) -> +10; >= 168h (1 week) -> +15."
+      - "Missing duration returns NEEDS_REVIEW; never guesses +5 or +15."
+
+  "4.4":
+    group: "C4"
+    name: "Organizing committee member of volunteer activities"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "role_level_variant"
+    already_role_specific: true
+    role_level_variants:
+      ORGANIZER:
+        UNIVERSITY_OR_ABOVE: 10
+        FACULTY: 5
+        CLASS: 5
+      COLLABORATOR:
+        UNIVERSITY_OR_ABOVE: 5
+        FACULTY: 3
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["4.4", "C4.btc_ctv_tinh_nguyen", "C4.item_4_4"]
+    required_metadata: ["activity_level"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 4.4"
+      pdf_page: 16
+      printed_page: 131
+    notes:
+      - "Explicit role x activity_level table: Organizer(Univ+)=10, Collaborator(Univ+)=5, Organizer(Class/Faculty)=5, Collaborator(Faculty)=3."
+      - "COLLABORATOR at CLASS level is not defined in the regulation -> returns NEEDS_REVIEW."
+
+  "4.5":
+    group: "C4"
+    name: "Participate in donation campaigns initiated by units inside or outside the university"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 3
+    unit: "PER_CAMPAIGN"
+    repeatability: "REPEATABLE_PER_CAMPAIGN"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["4.5", "C4.quyen_gop", "C4.item_4_5"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "4.4"
+      COLLABORATOR: "4.4"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 4.5"
+      pdf_page: 17
+      printed_page: 132
+    notes: []
+
+  "4.6":
+    group: "C4"
+    name: "Participate in Constitution/law, anti-social-evils, or epidemic-prevention programs/contests"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 10
+    unit: "PER_ACTIVITY"
+    repeatability: "REPEATABLE_PER_ACTIVITY"
+    dedup_key_fields: ["event_id", "criterion_id", "role"]
+    category_codes: ["4.6", "C4.tuyen_truyen_phap_luat", "C4.item_4_6"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect:
+      ORGANIZER: "4.4"
+      COLLABORATOR: "4.4"
+    required_metadata: []
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 4.6"
+      pdf_page: 17
+      printed_page: 132
+    notes: []
+
+  "4.7":
+    group: "C4"
+    name: "Class executive committee member evaluated as having completed duties or better"
+    scope: "SEMESTER"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 10
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["4.7", "C4.ban_can_su_lop", "C4.item_4_7"]
+    required_metadata: ["class_exec_duties_completed"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 4.7"
+      pdf_page: 17
+      printed_page: 132
+    notes:
+      - "Semester-level evaluation record; not scorable from event_id and role."
+
+  "4.8":
+    group: "C4"
+    name: "Excellent Union member or good Party member classification"
+    scope: "SEMESTER"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 10
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["4.8", "C4.doan_vien_dang_vien_xuat_sac", "C4.item_4_8"]
+    required_metadata: ["union_or_party_classification_met"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 4.8"
+      pdf_page: 17
+      printed_page: 132
+    notes:
+      - "Semester-level evaluation record; not scorable from event_id and role."
+
+  # ----------------------------- GROUP C5 ------------------------------------
+  "5.1":
+    group: "C5"
+    name: "Awards for outstanding learning, research, and training achievement"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "award_tier_variant"
+    award_tiers:
+      INTERNATIONAL_MEDAL: 20
+      NATIONAL_MEDAL: 15
+      VNU_OR_PROVINCIAL_MERIT: 15
+      MASS_ORG_MERIT: 10
+      RECTOR_COMMENDATION: 10
+      MASS_ORG_OR_LOCAL_COMMENDATION: 5
+    unit: "PER_AWARD"
+    repeatability: "HIGHEST_ONLY_PER_CONTENT"
+    dedup_key_fields: ["award_content_id", "event_id", "criterion_id"]
+    category_codes: ["5.1", "C5.khen_thuong_thanh_tich", "C5.item_5_1"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect: {}
+    required_metadata: ["award_tier"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.1"
+      pdf_page: 17
+      printed_page: 132
+    notes:
+      - "For one award content, count ONLY the highest award form under 5.1."
+      - "Excludes 5.2 for the same award content / competition."
+
+  "5.2":
+    group: "C5"
+    name: "Competition/playground awards (faculty level upward, excluding cases under 5.1)"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "award_tier_variant"
+    award_tiers:
+      HIGHEST_SPECIAL_FIRST: 5
+      SECOND_THIRD_ENCOURAGEMENT_OTHER: 3
+    unit: "PER_AWARD"
+    repeatability: "HIGHEST_PRIZE_PER_COMPETITION"
+    dedup_key_fields: ["competition_id", "award_content_id", "event_id", "criterion_id"]
+    excludes_when_present: ["5.1"]
+    category_codes: ["5.2", "C5.giai_thuong_cuoc_thi", "C5.item_5_2"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect: {}
+    required_metadata: ["award_tier"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.2"
+      pdf_page: 18
+      printed_page: 133
+    notes:
+      - "Counts ONLY the highest prize per competition and must NOT be applied to cases covered by 5.1."
+
+  "5.3":
+    group: "C5"
+    name: "Member of city-level+ Olympic/academic team or qualifying city-level+ academic/startup award"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "level_threshold"
+    points: 15
+    required_level: "CITY_OR_ABOVE"
+    unit: "PER_AWARD"
+    repeatability: "MVP_ONCE_PER_EVENT"
+    dedup_key_fields: ["award_content_id", "event_id", "criterion_id"]
+    category_codes: ["5.3", "C5.doi_tuyen_giai_thuong_cap_thanh", "C5.item_5_3"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect: {}
+    required_metadata: ["activity_level"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.3"
+      pdf_page: 18
+      printed_page: 133
+    notes:
+      - "Requires city level or above (CITY_OR_ABOVE). Missing level returns NEEDS_REVIEW."
+
+  "5.4":
+    group: "C5"
+    name: "Author/co-author of article in reputable international journal or international scientific conference"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "publication_level_match"
+    expected_publication_level: "INTERNATIONAL"
+    points: 25
+    unit: "PER_PAPER"
+    repeatability: "REPEATABLE_PER_PAPER"
+    dedup_key_fields: ["paper_id", "event_id", "criterion_id"]
+    category_codes: ["5.4", "C5.bai_bao_quoc_te", "C5.item_5_4"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect: {}
+    required_metadata: ["publication_level"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.4"
+      pdf_page: 18
+      printed_page: 133
+    notes:
+      - "Counted in publication semester (+25 / paper). Requires publication_level=INTERNATIONAL."
+
+  "5.5":
+    group: "C5"
+    name: "Author/co-author of article in reputable domestic journal or national scientific conference"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "publication_level_match"
+    expected_publication_level: "DOMESTIC_OR_NATIONAL"
+    points: 15
+    unit: "PER_PAPER"
+    repeatability: "REPEATABLE_PER_PAPER"
+    dedup_key_fields: ["paper_id", "event_id", "criterion_id"]
+    category_codes: ["5.5", "C5.bai_bao_quoc_gia", "C5.item_5_5"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect: {}
+    required_metadata: ["publication_level"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.5"
+      pdf_page: 19
+      printed_page: 134
+    notes:
+      - "Counted in publication semester (+15 / paper). Requires publication_level=DOMESTIC_OR_NATIONAL."
+
+  "5.6":
+    group: "C5"
+    name: "Award from government, non-government, or multinational organization licensed in Vietnam"
+    scope: "EVENT"
+    direction: "POSITIVE"
+    point_rule: "licensed_org_award"
+    points: 10
+    unit: "PER_AWARD"
+    repeatability: "REPEATABLE_PER_AWARD"
+    dedup_key_fields: ["award_content_id", "event_id", "criterion_id"]
+    category_codes: ["5.6", "C5.giai_thuong_to_chuc", "C5.item_5_6"]
+    allowed_roles: ["PARTICIPANT"]
+    role_redirect: {}
+    required_metadata: ["awarding_org_licensed_in_vn"]
+    completion_default: "COMPLETED"
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.6"
+      pdf_page: 19
+      printed_page: 134
+    notes:
+      - "Requires objective confirmation that the awarding government/NGO/multinational org is licensed in Vietnam."
+
+  "5.7":
+    group: "C5"
+    name: "Qualifying hardship scholarship or faculty-council recommendation"
+    scope: "STUDENT_PROFILE"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 10
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["5.7", "C5.hoc_bong_vuot_kho", "C5.item_5_7"]
+    required_metadata: ["has_hardship_scholarship_or_council_rec"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.7"
+      pdf_page: 19
+      printed_page: 134
+    notes:
+      - "Student-profile / semester condition; not scorable from event_id and role."
+
+  "5.8":
+    group: "C5"
+    name: "Orphan of both parents"
+    scope: "STUDENT_PROFILE"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 20
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["5.8", "C5.mo_coi", "C5.item_5_8"]
+    required_metadata: ["is_orphan_both_parents"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.8"
+      pdf_page: 19
+      printed_page: 134
+    notes:
+      - "Student-profile condition; not scorable from event_id and role."
+
+  "5.9":
+    group: "C5"
+    name: "Disabled student with mobility or daily-living difficulties"
+    scope: "STUDENT_PROFILE"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 10
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["5.9", "C5.khuyet_tat", "C5.item_5_9"]
+    required_metadata: ["is_disabled_student"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.9"
+      pdf_page: 19
+      printed_page: 134
+    notes:
+      - "Student-profile condition; not scorable from event_id and role."
+
+  "5.10":
+    group: "C5"
+    name: "Poor or near-poor household under MOET policy"
+    scope: "STUDENT_PROFILE"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 10
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["5.10", "C5.ho_ngheo", "C5.item_5_10"]
+    required_metadata: ["is_poor_or_near_poor"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.10"
+      pdf_page: 19
+      printed_page: 134
+    notes:
+      - "Student-profile condition; not scorable from event_id and role."
+
+  "5.11":
+    group: "C5"
+    name: "Tuition exemption excluding cases covered by 5.8-5.10"
+    scope: "STUDENT_PROFILE"
+    direction: "POSITIVE"
+    point_rule: "fixed"
+    points: 10
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    excludes_when_present: ["5.8", "5.9", "5.10"]
+    category_codes: ["5.11", "C5.mien_giam_hoc_phi", "C5.item_5_11"]
+    required_metadata: ["has_tuition_exemption"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 5.11"
+      pdf_page: 19
+      printed_page: 134
+    notes:
+      - "Student-profile condition; excluded if any of 5.8, 5.9, or 5.10 applies."
+
+  # ----------------------------- GROUP P (DEDUCTIONS) ------------------------
+  "6.1":
+    group: "P"
+    name: "Fail to participate or provide inaccurate info in university-required declarations/social surveys"
+    scope: "EVENT_DEDUCTION"
+    direction: "NEGATIVE"
+    point_rule: "deduction_outcome"
+    outcomes:
+      NON_COMPLIANT: -5
+      FAILED_OR_INACCURATE: -5
+      COMPLIANT: 0
+    unit: "PER_OCCASION"
+    repeatability: "REPEATABLE_PER_OCCASION"
+    dedup_key_fields: ["event_id", "criterion_id"]
+    category_codes: ["6.1", "P.khai_bao_khao_sat", "P.item_6_1"]
+    required_metadata: ["deduction_outcome"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 6.1"
+      pdf_page: 19
+      printed_page: 134
+    notes:
+      - "Requires explicit deduction_outcome; never fabricates -5 merely from event existence."
+
+  "6.2":
+    group: "P"
+    name: "No temporary-residence declaration/confirmation as required"
+    scope: "SEMESTER"
+    direction: "NEGATIVE"
+    point_rule: "fixed"
+    points: -15
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["6.2", "P.ngoai_tru", "P.item_6_2"]
+    required_metadata: ["missing_residence_declaration"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 6.2"
+      pdf_page: 20
+      printed_page: 135
+    notes:
+      - "Semester compliance deduction; not scorable from event_id and role."
+
+  "6.3":
+    group: "P"
+    name: "Fail duties as class executive committee member or Union/Association official"
+    scope: "DISCIPLINARY"
+    direction: "NEGATIVE"
+    point_rule: "fixed"
+    points: -5
+    unit: "PER_OCCASION"
+    repeatability: "REPEATABLE_PER_OCCASION"
+    category_codes: ["6.3", "P.khong_hoan_thanh_nhiem_vu_can_bo", "P.item_6_3"]
+    required_metadata: ["failed_official_duty_occurrences"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 6.3"
+      pdf_page: 20
+      printed_page: 135
+    notes:
+      - "Role-performance / disciplinary deduction; not scorable from ordinary event participation."
+
+  "6.4":
+    group: "P"
+    name: "Student civic orientation week non-completion deduction"
+    scope: "EVENT_DEDUCTION"
+    direction: "NEGATIVE"
+    point_rule: "deduction_outcome"
+    outcomes:
+      MISSED_REQUIRED_SESSIONS: -20
+      ATTENDED_FAILED_OR_MISSING_REFLECTION: -10
+      COMPLETED_ALL: 0
+    unit: "PER_OCCASION"
+    repeatability: "REPEATABLE_PER_OCCASION"
+    dedup_key_fields: ["event_id", "criterion_id"]
+    category_codes: ["6.4", "P.sinh_hoat_cong_dan", "P.item_6_4"]
+    required_metadata: ["civic_week_outcome"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 6.4"
+      pdf_page: 20
+      printed_page: 135
+    notes:
+      - "MISSED_REQUIRED_SESSIONS -> -20; ATTENDED_FAILED_OR_MISSING_REFLECTION -> -10; COMPLETED_ALL -> SKIPPED (no deduction)."
+      - "Missing civic_week_outcome returns NEEDS_REVIEW; never fabricates a deduction."
+
+  "6.5":
+    group: "P"
+    name: "Reprimand disciplinary decision"
+    scope: "DISCIPLINARY"
+    direction: "NEGATIVE"
+    point_rule: "fixed"
+    points: -10
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["6.5", "P.ky_luat_khien_trach", "P.item_6_5"]
+    required_metadata: ["discipline_level"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 6.5"
+      pdf_page: 20
+      printed_page: 135
+    notes:
+      - "Disciplinary record deduction (-10 in semester of decision); not scorable from event_id and role."
+
+  "6.6":
+    group: "P"
+    name: "Warning disciplinary decision"
+    scope: "DISCIPLINARY"
+    direction: "NEGATIVE"
+    point_rule: "fixed"
+    points: -20
+    unit: "PER_SEMESTER"
+    repeatability: "ONCE_PER_SEMESTER"
+    category_codes: ["6.6", "P.ky_luat_canh_cao", "P.item_6_6"]
+    required_metadata: ["discipline_level"]
+    source:
+      document: "res/drl2025.pdf"
+      section: "Appendix - Criterion 6.6"
+      pdf_page: 20
+      printed_page: 135
+    notes:
+      - "Disciplinary record deduction (-20 in semester of decision); not scorable from event_id and role."

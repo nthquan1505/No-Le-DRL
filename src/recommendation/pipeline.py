@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Sequence, Union
 import numpy as np
 
 from configs.model_config import PROJECT_ROOT
+from src.credit_calculation.interface import CreditCalculatorProtocol
 from src.db_event_adapter import (
     DB_CATEGORY_TO_GROUP_ID,
     compute_events_fingerprint,
@@ -30,7 +31,6 @@ from src.db_event_adapter import (
 from src.embedder import BaseEmbedder
 from src.recommendation.config import load_recommendation_config
 from src.recommendation.demo_module4 import DemoScheduleProvider
-from src.recommendation.demo_module6 import DemoCreditProvider
 from src.recommendation.demo_profile import (
     DEMO_PERSONAS,
     DemoUserProfile,
@@ -62,6 +62,7 @@ from src.schedule import (
 from src.schedule.calendar import CalendarReadError, add_calendar_events, read_all_calendars
 from src.schedule.routing import CarRouting
 from src.schemas import EventNormalized
+from src.credit_calculation.credit_calculator import CreditCalculator
 from src.vector_ops import l2_normalize
 
 DEFAULT_FIXTURES_PATH = PROJECT_ROOT / "data" / "processed" / "test_fixtures_events.json"
@@ -432,17 +433,18 @@ def run_recommendation_demo(
     candidates: Sequence[RecommendationCandidateInput],
     sample_embeddings: np.ndarray,
     embedder: BaseEmbedder,
-    credit_provider: Optional[DemoCreditProvider] = None,
+    credit_provider: Optional[CreditCalculatorProtocol] = None,
+    db_path: Optional[Union[str, Path]] = None,
     config: Optional[Dict[str, Any]] = None,
     chip_vec_cache: Optional[Dict[str, List[float]]] = None,
     db: Any = None,
-    db_path: Optional[Union[str, Path]] = None,
     calendar_token: Optional[Path] = None,
 ) -> Dict[str, Any]:
     """Run full Recommendation pipeline (`SCH(U)` -> `CRD(U)` -> `RCM(U)` P5/P6/P7) and return JSON dict."""
     t0 = time.perf_counter()
     cfg = config if config is not None else load_recommendation_config()
     pen_cfg = (cfg.get("scoring") or {}).get("penalty_mandatory") or {}
+    resolved_db_path = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
 
     # 1. Resolve UserProfile: prefer real DB user record (`users` + `rubric`) when `db`/`db_path` is bound
     persona_id = str(payload.get("persona_id") or "").strip()
@@ -458,30 +460,24 @@ def run_recommendation_demo(
             if req_user_id and req_user_id not in ("demo_user", "demo_sv_01") and req_user_id not in DEMO_PERSONAS
             else (persona_id if persona_id else None)
         )
-        user_row = fetch_user_from_db(lookup_uid, db=db, db_path=db_path or DEFAULT_DB_PATH)
+        user_row = fetch_user_from_db(lookup_uid, db=db, db_path=resolved_db_path)
         if user_row is None and lookup_uid is not None:
             # Fallback to default first user in `users` table (e.g., 'U001')
-            user_row = fetch_user_from_db(None, db=db, db_path=db_path or DEFAULT_DB_PATH)
+            user_row = fetch_user_from_db(None, db=db, db_path=resolved_db_path)
         if user_row is not None:
-            db_user_dict = _serialize_db_user_record(user_row, db=db, db_path=db_path, config=cfg)
+            db_user_dict = _serialize_db_user_record(user_row, db=db, db_path=resolved_db_path, config=cfg)
             base = dict(db_user_dict)
         else:
             base = {}
     else:
         base = {}
 
-    if db_user_dict is not None:
-        credit_provider = DemoCreditProvider(
-            credit_engine=credit_provider.engine if credit_provider is not None else None,
+    if credit_provider is None:
+        credit_provider = CreditCalculator(
+            db=db,
+            db_path=resolved_db_path,
             enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False)),
-            group_caps_override=db_user_dict.get("group_caps"),
-            prefer_db_min_credit=True,
         )
-    elif credit_provider is None:
-        credit_provider = DemoCreditProvider(
-            enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False))
-        )
-
     def _pick(key: str, default: Any) -> Any:
         if key in payload and payload[key] is not None:
             return payload[key]
@@ -801,8 +797,23 @@ def run_recommendation_demo(
 
     selected_dicts = [sc.to_dict() for sc in mmr_result.selected]
 
+    provider_name = type(credit_provider).__name__
+    rule_ver = str(getattr(credit_provider, "rule_version", "drl2025-mvp-v1"))
+    m6_state = {
+        "provider": provider_name,
+        "rule_version": rule_ver,
+        "group_caps": credit_provider.group_caps,
+        "current_by_group": ledger_eval.capped_by_group,
+        "remaining_cap_by_group": ledger_eval.remaining_cap_by_group,
+        "target_gap_by_group": shortfall.target_gap_by_group,
+        "current_total": ledger_eval.total_score,
+        "target_total": shortfall.target_total,
+    }
+
     return {
         "elapsed_ms": round(elapsed_ms, 2),
+        "module6_provider": provider_name,
+        "module6_rule_version": rule_ver,
         "pipeline_summary": {
             "total_batch_events": filter_report.total_input,
             "predicted_events_entered_p5": filter_report.predicted_input,
@@ -816,14 +827,8 @@ def run_recommendation_demo(
             "reference_now": ref_now_dt.isoformat(),
         },
         "profile_used": profile.to_dict(),
-        "demo_module6_state": {
-            "group_caps": credit_provider.group_caps,
-            "current_by_group": ledger_eval.capped_by_group,
-            "remaining_cap_by_group": ledger_eval.remaining_cap_by_group,
-            "target_gap_by_group": shortfall.target_gap_by_group,
-            "current_total": ledger_eval.total_score,
-            "target_total": shortfall.target_total,
-        },
+        "module6_state": m6_state,
+        "demo_module6_state": dict(m6_state),
         "demo_module4_state": {
             "engine": "src.schedule.ScheduleEngine",
             "preset_id": sched_provider.preset_id,
