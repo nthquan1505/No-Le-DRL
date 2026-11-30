@@ -627,10 +627,27 @@ async def api_update_client_profile(
     body: Dict[str, Any] = Body(default_factory=dict),
     user: User = Depends(require_current_user),
 ):
-    """Update `users.weights`, `preferred_topics`, `preferred_formats`, `default_coordinate`, or baseline `credits`."""
+    """Update `users.username`, `weights`, `preferred_topics`, `preferred_formats`, `default_coordinate`, or `credits`."""
     def _update() -> Dict[str, Any]:
         db = get_drl_db()
         updates: Dict[str, Any] = {}
+
+        if "username" in body and body["username"] is not None:
+            new_username = " ".join(str(body["username"]).split()).strip()
+            if not new_username:
+                raise HTTPException(status_code=400, detail="Tên người dùng không được để trống.")
+            if len(new_username) < 2 or len(new_username) > 64:
+                raise HTTPException(status_code=400, detail="Tên người dùng phải từ 2 đến 64 ký tự.")
+            if new_username.upper() == "ADMIN" and str(user.user_id).strip().upper() != "ADMIN":
+                raise HTTPException(status_code=400, detail="Không thể sử dụng tên người dùng này.")
+            existing = db.fetch_one(
+                "SELECT user_id FROM users WHERE username = ?;",
+                (new_username,),
+                table="users",
+            )
+            if existing and str(existing.get("user_id")) != str(user.user_id):
+                raise HTTPException(status_code=409, detail="Tên người dùng này đã được sử dụng.")
+            updates["username"] = new_username
 
         if "weights" in body and isinstance(body["weights"], list) and len(body["weights"]) == 4:
             raw_w = [max(0.0, float(x)) for x in body["weights"]]

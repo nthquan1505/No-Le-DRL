@@ -10,13 +10,18 @@ This manual covers deploying **No-Le-DRL** on a fresh **Ubuntu/Debian Linux VM (
 
 ## 1. VM Preparation (2 vCPUs, 4 GB RAM)
 
-### 1.1 Create a 4 GB Swap File (Critical for 4 GB RAM)
-Command to access VM: 
-- Download the VM's .pem key
-- Open PowerShell
-- icacls "pathtofile\NLDRL-hostVM_key.pem" /inheritance:r
-- icacls "pathtofile\NLDRL-hostVM_key.pem" /grant:r "$(whoami):R"
-- ssh -i "pathtofile\rss-event-vm_key.pem" vttaan@104.208.89.168
+### 1.1 Access the VM via SSH & Create a 4 GB Swap File
+**Connect to the VM (Windows PowerShell):**
+```powershell
+# Run once after downloading NLDRL-hostVM_key.pem to fix Windows OpenSSH key permissions:
+icacls "C:\path\to\NLDRL-hostVM_key.pem" /inheritance:r
+icacls "C:\path\to\NLDRL-hostVM_key.pem" /grant:r "$(whoami):R"
+
+# SSH into the VM:
+ssh -i "C:\path\to\NLDRL-hostVM_key.pem" vttaan@104.208.89.168
+```
+*(On macOS / Linux / WSL: `chmod 600 ~/path/to/NLDRL-hostVM_key.pem && ssh -i ~/path/to/NLDRL-hostVM_key.pem vttaan@104.208.89.168`)*
+
 Installing PyTorch/Transformers and running `intfloat/multilingual-e5-small` alongside Playwright Chromium can spike memory above 4 GB. Add a 4 GB swapfile first:
 
 ```bash
@@ -90,8 +95,10 @@ nano .env
 Key variables to set in `.env`:
 - `ADMIN_TOKEN`: Strong token for `/admin` console login.
 - `GEMINI_API_KEY` / `CUSTOM_LLM_URL`: LLM extractor credentials (optional for offline fallback).
-- `FB_PROXY_URL`: Optional residential proxy for Facebook scraping.
-- `DRL_DATABASE_URL`: Leave blank to use local SQLite (`drl_database.db` in repo root).
+- `FB_PROXY_URL`: Optional residential proxy for Facebook scraping (e.g. `http://<PHONE_TAILSCALE_IP>:8080`).
+- `DRL_DATABASE_URL`: Neon PostgreSQL URL (`postgresql://...?sslmode=require`), or leave blank to use local SQLite (`drl_database.db`).
+- `MODULE4_GOOGLE_CLIENT_FILE`: Absolute path on the VM to the Google Web OAuth JSON file (e.g. `/home/vttaan/client_secret.json`).
+- `MODULE4_GOOGLE_REDIRECT_URI`: Public HTTPS callback URL (e.g. `https://stimulus-rectangle-ship.ngrok-free.dev/auth/google/callback`).
 - `NGROK_AUTHTOKEN`: Your Ngrok authtoken from [dashboard.ngrok.com](https://dashboard.ngrok.com/get-started/your-authtoken).
 - `NGROK_DOMAIN`: Optional static domain (default in `config.py` is `stimulus-rectangle-ship.ngrok-free.dev`).
 
@@ -246,15 +253,167 @@ Add the following line to check GitHub every **5 minutes** (replace `<USER>` and
 
 ---
 
-## 7. Operations & Troubleshooting
+## 7. Team Day-to-Day Operations Guide
+
+This section is for teammates maintaining the live VM (`vttaan@104.208.89.168`, repo path `/home/vttaan/No-Le-DRL`).
+
+---
+
+### 7.1 Checking Service Status & Logs
+
+#### Check if both services are running
+```bash
+sudo systemctl status nole-drl-server --no-pager
+sudo systemctl status nole-drl-ngrok --no-pager
+sudo ss -tlnp | grep 8000
+```
+
+#### Watch live logs (press `Ctrl+C` to exit)
+```bash
+# Live FastAPI web server + scraper + OAuth logs
+sudo journalctl -u nole-drl-server -f
+
+# View the last 80 lines of web server logs (great for Python tracebacks)
+sudo journalctl -u nole-drl-server -n 80 --no-pager
+
+# Live Ngrok tunnel logs
+sudo journalctl -u nole-drl-ngrok -f
+
+# Check GitHub auto-update cron history
+tail -n 60 ~/No-Le-DRL/update.log
+```
+
+#### Check VM RAM, Swap & CPU
+```bash
+free -h
+uptime
+```
+
+---
+
+### 7.2 Restarting, Stopping & Recovering Services
+
+#### Normal restart
+```bash
+# Restart the FastAPI web app (:8000)
+sudo systemctl restart nole-drl-server
+
+# Restart the Ngrok HTTPS tunnel
+sudo systemctl restart nole-drl-ngrok
+```
+> **Note on startup time:** After restarting `nole-drl-server`, port `:8000` opens in **~2–10 seconds** while `intfloat/multilingual-e5-small` warms up in the background over the next ~20–60 seconds.
+
+#### Fix `ERROR: [Errno 98] address already in use` on port `8000`
+If a manual/stray `python main.py serve` process is blocking `systemd` from binding port `8000`:
+```bash
+sudo systemctl stop nole-drl-server
+sudo fuser -k -9 8000/tcp || true
+sudo pkill -9 -f "main.py serve" || true
+sudo ss -tlnp | grep 8000          # Confirm nothing prints
+sudo systemctl start nole-drl-server
+```
+
+#### Reload `systemd` if you edited a `.service` file in `/etc/systemd/system/`
+```bash
+sudo systemctl daemon-reload
+sudo systemctl restart nole-drl-server nole-drl-ngrok
+```
+
+---
+
+### 7.3 Pulling Latest Code from GitHub
+
+> **Always prefer `update.sh` over raw `git pull`** — `update.sh` checks remote commits first, safely stops `nole-drl-server`, preserves local `drl_database.db*` files across `git reset --hard`, updates `.venv` dependencies, and restarts the service.
+
+#### 1. Standard sync (pulls latest commits on the active branch)
+```bash
+~/No-Le-DRL/update.sh
+```
+
+#### 2. Sync a specific branch (e.g., `frontend_demo` or `main`)
+```bash
+~/No-Le-DRL/update.sh frontend_demo
+```
+
+#### 3. Force dependency reinstall & server restart (even if commit SHA hasn't changed)
+```bash
+FORCE_UPDATE=1 ~/No-Le-DRL/update.sh
+```
+
+#### 4. Switch the VM permanently to another Git branch
+```bash
+cd ~/No-Le-DRL
+git fetch origin
+git checkout <NEW_BRANCH>
+FORCE_UPDATE=1 ~/No-Le-DRL/update.sh <NEW_BRANCH>
+```
+*(Remember to also update `<BRANCH>` in `crontab -e` if cron is pinned to a branch name.)*
+
+---
+
+### 7.4 Editing `.env` (Environment Variables & Secrets)
+
+`.env` is **untracked by Git** (`.gitignore`), so `update.sh` will never overwrite your VM secrets.
+
+1. Open `.env` in `nano`:
+   ```bash
+   nano ~/No-Le-DRL/.env
+   ```
+2. Edit your `KEY=VALUE` lines (no spaces around `=`).
+   - Save in `nano`: press **`Ctrl + O`**, then **`Enter`**.
+   - Exit `nano`: press **`Ctrl + X`**.
+3. **Restart `nole-drl-server` (Required!)** so `systemd` reloads `EnvironmentFile`:
+   ```bash
+   sudo systemctl restart nole-drl-server
+   ```
+
+---
+
+### 7.5 Editing `.sh` Files (`update.sh` and Custom Shell Scripts)
+
+> **Important Warning:** Tracked files like `update.sh` are reset to `origin/<BRANCH>` whenever `git reset --hard` runs!
+> - For **permanent changes** to `update.sh`: edit it in your local Git clone, commit, and push to GitHub (then run `~/No-Le-DRL/update.sh` on the VM).
+> - Only edit `update.sh` directly on the VM for quick testing before committing.
+
+#### If editing or creating a `.sh` script on the VM:
+```bash
+nano ~/No-Le-DRL/update.sh
+```
+After saving (`Ctrl+O`, `Enter`, `Ctrl+X`), always ensure **Unix LF line endings** and **executable permission**:
+```bash
+# Strip accidental Windows CRLF (\r) line endings if uploaded from Windows
+sed -i 's/\r$//' ~/No-Le-DRL/update.sh
+
+# Grant execute permission (+x)
+chmod +x ~/No-Le-DRL/update.sh
+
+# Optional syntax check without executing
+bash -n ~/No-Le-DRL/update.sh
+```
+
+#### If editing a `.sh` file on Windows before pushing to GitHub:
+Keep the executable bit (`100755`) in Git so `git reset --hard` on Linux keeps it executable:
+```powershell
+git update-index --chmod=+x update.sh
+git add update.sh
+git commit -m "Update shell script"
+git push
+```
+
+---
+
+### 7.6 Quick Command Cheat Sheet
 
 | Task | Command |
 | :--- | :--- |
-| View web app logs | `sudo journalctl -u nole-drl-server -f` |
-| View Ngrok tunnel logs | `sudo journalctl -u nole-drl-ngrok -f` |
-| View auto-update logs | `tail -n 50 ~/No-Le-DRL/update.log` |
-| Restart web app manually | `sudo systemctl restart nole-drl-server` |
-| Restart Ngrok manually | `sudo systemctl restart nole-drl-ngrok` |
-| Force immediate GitHub sync | `FORCE_UPDATE=1 ~/No-Le-DRL/update.sh <BRANCH>` |
+| Check service status | `sudo systemctl status nole-drl-server nole-drl-ngrok --no-pager` |
+| Tail live web app logs | `sudo journalctl -u nole-drl-server -f` |
+| Tail live Ngrok logs | `sudo journalctl -u nole-drl-ngrok -f` |
+| View auto-update cron log | `tail -n 50 ~/No-Le-DRL/update.log` |
+| Pull latest code from GitHub | `~/No-Le-DRL/update.sh` |
+| Force update + pip + restart | `FORCE_UPDATE=1 ~/No-Le-DRL/update.sh` |
+| Edit `.env` & apply changes | `nano ~/No-Le-DRL/.env && sudo systemctl restart nole-drl-server` |
+| Fix `Permission denied` on `.sh` | `sed -i 's/\r$//' ~/No-Le-DRL/update.sh && chmod +x ~/No-Le-DRL/update.sh` |
+| Clear stuck port `8000` & restart | `sudo systemctl stop nole-drl-server && sudo fuser -k -9 8000/tcp; sudo systemctl start nole-drl-server` |
 | Check RAM & swap usage | `free -h` |
-| Run test suite | `cd ~/No-Le-DRL && .venv/bin/pytest -q` |
+| Run test suite on VM | `cd ~/No-Le-DRL && .venv/bin/pytest -q` |

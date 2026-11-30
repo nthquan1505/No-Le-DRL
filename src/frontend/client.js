@@ -1523,7 +1523,7 @@ async function onDetailPrimaryAction() {
     applyDashboardPayload(res.dashboard);
     if (res.registration_url) {
       window.open(res.registration_url, '_blank', 'noopener,noreferrer');
-      showToast('Đã lưu vào mục Quan tâm và mở biểu mẫu đăng ký.');
+      showToast('Đã ghi nhận đăng ký tham gia và mở biểu mẫu đăng ký!');
     } else {
       showToast('Đã đăng ký tham gia hoạt động!');
     }
@@ -1754,6 +1754,8 @@ function openSettingsModal(mode = 'profile') {
 
   if (!isEmail && state.dashboard?.user) {
     const u = state.dashboard.user;
+    const uInp = document.getElementById('setUsernameInput');
+    if (uInp) uInp.value = u.username || '';
     document.getElementById('setCoordInput').value = u.default_coordinate || '';
     document.getElementById('setTopicsInput').value = (u.preferred_topics || []).join(', ');
     document.getElementById('setFormatsInput').value = (u.preferred_formats || []).join(', ');
@@ -1813,9 +1815,16 @@ async function submitSettingsModal() {
       document.getElementById('fwdSubjectInput').value = '';
       document.getElementById('fwdBodyInput').value = '';
       closeModal('settingsModal');
-      await loadDiscoverEvents();
+      if (state.activeTab === 'discover') {
+        await loadDiscoverEvents();
+      }
       showToast('Đã gửi email và cập nhật danh sách hoạt động!');
     } else {
+      const usernameEl = document.getElementById('setUsernameInput');
+      const username = usernameEl ? usernameEl.value.trim() : '';
+      if (!username) {
+        throw new Error('Vui lòng nhập tên người dùng.');
+      }
       const default_coordinate = document.getElementById('setCoordInput').value.trim();
       const preferred_topics = document
         .getElementById('setTopicsInput')
@@ -1830,12 +1839,14 @@ async function submitSettingsModal() {
 
       const dash = await apiJson('/api/client/profile', {
         method: 'PATCH',
-        body: JSON.stringify({ default_coordinate, preferred_topics, preferred_formats }),
+        body: JSON.stringify({ username, default_coordinate, preferred_topics, preferred_formats }),
       });
       applyDashboardPayload(dash);
       closeModal('settingsModal');
-      await loadDiscoverEvents();
-      showToast('Đã cập nhật hồ sơ cá nhân & tính toán lại độ phù hợp.');
+      if (state.activeTab === 'discover') {
+        await loadDiscoverEvents();
+      }
+      showToast('Đã cập nhật hồ sơ cá nhân.');
     }
   } catch (err) {
     if (msg) msg.textContent = err.message;
