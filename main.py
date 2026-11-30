@@ -431,7 +431,14 @@ def cmd_serve(
         f"  OpenAPI Docs        : [cyan]http://{host}:{port}/docs[/cyan]\n"
         f"  Scrape Schedule     : {schedule_desc}\n"
     )
-    uvicorn.run(server.app, host=host, port=port, log_level="info")
+    uvicorn.run(
+        server.app,
+        host=host,
+        port=port,
+        log_level="info",
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+    )
 
 
 @app.command("classify")
