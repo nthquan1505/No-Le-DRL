@@ -54,7 +54,7 @@
    - `interested` (FLOAT, `[0..1]`): topics and formats matching value.
    - `urgency` (FLOAT, `[0..1]`): deadline to registration or start time value.
    - `role` (TEXT): the role that the user participates as (`participant`, `host`, `collaborator`).
-   - `status` (TEXT): subscription lifecycle state (`interested`, `registered`, `in_progress`, `done`).
+   - `status` (TEXT): subscription lifecycle state (`interested`, `registered`, `in_progress`, `done`, `missed`).
    - `credit` (INT, nullable): finalized credit calculated from event's title, description, category, and user's role (`NULL` until `status = 'done'` and `CRD(U)` calculates it once, preventing double-counting).
    - `other_awards` (TEXT): other awards (certificates, titles,...) or none.
 
@@ -210,6 +210,11 @@ No-Le-DRL/
 │   │   ├── demo_module4.py                  # Timetable preset templates (`light_schedule`, `busy_weekend`, `exam_week_heavy`)
 │   │   ├── demo_module6.py                  # `DemoCreditProvider` adapter wrapping `RubricCreditEngine`
 │   │   └── pipeline.py                      # End-to-end DB & demo recommendation orchestrator
+│   │
+│   ├── progress_tracking/                   # [PRG] Login & dashboard lifecycle milestone tracker (`check_user_progress`)
+│   │   └── tracker.py                       # Evaluates milestones, transitions `in_progress`/`missed`, calls `NTF` & `CRD`
+│   ├── notification/                        # [NTF] Centralized notification dispatcher (`notifications` table)
+│   │   └── service.py                       # `notify_events_changed` (batch `EXT`) & `notify_milestone_reminder` (`PRG`)
 │   │
 │   ├── backend/                             # FastAPI MVC controllers & WebSocket runtime (`server.py` :8000)
 │   │   ├── auth_controller.py               # User/admin login, registration & session endpoints

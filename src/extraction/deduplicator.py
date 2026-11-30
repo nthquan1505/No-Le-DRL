@@ -181,40 +181,6 @@ def find_matching_event(
     return best_row
 
 
-def _notify_subscribers(
-    db: DRLDatabaseManager,
-    event_id: int,
-    notif_type: str,
-    content: str,
-) -> int:
-    """Create a notification row in `notifications` for every user subscribed to `event_id`."""
-    subs = db.fetch_all(
-        "SELECT user_id FROM event_subscription WHERE event_id = ?;",
-        (event_id,),
-        table="event_subscription",
-    )
-    created = 0
-    now = now_iso_utc7()
-    for sub in subs:
-        uid = sub.get("user_id")
-        if not uid:
-            continue
-        nid = db.insert_record(
-            "notifications",
-            {
-                "user_id": uid,
-                "type": notif_type,
-                "content": content,
-                "event_id": event_id,
-                "is_read": False,
-                "created_at": now,
-            },
-        )
-        if nid is not None:
-            created += 1
-    return created
-
-
 def _refresh_fanpage_event_count(db: DRLDatabaseManager, fanpage_id: Optional[int], delta: int) -> None:
     if fanpage_id is None or delta == 0:
         return
@@ -275,13 +241,7 @@ def persist_extracted_draft(
             {"event_id": event_id},
         )
         _refresh_fanpage_event_count(db, item.fanpage_id, delta=-1)
-        notif_count = _notify_subscribers(
-            db,
-            event_id=event_id,
-            notif_type="cancellation",
-            content=f"Sự kiện \"{existing.get('title')}\" đã có thông báo tạm hoãn hoặc hủy tổ chức.",
-        )
-        return "cancelled", event_id, ["is_cancelled"], notif_count
+        return "cancelled", event_id, ["is_cancelled"], 0
 
     # Case D: Existing event -> check whether meaningful fields changed (`updated` vs `duplicate`)
     updates: Dict[str, Any] = {}
@@ -365,14 +325,4 @@ def persist_extracted_draft(
 
     updates["updated_at"] = now_iso_utc7()
     db.update_records("events", updates, {"event_id": event_id})
-
-    notif_count = _notify_subscribers(
-        db,
-        event_id=event_id,
-        notif_type="update",
-        content=(
-            f"Sự kiện \"{existing.get('title')}\" vừa cập nhật thông tin: "
-            f"{', '.join(changed_fields)}."
-        ),
-    )
-    return "updated", event_id, changed_fields, notif_count
+    return "updated", event_id, changed_fields, 0

@@ -196,7 +196,7 @@ CREATE TABLE IF NOT EXISTS event_subscription (
     interested REAL CHECK (interested IS NULL OR (interested >= 0.0 AND interested <= 1.0)),
     urgency REAL CHECK (urgency IS NULL OR (urgency >= 0.0 AND urgency <= 1.0)),
     role TEXT CHECK (role IS NULL OR role IN ('participant', 'host', 'collaborator')),
-    status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done')),
+    status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed')),
     credit INTEGER,
     other_awards TEXT,
     PRIMARY KEY (user_id, event_id),
@@ -293,7 +293,7 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         interested DOUBLE PRECISION CHECK (interested IS NULL OR (interested >= 0.0 AND interested <= 1.0)),
         urgency DOUBLE PRECISION CHECK (urgency IS NULL OR (urgency >= 0.0 AND urgency <= 1.0)),
         role TEXT CHECK (role IS NULL OR role IN ('participant', 'host', 'collaborator')),
-        status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done')),
+        status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed')),
         credit INTEGER,
         other_awards TEXT,
         PRIMARY KEY (user_id, event_id)
@@ -914,6 +914,26 @@ class DRLDatabaseManager:
                                 )
                 for stmt in SCHEMA_STATEMENTS_POSTGRES:
                     conn.execute(stmt)
+                if "event_subscription" in existing_tables:
+                    status_checks = conn.execute(
+                        "SELECT conname, pg_get_constraintdef(oid) AS condef "
+                        "FROM pg_constraint "
+                        "WHERE conrelid = 'event_subscription'::regclass AND contype = 'c';"
+                    ).fetchall()
+                    needs_status_upgrade = False
+                    for chk in status_checks:
+                        condef = str(chk.get("condef") or "")
+                        if "status" in condef and "missed" not in condef:
+                            conn.execute(
+                                f"ALTER TABLE event_subscription DROP CONSTRAINT IF EXISTS \"{chk['conname']}\";"
+                            )
+                            needs_status_upgrade = True
+                    if needs_status_upgrade:
+                        conn.execute(
+                            "ALTER TABLE event_subscription "
+                            "ADD CONSTRAINT event_subscription_status_check "
+                            "CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed'));"
+                        )
                 self._schema_ready = True
                 return True
 
@@ -934,6 +954,44 @@ class DRLDatabaseManager:
                     for col_name, col_def in cols:
                         if col_name not in existing_cols:
                             conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_def};")
+            if "event_subscription" in existing_tables:
+                ddl_row = conn.execute(
+                    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'event_subscription';"
+                ).fetchone()
+                ddl_sql = str(ddl_row["sql"] or "") if ddl_row else ""
+                if ddl_sql and "'missed'" not in ddl_sql:
+                    conn.commit()
+                    conn.execute("PRAGMA foreign_keys = OFF;")
+                    conn.executescript(
+                        """
+                        BEGIN TRANSACTION;
+                        CREATE TABLE event_subscription_new (
+                            user_id TEXT NOT NULL,
+                            event_id INTEGER NOT NULL,
+                            gain REAL CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0)),
+                            fit REAL CHECK (fit IS NULL OR (fit >= 0.0 AND fit <= 1.0)),
+                            interested REAL CHECK (interested IS NULL OR (interested >= 0.0 AND interested <= 1.0)),
+                            urgency REAL CHECK (urgency IS NULL OR (urgency >= 0.0 AND urgency <= 1.0)),
+                            role TEXT CHECK (role IS NULL OR role IN ('participant', 'host', 'collaborator')),
+                            status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed')),
+                            credit INTEGER,
+                            other_awards TEXT,
+                            PRIMARY KEY (user_id, event_id),
+                            FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
+                            FOREIGN KEY (event_id) REFERENCES events (event_id) ON DELETE CASCADE ON UPDATE CASCADE
+                        );
+                        INSERT INTO event_subscription_new (
+                            user_id, event_id, gain, fit, interested, urgency, role, status, credit, other_awards
+                        )
+                        SELECT
+                            user_id, event_id, gain, fit, interested, urgency, role, status, credit, other_awards
+                        FROM event_subscription;
+                        DROP TABLE event_subscription;
+                        ALTER TABLE event_subscription_new RENAME TO event_subscription;
+                        COMMIT;
+                        """
+                    )
+                    conn.execute("PRAGMA foreign_keys = ON;")
             conn.executescript(SCHEMA_SQL_SQLITE)
             conn.execute("PRAGMA foreign_keys = ON;")
             self._schema_ready = True
