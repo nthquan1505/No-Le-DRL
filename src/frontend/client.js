@@ -20,7 +20,7 @@ const state = {
   discoverPage: 1,
   openOnly: true,
   autoRelaxedOpenFilter: false,
-  openAccordions: new Set([1]),
+  openAccordions: new Set([1, 2, 3, 4, 5]),
   activeDetailEventId: null,
   activeDetailImages: [],
   activeDetailImageIdx: 0,

@@ -540,6 +540,15 @@ async def api_update_client_profile(
                 raise HTTPException(status_code=409, detail="Tên người dùng này đã được sử dụng.")
             updates["username"] = new_username
 
+        if "start_year" in body and body["start_year"] is not None:
+            try:
+                new_year = int(body["start_year"])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="Năm nhập học không hợp lệ.")
+            if not (2000 <= new_year <= 2100):
+                raise HTTPException(status_code=400, detail="Năm nhập học phải từ 2000 đến 2100.")
+            updates["start_year"] = new_year
+
         if "weights" in body and isinstance(body["weights"], list) and len(body["weights"]) == 4:
             raw_w = [max(0.0, float(x)) for x in body["weights"]]
             s = sum(raw_w)
