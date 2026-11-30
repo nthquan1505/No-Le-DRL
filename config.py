@@ -1,6 +1,7 @@
 import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import shutil
 from zoneinfo import ZoneInfo
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -35,7 +36,17 @@ LOCAL_TIMEZONE = datetime.now().astimezone().tzinfo or SCRAPE_TIMEZONE
 
 # Unified DRL System Architecture Database (tables: events, users, event_subscription, fanpages, notifications, rubric)
 DRL_DB_PATH = BASE_DIR / "drl_database.db"
+DRL_SEED_DB_PATH = BASE_DIR / "data" / "drl_database.seed.db"
 DRL_DATABASE_URL = os.environ.get("DRL_DATABASE_URL", "").strip() or f"sqlite:///{DRL_DB_PATH.as_posix()}"
+
+
+def ensure_default_sqlite_seeded(target_path: Path | None = None) -> Path:
+    """Copy `data/drl_database.seed.db` -> `drl_database.db` when the local runtime SQLite DB is missing."""
+    dest = Path(target_path) if target_path is not None else DRL_DB_PATH
+    if not dest.exists() and dest.resolve() == DRL_DB_PATH.resolve() and DRL_SEED_DB_PATH.is_file():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(DRL_SEED_DB_PATH, dest)
+    return dest
 
 # Backward-compatible aliases pointing strictly to `drl_database.db` (legacy webapp.db / rss_bot.db retired)
 DB_PATH = DRL_DB_PATH

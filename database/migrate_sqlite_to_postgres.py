@@ -26,7 +26,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from config import DRL_DATABASE_URL, DRL_DB_PATH  # noqa: E402
+from config import DRL_DATABASE_URL, DRL_DB_PATH, ensure_default_sqlite_seeded  # noqa: E402
 from database.drl_db_manager import (  # noqa: E402
     DRLDatabaseManager,
     TABLE_PRIMARY_KEYS,
@@ -49,6 +49,7 @@ def migrate_sqlite_to_postgres(
     pg_url: Optional[str] = None,
     dry_run: bool = False,
 ) -> Dict[str, Any]:
+    ensure_default_sqlite_seeded(sqlite_path)
     if not sqlite_path.is_file():
         raise FileNotFoundError(f"Source SQLite database not found: {sqlite_path}")
 

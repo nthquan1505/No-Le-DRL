@@ -28,6 +28,7 @@ import logging
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import threading
 import time
@@ -703,6 +704,10 @@ class DRLDatabaseManager:
             return conn
 
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        if not self.db_path.exists() and self.db_path.resolve() == Path(DRL_DB_PATH).resolve():
+            seed_path = Path(DRL_DB_PATH).resolve().parent / "data" / "drl_database.seed.db"
+            if seed_path.is_file():
+                shutil.copy2(seed_path, self.db_path)
         conn = sqlite3.connect(
             str(self.db_path),
             timeout=self.busy_timeout_ms / 1000.0,

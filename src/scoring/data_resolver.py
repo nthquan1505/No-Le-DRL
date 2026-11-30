@@ -148,7 +148,13 @@ class DefaultEventRepository:
             if classification_json_path is not None
             else DEFAULT_CLASSIFICATION_JSON
         )
-        self.db_path = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
+        if db_path is not None:
+            self.db_path = Path(db_path)
+        elif DEFAULT_DB_PATH.is_file():
+            self.db_path = DEFAULT_DB_PATH
+        else:
+            seed_fallback = PROJECT_ROOT / "data" / "drl_database.seed.db"
+            self.db_path = seed_fallback if seed_fallback.is_file() else DEFAULT_DB_PATH
         self._cache_mtime: Optional[float] = None
         self._cls_by_key: Dict[str, Dict[str, Any]] = {}
 
