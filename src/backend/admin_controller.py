@@ -10,7 +10,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
-from config import FEEDS_DIR, SCROLL_COUNT, WEBAPP_DB_PATH
+from config import DRL_DB_PATH, FEEDS_DIR, LOCAL_TIMEZONE, SCROLL_COUNT
 from events import analyze_fanpage_posts, purge_fanpage_events, reclassify_all_events, sync_all_event_folders
 from scraper import is_facebook_post_url, scrape_fanpage
 from src.backend.runtime import manager, process_single_post_url, trigger_unified_scrape
@@ -20,10 +20,12 @@ from src.model import (
     ClassifyRequest,
     ImportCrawlRequest,
     RefetchExtractRequest,
+    UpdateFanpageRequest,
     add_fanpage,
     count_fanpage_events_file,
     end_admin_session,
     ensure_local_tz,
+    get_all_events,
     init_db,
     is_admin_authenticated,
     is_admin_configured,
@@ -34,6 +36,7 @@ from src.model import (
     require_admin_session,
     save_posts,
     start_admin_session,
+    update_fanpage,
     update_fanpage_metadata,
     verify_admin_token_value,
 )
@@ -72,16 +75,16 @@ def admin_logout(response: Response):
     return {"ok": True, "authenticated": False}
 
 
-def _create_webapp_db_snapshot_bytes() -> bytes:
-    """Create a consistent SQLite online backup of `webapp.db`, read its bytes, and clean up the temp file."""
+def _create_drl_db_snapshot_bytes() -> bytes:
+    """Create a consistent SQLite online backup of `drl_database.db`, read its bytes, and clean up the temp file."""
     init_db()
-    if not WEBAPP_DB_PATH.is_file():
-        raise FileNotFoundError("webapp.db does not exist on the server.")
-    fd, tmp_str = tempfile.mkstemp(prefix="webapp_snapshot_", suffix=".db")
+    if not DRL_DB_PATH.is_file():
+        raise FileNotFoundError("drl_database.db does not exist on the server.")
+    fd, tmp_str = tempfile.mkstemp(prefix="drl_snapshot_", suffix=".db")
     os.close(fd)
     tmp_path = Path(tmp_str)
     try:
-        with closing(sqlite3.connect(str(WEBAPP_DB_PATH))) as src_conn, closing(
+        with closing(sqlite3.connect(str(DRL_DB_PATH))) as src_conn, closing(
             sqlite3.connect(str(tmp_path))
         ) as dst_conn:
             src_conn.backup(dst_conn)
@@ -90,21 +93,22 @@ def _create_webapp_db_snapshot_bytes() -> bytes:
         tmp_path.unlink(missing_ok=True)
 
 
+@router.get("/api/admin/download-drl-db", dependencies=[Depends(require_admin)])
 @router.get("/api/admin/download-webapp-db", dependencies=[Depends(require_admin)])
-async def admin_download_webapp_db():
-    """Download a consistent snapshot of the current `webapp.db` SQLite database."""
+async def admin_download_drl_db():
+    """Download a consistent snapshot of the current `drl_database.db` SQLite database."""
     try:
-        db_bytes = await asyncio.to_thread(_create_webapp_db_snapshot_bytes)
+        db_bytes = await asyncio.to_thread(_create_drl_db_snapshot_bytes)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Failed to snapshot webapp.db: {exc}") from exc
+        raise HTTPException(status_code=500, detail=f"Failed to snapshot drl_database.db: {exc}") from exc
 
     return Response(
         content=db_bytes,
         media_type="application/vnd.sqlite3",
         headers={
-            "Content-Disposition": 'attachment; filename="webapp.db"',
+            "Content-Disposition": 'attachment; filename="drl_database.db"',
             "Cache-Control": "no-store",
         },
     )
@@ -200,6 +204,7 @@ async def admin_refetch_and_extract(body: RefetchExtractRequest):
                     fp.id,
                     limit=body.limit,
                     force_recheck=body.force_recheck,
+                    scraped_items=latest_items,
                 )
                 total_events += int(ev_stats.get("events", 0))
                 total_llm += int(ev_stats.get("llm_calls", 0))
@@ -290,6 +295,7 @@ async def admin_import_crawl(body: ImportCrawlRequest):
             fp.id,
             limit=body.extract_limit,
             force_recheck=body.force_recheck,
+            scraped_items=scraped_items,
         )
         total_events += int(ev_stats.get("events", 0))
         fanpages_synced += 1
@@ -315,10 +321,54 @@ async def admin_import_crawl(body: ImportCrawlRequest):
     }
 
 
+def _parse_event_dt(raw: Optional[str]) -> Optional[datetime]:
+    if not raw or not str(raw).strip():
+        return None
+    try:
+        dt = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=LOCAL_TIMEZONE)
+        return dt.astimezone(LOCAL_TIMEZONE)
+    except Exception:
+        return None
+
+
+def _count_ongoing_events_for_fanpage(fp, active_events, now_dt: datetime) -> int:
+    fp_slug = (fp.slug or "").lower()
+    fp_name = (fp.name or "").lower()
+    count = 0
+    for ev in active_events:
+        if ev.is_cancelled:
+            continue
+        src_low = (ev.sources or "").lower()
+        purl_low = (ev.post_url or "").lower()
+        matched = (
+            (fp_slug and (fp_slug in src_low or fp_slug in purl_low))
+            or (fp_name and fp_name in src_low)
+        )
+        if not matched:
+            continue
+        effective_close = (
+            _parse_event_dt(ev.reg_end_datetime)
+            or _parse_event_dt(ev.event_end_datetime)
+            or _parse_event_dt(ev.event_start_datetime)
+        )
+        if effective_close is None or effective_close >= now_dt:
+            count += 1
+    return count
+
+
 @router.get("/api/admin/fanpages", dependencies=[Depends(require_admin)])
 def admin_list_fanpages():
+    active_events = get_all_events(limit=2000)
+    now_dt = datetime.now(LOCAL_TIMEZONE)
     return [
-        {**fp.to_dict(), "post_count": count, "event_count": count_fanpage_events_file(fp.slug)}
+        {
+            **fp.to_dict(),
+            "post_count": count,
+            "event_count": count_fanpage_events_file(fp.slug),
+            "ongoing_event_count": _count_ongoing_events_for_fanpage(fp, active_events, now_dt),
+        }
         for fp, count in list_fanpages(active_only=False)
     ]
 
@@ -355,6 +405,21 @@ async def admin_add_fanpage(body: AddFanpageRequest):
         )
 
     return {"created": created, "scrape_mode": scrape_mode, "message": message, "fanpage": fp.to_dict()}
+
+
+@router.patch("/api/admin/fanpages/{fanpage_id}", dependencies=[Depends(require_admin)])
+@router.put("/api/admin/fanpages/{fanpage_id}", dependencies=[Depends(require_admin)])
+async def admin_update_fanpage(fanpage_id: int, body: UpdateFanpageRequest):
+    try:
+        updated = update_fanpage(fanpage_id, name=body.name, url=body.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not updated:
+        raise HTTPException(status_code=404, detail="Fanpage not found.")
+    await manager.broadcast_to_all(
+        {"event": "status", "message": f"Updated fanpage: {updated.name or updated.slug}", "refresh_tree": True}
+    )
+    return {"fanpage": updated.to_dict()}
 
 
 @router.delete("/api/admin/fanpages", dependencies=[Depends(require_admin)])

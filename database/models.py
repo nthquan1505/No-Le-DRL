@@ -1,23 +1,22 @@
+"""Domain models backed strictly by `drl_database.db` (`DRLDatabaseManager`).
+
+Legacy `webapp.db` and `rss_bot.db` SQLAlchemy tables have been retired; all persistent
+records map to the 6 canonical tables in `SYSTEM_ARCHITECTURE.md`:
+`events`, `users`, `event_subscription`, `fanpages`, `notifications`, and `rubric`.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
 from datetime import datetime
 import json
 import re
+from typing import Any, Dict, List, Optional
 from urllib.parse import parse_qs, urlparse
 import uuid
-from typing import Any, Dict, List, Optional
-
-from sqlalchemy import (
-    Boolean,
-    DateTime,
-    ForeignKey,
-    Integer,
-    String,
-    Text,
-    UniqueConstraint,
-)
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship, synonym, validates
-from sqlalchemy.types import TypeDecorator
 
 from config import LOCAL_TIMEZONE
+from .drl_db_manager import decode_json_list
 
 
 def local_now() -> datetime:
@@ -31,6 +30,11 @@ def local_now_iso() -> str:
 def ensure_local_tz(dt: Optional[datetime]) -> Optional[datetime]:
     if dt is None:
         return None
+    if isinstance(dt, str):
+        try:
+            dt = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+        except ValueError:
+            return None
     if dt.tzinfo is None:
         return dt.replace(tzinfo=LOCAL_TIMEZONE)
     return dt.astimezone(LOCAL_TIMEZONE)
@@ -44,46 +48,6 @@ def _to_iso_str(val: Any) -> Optional[str]:
         return dt.isoformat() if dt else None
     text = str(val).strip()
     return text or None
-
-
-class StringListType(TypeDecorator):
-    """SQLite Text column that transparently serializes/deserializes a list of strings."""
-
-    impl = Text
-    cache_ok = True
-
-    def process_bind_param(self, value: Optional[List[str]], dialect: Any) -> str:
-        if not value:
-            return "[]"
-        if isinstance(value, str):
-            try:
-                parsed = json.loads(value)
-                if isinstance(parsed, list):
-                    return json.dumps([str(x).strip() for x in parsed if str(x).strip()], ensure_ascii=False)
-            except Exception:
-                return json.dumps([value.strip()] if value.strip() else [], ensure_ascii=False)
-        return json.dumps([str(x).strip() for x in value if str(x).strip()], ensure_ascii=False)
-
-    def process_result_value(self, value: Optional[str], dialect: Any) -> List[str]:
-        if not value:
-            return []
-        if isinstance(value, list):
-            return [str(x) for x in value]
-        try:
-            parsed = json.loads(value)
-            return [str(x) for x in parsed] if isinstance(parsed, list) else []
-        except Exception:
-            return []
-
-
-class Base(DeclarativeBase):
-    """Ingestion & RSS cache tables stored in rss_bot.db."""
-    pass
-
-
-class WebAppBase(DeclarativeBase):
-    """Web app tables (events, users, event_subscriptions, fanpages) stored in webapp.db."""
-    pass
 
 
 def _derive_slug_from_fb_url(raw_url: str) -> str:
@@ -114,170 +78,265 @@ def _derive_slug_from_fb_url(raw_url: str) -> str:
     return re.sub(r"[^a-zA-Z0-9._-]", "_", slug) or "unknown"
 
 
-class User(WebAppBase):
-    """Client user account table (`users` in webapp.db)."""
+@dataclass
+class User:
+    """Client user record (`users` table in `drl_database.db`)."""
 
-    __tablename__ = "users"
+    user_id: str = field(default_factory=lambda: uuid.uuid4().hex)
+    username: str = ""
+    password: str = ""
+    email: Optional[str] = None
+    school_id: Optional[int] = 1
+    default_coordinate: Optional[str] = None
+    start_year: int = 2025
+    weights: List[float] = field(default_factory=lambda: [0.25, 0.25, 0.25, 0.25])
+    credits: List[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
+    preferred_topics: List[str] = field(default_factory=list)
+    preferred_formats: List[str] = field(default_factory=list)
 
-    user_id: Mapped[str] = mapped_column(
-        String(128), primary_key=True, default=lambda: uuid.uuid4().hex
-    )
-    username: Mapped[str] = mapped_column(String(128), unique=True, nullable=False, index=True)
-    password: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    start_year: Mapped[int] = mapped_column(Integer, default=2024, nullable=False)
+    @property
+    def id(self) -> str:
+        return self.user_id
 
-    # Compatibility aliases
-    id = synonym("user_id")
-    client_id = synonym("username")
+    @property
+    def client_id(self) -> str:
+        return self.username
 
-    event_subscriptions: Mapped[List["EventSubscription"]] = relationship(
-        "EventSubscription", back_populates="user", cascade="all, delete-orphan"
-    )
+    @classmethod
+    def from_db_row(cls, row: Dict[str, Any]) -> "User":
+        weights = [float(x) for x in decode_json_list(row.get("weights"), [0.25, 0.25, 0.25, 0.25])]
+        credits = [int(x) for x in decode_json_list(row.get("credits"), [0, 0, 0, 0, 0])]
+        topics = [str(x) for x in decode_json_list(row.get("preferred_topics"), []) if str(x).strip()]
+        formats = [str(x) for x in decode_json_list(row.get("preferred_formats"), []) if str(x).strip()]
+        return cls(
+            user_id=str(row.get("user_id") or ""),
+            username=str(row.get("username") or row.get("user_id") or ""),
+            password=str(row.get("password") or ""),
+            email=row.get("email"),
+            school_id=int(row["school_id"]) if row.get("school_id") is not None else None,
+            default_coordinate=row.get("default_coordinate"),
+            start_year=int(row.get("start_year") or 2025),
+            weights=weights,
+            credits=credits,
+            preferred_topics=topics,
+            preferred_formats=formats,
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         return {
             "user_id": self.user_id,
             "username": self.username,
+            "email": self.email,
+            "school_id": self.school_id,
+            "default_coordinate": self.default_coordinate,
             "start_year": self.start_year,
+            "weights": list(self.weights),
+            "credits": list(self.credits),
+            "preferred_topics": list(self.preferred_topics),
+            "preferred_formats": list(self.preferred_formats),
         }
 
 
-class EventRecord(WebAppBase):
-    """Unified classified event table (`events` in webapp.db) with exact requested fields."""
+def _extract_organizer(sources: Optional[str]) -> str:
+    text = str(sources or "").strip()
+    if not text:
+        return ""
+    m = re.search(r"\borganizer\s*:\s*(.+)$", text, re.IGNORECASE)
+    return m.group(1).strip() if m else text
 
-    __tablename__ = "events"
 
-    event_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    title: Mapped[str] = mapped_column(String(512), nullable=False)
-    description: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    organizer: Mapped[str] = mapped_column(String(512), default="", nullable=False)
-    is_online: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    event_start_datetime: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    reg_start_datetime: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    reg_end_datetime: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    event_end_datetime: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
-    location: Mapped[str] = mapped_column(String(512), default="", nullable=False)
-    source_type: Mapped[str] = mapped_column(String(255), default="facebook", nullable=False, index=True)
-    created_at: Mapped[str] = mapped_column(String(64), default=local_now_iso, nullable=False)
-    updated_at: Mapped[str] = mapped_column(String(64), default=local_now_iso, nullable=False)
-    fee: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    target_audience: Mapped[List[str]] = mapped_column(StringListType, default=list, nullable=False)
-    award: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    registration: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
-    category: Mapped[List[str]] = mapped_column(StringListType, default=list, nullable=False)
-    format: Mapped[List[str]] = mapped_column(StringListType, default=list, nullable=False)
-    post_url: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+@dataclass
+class EventRecord:
+    """Event record (`events` table in `drl_database.db`)."""
 
-    id = synonym("event_id")
-
-    subscriptions: Mapped[List["EventSubscription"]] = relationship(
-        "EventSubscription", back_populates="event", cascade="all, delete-orphan"
-    )
-
-    @validates("created_at", "updated_at")
-    def _coerce_iso_datetime(self, key: str, value: Any) -> str:
-        return _to_iso_str(value) or local_now_iso()
-
-    @property
-    def event_date(self) -> Optional[str]:
-        if self.event_start_datetime and len(self.event_start_datetime) >= 10:
-            return self.event_start_datetime[:10]
-        return None
+    event_id: int = 0
+    title: str = ""
+    description: str = ""
+    keywords: List[str] = field(default_factory=list)
+    is_online: bool = False
+    is_cancelled: bool = False
+    reg_start_datetime: Optional[str] = None
+    reg_end_datetime: Optional[str] = None
+    event_start_datetime: Optional[str] = None
+    event_end_datetime: Optional[str] = None
+    location: str = ""
+    coordinate: Optional[str] = None
+    fee: str = ""
+    target_audience: List[str] = field(default_factory=list)
+    topic: List[str] = field(default_factory=list)
+    format: List[str] = field(default_factory=list)
+    award: str = ""
+    registration_url: Optional[str] = None
+    created_at: str = field(default_factory=local_now_iso)
+    updated_at: str = field(default_factory=local_now_iso)
+    sources: str = ""
+    post_url: Optional[str] = None
+    images_url: List[str] = field(default_factory=list)
+    category: Optional[int] = None
+    min_credit: Optional[int] = None
 
     @property
-    def event_time(self) -> Optional[str]:
-        if self.event_start_datetime and len(self.event_start_datetime) >= 16:
-            t = self.event_start_datetime[11:16]
-            return t if ":" in t else None
-        return None
+    def id(self) -> int:
+        return self.event_id
 
     @property
-    def start_datetime(self) -> Optional[str]:
-        return self.event_start_datetime
+    def organizer(self) -> str:
+        return _extract_organizer(self.sources)
 
     @property
-    def end_datetime(self) -> Optional[str]:
-        return self.event_end_datetime
+    def source_type(self) -> str:
+        low = (self.sources or "").lower()
+        return "email" if "email" in low and "facebook" not in low else (self.sources or "facebook")
 
     @property
-    def online_mode(self) -> str:
-        return "online" if self.is_online else "offline"
+    def registration(self) -> Optional[str]:
+        return self.registration_url
 
-    @property
-    def registration_url(self) -> Optional[str]:
-        return self.registration
+    @classmethod
+    def from_db_row(cls, row: Dict[str, Any]) -> "EventRecord":
+        return cls(
+            event_id=int(row.get("event_id") or 0),
+            title=str(row.get("title") or ""),
+            description=str(row.get("description") or ""),
+            keywords=[str(x) for x in decode_json_list(row.get("keywords"), []) if str(x).strip()],
+            is_online=bool(row.get("is_online", False)),
+            is_cancelled=bool(row.get("is_cancelled", False)),
+            reg_start_datetime=row.get("reg_start_datetime"),
+            reg_end_datetime=row.get("reg_end_datetime"),
+            event_start_datetime=row.get("event_start_datetime"),
+            event_end_datetime=row.get("event_end_datetime"),
+            location=str(row.get("location") or ""),
+            coordinate=row.get("coordinate"),
+            fee=str(row.get("fee") or ""),
+            target_audience=[str(x) for x in decode_json_list(row.get("target_audience"), []) if str(x).strip()],
+            topic=[str(x) for x in decode_json_list(row.get("topic"), []) if str(x).strip()],
+            format=[str(x) for x in decode_json_list(row.get("format"), []) if str(x).strip()],
+            award=str(row.get("award") or ""),
+            registration_url=row.get("registration_url"),
+            created_at=str(row.get("created_at") or local_now_iso()),
+            updated_at=str(row.get("updated_at") or local_now_iso()),
+            sources=str(row.get("sources") or ""),
+            post_url=row.get("post_url"),
+            images_url=[str(x) for x in decode_json_list(row.get("images_url"), []) if str(x).strip()],
+            category=int(row["category"]) if row.get("category") is not None else None,
+            min_credit=int(row["min_credit"]) if row.get("min_credit") is not None else None,
+        )
 
     def to_dict(self) -> Dict[str, Any]:
+        cat_tags = list(self.topic)
+        if self.category is not None:
+            cat_tags = [f"C{self.category}", *cat_tags]
         return {
             "event_id": self.event_id,
             "title": self.title,
-            "description": self.description or "",
-            "organizer": self.organizer or "",
+            "description": self.description,
+            "organizer": self.organizer,
+            "keywords": list(self.keywords),
             "is_online": bool(self.is_online),
+            "is_cancelled": bool(self.is_cancelled),
             "event_start_datetime": self.event_start_datetime,
             "reg_start_datetime": self.reg_start_datetime,
             "reg_end_datetime": self.reg_end_datetime,
             "event_end_datetime": self.event_end_datetime,
-            "location": self.location or "",
+            "location": self.location,
+            "coordinate": self.coordinate,
             "source_type": self.source_type,
+            "sources": self.sources,
             "created_at": _to_iso_str(self.created_at),
             "updated_at": _to_iso_str(self.updated_at),
-            "fee": self.fee or "",
-            "target_audience": self.target_audience or [],
-            "award": self.award or "",
-            "registration": self.registration,
-            "category": self.category or [],
-            "format": self.format or [],
+            "fee": self.fee,
+            "target_audience": list(self.target_audience),
+            "topic": list(self.topic),
+            "award": self.award,
+            "registration": self.registration_url,
+            "registration_url": self.registration_url,
+            "category": cat_tags,
+            "rubric_category": self.category,
+            "min_credit": self.min_credit,
+            "format": list(self.format),
             "post_url": self.post_url,
+            "images_url": list(self.images_url),
         }
 
 
-class EventSubscription(WebAppBase):
-    """Event subscription table (`event_subscriptions` in webapp.db) connecting users & events."""
+@dataclass
+class EventSubscription:
+    """Subscription record (`event_subscription` table in `drl_database.db`)."""
 
-    __tablename__ = "event_subscriptions"
+    user_id: str = ""
+    event_id: int = 0
+    gain: Optional[float] = None
+    fit: Optional[float] = None
+    interested: Optional[float] = None
+    urgency: Optional[float] = None
+    role: str = "participant"
+    status: str = "interested"
+    credit: Optional[int] = None
+    other_awards: str = ""
+    event: Optional[EventRecord] = None
 
-    user_id: Mapped[str] = mapped_column(
-        String(128), ForeignKey("users.user_id", ondelete="CASCADE"), primary_key=True
-    )
-    event_id: Mapped[int] = mapped_column(
-        Integer, ForeignKey("events.event_id", ondelete="CASCADE"), primary_key=True
-    )
-    audience: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    progress: Mapped[str] = mapped_column(String(64), default="interested", nullable=False)
-    evidence: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    credit: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
-
-    user: Mapped["User"] = relationship("User", back_populates="event_subscriptions")
-    event: Mapped["EventRecord"] = relationship("EventRecord", back_populates="subscriptions")
+    @classmethod
+    def from_db_row(cls, row: Dict[str, Any], event: Optional[EventRecord] = None) -> "EventSubscription":
+        return cls(
+            user_id=str(row.get("user_id") or ""),
+            event_id=int(row.get("event_id") or 0),
+            gain=float(row["gain"]) if row.get("gain") is not None else None,
+            fit=float(row["fit"]) if row.get("fit") is not None else None,
+            interested=float(row["interested"]) if row.get("interested") is not None else None,
+            urgency=float(row["urgency"]) if row.get("urgency") is not None else None,
+            role=str(row.get("role") or "participant"),
+            status=str(row.get("status") or "interested"),
+            credit=int(row["credit"]) if row.get("credit") is not None else None,
+            other_awards=str(row.get("other_awards") or ""),
+            event=event,
+        )
 
     def to_dict(self, include_event: bool = False) -> Dict[str, Any]:
         data: Dict[str, Any] = {
             "user_id": self.user_id,
             "event_id": self.event_id,
-            "audience": self.audience,
-            "progress": self.progress,
-            "evidence": self.evidence,
+            "gain": self.gain,
+            "fit": self.fit,
+            "interested": self.interested,
+            "urgency": self.urgency,
+            "role": self.role,
+            "status": self.status,
+            "progress": self.status,
+            "audience": self.role,
+            "evidence": self.other_awards,
             "credit": self.credit,
+            "other_awards": self.other_awards,
         }
         if include_event and self.event is not None:
             data["event"] = self.event.to_dict()
         return data
 
 
-class Fanpage(WebAppBase):
-    """Tracked Facebook fanpage list table (`fanpages` in webapp.db) for the crawler."""
+@dataclass
+class Fanpage:
+    """Tracked Facebook fanpage record (`fanpages` table in `drl_database.db`)."""
 
-    __tablename__ = "fanpages"
+    fanpage_id: int = 0
+    fanpage_name: str = ""
+    facebook_url: str = ""
+    number_of_events: int = 0
+    last_checked_at: Optional[datetime] = None
 
-    fanpage_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    fanpage_name: Mapped[str] = mapped_column(String(255), default="", nullable=False)
-    facebook_url: Mapped[str] = mapped_column(String(512), unique=True, nullable=False, index=True)
+    @property
+    def id(self) -> int:
+        return self.fanpage_id
 
-    # Compatibility aliases for scraper, RSS generator, and controllers
-    id = synonym("fanpage_id")
-    name = synonym("fanpage_name")
-    url = synonym("facebook_url")
+    @property
+    def name(self) -> str:
+        return self.fanpage_name
+
+    @name.setter
+    def name(self, value: str) -> None:
+        self.fanpage_name = value
+
+    @property
+    def url(self) -> str:
+        return self.facebook_url
 
     @property
     def slug(self) -> str:
@@ -287,13 +346,14 @@ class Fanpage(WebAppBase):
     def is_active(self) -> bool:
         return True
 
-    @property
-    def last_checked_at(self) -> Optional[datetime]:
-        return getattr(self, "_last_checked_at", None)
-
-    @last_checked_at.setter
-    def last_checked_at(self, value: Optional[datetime]) -> None:
-        self._last_checked_at = value
+    @classmethod
+    def from_db_row(cls, row: Dict[str, Any]) -> "Fanpage":
+        return cls(
+            fanpage_id=int(row.get("fanpage_id") or 0),
+            fanpage_name=str(row.get("fanpage_name") or ""),
+            facebook_url=str(row.get("facebook_url") or ""),
+            number_of_events=int(row.get("number_of_events") or 0),
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         last_checked = ensure_local_tz(self.last_checked_at)
@@ -303,6 +363,7 @@ class Fanpage(WebAppBase):
             "fanpage_id": self.fanpage_id,
             "fanpage_name": display_name,
             "facebook_url": self.facebook_url,
+            "number_of_events": self.number_of_events,
             "id": self.fanpage_id,
             "url": self.facebook_url,
             "slug": slug,
@@ -313,39 +374,29 @@ class Fanpage(WebAppBase):
         }
 
 
-class UserSubscription(Base):
-    """Fanpage RSS feed subscription per client_id (stored in rss_bot.db)."""
+@dataclass
+class UserSubscription:
+    """Compatibility fanpage subscription DTO."""
 
-    __tablename__ = "user_subscriptions"
-    __table_args__ = (
-        UniqueConstraint("client_id", "fanpage_id", name="uq_client_fanpage"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    client_id: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
-    fanpage_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=local_now)
+    id: int = 0
+    client_id: str = ""
+    fanpage_id: int = 0
+    created_at: datetime = field(default_factory=local_now)
 
 
-class Post(Base):
-    __tablename__ = "posts"
+@dataclass
+class Post:
+    """Transient scraped post DTO passed between scraper, extractor, and WebSocket UI."""
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    post_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
-    fanpage_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    post_url: Mapped[str] = mapped_column(String(1024), nullable=False)
-    content: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    media_urls_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=local_now, index=True)
-    scraped_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=local_now)
-
-    @property
-    def fanpage(self) -> Optional["Fanpage"]:
-        return getattr(self, "_fanpage", None)
-
-    @fanpage.setter
-    def fanpage(self, value: Optional["Fanpage"]) -> None:
-        self._fanpage = value
+    id: int = 0
+    post_id: str = ""
+    fanpage_id: int = 0
+    post_url: str = ""
+    content: str = ""
+    media_urls_json: str = "[]"
+    published_at: datetime = field(default_factory=local_now)
+    scraped_at: datetime = field(default_factory=local_now)
+    fanpage: Optional[Fanpage] = None
 
     @property
     def media_urls(self) -> List[str]:
@@ -356,7 +407,7 @@ class Post(Base):
 
     @media_urls.setter
     def media_urls(self, urls: List[str]) -> None:
-        self.media_urls_json = json.dumps(urls, ensure_ascii=False)
+        self.media_urls_json = json.dumps(list(urls or []), ensure_ascii=False)
 
     def to_dict(self) -> Dict[str, Any]:
         pub_dt = ensure_local_tz(self.published_at)
@@ -376,38 +427,36 @@ class Post(Base):
         }
 
 
-class PostAnalysis(Base):
-    """LLM event-analysis result cache so each post is analyzed only once."""
+@dataclass
+class PostAnalysis:
+    """Compatibility DTO for post analysis status."""
 
-    __tablename__ = "post_analyses"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    post_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
-    fanpage_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    is_event: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    event_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
-    analyzed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=local_now)
+    id: int = 0
+    post_id: str = ""
+    fanpage_id: int = 0
+    is_event: bool = False
+    event_json: str = "{}"
+    analyzed_at: datetime = field(default_factory=local_now)
 
 
-class EmailMessage(Base):
-    """Client-submitted email entries sent to the server inbox for event extraction."""
+@dataclass
+class EmailMessage:
+    """Transient / JSON-logged email inbox DTO."""
 
-    __tablename__ = "email_messages"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    message_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
-    client_id: Mapped[str] = mapped_column(String(128), default="anonymous", nullable=False, index=True)
-    subject: Mapped[str] = mapped_column(String(512), default="", nullable=False)
-    sender: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    content: Mapped[str] = mapped_column(Text, default="", nullable=False)
-    media_urls_json: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
-    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=local_now, index=True)
-    ingested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=local_now)
-    status: Mapped[str] = mapped_column(String(64), default="pending", nullable=False)
-    is_event: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    event_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, index=True)
-    changes_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
-    analysis_json: Mapped[str] = mapped_column(Text, default="{}", nullable=False)
+    id: int = 0
+    message_id: str = ""
+    client_id: str = "anonymous"
+    subject: str = ""
+    sender: Optional[str] = None
+    content: str = ""
+    media_urls_json: str = "[]"
+    received_at: datetime = field(default_factory=local_now)
+    ingested_at: datetime = field(default_factory=local_now)
+    status: str = "pending"
+    is_event: bool = False
+    event_id: Optional[int] = None
+    changes_json: str = "{}"
+    analysis_json: str = "{}"
 
     @property
     def media_urls(self) -> List[str]:

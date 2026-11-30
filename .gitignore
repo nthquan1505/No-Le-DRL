@@ -105,3 +105,14 @@ env/
 email_ingestion/gmail/credentials.json
 email_ingestion/gmail/token.json
 email_ingestion/outlook/msal_token_cache.json
+
+# Module 4 / VM runtime & SQLite WAL artifacts
+.module4-route-quota.db*
+runtime/module4/
+calendar-token.json
+/server/data/
+/server/runtime/
+client_secret*.json
+
+*.db-shm
+*.db-wal

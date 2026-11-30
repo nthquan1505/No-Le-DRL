@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import time
+from datetime import datetime, time as clock_time, timedelta
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Union
 
@@ -20,6 +21,7 @@ from src.db_event_adapter import (
     DB_CATEGORY_TO_GROUP_ID,
     compute_events_fingerprint,
     db_row_to_event_normalized,
+    fetch_all_users_from_db,
     fetch_events_from_db,
     fetch_school_rubric_from_db,
     fetch_user_from_db,
@@ -44,11 +46,21 @@ from src.recommendation.filter import (
 from src.recommendation.rec_embedder import (
     DEFAULT_REC_PASSAGE_PREFIX,
     REC_EMBEDDING_FIELDS,
+    _can_reuse_rec_cache,
     build_recommendation_event_text,
     generate_or_load_recommendation_embeddings,
 )
+from src.recommendation.schedule_adapter import parse_ics_schedule
 from src.recommendation.scoring import MultiCriteriaScorer
 from src.recommendation.selector import MMRSelector
+from src.schedule import (
+    BusyInterval as Module4BusyInterval,
+    ScheduleContext as Module4ScheduleContext,
+    ScheduleEngine,
+    WeeklyBusySlot as Module4WeeklyBusySlot,
+)
+from src.schedule.calendar import CalendarReadError, add_calendar_events, read_all_calendars
+from src.schedule.routing import CarRouting
 from src.schemas import EventNormalized
 from src.vector_ops import l2_normalize
 
@@ -91,20 +103,38 @@ def load_recommendation_candidate_pool_from_db(
 
     normalized_events: List[EventNormalized] = [db_row_to_event_normalized(r) for r in rows]
     rec_vecs_by_id: Dict[str, List[float]] = {}
+    eff_emb_path = rec_embeddings_path or DEFAULT_REC_EMB_PATH
+    eff_meta_path = rec_metadata_path or DEFAULT_REC_META_PATH
+    fp = compute_events_fingerprint(rows)
     if embedder is not None:
-        fp = compute_events_fingerprint(rows)
         rec_emb_set = generate_or_load_recommendation_embeddings(
             normalized_events,
             embedder=embedder,
             source_fingerprint=fp,
-            embeddings_path=rec_embeddings_path,
-            metadata_path=rec_metadata_path,
+            embeddings_path=eff_emb_path,
+            metadata_path=eff_meta_path,
             reuse_existing=reuse_existing_embeddings,
         )
         for ev in normalized_events:
             vec = rec_emb_set.get_vector(ev.event_id)
             if vec is not None:
                 rec_vecs_by_id[ev.event_id] = vec
+    elif reuse_existing_embeddings:
+        reused = _can_reuse_rec_cache(
+            eff_emb_path,
+            eff_meta_path,
+            fp,
+            len(normalized_events),
+            384,
+            DEFAULT_REC_PASSAGE_PREFIX,
+        )
+        if reused is not None:
+            arr, meta = reused
+            for row_m in meta.get("records") or []:
+                eid_str = str(row_m.get("event_id") or "")
+                idx = int(row_m["embedding_row"])
+                if eid_str and 0 <= idx < arr.shape[0]:
+                    rec_vecs_by_id[eid_str] = [float(v) for v in arr[idx].tolist()]
 
     cls_lookup = classification_by_event_id or {}
     pool: List[RecommendationCandidateInput] = []
@@ -141,8 +171,116 @@ def load_recommendation_candidate_pool_from_db(
     return pool
 
 
+def _serialize_db_user_record(
+    user_row: Dict[str, Any],
+    *,
+    db: Any = None,
+    db_path: Optional[Union[str, Path]] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Hydrate a single `users` + `rubric` + `event_subscription` record into a UI/pipeline persona dict."""
+    uid = str(user_row["user_id"])
+    username = str(user_row.get("username") or uid)
+    subs = fetch_user_subscriptions_from_db(uid, db=db, db_path=db_path or DEFAULT_DB_PATH)
+    participated = [f"db_{s['event_id']}" for s in subs if s.get("status") == "done"]
+
+    credits_list = user_row.get("credits") or [0, 0, 0, 0, 0]
+    current_by_group = {
+        f"C{i + 1}": float(credits_list[i]) if i < len(credits_list) else 0.0
+        for i in range(5)
+    }
+
+    school_name = "HCMUS"
+    group_caps = {"C1": 30.0, "C2": 20.0, "C3": 25.0, "C4": 25.0, "C5": 30.0}
+    if user_row.get("school_id") is not None:
+        rubric_row = fetch_school_rubric_from_db(
+            int(user_row["school_id"]), db=db, db_path=db_path or DEFAULT_DB_PATH
+        )
+        if rubric_row:
+            if rubric_row.get("school_name"):
+                school_name = str(rubric_row["school_name"])
+            mc = rubric_row.get("max_credit")
+            if isinstance(mc, list) and mc:
+                group_caps = {
+                    f"C{i + 1}": float(mc[i]) if i < len(mc) else 20.0
+                    for i in range(5)
+                }
+
+    target_by_group = dict(group_caps)
+    target_total = min(100.0, sum(group_caps.values()))
+
+    pref_topics = [str(t) for t in (user_row.get("preferred_topics") or []) if str(t).strip()]
+    pref_formats = [str(f) for f in (user_row.get("preferred_formats") or []) if str(f).strip()]
+    pref_parts: List[str] = []
+    if pref_topics:
+        pref_parts.append(f"Chủ đề yêu thích: {', '.join(pref_topics)}")
+    if pref_formats:
+        pref_parts.append(f"Hình thức yêu thích: {', '.join(pref_formats)}")
+    free_text = ". ".join(pref_parts)
+
+    w_raw = user_row.get("weights") or [0.25, 0.25, 0.25, 0.25]
+    # SYSTEM_ARCHITECTURE users.weights order is [w1_gain, w2_fit, w3_interested, w4_urgency]
+    custom_w = {
+        "w1_gain": float(w_raw[0]) if len(w_raw) > 0 else 0.25,
+        "w2_interest": float(w_raw[2]) if len(w_raw) > 2 else 0.25,
+        "w3_fit": float(w_raw[1]) if len(w_raw) > 1 else 0.25,
+        "w4_urgency": float(w_raw[3]) if len(w_raw) > 3 else 0.25,
+    }
+    preset_name, resolved_w = resolve_demo_weights("custom", custom_w, config=config)
+
+    start_year = user_row.get("start_year")
+    cohort = f"K{str(start_year)[-2:]}" if start_year else ""
+    default_coord = str(user_row.get("default_coordinate") or "").strip() or "cs1_nvc"
+
+    return {
+        "id": uid,
+        "user_id": uid,
+        "username": username,
+        "email": user_row.get("email"),
+        "school_id": user_row.get("school_id"),
+        "school_name": school_name,
+        "is_db_user": True,
+        "label": f"DB User · {username} ({uid})",
+        "subtitle": f"{cohort or 'SV'} · {school_name} · {sum(current_by_group.values()):g}/{target_total:g}đ",
+        "cohort": cohort or None,
+        "interest_chips": [],
+        "preferred_topics": pref_topics,
+        "preferred_formats": pref_formats,
+        "free_text": free_text,
+        "home_campus": default_coord,
+        "default_coordinate": default_coord if "," in default_coord else None,
+        "max_travel_min": 45,
+        "strict_max_travel": True,
+        "max_budget_vnd": None,
+        "pref_hours": [8.0, 21.0],
+        "participated_event_ids": participated,
+        "credit_preset": "db_user",
+        "current_by_group": current_by_group,
+        "group_caps": group_caps,
+        "target_by_group": target_by_group,
+        "target_total": target_total,
+        "schedule_preset": "light_schedule",
+        "weight_preset": preset_name,
+        "weights": resolved_w.to_dict(),
+        "db_weights_raw": list(w_raw),
+        "reference_now": "2026-10-01T08:00:00+07:00",
+        "include_mandatory_demo": False,
+    }
+
+
+def available_db_user_personas(
+    *,
+    db: Any = None,
+    db_path: Optional[Union[str, Path]] = None,
+    config: Optional[Dict[str, Any]] = None,
+) -> List[Dict[str, Any]]:
+    """Return all user records from `drl_database.db` (`users` table) formatted for Recommendation."""
+    rows = fetch_all_users_from_db(db=db, db_path=db_path or DEFAULT_DB_PATH)
+    return [_serialize_db_user_record(r, db=db, db_path=db_path, config=config) for r in rows]
+
+
 def build_demo_profile_from_db_user(
-    user_id: str,
+    user_id: Optional[str] = None,
     *,
     db: Any = None,
     db_path: Optional[Union[str, Path]] = None,
@@ -154,65 +292,27 @@ def build_demo_profile_from_db_user(
     if user_row is None:
         return None
 
-    subs = fetch_user_subscriptions_from_db(user_id, db=db, db_path=db_path or DEFAULT_DB_PATH)
-    participated = [f"db_{s['event_id']}" for s in subs if s.get("status") == "done"]
-
-    credits_list = user_row.get("credits") or [0, 0, 0, 0, 0]
-    current_by_group = {
-        f"C{i + 1}": float(credits_list[i]) if i < len(credits_list) else 0.0
-        for i in range(5)
-    }
-
-    target_by_group: Dict[str, float] = {}
-    if user_row.get("school_id") is not None:
-        rubric_row = fetch_school_rubric_from_db(
-            int(user_row["school_id"]), db=db, db_path=db_path or DEFAULT_DB_PATH
-        )
-        if rubric_row and isinstance(rubric_row.get("max_credit"), list):
-            mc = rubric_row["max_credit"]
-            target_by_group = {
-                f"C{i + 1}": float(mc[i]) if i < len(mc) else 20.0
-                for i in range(5)
-            }
-
-    pref_topics = [str(t) for t in (user_row.get("preferred_topics") or []) if str(t).strip()]
-    pref_formats = [str(f) for f in (user_row.get("preferred_formats") or []) if str(f).strip()]
-    pref_parts: List[str] = []
-    if pref_topics:
-        pref_parts.append(f"Chủ đề yêu thích: {', '.join(pref_topics)}")
-    if pref_formats:
-        pref_parts.append(f"Hình thức yêu thích: {', '.join(pref_formats)}")
-    free_text = ". ".join(pref_parts) if pref_parts else None
-
+    serialized = _serialize_db_user_record(user_row, db=db, db_path=db_path, config=config)
+    free_text = serialized["free_text"] or None
     user_vec = (
         l2_normalize(embedder.encode_query(free_text))
         if (embedder is not None and free_text)
         else None
     )
-
-    w_raw = user_row.get("weights") or [0.40, 0.25, 0.20, 0.15]
-    # Note: SYSTEM_ARCHITECTURE users.weights order is [w1_gain, w2_fit, w3_interested, w4_urgency]
-    custom_w = {
-        "w1_gain": float(w_raw[0]) if len(w_raw) > 0 else 0.40,
-        "w2_interest": float(w_raw[2]) if len(w_raw) > 2 else 0.25,
-        "w3_fit": float(w_raw[1]) if len(w_raw) > 1 else 0.20,
-        "w4_urgency": float(w_raw[3]) if len(w_raw) > 3 else 0.15,
-    }
-    preset_name, resolved_w = resolve_demo_weights("custom", custom_w, config=config)
-
-    start_year = user_row.get("start_year")
-    cohort = f"K{str(start_year)[-2:]}" if start_year else None
+    _, resolved_w = resolve_demo_weights("custom", serialized["weights"], config=config)
 
     return DemoUserProfile(
-        user_id=str(user_row["user_id"]),
-        cohort=cohort,
+        user_id=serialized["user_id"],
+        cohort=serialized["cohort"],
         interest_chips=[],
         free_text=free_text,
         user_vec=user_vec,
-        participated_event_ids=participated,
-        current_by_group=current_by_group,
-        target_by_group=target_by_group,
-        weight_preset=preset_name,
+        home_campus=serialized["home_campus"],
+        participated_event_ids=serialized["participated_event_ids"],
+        current_by_group=serialized["current_by_group"],
+        target_total=serialized["target_total"],
+        target_by_group=serialized["target_by_group"],
+        weight_preset="custom",
         weights=resolved_w,
     )
 
@@ -228,7 +328,31 @@ def load_recommendation_candidate_pool(
     rec_embeddings_path: Path = DEFAULT_REC_EMB_PATH,
     rec_metadata_path: Path = DEFAULT_REC_META_PATH,
 ) -> List[RecommendationCandidateInput]:
-    """Load batch events from legacy JSON fixtures (optionally computing 4-field Rec embeddings)."""
+    """Load batch events from legacy JSON fixtures (or DB classification fallback when absent)."""
+    if not classification_path.is_file() and DEFAULT_DB_PATH.is_file():
+        cls_cfg_path = PROJECT_ROOT / "configs" / "classification_config.yaml"
+        cls_by_eid: Dict[int, Dict[str, Any]] = {}
+        if cls_cfg_path.is_file():
+            from src.classification.pipeline.classification_pipeline import ClassificationPipeline
+
+            db_res = ClassificationPipeline(cls_cfg_path, project_root=PROJECT_ROOT).run_from_database(
+                db_path=DEFAULT_DB_PATH,
+                write_back_db=False,
+                write_output_files=False,
+                embedder=embedder,
+            )
+            for rec in db_res.get("events") or []:
+                if rec.get("event_id") is not None and isinstance(rec.get("classification"), dict):
+                    cls_by_eid[int(rec["event_id"])] = dict(rec["classification"])
+        return load_recommendation_candidate_pool_from_db(
+            db_path=DEFAULT_DB_PATH,
+            embedder=embedder if use_rec_4field_embeddings else None,
+            classification_by_event_id=cls_by_eid or None,
+            rec_embeddings_path=rec_embeddings_path,
+            rec_metadata_path=rec_metadata_path,
+            reuse_existing_embeddings=True,
+        )
+
     fix_raw = json.loads(fixtures_path.read_text(encoding="utf-8"))
     fix_map: Dict[str, EventNormalized] = {
         str(rec["event_id"]): EventNormalized.from_dict(rec)
@@ -311,20 +435,52 @@ def run_recommendation_demo(
     credit_provider: Optional[DemoCreditProvider] = None,
     config: Optional[Dict[str, Any]] = None,
     chip_vec_cache: Optional[Dict[str, List[float]]] = None,
+    db: Any = None,
+    db_path: Optional[Union[str, Path]] = None,
+    calendar_token: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Run full Demo Recommendation pipeline (P4 -> Demo M4/M6 -> P5 -> P6) and return JSON dict."""
+    """Run full Recommendation pipeline (`SCH(U)` -> `CRD(U)` -> `RCM(U)` P5/P6/P7) and return JSON dict."""
     t0 = time.perf_counter()
     cfg = config if config is not None else load_recommendation_config()
     pen_cfg = (cfg.get("scoring") or {}).get("penalty_mandatory") or {}
 
-    if credit_provider is None:
+    # 1. Resolve UserProfile: prefer real DB user record (`users` + `rubric`) when `db`/`db_path` is bound
+    persona_id = str(payload.get("persona_id") or "").strip()
+    req_user_id = str(payload.get("user_id") or "").strip()
+    db_user_dict: Optional[Dict[str, Any]] = None
+    has_db_binding = (db is not None) or (db_path is not None) or bool(payload.get("use_db_user", False))
+
+    if persona_id in DEMO_PERSONAS:
+        base = dict(DEMO_PERSONAS[persona_id])
+    elif has_db_binding:
+        lookup_uid = (
+            req_user_id
+            if req_user_id and req_user_id not in ("demo_user", "demo_sv_01") and req_user_id not in DEMO_PERSONAS
+            else (persona_id if persona_id else None)
+        )
+        user_row = fetch_user_from_db(lookup_uid, db=db, db_path=db_path or DEFAULT_DB_PATH)
+        if user_row is None and lookup_uid is not None:
+            # Fallback to default first user in `users` table (e.g., 'U001')
+            user_row = fetch_user_from_db(None, db=db, db_path=db_path or DEFAULT_DB_PATH)
+        if user_row is not None:
+            db_user_dict = _serialize_db_user_record(user_row, db=db, db_path=db_path, config=cfg)
+            base = dict(db_user_dict)
+        else:
+            base = {}
+    else:
+        base = {}
+
+    if db_user_dict is not None:
+        credit_provider = DemoCreditProvider(
+            credit_engine=credit_provider.engine if credit_provider is not None else None,
+            enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False)),
+            group_caps_override=db_user_dict.get("group_caps"),
+            prefer_db_min_credit=True,
+        )
+    elif credit_provider is None:
         credit_provider = DemoCreditProvider(
             enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False))
         )
-
-    # 1. Resolve DemoUserProfile (optionally starting from a named persona)
-    persona_id = str(payload.get("persona_id") or "").strip()
-    base = dict(DEMO_PERSONAS[persona_id]) if persona_id in DEMO_PERSONAS else {}
 
     def _pick(key: str, default: Any) -> Any:
         if key in payload and payload[key] is not None:
@@ -333,10 +489,12 @@ def run_recommendation_demo(
             return base[key]
         return default
 
-    interest_chips = list(_pick("interest_chips", ["ai_tech", "academic_nckh"]))
+    default_chips = [] if db_user_dict is not None else ["ai_tech", "academic_nckh"]
+    interest_chips = list(_pick("interest_chips", default_chips))
     free_text = _pick("free_text", "")
-    weight_preset_req = str(_pick("weight_preset", "balanced"))
-    custom_weights = payload.get("custom_weights") or payload.get("weights")
+    default_preset = "custom" if db_user_dict is not None else "balanced"
+    weight_preset_req = str(_pick("weight_preset", default_preset))
+    custom_weights = payload.get("custom_weights") or payload.get("weights") or base.get("weights")
     resolved_preset, weights = resolve_demo_weights(
         weight_preset_req,
         custom_weights if weight_preset_req == "custom" else None,
@@ -375,8 +533,19 @@ def run_recommendation_demo(
     ref_now_str = str(_pick("reference_now", "2026-10-01T08:00:00+07:00"))
     ref_now_dt = parse_reference_now(ref_now_str)
 
+    participated_ids = list(
+        payload.get("participated_event_ids")
+        if payload.get("participated_event_ids") is not None
+        else (base.get("participated_event_ids") or [])
+    )
+    resolved_uid = (
+        db_user_dict["user_id"]
+        if (db_user_dict is not None and req_user_id in ("", "demo_user", "demo_sv_01"))
+        else str(_pick("user_id", persona_id or "demo_sv_01"))
+    )
+
     profile = DemoUserProfile(
-        user_id=str(_pick("user_id", persona_id or "demo_sv_01")),
+        user_id=resolved_uid,
         cohort=str(_pick("cohort", "")).strip() or None,
         faculty=str(_pick("faculty", "")).strip() or None,
         class_id=str(_pick("class_id", "")).strip() or None,
@@ -388,7 +557,7 @@ def run_recommendation_demo(
         strict_max_travel=bool(_pick("strict_max_travel", True)),
         max_budget_vnd=max_budget_vnd,
         pref_hours=pref_hours,
-        participated_event_ids=list(payload.get("participated_event_ids") or []),
+        participated_event_ids=participated_ids,
         hidden_event_ids=list(payload.get("hidden_event_ids") or []),
         credit_preset=str(_pick("credit_preset", "mid_semester")),
         current_by_group=current_by_group,
@@ -400,12 +569,154 @@ def run_recommendation_demo(
         reference_now=ref_now_dt.isoformat(),
     )
 
-    # 2. Build Demo Module 4 provider
+    # 2. Build Module 4 ScheduleEngine (supporting presets, custom slots, .ics, Google Calendar, & routing)
     sched_payload = payload.get("schedule")
     if isinstance(sched_payload, dict) and sched_payload:
         sched_provider = DemoScheduleProvider.from_demo_payload(sched_payload, config=cfg)
     else:
         sched_provider = DemoScheduleProvider.from_preset(profile.schedule_preset, config=cfg)
+
+    base_ctx = sched_provider.get_schedule_context()
+    m4_busy = [
+        Module4BusyInterval(
+            start_datetime=b.start_datetime,
+            end_datetime=b.end_datetime,
+            label=b.label,
+            location=b.location,
+            is_exam=b.is_exam,
+        )
+        for b in base_ctx.busy_intervals
+    ]
+    m4_weekly = [
+        Module4WeeklyBusySlot(
+            day_of_week=s.day_of_week,
+            start_hour=s.start_hour,
+            end_hour=s.end_hour,
+            label=s.label,
+            location=s.location,
+            is_exam=s.is_exam,
+            valid_from=s.valid_from,
+            valid_until=s.valid_until,
+        )
+        for s in sched_provider.weekly_slots
+    ]
+    m4_flexible: List[Module4BusyInterval] = []
+    if isinstance(sched_payload, dict):
+        for raw_flex in sched_payload.get("flexible_intervals") or []:
+            if raw_flex.get("start_datetime") and raw_flex.get("end_datetime"):
+                m4_flexible.append(
+                    Module4BusyInterval(
+                        start_datetime=str(raw_flex["start_datetime"]),
+                        end_datetime=str(raw_flex["end_datetime"]),
+                        label=str(raw_flex.get("label") or ""),
+                        location=raw_flex.get("location"),
+                        is_exam=False,
+                    )
+                )
+        ics_raw = sched_payload.get("ics_text")
+        if isinstance(ics_raw, str) and ics_raw.strip():
+            ics_ctx, ics_slots = parse_ics_schedule(ics_raw)
+            for b in ics_ctx.busy_intervals:
+                m4_busy.append(
+                    Module4BusyInterval(
+                        start_datetime=b.start_datetime,
+                        end_datetime=b.end_datetime,
+                        label=b.label,
+                        location=b.location,
+                        is_exam=b.is_exam,
+                    )
+                )
+            for s in ics_slots:
+                m4_weekly.append(
+                    Module4WeeklyBusySlot(
+                        day_of_week=s.day_of_week,
+                        start_hour=s.start_hour,
+                        end_hour=s.end_hour,
+                        label=s.label,
+                        location=s.location,
+                        is_exam=s.is_exam,
+                        valid_from=s.valid_from,
+                        valid_until=s.valid_until,
+                    )
+                )
+
+    schedule_context = Module4ScheduleContext(
+        busy_intervals=m4_busy,
+        exam_weeks=list(base_ctx.exam_weeks),
+        default_travel_buffer_min=base_ctx.default_travel_buffer_min,
+        weekly_slots=m4_weekly,
+        flexible_intervals=m4_flexible,
+    )
+    if isinstance(sched_payload, dict) and sched_payload.get("calendar_items"):
+        schedule_context = add_calendar_events(
+            schedule_context,
+            sched_payload["calendar_items"],
+            exam_event_ids=sched_payload.get("calendar_exam_event_ids", ()),
+            exclude_event_ids=sched_payload.get("calendar_excluded_event_ids", ()),
+        )
+
+    engine_cfg = dict(cfg)
+    if isinstance(sched_payload, dict) and isinstance(sched_payload.get("travel_overrides"), dict):
+        sched_sec = dict(engine_cfg.get("schedule") or {})
+        campus_mins = dict(sched_sec.get("campus_travel_minutes") or {})
+        for tk, tv in sched_payload["travel_overrides"].items():
+            if tv is not None:
+                campus_mins[str(tk)] = max(0, int(tv))
+        sched_sec["campus_travel_minutes"] = campus_mins
+        engine_cfg["schedule"] = sched_sec
+
+    calendar_status = "local"
+    if calendar_token is not None:
+        schedule = ScheduleEngine(schedule_context, config=engine_cfg)
+        windows = [
+            window for item in candidates
+            if (window := schedule._window(item.event)) and window[1] > ref_now_dt
+        ]
+        if windows:
+            options = sched_payload if isinstance(sched_payload, dict) else {}
+            padding = timedelta(minutes=max(0, schedule_context.default_travel_buffer_min))
+            first = (min(start for start, _ in windows) - padding).date()
+            last = (max(end for _, end in windows) + padding).date()
+            try:
+                from src.schedule.oauth import load_calendar_service
+
+                schedule_context = read_all_calendars(
+                    load_calendar_service(calendar_token), schedule_context,
+                    time_min=datetime.combine(first, clock_time.min, schedule._tz),
+                    time_max=datetime.combine(last + timedelta(days=1), clock_time.min, schedule._tz),
+                    exam_event_ids=options.get("calendar_exam_event_ids", ()),
+                    exclude_event_ids=options.get("calendar_excluded_event_ids", ()),
+                )
+                calendar_status = "synced"
+            except (CalendarReadError, ImportError):
+                calendar_status = "unavailable"
+
+    raw_router = CarRouting.from_environment()
+    route_memo: Dict[Any, Any] = {}
+
+    def _memoized_route(origin: str, destination: str) -> Any:
+        key = (origin, destination)
+        if key not in route_memo:
+            resolve = getattr(raw_router, "estimate", raw_router)
+            route_memo[key] = resolve(origin, destination)
+        return route_memo[key]
+
+    home_address = (
+        str(
+            payload.get("home_address")
+            or (sched_payload.get("home_address") if isinstance(sched_payload, dict) else "")
+            or (db_user_dict.get("default_coordinate") if db_user_dict is not None else "")
+            or ""
+        ).strip()
+        or None
+    )
+    schedule_engine = ScheduleEngine(
+        schedule_context,
+        weekly_slots=tuple(m4_weekly),
+        config=engine_cfg,
+        route_minutes=_memoized_route,
+        home_address=home_address,
+    )
 
     # 3. Build Demo Module 6 ledger & shortfall
     ledger = credit_provider.build_ledger_from_group_totals(
@@ -439,7 +750,7 @@ def run_recommendation_demo(
     filter_report = hard_filter.filter_candidates(
         active_candidates,
         profile=profile,
-        schedule_provider=sched_provider,
+        schedule_provider=schedule_engine,
         credit_provider=credit_provider,
         ledger=ledger,
         reference_now=ref_now_dt,
@@ -451,7 +762,7 @@ def run_recommendation_demo(
     scored_candidates, cal_range = scorer.score_candidates(
         filter_report.eligible,
         profile=profile,
-        schedule_provider=sched_provider,
+        schedule_provider=schedule_engine,
         credit_provider=credit_provider,
         shortfall=shortfall,
         sample_embeddings=sample_embeddings,
@@ -514,11 +825,14 @@ def run_recommendation_demo(
             "target_total": shortfall.target_total,
         },
         "demo_module4_state": {
+            "engine": "src.schedule.ScheduleEngine",
             "preset_id": sched_provider.preset_id,
-            "weekly_slots_count": len(sched_provider.weekly_slots),
-            "busy_intervals_count": len(sched_provider.get_schedule_context().busy_intervals),
-            "exam_weeks": [list(p) for p in sched_provider.get_schedule_context().exam_weeks],
-            "default_travel_buffer_min": sched_provider.get_schedule_context().default_travel_buffer_min,
+            "weekly_slots_count": len(m4_weekly),
+            "busy_intervals_count": len(schedule_context.busy_intervals),
+            "calendar_status": calendar_status,
+            "flexible_intervals_count": len(schedule_context.flexible_intervals),
+            "exam_weeks": [list(p) for p in schedule_context.exam_weeks],
+            "default_travel_buffer_min": schedule_context.default_travel_buffer_min,
         },
         "interest_calibration": {
             **cal_range.to_dict(),

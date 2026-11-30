@@ -53,11 +53,19 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, stored_hash: str) -> bool:
-    """Verify a plaintext password against a stored PBKDF2-HMAC-SHA256 hash."""
+    """Verify a plaintext password against PBKDF2-HMAC-SHA256 or raw SHA-256 hex hashes in `drl_database.db`."""
     if not password or not stored_hash:
         return False
+    clean_hash = stored_hash.strip()
+    if "$" not in clean_hash and len(clean_hash) == 64:
+        try:
+            int(clean_hash, 16)
+            candidate_sha256 = hashlib.sha256(password.encode("utf-8")).hexdigest()
+            return hmac.compare_digest(candidate_sha256.lower(), clean_hash.lower())
+        except ValueError:
+            pass
     try:
-        algo, iter_str, salt, hex_hash = stored_hash.split("$", 3)
+        algo, iter_str, salt, hex_hash = clean_hash.split("$", 3)
         if algo != "pbkdf2_sha256":
             return False
         dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt.encode("utf-8"), int(iter_str))
@@ -130,7 +138,7 @@ def authenticate_user_credentials(username: str, password: str) -> Optional[User
 
 def start_user_session(response: Response, user: User) -> str:
     """Issue a signed user session token and bind it as an HTTP-only cookie."""
-    token = create_session_token({"role": "user", "user_id": user.user_id, "username": user.username})
+    token = create_session_token({"role": "user", "user_id": user.user_id, "username": user.username, "sid": secrets.token_urlsafe(16)})
     set_session_cookie(response, USER_SESSION_COOKIE, token)
     return token
 
@@ -151,9 +159,17 @@ def verify_admin_token_value(candidate: str) -> bool:
     return hmac.compare_digest(candidate.strip().encode("utf-8"), expected.encode("utf-8"))
 
 
-def start_admin_session(response: Response) -> str:
+def is_admin_user(user: Optional[User]) -> bool:
+    """Return True when the database user record represents the ADMIN account (`user_id == 'ADMIN'`)."""
+    return bool(user and str(user.user_id or "").strip().upper() == "ADMIN")
+
+
+def start_admin_session(response: Response, user_id: Optional[str] = None) -> str:
     """Issue a signed admin session token and bind it as an HTTP-only cookie."""
-    token = create_session_token({"role": "admin"})
+    payload: Dict[str, Any] = {"role": "admin"}
+    if user_id:
+        payload["user_id"] = user_id
+    token = create_session_token(payload)
     set_session_cookie(response, ADMIN_SESSION_COOKIE, token)
     return token
 
@@ -186,21 +202,25 @@ def require_current_user(request: Request) -> User:
 
 def is_admin_authenticated(request: Request, x_admin_token: str = "") -> bool:
     expected = os.environ.get("ADMIN_TOKEN", "")
-    if not expected:
-        return False
-    if x_admin_token and hmac.compare_digest(x_admin_token.encode("utf-8"), expected.encode("utf-8")):
+    if expected and x_admin_token and hmac.compare_digest(x_admin_token.encode("utf-8"), expected.encode("utf-8")):
         return True
     token = request.cookies.get(ADMIN_SESSION_COOKIE)
     data = verify_session_token(token)
-    return bool(data and data.get("role") == "admin")
+    if data and data.get("role") == "admin":
+        if str(data.get("user_id") or "").strip().upper() == "ADMIN" or expected:
+            return True
+    if is_admin_user(get_current_user_optional(request)):
+        return True
+    return False
 
 
 def require_admin_session(request: Request, x_admin_token: str = Header(default="")) -> None:
+    if is_admin_authenticated(request, x_admin_token=x_admin_token):
+        return
     expected = os.environ.get("ADMIN_TOKEN", "")
-    if not expected:
+    if not expected and x_admin_token:
         raise HTTPException(status_code=503, detail="Admin is disabled: ADMIN_TOKEN is not configured on the server.")
-    if not is_admin_authenticated(request, x_admin_token=x_admin_token):
-        raise HTTPException(status_code=401, detail="Invalid admin session or token.")
+    raise HTTPException(status_code=401, detail="Invalid admin session or token.")
 
 
 def verify_ingest_token_value(candidate: str) -> bool:

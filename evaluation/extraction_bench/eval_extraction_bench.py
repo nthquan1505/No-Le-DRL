@@ -36,15 +36,15 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from database import DRLDatabaseManager  # noqa: E402
-from src.utility.extraction.contracts import (  # noqa: E402
+from src.extraction.contracts import (  # noqa: E402
     ALLOWED_FORMATS,
     ALLOWED_TOPICS,
     RawIngestionItem,
 )
-from src.utility.extraction.geocoder import EventGeocoder  # noqa: E402
-from src.utility.extraction.llm_client import DirectLLMExtractor, GeminiKeyPool  # noqa: E402
-from src.utility.extraction.pipeline import ExtractionPipeline  # noqa: E402
-from src.utility.extraction.prefilter import reason_about_post  # noqa: E402
+from src.extraction.geocoder import EventGeocoder  # noqa: E402
+from src.extraction.llm_client import DirectLLMExtractor, GeminiKeyPool  # noqa: E402
+from src.extraction.pipeline import ExtractionPipeline  # noqa: E402
+from src.extraction.prefilter import reason_about_post  # noqa: E402
 
 AI_REAL_RE = re.compile(
     r"\b(?:AI|artificial intelligence|trí tuệ nhân tạo|machine learning|deep learning|llm|genai)\b"

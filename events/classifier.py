@@ -14,9 +14,8 @@ import json
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
-from sqlalchemy import select
-
-from database import EventRecord, get_webapp_session, init_db, local_now_iso
+from pathlib import Path
+from database import get_drl_db, init_db, local_now_iso
 
 ALLOWED_CATEGORIES = [
     "workshop",
@@ -198,39 +197,34 @@ def classify_event(event_data: Dict[str, Any], raw_text: str = "") -> Dict[str, 
 
 
 def reclassify_all_events(event_ids: Optional[List[int]] = None) -> Dict[str, Any]:
-    """Run the classification module across EventRecord rows in SQLite."""
-    init_db()
-    updated_count = 0
-    total_scanned = 0
-    now_iso = local_now_iso()
+    """Run the 2-stage kNN `[CLF]` pipeline across active `events` rows in `drl_database.db`."""
+    db = init_db()
+    if event_ids:
+        placeholders = ", ".join(["?"] * len(event_ids))
+        db.execute_query(
+            f"UPDATE events SET category = NULL, min_credit = NULL WHERE event_id IN ({placeholders});",
+            [int(eid) for eid in event_ids],
+        )
 
-    with get_webapp_session() as session:
-        stmt = select(EventRecord).order_by(EventRecord.event_id.asc())
-        if event_ids:
-            stmt = stmt.where(EventRecord.event_id.in_(event_ids))
-        rows = list(session.scalars(stmt).all())
-        for ev in rows:
-            total_scanned += 1
-            data = ev.to_dict()
-            classified = classify_event(data)
-            changed = (
-                ev.category != classified["category"]
-                or ev.format != classified["format"]
-                or ev.target_audience != classified["target_audience"]
-                or ev.award != classified["award"]
-                or bool(ev.is_online) != classified["is_online"]
-            )
-            ev.category = classified["category"]
-            ev.format = classified["format"]
-            ev.target_audience = classified["target_audience"]
-            ev.award = classified["award"]
-            ev.is_online = classified["is_online"]
-            if changed:
-                ev.updated_at = now_iso
-                updated_count += 1
-        session.commit()
+    project_root = Path(__file__).resolve().parent.parent
+    cfg_path = project_root / "configs" / "classification_config.yaml"
+    from src.classification.pipeline.classification_pipeline import ClassificationPipeline
+    from src.embedder import is_e5_runtime_available
 
+    if not is_e5_runtime_available():
+        rows = db.fetch_all("SELECT event_id FROM events WHERE is_cancelled = FALSE;", table="events")
+        return {"scanned": len(rows), "updated": 0, "note": "E5 runtime unavailable"}
+
+    pipeline = ClassificationPipeline(cfg_path, project_root=project_root)
+    res = pipeline.run_from_database(
+        db=db,
+        only_unclassified=bool(event_ids),
+        exclude_cancelled=True,
+        write_back_db=True,
+        write_output_files=False,
+    )
     return {
-        "scanned": total_scanned,
-        "updated": updated_count,
+        "scanned": int(res.get("total_input_events", 0)),
+        "updated": int(res.get("db_categories_updated", 0)),
+        "status_counts": res.get("status_counts", {}),
     }

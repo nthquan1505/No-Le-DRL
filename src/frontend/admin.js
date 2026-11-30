@@ -1,0 +1,846 @@
+/* ==========================================================================
+   Rèn luyện — Admin Console JavaScript (`src/frontend/admin.js`)
+   ========================================================================== */
+
+const ADMIN_EVENTS_PAGE_SIZE = 6;
+
+const adminState = {
+  tab: 'events',
+  events: [],
+  filteredEvents: [],
+  eventsPage: 1,
+  openOnly: false,
+  selectedCategories: new Set(),
+  fanpages: [],
+  inboxMessages: [],
+  ws: null,
+};
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showAdminToast(message, type = 'success') {
+  const stack = document.getElementById('toastStack');
+  if (!stack) return;
+  const el = document.createElement('div');
+  el.className = `toast ${type}`;
+  el.textContent = message;
+  stack.appendChild(el);
+  setTimeout(() => {
+    el.remove();
+  }, 3600);
+}
+
+function setAdminStatus(text) {
+  const el = document.getElementById('adminStatusMsg');
+  if (el) el.textContent = text;
+}
+
+async function adminApiJson(url, options = {}) {
+  const adminToken = sessionStorage.getItem('adminToken') || '';
+  const headers = {
+    'Content-Type': 'application/json',
+    'ngrok-skip-browser-warning': 'true',
+    ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+    ...(options.headers || {}),
+  };
+  const res = await fetch(url, {
+    credentials: 'same-origin',
+    ...options,
+    headers,
+  });
+  if (res.status === 401) {
+    window.location.href = '/login';
+    throw new Error('Phiên quản trị đã hết hạn.');
+  }
+  const raw = await res.text();
+  let data = {};
+  try {
+    data = raw ? JSON.parse(raw) : {};
+  } catch (e) {}
+  if (!res.ok) {
+    throw new Error(data.detail || data.message || res.statusText || 'Lỗi máy chủ');
+  }
+  return data;
+}
+
+/* ==========================================================================
+   DATE / EVENT HELPERS (Matches client.js)
+   ========================================================================== */
+
+function parseIsoDate(raw) {
+  if (!raw) return null;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function formatEventDateTimeShort(startIso, endIso) {
+  const start = parseIsoDate(startIso);
+  if (!start) return 'Đang cập nhật thời gian';
+  const pad = (n) => String(n).padStart(2, '0');
+  const dStr = `${pad(start.getDate())}/${pad(start.getMonth() + 1)}/${start.getFullYear()}`;
+  const tStart = `${pad(start.getHours())}:${pad(start.getMinutes())}`;
+  const end = parseIsoDate(endIso);
+  if (end) {
+    const tEnd = `${pad(end.getHours())}:${pad(end.getMinutes())}`;
+    if (
+      start.getDate() === end.getDate() &&
+      start.getMonth() === end.getMonth() &&
+      start.getFullYear() === end.getFullYear()
+    ) {
+      return `${dStr} · ${tStart}–${tEnd}`;
+    }
+    const eStr = `${pad(end.getDate())}/${pad(end.getMonth() + 1)}/${end.getFullYear()}`;
+    return `${dStr} ${tStart} → ${eStr} ${tEnd}`;
+  }
+  return `${dStr} · ${tStart}`;
+}
+
+function formatDeadlineLabel(isoStr, isOpen) {
+  const d = parseIsoDate(isoStr);
+  if (!d) return isOpen ? 'Mở tự do' : 'Đã đóng';
+  const pad = (n) => String(n).padStart(2, '0');
+  const label = `${pad(d.getHours())}:${pad(d.getMinutes())} · ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+  return isOpen ? label : `${label} (Đã đóng)`;
+}
+
+function formatDateTimeFull(isoStr) {
+  const d = parseIsoDate(isoStr);
+  if (!d) return 'Chưa kiểm tra';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getHours())}:${pad(d.getMinutes())} · ${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+
+function computeIsEventOpen(ev) {
+  if (ev.is_cancelled) return false;
+  const closeDt =
+    parseIsoDate(ev.reg_end_datetime) ||
+    parseIsoDate(ev.event_end_datetime) ||
+    parseIsoDate(ev.event_start_datetime);
+  if (!closeDt) return true;
+  return closeDt.getTime() >= Date.now();
+}
+
+function resolveRubricCategory(ev) {
+  if (ev.rubric_category != null) return Number(ev.rubric_category);
+  if (Array.isArray(ev.category)) {
+    for (const tag of ev.category) {
+      const m = /^C(\d)$/i.exec(String(tag || '').trim());
+      if (m) return Number(m[1]);
+    }
+  }
+  return null;
+}
+
+/* ==========================================================================
+   TAB SWITCHING & LOGOUT
+   ========================================================================== */
+
+function switchAdminTab(tabName) {
+  const tabs = ['events', 'fanpages', 'inbox'];
+  adminState.tab = tabs.includes(tabName) ? tabName : 'events';
+
+  document.getElementById('navTabEvents')?.classList.toggle('active', adminState.tab === 'events');
+  document.getElementById('navTabFanpages')?.classList.toggle('active', adminState.tab === 'fanpages');
+  document.getElementById('navTabInbox')?.classList.toggle('active', adminState.tab === 'inbox');
+
+  tabs.forEach((t) => {
+    const el = document.getElementById(`tab-${t}`);
+    if (el) el.classList.toggle('active', t === adminState.tab);
+  });
+
+  if (adminState.tab === 'fanpages') loadFanpages();
+  if (adminState.tab === 'inbox') loadInboxMessages();
+}
+
+async function logoutAdmin() {
+  try {
+    await fetch('/api/admin/logout', { method: 'POST', credentials: 'same-origin' });
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  } catch (e) {}
+  sessionStorage.removeItem('adminToken');
+  window.location.href = '/login';
+}
+
+/* ==========================================================================
+   TAB 1: EVENTS LIST (Same card as user feed, NO recommendation)
+   ========================================================================== */
+
+async function loadAdminEvents() {
+  const feedEl = document.getElementById('adminEventsFeedList');
+  try {
+    const data = await adminApiJson('/api/events?limit=500');
+    adminState.events = (data.events || []).map((ev) => ({
+      ...ev,
+      _rubricCategory: resolveRubricCategory(ev),
+      _isOpen: computeIsEventOpen(ev),
+    }));
+    applyAdminEventFilters(false);
+  } catch (err) {
+    if (feedEl) {
+      feedEl.innerHTML = `<div class="card empty-box">Không thể tải danh sách sự kiện: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+}
+
+function onToggleAdminAllCategories(checked) {
+  if (checked) {
+    adminState.selectedCategories.clear();
+    document.querySelectorAll('.admin-cat-cb').forEach((cb) => {
+      cb.checked = false;
+      cb.closest('.check-row')?.classList.remove('checked');
+    });
+    document.getElementById('adminCatRowAll')?.classList.add('checked');
+  }
+  applyAdminEventFilters(true);
+}
+
+function onToggleAdminCategory() {
+  adminState.selectedCategories.clear();
+  document.querySelectorAll('.admin-cat-cb').forEach((cb) => {
+    const row = cb.closest('.check-row');
+    if (cb.checked) {
+      adminState.selectedCategories.add(Number(cb.value));
+      row?.classList.add('checked');
+    } else {
+      row?.classList.remove('checked');
+    }
+  });
+  const allCb = document.getElementById('adminCatCheckAll');
+  const allRow = document.getElementById('adminCatRowAll');
+  const noneSelected = adminState.selectedCategories.size === 0;
+  if (allCb) allCb.checked = noneSelected;
+  allRow?.classList.toggle('checked', noneSelected);
+  applyAdminEventFilters(true);
+}
+
+function toggleAdminOpenOnly() {
+  adminState.openOnly = !adminState.openOnly;
+  document.getElementById('adminOpenOnlyPill')?.classList.toggle('active', adminState.openOnly);
+  applyAdminEventFilters(true);
+}
+
+function resetAdminEventFilters() {
+  const sortSel = document.getElementById('adminEventSortSelect');
+  const srcSel = document.getElementById('adminEventSourceSelect');
+  const searchIn = document.getElementById('adminEventSearchInput');
+  if (sortSel) sortSel.value = 'newest';
+  if (srcSel) srcSel.value = 'all';
+  if (searchIn) searchIn.value = '';
+  adminState.openOnly = false;
+  document.getElementById('adminOpenOnlyPill')?.classList.remove('active');
+  const allCb = document.getElementById('adminCatCheckAll');
+  if (allCb) allCb.checked = true;
+  onToggleAdminAllCategories(true);
+}
+
+function onAdminEventFilterChange() {
+  applyAdminEventFilters(true);
+}
+
+function applyAdminEventFilters(resetPage = false) {
+  if (resetPage) adminState.eventsPage = 1;
+  const query = (document.getElementById('adminEventSearchInput')?.value || '').trim().toLowerCase();
+  const sortMode = document.getElementById('adminEventSortSelect')?.value || 'newest';
+  const sourceFilter = document.getElementById('adminEventSourceSelect')?.value || 'all';
+
+  let items = adminState.events.slice();
+
+  if (sourceFilter !== 'all') {
+    items = items.filter((ev) => String(ev.source_type || '').toLowerCase() === sourceFilter);
+  }
+
+  if (adminState.selectedCategories.size > 0) {
+    items = items.filter((ev) => adminState.selectedCategories.has(Number(ev._rubricCategory)));
+  }
+
+  if (adminState.openOnly) {
+    items = items.filter((ev) => ev._isOpen);
+  }
+
+  if (query) {
+    items = items.filter((ev) => {
+      const hay = [
+        ev.title,
+        ev.description,
+        ev.organizer,
+        ev.location,
+        ev.sources,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(query);
+    });
+  }
+
+  items.sort((a, b) => {
+    if (sortMode === 'credit') {
+      return Number(b.min_credit || 0) - Number(a.min_credit || 0) || Number(b.event_id) - Number(a.event_id);
+    }
+    if (sortMode === 'deadline') {
+      const da = parseIsoDate(a.reg_end_datetime || a.event_start_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const db = parseIsoDate(b.reg_end_datetime || b.event_start_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      return da - db;
+    }
+    return Number(b.event_id || 0) - Number(a.event_id || 0);
+  });
+
+  adminState.filteredEvents = items;
+  renderAdminEventsFeed();
+}
+
+function renderAdminEventsFeed() {
+  const total = adminState.filteredEvents.length;
+  const totalPages = Math.max(1, Math.ceil(total / ADMIN_EVENTS_PAGE_SIZE));
+  if (adminState.eventsPage > totalPages) adminState.eventsPage = totalPages;
+
+  const startIdx = (adminState.eventsPage - 1) * ADMIN_EVENTS_PAGE_SIZE;
+  const pageItems = adminState.filteredEvents.slice(startIdx, startIdx + ADMIN_EVENTS_PAGE_SIZE);
+
+  const totalLabel = document.getElementById('adminEventsTotalLabel');
+  const rangeLabel = document.getElementById('adminEventsRangeLabel');
+  if (totalLabel) totalLabel.textContent = `${total} hoạt động`;
+  if (rangeLabel) {
+    rangeLabel.textContent =
+      total === 0
+        ? 'Hiển thị 0–0 trong 0 hoạt động'
+        : `Hiển thị ${startIdx + 1}–${startIdx + pageItems.length} trong ${total} hoạt động`;
+  }
+
+  const feedEl = document.getElementById('adminEventsFeedList');
+  if (!feedEl) return;
+
+  if (!pageItems.length) {
+    feedEl.innerHTML = `<div class="card empty-box">Không tìm thấy sự kiện nào phù hợp với bộ lọc hiện tại.</div>`;
+    renderAdminEventsPagination(0, 1);
+    return;
+  }
+
+  feedEl.innerHTML = pageItems
+    .map((ev) => {
+      const eid = Number(ev.event_id);
+      const catNum = ev._rubricCategory;
+      const catText = catNum ? `Mục ${catNum}` : 'ĐRL';
+      const pts = Number(ev.min_credit || 0);
+      const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
+      const isOnline = Boolean(ev.is_online);
+      const modeLabel = isOnline ? 'Online' : 'Offline';
+      const modeClass = isOnline ? 'online' : 'offline';
+
+      const startStr = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime);
+      const locStr = ev.location || (isOnline ? 'Trực tuyến (Online)' : 'Đang cập nhật');
+      const descStr = (ev.description || '').trim();
+
+      const regDeadlineStr = ev.reg_end_datetime
+        ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, ev._isOpen)}`
+        : ev._isOpen
+        ? 'Hạn đăng ký: Mở tự do / Không giới hạn'
+        : 'Hạn đăng ký: Đã đóng';
+
+      const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
+      const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
+      const chipsHtml = [
+        ...topics.map((t) => `<span class="event-chip topic">${escapeHtml(t)}</span>`),
+        ...formats.map((f) => `<span class="event-chip format">${escapeHtml(f)}</span>`),
+      ].join('');
+
+      const extLinks = [];
+      if (ev.registration_url) {
+        extLinks.push(
+          `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Đăng ký ↗</a>`
+        );
+      }
+      if (ev.post_url) {
+        extLinks.push(
+          `<a class="event-ext-link" href="${escapeHtml(ev.post_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
+        );
+      }
+      if (!extLinks.length) {
+        extLinks.push(`<span style="font-size:12px; color:var(--muted);">Nhấn để xem chi tiết sự kiện</span>`);
+      }
+
+      return `
+        <article class="card event-card" onclick="openAdminEventModal(${eid})">
+          <div class="event-card-top">
+            <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
+            <div class="event-top-badges">
+              <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
+              <span class="mode-pill ${modeClass}">${modeLabel}</span>
+            </div>
+          </div>
+
+          <h3 class="event-title">${escapeHtml(ev.title)}</h3>
+          ${descStr ? `<p class="event-desc">${escapeHtml(descStr)}</p>` : ''}
+
+          <div class="event-primary-logistics">
+            <span class="event-logistic-item">
+              <span class="event-logistic-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+              </span>
+              <span>${escapeHtml(startStr)}</span>
+            </span>
+            <span class="event-logistic-item">
+              <span class="event-logistic-icon pin" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+              </span>
+              <span>${escapeHtml(locStr)}</span>
+            </span>
+          </div>
+
+          <div class="event-secondary-meta">
+            <div class="event-deadline-line">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
+              <span>${escapeHtml(regDeadlineStr)}</span>
+            </div>
+            ${chipsHtml ? `<div class="event-chips-row">${chipsHtml}</div>` : ''}
+          </div>
+
+          <div class="event-card-footer">
+            <div class="event-ext-links">${extLinks.join('')}</div>
+            <button type="button" class="event-sub-btn" onclick="event.stopPropagation(); openAdminEventModal(${eid})">
+              Xem chi tiết
+            </button>
+          </div>
+        </article>
+      `;
+    })
+    .join('');
+
+  renderAdminEventsPagination(total, totalPages);
+}
+
+function renderAdminEventsPagination(total, totalPages) {
+  const bar = document.getElementById('adminEventsPagination');
+  if (!bar) return;
+  if (total <= ADMIN_EVENTS_PAGE_SIZE) {
+    bar.innerHTML = '';
+    return;
+  }
+
+  const cur = adminState.eventsPage;
+  const nums = [];
+  for (let p = 1; p <= totalPages; p++) {
+    if (p === 1 || p === totalPages || Math.abs(p - cur) <= 1) {
+      nums.push(p);
+    } else if (nums[nums.length - 1] !== '...') {
+      nums.push('...');
+    }
+  }
+
+  const pageBtns = nums
+    .map((p) => {
+      if (p === '...') return `<span class="page-ellipsis">…</span>`;
+      return `<button type="button" class="page-num-btn ${p === cur ? 'active' : ''}" onclick="goToAdminEventsPage(${p})">${p}</button>`;
+    })
+    .join('');
+
+  bar.innerHTML = `
+    <button type="button" class="page-nav-link" ${cur <= 1 ? 'disabled' : ''} onclick="goToAdminEventsPage(${cur - 1})">
+      ‹ Trước
+    </button>
+    ${pageBtns}
+    <button type="button" class="page-nav-link" ${cur >= totalPages ? 'disabled' : ''} onclick="goToAdminEventsPage(${cur + 1})">
+      Sau ›
+    </button>
+  `;
+}
+
+function goToAdminEventsPage(page) {
+  adminState.eventsPage = Math.max(1, Number(page || 1));
+  renderAdminEventsFeed();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+/* ==========================================================================
+   EVENT DETAIL MODAL (No Recommendation)
+   ========================================================================== */
+
+function openAdminEventModal(eventId) {
+  const ev = adminState.events.find((e) => Number(e.event_id) === Number(eventId));
+  if (!ev) return;
+
+  const catNum = ev._rubricCategory;
+  const pts = Number(ev.min_credit || 0);
+  const catText = catNum ? `Mục ${catNum}` : 'ĐRL';
+  document.getElementById('adminModalCategoryTag').textContent = pts > 0 ? `+${pts} ĐRL · ${catText}` : catText;
+
+  const modePill = document.getElementById('adminModalModePill');
+  modePill.textContent = ev.is_online ? 'Online' : 'Offline';
+  modePill.className = `mode-pill ${ev.is_online ? 'online' : 'offline'}`;
+
+  document.getElementById('adminModalTitle').textContent = ev.title || 'Sự kiện';
+  document.getElementById('adminModalOrg').textContent = ev.organizer || 'Nhà trường / Đoàn - Hội';
+  document.getElementById('adminModalSourceNote').textContent = `Nguồn: ${ev.sources || ev.source_type || '—'}`;
+
+  const imgs = Array.isArray(ev.images_url) ? ev.images_url.filter(Boolean) : [];
+  const imgsHtml = imgs.length
+    ? `<div class="event-detail-images">${imgs.map((u) => `<img src="${escapeHtml(u)}" alt="Poster" loading="lazy" />`).join('')}</div>`
+    : '';
+
+  const audience = Array.isArray(ev.target_audience) && ev.target_audience.length
+    ? ev.target_audience.join(', ')
+    : 'Tất cả sinh viên';
+
+  document.getElementById('adminModalBody').innerHTML = `
+    <p style="margin:0 0 14px; color:var(--text-secondary); line-height:1.6; white-space:pre-wrap;">${escapeHtml(ev.description || 'Chưa có mô tả chi tiết.')}</p>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:13px;">
+      <div style="background:var(--surface-subtle); padding:10px 12px; border-radius:10px;">
+        <div style="color:var(--muted); font-size:11.5px; font-weight:700;">THỜI GIAN DIỄN RA</div>
+        <div style="font-weight:600; margin-top:3px;">${escapeHtml(formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime))}</div>
+      </div>
+      <div style="background:var(--surface-subtle); padding:10px 12px; border-radius:10px;">
+        <div style="color:var(--muted); font-size:11.5px; font-weight:700;">ĐỊA ĐIỂM</div>
+        <div style="font-weight:600; margin-top:3px;">${escapeHtml(ev.location || 'Đang cập nhật')}</div>
+      </div>
+      <div style="background:var(--surface-subtle); padding:10px 12px; border-radius:10px;">
+        <div style="color:var(--muted); font-size:11.5px; font-weight:700;">HẠN ĐĂNG KÝ</div>
+        <div style="font-weight:600; margin-top:3px;">${escapeHtml(formatDeadlineLabel(ev.reg_end_datetime, ev._isOpen))}</div>
+      </div>
+      <div style="background:var(--surface-subtle); padding:10px 12px; border-radius:10px;">
+        <div style="color:var(--muted); font-size:11.5px; font-weight:700;">ĐỐI TƯỢNG &amp; PHÍ</div>
+        <div style="font-weight:600; margin-top:3px;">${escapeHtml(audience)} · ${escapeHtml(ev.fee || 'Miễn phí')}</div>
+      </div>
+    </div>
+    ${ev.award ? `<div style="margin-top:12px; padding:10px 12px; background:var(--brand-soft); color:var(--brand); border-radius:10px; font-size:13px;"><strong>Quyền lợi:</strong> ${escapeHtml(ev.award)}</div>` : ''}
+    ${imgsHtml}
+  `;
+
+  const btns = [];
+  if (ev.post_url) {
+    btns.push(`<a class="btn btn-outline" href="${escapeHtml(ev.post_url)}" target="_blank" rel="noopener noreferrer">Nguồn bài viết ↗</a>`);
+  }
+  if (ev.registration_url) {
+    btns.push(`<a class="btn btn-primary" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer">Link đăng ký ↗</a>`);
+  }
+  btns.push(`<button type="button" class="btn btn-outline" onclick="closeAdminModal('adminEventModal')">Đóng</button>`);
+  document.getElementById('adminModalFooterBtns').innerHTML = btns.join('');
+
+  openAdminModal('adminEventModal');
+}
+
+/* ==========================================================================
+   TAB 2: FANPAGES MANAGEMENT (Ongoing events, last checked, add/edit/delete, rescrape)
+   ========================================================================== */
+
+async function loadFanpages() {
+  const tbody = document.getElementById('fanpagesTableBody');
+  try {
+    const fps = await adminApiJson('/api/admin/fanpages');
+    adminState.fanpages = Array.isArray(fps) ? fps : [];
+    const badge = document.getElementById('fanpagesCountBadge');
+    if (badge) badge.textContent = `${adminState.fanpages.length} fanpage`;
+
+    if (!adminState.fanpages.length) {
+      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:28px; color:var(--muted);">Chưa có fanpage nào được theo dõi. Nhấn "+ Thêm Fanpage" để bắt đầu.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = adminState.fanpages
+      .map((fp) => {
+        const ongoing = Number(fp.ongoing_event_count ?? 0);
+        const totalEv = Number(fp.number_of_events ?? fp.event_count ?? 0);
+        const lastChecked = fp.last_checked_at ? formatDateTimeFull(fp.last_checked_at) : 'Chưa kiểm tra';
+        return `
+          <tr>
+            <td>
+              <div class="fp-name">${escapeHtml(fp.name || fp.slug)}</div>
+              <a class="fp-url" href="${escapeHtml(fp.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(fp.url)}</a>
+            </td>
+            <td>
+              <span class="badge-mint">${ongoing} đang diễn ra</span>
+              <div style="font-size:11.5px; color:var(--muted); margin-top:4px;">Tổng sự kiện: ${totalEv}</div>
+            </td>
+            <td>
+              <span style="font-size:13px; color:var(--text-secondary);">${escapeHtml(lastChecked)}</span>
+            </td>
+            <td>
+              <div class="fp-rescrape-group">
+                <input type="number" class="fp-limit-input" id="fpLimit_${fp.id}" min="1" max="50" value="5" title="Số bài viết cần rescrape" />
+                <button type="button" class="btn btn-outline btn-sm" id="fpRescrapeBtn_${fp.id}" onclick="rescrapeSingleFanpage(${fp.id}, '${escapeHtml(fp.slug)}')">
+                  Rescrape
+                </button>
+              </div>
+            </td>
+            <td>
+              <div class="fp-actions">
+                <button type="button" class="btn btn-outline btn-sm" onclick="openEditFanpageModal(${fp.id})">Sửa</button>
+                <button type="button" class="btn btn-danger-soft btn-sm" onclick="deleteFanpage(${fp.id}, '${escapeHtml(fp.name || fp.slug)}')">Xóa</button>
+              </div>
+            </td>
+          </tr>
+        `;
+      })
+      .join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:24px; color:var(--danger);">Lỗi tải fanpages: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+function openAddFanpageModal() {
+  document.getElementById('fpEditId').value = '';
+  document.getElementById('fanpageModalTitle').textContent = 'Thêm Fanpage mới';
+  document.getElementById('fpUrlInput').value = '';
+  document.getElementById('fpNameInput').value = '';
+  document.getElementById('fpModalStatus').textContent = 'Nhập URL fanpage Facebook hợp lệ.';
+  openAdminModal('fanpageModal');
+}
+
+function openEditFanpageModal(fanpageId) {
+  const fp = adminState.fanpages.find((f) => Number(f.id) === Number(fanpageId));
+  if (!fp) return;
+  document.getElementById('fpEditId').value = String(fp.id);
+  document.getElementById('fanpageModalTitle').textContent = 'Chỉnh sửa Fanpage';
+  document.getElementById('fpUrlInput').value = fp.url || '';
+  document.getElementById('fpNameInput').value = fp.name || '';
+  document.getElementById('fpModalStatus').textContent = `Đang chỉnh sửa fanpage #${fp.id}`;
+  openAdminModal('fanpageModal');
+}
+
+async function saveFanpageModal() {
+  const editId = document.getElementById('fpEditId').value.trim();
+  const url = document.getElementById('fpUrlInput').value.trim();
+  const name = document.getElementById('fpNameInput').value.trim();
+  if (!url) {
+    showAdminToast('Vui lòng nhập URL fanpage.', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('fpSaveBtn');
+  btn.disabled = true;
+  btn.textContent = 'Đang lưu...';
+  try {
+    if (editId) {
+      await adminApiJson(`/api/admin/fanpages/${editId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ url, name: name || null }),
+      });
+      showAdminToast('Đã cập nhật thông tin fanpage.');
+    } else {
+      const res = await adminApiJson('/api/admin/fanpages', {
+        method: 'POST',
+        body: JSON.stringify({ url, name: name || null }),
+      });
+      showAdminToast(res.message || 'Đã thêm fanpage thành công.');
+    }
+    closeAdminModal('fanpageModal');
+    await Promise.all([loadFanpages(), loadAdminEvents()]);
+  } catch (err) {
+    showAdminToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Lưu';
+  }
+}
+
+async function deleteFanpage(fanpageId, displayName) {
+  if (!confirm(`Bạn có chắc chắn muốn xóa fanpage "${displayName}" và các sự kiện liên quan?`)) return;
+  try {
+    await adminApiJson(`/api/admin/fanpages?identifier=${encodeURIComponent(String(fanpageId))}`, {
+      method: 'DELETE',
+    });
+    showAdminToast(`Đã xóa fanpage ${displayName}.`);
+    await Promise.all([loadFanpages(), loadAdminEvents()]);
+  } catch (err) {
+    showAdminToast(err.message, 'error');
+  }
+}
+
+/* ==========================================================================
+   SCRAPE & EXTRACT (All or Specific Fanpage with N posts)
+   ========================================================================== */
+
+async function scrapeAndExtractAll() {
+  const limit = Math.max(1, Math.min(50, Number(document.getElementById('globalScrapeLimit')?.value || 5)));
+  const forceRecheck = Boolean(document.getElementById('globalForceRecheck')?.checked);
+  const btn = document.getElementById('globalScrapeBtn');
+
+  btn.disabled = true;
+  btn.textContent = 'Đang Scrape & Extract...';
+  setAdminStatus(`Đang thu thập tối đa ${limit} bài mới nhất từ tất cả fanpages...`);
+  try {
+    const res = await adminApiJson('/api/admin/refetch-extract', {
+      method: 'POST',
+      body: JSON.stringify({ fanpage: 'all', limit, force_recheck: forceRecheck }),
+    });
+    setAdminStatus(res.message || 'Hoàn tất Scrape & Extract All.');
+    showAdminToast(res.message || 'Đã hoàn tất Scrape & Extract All!');
+    await Promise.all([loadAdminEvents(), loadFanpages()]);
+  } catch (err) {
+    setAdminStatus(`Lỗi: ${err.message}`);
+    showAdminToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Scrape & Extract All';
+  }
+}
+
+async function rescrapeSingleFanpage(fanpageId, slug) {
+  const limitInput = document.getElementById(`fpLimit_${fanpageId}`);
+  const limit = Math.max(1, Math.min(50, Number(limitInput?.value || 5)));
+  const forceRecheck = Boolean(document.getElementById('globalForceRecheck')?.checked);
+  const btn = document.getElementById(`fpRescrapeBtn_${fanpageId}`);
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang chạy...';
+  }
+  setAdminStatus(`Đang rescrape ${limit} bài viết mới nhất từ ${slug}...`);
+  try {
+    const res = await adminApiJson('/api/admin/refetch-extract', {
+      method: 'POST',
+      body: JSON.stringify({ fanpage: String(fanpageId), limit, force_recheck: forceRecheck }),
+    });
+    setAdminStatus(res.message || `Đã rescrape ${slug}.`);
+    showAdminToast(res.message || `Đã rescrape ${slug}!`);
+    await Promise.all([loadFanpages(), loadAdminEvents()]);
+  } catch (err) {
+    setAdminStatus(`Lỗi rescrape ${slug}: ${err.message}`);
+    showAdminToast(err.message, 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Rescrape';
+    }
+  }
+}
+
+/* ==========================================================================
+   TAB 3: RECEIVE INBOX
+   ========================================================================== */
+
+async function loadInboxMessages() {
+  const listEl = document.getElementById('inboxMessagesList');
+  try {
+    const data = await adminApiJson('/api/inbox?limit=50');
+    const msgs = data.messages || [];
+    adminState.inboxMessages = msgs;
+    const badge = document.getElementById('inboxCountBadge');
+    if (badge) badge.textContent = `${msgs.length} thư`;
+
+    if (!msgs.length) {
+      listEl.innerHTML = `<div class="empty-box">Chưa có email nào trong hộp thư.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = msgs
+      .map((m) => {
+        const st = String(m.status || 'created').toLowerCase();
+        const stClass = ['updated', 'duplicate', 'ignored'].includes(st) ? st : '';
+        const when = formatDateTimeFull(m.received_at || m.created_at);
+        const changes = m.changes && Object.keys(m.changes).length
+          ? `<div class="inbox-changes">Cập nhật: ${escapeHtml(JSON.stringify(m.changes))}</div>`
+          : '';
+        return `
+          <div class="inbox-item">
+            <div class="inbox-item-head">
+              <div class="inbox-subject">${escapeHtml(m.subject || '(Không có tiêu đề)')}</div>
+              <span class="status-pill ${stClass}">${escapeHtml(st)}</span>
+            </div>
+            <div class="inbox-meta">
+              Từ: <strong>${escapeHtml(m.sender || 'Ẩn danh')}</strong> · Client: ${escapeHtml(m.client_id || 'anonymous')} · ${escapeHtml(when)}
+            </div>
+            <div class="inbox-body-preview">${escapeHtml(m.content || '')}</div>
+            ${changes}
+          </div>
+        `;
+      })
+      .join('');
+  } catch (err) {
+    listEl.innerHTML = `<div class="empty-box" style="color:var(--danger);">Lỗi tải hộp thư: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function submitInboxEmail() {
+  const sender = document.getElementById('inboxSender').value.trim();
+  const subject = document.getElementById('inboxSubject').value.trim();
+  const client_id = document.getElementById('inboxClientId').value.trim() || 'anonymous';
+  const content = document.getElementById('inboxContent').value.trim();
+
+  if (!content) {
+    showAdminToast('Vui lòng nhập nội dung email.', 'error');
+    return;
+  }
+
+  const btn = document.getElementById('inboxSubmitBtn');
+  btn.disabled = true;
+  btn.textContent = 'Đang phân tích & trích xuất...';
+  try {
+    const res = await adminApiJson('/api/inbox', {
+      method: 'POST',
+      body: JSON.stringify({ sender: sender || null, subject, client_id, content }),
+    });
+    showAdminToast(`Đã xử lý email (${res.status || 'ok'})!`);
+    document.getElementById('inboxSubject').value = '';
+    document.getElementById('inboxContent').value = '';
+    await Promise.all([loadInboxMessages(), loadAdminEvents()]);
+  } catch (err) {
+    showAdminToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Nhận & Trích xuất Email';
+  }
+}
+
+/* ==========================================================================
+   MODALS & WEBSOCKET
+   ========================================================================== */
+
+function openAdminModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.hidden = false;
+}
+
+function closeAdminModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.hidden = true;
+}
+
+function onAdminBackdropClick(event, id) {
+  if (event.target === event.currentTarget) closeAdminModal(id);
+}
+
+function connectAdminWebSocket() {
+  const pill = document.getElementById('wsStatusPill');
+  const text = document.getElementById('wsStatusText');
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+  try {
+    const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+    adminState.ws = ws;
+    ws.onopen = () => {
+      pill?.classList.add('connected');
+      if (text) text.textContent = 'Đã kết nối';
+    };
+    ws.onclose = () => {
+      pill?.classList.remove('connected');
+      if (text) text.textContent = 'Mất kết nối';
+    };
+    ws.onmessage = (evt) => {
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg.message) setAdminStatus(msg.message);
+        if (msg.event === 'inbox_updated') {
+          loadInboxMessages();
+          loadAdminEvents();
+        } else if (msg.refresh_tree || msg.event === 'new_posts' || msg.event === 'events_updated') {
+          loadAdminEvents();
+          loadFanpages();
+        }
+      } catch (e) {}
+    };
+  } catch (e) {
+    if (text) text.textContent = 'Offline';
+  }
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadAdminEvents();
+  loadFanpages();
+  connectAdminWebSocket();
+});

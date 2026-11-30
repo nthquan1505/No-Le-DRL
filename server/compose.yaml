@@ -1,0 +1,24 @@
+name: no-le-drl-routing
+
+x-osrm-image: &osrm-image ghcr.io/project-osrm/osrm-backend:26.9.0-debian
+
+services:
+  osrm:
+    image: *osrm-image
+    command: ["osrm-routed", "--algorithm", "mld", "/data/vietnam.osrm"]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${OSRM_PORT:-5000}:5000"
+    volumes:
+      - type: bind
+        source: ${OSRM_DATA_DIR:-./data}
+        target: /data
+        read_only: true
+
+  prepare:
+    image: *osrm-image
+    profiles: ["setup"]
+    volumes:
+      - type: bind
+        source: ${OSRM_DATA_DIR:-./data}
+        target: /data

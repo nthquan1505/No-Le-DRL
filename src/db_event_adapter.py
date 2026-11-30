@@ -135,7 +135,7 @@ def fetch_events_from_db(
     params: List[Any] = []
 
     if exclude_cancelled:
-        clauses.append("is_cancelled = 0")
+        clauses.append("is_cancelled = FALSE")
     if only_unclassified:
         clauses.append("category IS NULL")
     if only_classified:
@@ -157,18 +157,47 @@ def fetch_events_from_db(
 
 
 def fetch_user_from_db(
-    user_id: str,
+    user_id: Optional[str] = None,
     db: Optional[DRLDatabaseManager] = None,
     *,
     db_path: Optional[Union[str, Path]] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Fetch one user row from `users` table (JSON list columns decoded automatically)."""
+    """Fetch one user row from `users` table by `user_id` or `username` (or the first user when `user_id` is None)."""
     manager = db if db is not None else get_drl_db(db_path=db_path)
-    return manager.fetch_one(
+    if user_id is None or not str(user_id).strip():
+        return manager.fetch_one(
+            "SELECT * FROM users ORDER BY user_id ASC LIMIT 1;",
+            table="users",
+            fallback=None,
+        )
+    ident = str(user_id).strip()
+    found = manager.fetch_one(
         "SELECT * FROM users WHERE user_id = ?;",
-        params=(str(user_id),),
+        params=(ident,),
         table="users",
         fallback=None,
+    )
+    if found is not None:
+        return found
+    return manager.fetch_one(
+        "SELECT * FROM users WHERE username = ?;",
+        params=(ident,),
+        table="users",
+        fallback=None,
+    )
+
+
+def fetch_all_users_from_db(
+    db: Optional[DRLDatabaseManager] = None,
+    *,
+    db_path: Optional[Union[str, Path]] = None,
+) -> List[Dict[str, Any]]:
+    """Fetch all user rows from `users` table ordered by `user_id`."""
+    manager = db if db is not None else get_drl_db(db_path=db_path)
+    return manager.fetch_all(
+        "SELECT * FROM users ORDER BY user_id ASC;",
+        table="users",
+        fallback=[],
     )
 
 
@@ -204,6 +233,19 @@ def fetch_school_rubric_from_db(
     )
 
 
+def _extract_organizer_from_sources(sources_raw: Any) -> str:
+    """Extract clean organizer name from `events.sources` (handles `'... | organizer: <Name>'`)."""
+    text = str(sources_raw or "").strip()
+    if not text:
+        return ""
+    m = re.search(r"\borganizer\s*:\s*(.+)$", text, re.IGNORECASE)
+    if m:
+        extracted = m.group(1).strip()
+        if extracted:
+            return extracted
+    return text
+
+
 def db_row_to_classification_event(row: Dict[str, Any]) -> Dict[str, Any]:
     """Map one `events` SQLite row into the canonical Classification input dictionary."""
     eid = row.get("event_id")
@@ -214,6 +256,9 @@ def db_row_to_classification_event(row: Dict[str, Any]) -> Dict[str, Any]:
     keywords = decode_json_list(row.get("keywords"))
     target_audience = decode_json_list(row.get("target_audience"))
     images_url = decode_json_list(row.get("images_url"))
+    start_dt = row.get("event_start_datetime")
+    date_str = str(start_dt)[:10] if isinstance(start_dt, str) and len(start_dt) >= 10 else None
+    organizer = _extract_organizer_from_sources(row.get("sources"))
 
     return {
         "event_id": int(eid) if eid is not None else None,
@@ -226,13 +271,14 @@ def db_row_to_classification_event(row: Dict[str, Any]) -> Dict[str, Any]:
         "topic": [str(t) for t in topics if t is not None],
         "format": [str(f) for f in formats if f is not None],
         "category": [str(t) for t in topics if t is not None],  # compatibility alias
-        "organizer": str(row.get("sources") or ""),
+        "organizer": organizer,
         "sources": row.get("sources"),
+        "date": date_str,
         "is_online": is_online,
         "online_mode": "online" if is_online else "offline",
         "reg_start_datetime": row.get("reg_start_datetime"),
         "reg_end_datetime": row.get("reg_end_datetime"),
-        "start_datetime": row.get("event_start_datetime"),
+        "start_datetime": start_dt,
         "end_datetime": row.get("event_end_datetime"),
         "location": row.get("location"),
         "coordinate": row.get("coordinate"),
@@ -282,7 +328,7 @@ def db_row_to_event_normalized(row: Dict[str, Any]) -> EventNormalized:
         event_id=f"db_{eid}" if eid is not None else "db_unknown",
         title=str(row.get("title") or ""),
         description=str(row.get("description") or ""),
-        organizer=str(row.get("sources") or ""),
+        organizer=_extract_organizer_from_sources(row.get("sources")),
         start_datetime=row.get("event_start_datetime"),
         end_datetime=row.get("event_end_datetime"),
         reg_start_datetime=row.get("reg_start_datetime"),
@@ -325,7 +371,6 @@ def compute_events_fingerprint(events: Sequence[Dict[str, Any]]) -> str:
             {
                 "idx": idx,
                 "id": ev.get("event_id", ev.get("post_id")),
-                "updated_at": ev.get("updated_at"),
                 "title": ev.get("title"),
                 "description": ev.get("description"),
                 "topic": ev.get("topic", ev.get("category")),

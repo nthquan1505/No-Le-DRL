@@ -1,8 +1,8 @@
 # Extraction Benchmark Report
 
-- **Generated at:** `2026-11-28T21:25:31+07:00`
+- **Generated at:** `2026-11-30T19:04:43+07:00`
 - **Dataset:** `built-in smoke (8 samples)` (8 items)
-- **Mode:** `heuristic` | **Runtime:** `7.1 ms`
+- **Mode:** `heuristic` | **Runtime:** `7.7 ms`
 
 ## Metrics Summary
 

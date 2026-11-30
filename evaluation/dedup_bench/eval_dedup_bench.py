@@ -32,9 +32,9 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from database import DRLDatabaseManager  # noqa: E402
-from src.utility.extraction.contracts import ExtractedEventDraft, RawIngestionItem  # noqa: E402
-from src.utility.extraction.deduplicator import persist_extracted_draft  # noqa: E402
-from src.utility.extraction.heuristics import heuristic_extract_item, sanitize_and_enrich_draft  # noqa: E402
+from src.extraction.contracts import ExtractedEventDraft, RawIngestionItem  # noqa: E402
+from src.extraction.deduplicator import persist_extracted_draft  # noqa: E402
+from src.extraction.heuristics import heuristic_extract_item, sanitize_and_enrich_draft  # noqa: E402
 
 ACTIONS = ("created", "duplicate", "updated", "cancelled")
 

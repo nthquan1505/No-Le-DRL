@@ -12,7 +12,7 @@ from src.model import (
     InboxHashCheckRequest,
     require_inbox_caller,
 )
-from src.utility.extraction.inbox_service import (
+from src.extraction.inbox_service import (
     check_known_email_hashes,
     get_public_filter_config,
     ingest_email_batch_to_drl,

@@ -1,7 +1,7 @@
 """FastAPI MVC Web Server entrypoint (`src.model`, `src.frontend`, `src.backend`)."""
 import asyncio
 from contextlib import asynccontextmanager
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -15,20 +15,26 @@ from config import (
 from events import sync_all_event_folders
 from scheduler import build_daily_cron_trigger
 from src.backend import (
+    SharedLazyEmbedder,
     admin_router,
     auth_router,
+    client_router,
+    connect_server_pipeline_signals,
     event_router,
     inbox_router,
     manager,
     page_router,
     process_single_post_url,
+    recommendation_router,
     scheduled_scrape_task,
     scheduler,
+    sync_pending_classification_and_credits,
     sync_settings_from_server_module,
     trigger_background_scrape,
     trigger_unified_scrape,
     ws_router,
 )
+from src.backend.recommendation_controller import get_prototype_service, reset_prototype_service
 from src.model import init_db
 
 # Runtime schedule globals (configurable via `main.py serve`)
@@ -40,42 +46,64 @@ SERVER_AUTO_SCRAPE: bool = True
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    init_db()
-    await asyncio.to_thread(sync_all_event_folders)
-    cfg = sync_settings_from_server_module()
-    if cfg.auto_scrape:
-        if cfg.interval_seconds is not None:
-            scheduler.add_job(
-                scheduled_scrape_task,
-                trigger="interval",
-                seconds=cfg.interval_seconds,
-                id="server_scheduled_scrape",
-                max_instances=1,
-                coalesce=True,
-                misfire_grace_time=SCRAPE_MISFIRE_GRACE_SECONDS,
-            )
-        else:
-            scheduler.add_job(
-                scheduled_scrape_task,
-                trigger=build_daily_cron_trigger(hours_str=cfg.scrape_hours, minute=cfg.scrape_minute),
-                id="server_scheduled_scrape",
-                max_instances=1,
-                coalesce=True,
-                misfire_grace_time=SCRAPE_MISFIRE_GRACE_SECONDS,
-            )
-        scheduler.start()
-    yield
-    if scheduler.running:
-        scheduler.shutdown(wait=False)
+    db = init_db()
+    unsubscribe_signals = connect_server_pipeline_signals(db=db, embedder=SharedLazyEmbedder())
+    prewarm_task: Optional[asyncio.Task[Any]] = None
+    try:
+        await asyncio.to_thread(sync_pending_classification_and_credits, db)
+        await asyncio.to_thread(sync_all_event_folders)
+
+        async def _prewarm_prototype_service() -> None:
+            try:
+                await asyncio.to_thread(get_prototype_service)
+            except Exception as exc:
+                print(f"[server] Warning: PrototypeService pre-warm failed: {exc}")
+
+        prewarm_task = asyncio.create_task(_prewarm_prototype_service())
+        cfg = sync_settings_from_server_module()
+        if cfg.auto_scrape:
+            if cfg.interval_seconds is not None:
+                scheduler.add_job(
+                    scheduled_scrape_task,
+                    trigger="interval",
+                    seconds=cfg.interval_seconds,
+                    id="server_scheduled_scrape",
+                    max_instances=1,
+                    coalesce=True,
+                    misfire_grace_time=SCRAPE_MISFIRE_GRACE_SECONDS,
+                )
+            else:
+                scheduler.add_job(
+                    scheduled_scrape_task,
+                    trigger=build_daily_cron_trigger(hours_str=cfg.scrape_hours, minute=cfg.scrape_minute),
+                    id="server_scheduled_scrape",
+                    max_instances=1,
+                    coalesce=True,
+                    misfire_grace_time=SCRAPE_MISFIRE_GRACE_SECONDS,
+                )
+            scheduler.start()
+        yield
+    finally:
+        if prewarm_task is not None and not prewarm_task.done():
+            prewarm_task.cancel()
+            try:
+                await prewarm_task
+            except (asyncio.CancelledError, Exception):
+                pass
+        if scheduler.running:
+            scheduler.shutdown(wait=False)
+        reset_prototype_service()
+        unsubscribe_signals()
 
 
 app = FastAPI(
-    title="Facebook Fanpage & Email Event Extractor Server (MVC)",
+    title="No-Le-DRL Unified Server (ING · EXT · CLF · SCH · CRD · RCM)",
     description=(
-        "MVC FastAPI Web App with session-authenticated User & Admin portals, "
-        "unified event extraction + classification, and JSON/XML feed distribution."
+        "Unified single-port FastAPI + WebSocket server hosting User/Admin portals, "
+        "scheduled fanpage & email ingestion, 2-stage kNN classification, credit estimation, "
+        "schedule fit, and personalized MMR recommendations."
     ),
-    version="2.1.0",
+    version="3.0.0",
     lifespan=lifespan,
 )
 
@@ -96,9 +124,13 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
     )
 
 
+from src.backend.google_web import router as google_router
+app.include_router(google_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(inbox_router)
+app.include_router(client_router)
+app.include_router(recommendation_router)
 app.include_router(event_router)
 app.include_router(ws_router)
 app.include_router(page_router)
@@ -116,3 +148,16 @@ __all__ = [
     "trigger_background_scrape",
     "trigger_unified_scrape",
 ]
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    uvicorn.run(
+        "server:app",
+        host="127.0.0.1",
+        port=8000,
+        reload=True,
+        proxy_headers=True,
+        forwarded_allow_ips="*",
+    )

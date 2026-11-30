@@ -78,6 +78,11 @@ class AddFanpageRequest(BaseModel):
     name: Optional[str] = None
 
 
+class UpdateFanpageRequest(BaseModel):
+    name: Optional[str] = Field(None, max_length=255)
+    url: Optional[str] = Field(None, max_length=500)
+
+
 class CrawledPostItem(BaseModel):
     post_id: str
     post_url: str = ""

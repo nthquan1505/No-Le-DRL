@@ -356,13 +356,25 @@ def to_iso_utc7(value: Union[datetime, str, None]) -> Optional[str]:
         return text
 
 
+def _strip_wrapping_quotes(text: str) -> str:
+    """Strip outer matching single or double quotes around a JSON array literal (e.g. `'[1, 2]'`)."""
+    s = text.strip()
+    while len(s) >= 2 and s[0] == s[-1] and s[0] in ("'", '"'):
+        inner = s[1:-1].strip()
+        if inner.startswith("[") and inner.endswith("]"):
+            s = inner
+        else:
+            break
+    return s
+
+
 def encode_json_list(value: Any, default: Optional[List[Any]] = None) -> str:
     """Safely encode a Python list (or JSON string) into a JSON array string."""
     fallback_list = [] if default is None else default
     if value is None:
         return json.dumps(fallback_list, ensure_ascii=False)
     if isinstance(value, str):
-        stripped = value.strip()
+        stripped = _strip_wrapping_quotes(value)
         if not stripped:
             return json.dumps(fallback_list, ensure_ascii=False)
         try:
@@ -386,7 +398,7 @@ def decode_json_list(value: Any, default: Optional[List[Any]] = None) -> List[An
     if isinstance(value, tuple):
         return list(value)
     if isinstance(value, str):
-        stripped = value.strip()
+        stripped = _strip_wrapping_quotes(value)
         if not stripped:
             return fallback_list
         try:

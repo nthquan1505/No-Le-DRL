@@ -43,6 +43,7 @@ from database import (
     unsubscribe_user_from_event,
     unsubscribe_user_from_fanpage,
     update_event_subscription,
+    update_fanpage,
     update_fanpage_metadata,
 )
 from events import sync_all_event_folders

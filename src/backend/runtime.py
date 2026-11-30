@@ -10,9 +10,21 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import HTTPException, WebSocket
 
 from config import DEFAULT_SCRAPE_HOURS, DEFAULT_SCRAPE_MINUTE, SCRAPE_TIMEZONE
+from database import DRLDatabaseManager, get_drl_db
 from events import extract_single_post_url
 from scheduler import run_scrape_cycle
+from src.classification.pipeline.classification_pipeline import (
+    ClassificationPipeline,
+    connect_extractor_to_classifier,
+)
+from src.credit_calculation.credit_calculator import (
+    connect_classifier_to_credit,
+    update_missing_min_credits,
+)
+from src.embedder import is_e5_runtime_available
+from src.extraction.pipeline import get_extraction_pipeline
 from src.model import Fanpage, Post, get_subscribers_for_fanpage
+from src.signals import SignalBus, signal_bus as default_signal_bus
 
 
 @dataclass
@@ -96,6 +108,86 @@ class ConnectionManager:
 manager = ConnectionManager()
 scheduler = AsyncIOScheduler(timezone=SCRAPE_TIMEZONE)
 runtime_settings = RuntimeSettings()
+
+
+def connect_server_pipeline_signals(
+    *,
+    db: Optional[DRLDatabaseManager] = None,
+    bus: Optional[SignalBus] = None,
+    embedder: Any = None,
+) -> Any:
+    """Wire `EXT(S) -> CLF(S) -> CRD(S)` listeners on the server's signal bus (`drl_database.db`).
+
+    1. When `EXT(S)` finishes extracting, `SIGNAL_EXTRACTION_COMPLETED` triggers `CLF(S)`
+       to classify active rows where `category IS NULL`.
+    2. When `CLF(S)` finishes updating `events.category`, `SIGNAL_CLASSIFICATION_COMPLETED`
+       triggers `CRD(S)` (`update_missing_min_credits`) on rows where
+       `category IS NOT NULL AND category > 0 AND min_credit IS NULL`.
+    """
+    active_db = db if db is not None else get_drl_db()
+    active_bus = bus if bus is not None else default_signal_bus
+    # Ensure singleton ExtractionPipeline uses the same DB and bus
+    ext_pipe = get_extraction_pipeline(auto_connect_classifier=False)
+    ext_pipe.db = active_db
+    ext_pipe.signal_bus = active_bus
+
+    unsub_clf = connect_extractor_to_classifier(
+        db=active_db,
+        only_unclassified=True,
+        embedder=embedder,
+        bus=active_bus,
+    )
+    unsub_crd = connect_classifier_to_credit(
+        db=active_db,
+        bus=active_bus,
+        also_listen_extraction=True,
+    )
+
+    def _unsubscribe() -> None:
+        unsub_clf()
+        unsub_crd()
+
+    return _unsubscribe
+
+
+def sync_pending_classification_and_credits(
+    db: Optional[DRLDatabaseManager] = None,
+    *,
+    bus: Optional[SignalBus] = None,
+) -> Dict[str, int]:
+    """Backfill any unclassified (`category IS NULL`) and uncredited (`category > 0 AND min_credit IS NULL`) events."""
+    from pathlib import Path
+
+    active_db = db if db is not None else get_drl_db()
+    active_bus = bus if bus is not None else default_signal_bus
+    categories_updated = 0
+
+    unclassified_cnt = int(
+        active_db.fetch_scalar(
+            "SELECT COUNT(*) FROM events WHERE is_cancelled = FALSE AND category IS NULL;",
+            fallback=0,
+        )
+        or 0
+    )
+    if unclassified_cnt > 0 and is_e5_runtime_available():
+        root = Path(__file__).resolve().parent.parent.parent
+        cfg_path = root / "configs" / "classification_config.yaml"
+        if cfg_path.is_file():
+            res = ClassificationPipeline(cfg_path, project_root=root).run_from_database(
+                db=active_db,
+                only_unclassified=True,
+                exclude_cancelled=True,
+                write_back_db=True,
+                write_output_files=False,
+                signal_bus=active_bus,
+            )
+            categories_updated = int(res.get("db_categories_updated", 0))
+
+    credits_updated = update_missing_min_credits(db=active_db, signal_bus=active_bus)
+    return {
+        "categories_updated": categories_updated,
+        "min_credits_updated": credits_updated,
+    }
 
 
 def sync_settings_from_server_module() -> RuntimeSettings:

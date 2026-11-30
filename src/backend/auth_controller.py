@@ -8,11 +8,14 @@ from src.model import (
     UserLoginRequest,
     UserRegisterRequest,
     authenticate_user_credentials,
+    end_admin_session,
     end_user_session,
     get_current_user_optional,
     is_admin_authenticated,
     is_admin_configured,
+    is_admin_user,
     register_user_account,
+    start_admin_session,
     start_user_session,
 )
 
@@ -45,13 +48,20 @@ def api_auth_login(body: UserLoginRequest, response: Response):
         raise HTTPException(status_code=401, detail="Invalid username or password.")
 
     start_user_session(response, user)
+    if is_admin_user(user):
+        start_admin_session(response, user_id=user.user_id)
+        return {"ok": True, "role": "admin", "user": user.to_dict()}
     return {"ok": True, "role": "user", "user": user.to_dict()}
 
 
 @router.post("/api/auth/logout")
-def api_auth_logout(response: Response):
-    """End the current client user session."""
+def api_auth_logout(request: Request, response: Response):
+    """End the current client user session (and any admin cookie)."""
+    from .google_web import sessions
+    from src.model.session_model import USER_SESSION_COOKIE
+    sessions.pop(request.cookies.get(USER_SESSION_COOKIE), None)
     end_user_session(response)
+    end_admin_session(response)
     return {"ok": True}
 
 

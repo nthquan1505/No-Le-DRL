@@ -26,15 +26,15 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from src.utility.extraction.contracts import ALLOWED_FORMATS, ALLOWED_TOPICS, RawIngestionItem  # noqa: E402
-from src.utility.extraction.deduplicator import compute_title_similarity  # noqa: E402
-from src.utility.extraction.geocoder import EventGeocoder, clean_address_candidates  # noqa: E402
-from src.utility.extraction.heuristics import (  # noqa: E402
+from src.extraction.contracts import ALLOWED_FORMATS, ALLOWED_TOPICS, RawIngestionItem  # noqa: E402
+from src.extraction.deduplicator import compute_title_similarity  # noqa: E402
+from src.extraction.geocoder import EventGeocoder, clean_address_candidates  # noqa: E402
+from src.extraction.heuristics import (  # noqa: E402
     extract_verbatim_keywords,
     infer_topics_and_formats,
     sanitize_and_enrich_draft,
 )
-from src.utility.extraction.prefilter import reason_about_post  # noqa: E402
+from src.extraction.prefilter import reason_about_post  # noqa: E402
 
 DEFAULT_DB_PATH = PROJECT_ROOT / "drl_database.db"
 
@@ -498,7 +498,11 @@ def run_db_audit_suite(db_path: Path) -> Tuple[List[CheckCaseResult], Dict[str, 
             formats = json.loads(r["format"] or "[]") if r["format"] else []
             kws = json.loads(r["keywords"] or "[]") if r["keywords"] else []
 
-            if "227 nguyễn văn cừ" in loc.lower() and coord == "10.875809,106.799178":
+            low_loc = loc.lower()
+            has_explicit_cs2 = any(
+                tok in low_loc for tok in ("linh trung", "đông hòa", "đông hoà", "cơ sở 2", "cơ sở 02")
+            )
+            if "227 nguyễn văn cừ" in low_loc and not has_explicit_cs2 and coord == "10.875809,106.799178":
                 cs1_as_cs2.append(eid)
             is_hybrid = is_online and ("offline" in [str(f).lower() for f in formats])
             if is_online and not is_hybrid and coord is not None and str(coord).strip():

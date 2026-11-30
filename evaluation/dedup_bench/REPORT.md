@@ -1,8 +1,8 @@
 # Deduplication & Lifecycle Benchmark Report
 
-- **Generated at:** `2026-11-28T21:25:31+07:00`
+- **Generated at:** `2026-11-30T19:04:43+07:00`
 - **Dataset:** `built-in smoke sequence (8 items)` (8 sequential items)
-- **Runtime:** `5.7 ms`
+- **Runtime:** `6.4 ms`
 - **Overall Action Accuracy:** **100.0%** (8/8 full lifecycle assertions passed)
 
 ## Per-Action Metrics

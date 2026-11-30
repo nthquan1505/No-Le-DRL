@@ -41,6 +41,7 @@ from .repository import (
     unsubscribe_user_from_event,
     unsubscribe_user_from_fanpage,
     update_event_subscription,
+    update_fanpage,
     update_fanpage_metadata,
 )
 from .schemas import (
@@ -58,6 +59,7 @@ from .schemas import (
     InboxHashCheckRequest,
     RefetchExtractRequest,
     SubscribeRequest,
+    UpdateFanpageRequest,
     UserLoginRequest,
     UserRegisterRequest,
 )
@@ -74,6 +76,7 @@ from .session_model import (
     hash_password,
     is_admin_authenticated,
     is_admin_configured,
+    is_admin_user,
     register_user_account,
     require_admin_session,
     require_current_user,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import json
 import os
@@ -13,7 +14,7 @@ import types
 import unittest
 
 from database import DRLDatabaseManager
-from src.utility.extraction import (
+from src.extraction import (
     DirectLLMExtractor,
     EventGeocoder,
     ExtractionPipeline,
@@ -21,8 +22,9 @@ from src.utility.extraction import (
     check_known_email_hashes,
     get_public_filter_config,
     ingest_email_batch_to_drl,
+    sync_gmail_via_access_token,
 )
-from src.utility.extraction.inbox_service import verify_ingest_token
+from src.extraction.inbox_service import verify_ingest_token
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 EMAIL_INGESTION_DIR = PROJECT_ROOT / "email_ingestion"
@@ -251,6 +253,104 @@ class TestInboxServiceAndEmailIngestionContract(unittest.TestCase):
         )
         self.assertEqual(len(notifs), 1)
         self.assertEqual(notifs[0]["type"], "update")
+
+    def test_sync_gmail_via_access_token_filters_private_and_persists_events(self) -> None:
+        class _FakeResp:
+            def __init__(self, payload: dict, status_code: int = 200) -> None:
+                self._payload = payload
+                self.status_code = status_code
+                self.ok = 200 <= status_code < 300
+
+            def raise_for_status(self) -> None:
+                if not self.ok:
+                    raise RuntimeError(f"HTTP {self.status_code}")
+
+            def json(self) -> dict:
+                return self._payload
+
+        def _b64(text: str) -> str:
+            return base64.urlsafe_b64encode(text.encode("utf-8")).decode("ascii")
+
+        messages = {
+            "g_otp": {
+                "id": "g_otp",
+                "payload": {
+                    "mimeType": "text/plain",
+                    "headers": [
+                        {"name": "From", "value": "no-reply@hcmus.edu.vn"},
+                        {"name": "Subject", "value": "Mã OTP Portal"},
+                        {"name": "Date", "value": "Thu, 20 Nov 2026 09:00:00 +0700"},
+                    ],
+                    "body": {"data": _b64("Mã OTP của bạn là 123456. Link đăng ký workshop https://forms.gle/fake")},
+                },
+            },
+            "g_ws": {
+                "id": "g_ws",
+                "payload": {
+                    "mimeType": "text/plain",
+                    "headers": [
+                        {"name": "From", "value": "Đoàn Khoa CNTT <doankhoa@fit.hcmus.edu.vn>"},
+                        {"name": "Subject", "value": "Workshop Thực hành AI 2026"},
+                        {"name": "Date", "value": "Thu, 20 Nov 2026 10:00:00 +0700"},
+                    ],
+                    "body": {
+                        "data": _b64(
+                            "Mời sinh viên tham gia Workshop Thực hành AI 2026.\n"
+                            "Thời gian: 14h00 ngày 06/12/2026\n"
+                            "Địa điểm: Hội trường I, 227 Nguyễn Văn Cừ, Quận 5\n"
+                            "Link đăng ký: https://forms.gle/aiws2026"
+                        )
+                    },
+                },
+            },
+            "g_ext": {
+                "id": "g_ext",
+                "payload": {
+                    "mimeType": "text/plain",
+                    "headers": [
+                        {"name": "From", "value": "promo@gmail.com"},
+                        {"name": "Subject", "value": "Workshop sale"},
+                        {"name": "Date", "value": "Thu, 20 Nov 2026 11:00:00 +0700"},
+                    ],
+                    "body": {"data": _b64("Workshop quảng cáo ngoài trường.")},
+                },
+            },
+        }
+
+        def fake_http_get(url: str, headers=None, params=None, timeout=20):
+            if url.endswith("/messages"):
+                return _FakeResp({"messages": [{"id": "g_otp"}, {"id": "g_ws"}, {"id": "g_ext"}]})
+            mid = url.rsplit("/", 1)[-1]
+            return _FakeResp(messages[mid])
+
+        res1 = sync_gmail_via_access_token(
+            "ya29.fake",
+            client_id="stu_gmail_1",
+            pipeline=self.pipeline,
+            seen_hashes_path=self.seen_hashes_path,
+            http_get=fake_http_get,
+        )
+        self.assertEqual(res1["fetched"], 3)
+        self.assertEqual(res1["verified"], 1)
+        self.assertEqual(res1["unseen"], 1)
+        self.assertEqual(res1["created"], 1)
+
+        all_rows = self.db.fetch_all("SELECT title, coordinate, registration_url FROM events;", table="events")
+        self.assertEqual(len(all_rows), 1)
+        self.assertEqual(all_rows[0]["coordinate"], "10.762622,106.682172")
+        self.assertEqual(all_rows[0]["registration_url"], "https://forms.gle/aiws2026")
+
+        res2 = sync_gmail_via_access_token(
+            "ya29.fake",
+            client_id="stu_gmail_1",
+            pipeline=self.pipeline,
+            seen_hashes_path=self.seen_hashes_path,
+            http_get=fake_http_get,
+        )
+        self.assertEqual(res2["fetched"], 3)
+        self.assertEqual(res2["verified"], 1)
+        self.assertEqual(res2["unseen"], 0)
+        self.assertEqual(res2["processed"], 0)
 
 
 @unittest.skipUnless(HAS_FASTAPI, "FastAPI TestClient not installed in current Python environment")
