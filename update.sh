@@ -8,6 +8,17 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+# Prevent root-owned .git/objects or .venv files if invoked via `sudo ./update.sh`
+if [ "${EUID:-$(id -u)}" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
+    echo ">> Dropping root privileges to '$SUDO_USER' to keep .git and .venv permissions clean..."
+    exec sudo -u "$SUDO_USER" \
+        FORCE_UPDATE="${FORCE_UPDATE:-0}" \
+        SERVICE_NAME="${SERVICE_NAME:-nole-drl-server}" \
+        HOST="${HOST:-0.0.0.0}" \
+        PORT="${PORT:-8000}" \
+        "$0" "$@"
+fi
+
 SERVICE_NAME="${SERVICE_NAME:-nole-drl-server}"
 HOST="${HOST:-0.0.0.0}"
 PORT="${PORT:-8000}"
@@ -55,6 +66,7 @@ done
 
 echo ">> Updating $LOCAL_SHA -> $REMOTE_SHA (preserving VM database files)..."
 git reset --hard "origin/$TARGET_BRANCH"
+chmod +x "$SCRIPT_DIR/update.sh" 2>/dev/null || true
 
 for db_file in drl_database.db drl_database.db-wal drl_database.db-shm; do
     if [ -f "$TMP_BACKUP_DIR/$db_file" ]; then
