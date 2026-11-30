@@ -46,13 +46,17 @@ from src.db_event_adapter import fetch_events_from_db
 from src.embedder import create_embedder
 from src.recommendation import (
     DEMO_PERSONAS,
+    HAS_ORTOOLS,
     REC_EMBEDDING_FIELDS,
+    VALID_PLANNER_MODES,
     BehaviorSignal,
     DemoCreditProvider,
     DemoScheduleProvider,
     Explainer,
     MMRConfig,
     OnboardingInput,
+    PlannerConfig,
+    PlannerValidationError,
     RecProfileStore,
     UserProfileManager,
     UserProfileState,
@@ -63,6 +67,7 @@ from src.recommendation import (
     parse_reference_now,
     resolve_effective_deadline,
     run_recommendation_demo,
+    run_weekly_planner,
 )
 from src.recommendation.pipeline import DEFAULT_REC_EMB_PATH, DEFAULT_REC_META_PATH
 from src.recommendation.user_profile import VALID_BEHAVIOR_ACTIONS
@@ -659,15 +664,30 @@ class PrototypeService:
         return out
 
     def get_recommendation_bootstrap(self) -> Dict[str, Any]:
-        """Bootstrap metadata powering Tab 3 (Scoring P5–P6) & Tab 4 (MMR Selector P7)."""
+        """Bootstrap metadata powering Tab 3 (Scoring P5–P6), Tab 4 (MMR P7), & Planner P7."""
         chips_raw = self.rec_config.get("interest_chips") or {}
         interest_chips = [
             {"id": str(k), "label": str(v["label"]), "text": str(v["text"])}
             for k, v in chips_raw.items()
         ]
-        summary = self._dual_branch_summary()
-        status_counts = summary.get("status_counts") or {}
-        db_rows = fetch_events_from_db(db_path=self.db_path, exclude_cancelled=True)
+        if hasattr(self, "dual_assets") and hasattr(self, "dual_batch_events"):
+            summary = self._dual_branch_summary()
+            status_counts = summary.get("status_counts") or {}
+            sample_emb_count = int(self.dual_assets.sample_branch.embeddings.shape[0])
+            db_rows = fetch_events_from_db(db_path=self.db_path, exclude_cancelled=True)
+            db_active_count = len(db_rows)
+        else:
+            status_counts = {}
+            for cand in self.rec_candidates:
+                st = str((cand.classification or {}).get("status") or "")
+                status_counts[st] = status_counts.get(st, 0) + 1
+            sample_emb_count = (
+                int(self._sample_embeddings.shape[0])
+                if getattr(self, "_sample_embeddings", None) is not None
+                else 0
+            )
+            db_active_count = len(self.rec_candidates)
+
         return {
             "data_source": "database",
             "db_path": self.db_path.name,
@@ -680,13 +700,16 @@ class PrototypeService:
             "reference_now_presets": self._build_reference_now_presets(),
             "rec_embedding_fields": list(REC_EMBEDDING_FIELDS),
             "mmr_defaults": MMRConfig.from_config(self.rec_config).to_dict(),
+            "planner_defaults": PlannerConfig.from_config(self.rec_config).to_dict(),
+            "planner_modes": list(VALID_PLANNER_MODES),
+            "planner_has_ortools": bool(HAS_ORTOOLS),
             "pool_stats": {
                 "total_events": len(self.rec_candidates),
                 "predicted_count": int(status_counts.get("PREDICTED", 0)),
                 "needs_review_count": int(status_counts.get("NEEDS_REVIEW", 0)),
                 "no_match_count": int(status_counts.get("NO_MATCH", 0)),
-                "sample_embeddings_count": int(self.dual_assets.sample_branch.embeddings.shape[0]),
-                "db_active_events_count": len(db_rows),
+                "sample_embeddings_count": sample_emb_count,
+                "db_active_events_count": db_active_count,
             },
         }
 
@@ -727,7 +750,9 @@ class PrototypeService:
         raw_free = _pick("free_text", "")
         clean_free = str(raw_free or "").strip() or None
 
-        max_budget_raw = _pick("max_budget_vnd", 30000)
+        max_budget_raw = (
+            req["max_budget_vnd"] if "max_budget_vnd" in req else _pick("max_budget_vnd", 30000)
+        )
         max_budget_vnd = None if max_budget_raw in ("", None) else max(0, int(max_budget_raw))
         max_travel_raw = _pick("max_travel_min", 45)
         max_travel_min = None if max_travel_raw in ("", None) else max(0, int(max_travel_raw))
@@ -861,6 +886,88 @@ class PrototypeService:
         mmr_cfg["enabled"] = True
         req["mmr"] = mmr_cfg
         return self.run_recommendation(req)
+
+    def run_weekly_plan(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Dedicated P7 Weekly Schedule Planner endpoint (`POST /api/recommendation/plan`).
+
+        Reads P4 profile state from `RecProfileStore` by `user_id` (matching `/run` & `/mmr`),
+        hydrates `event_subscription` (`registered`/`in_progress` -> `C_user`, `done` ->
+        `participated_event_ids`), and runs `P4 -> M4/M6 -> P5 -> P6 -> P7 Planner` without
+        MMR or P8 Explain (`D-P7P-16`). Raises `PlannerValidationError` on invalid planner inputs.
+        """
+        req = dict(payload or {})
+        if bool(req.get("refresh_db", False)) and hasattr(self, "dual_assets"):
+            self._load_dual_branch_batch_from_db(write_back_db=True, write_output_files=True)
+
+        use_learned = bool(req.get("use_learned_profile", True))
+        profile_state: Optional[UserProfileState] = None
+        profile_reset_reason: Optional[str] = None
+
+        if use_learned:
+            user_id, resolved_preset, valid_chips, clean_free, onboarding = (
+                self._resolve_declared_onboarding(req)
+            )
+            loaded = self.profile_store.load_state(user_id)
+            has_declared_fields = any(
+                req.get(k) not in (None, "")
+                for k in ("weight_preset", "interest_chips", "free_text", "persona_id")
+            )
+            if loaded is None:
+                declared_sig = compute_declared_signature(
+                    resolved_preset, valid_chips, clean_free
+                )
+                profile_state = self.profile_manager.create_cold_start_profile(onboarding)
+                self.profile_store.save_state(profile_state, declared_sig)
+                profile_reset_reason = "created"
+            elif not has_declared_fields:
+                # Reuse persisted learned profile directly when caller only passes user_id
+                profile_state = loaded[0]
+                profile_reset_reason = None
+            else:
+                declared_sig = compute_declared_signature(
+                    resolved_preset, valid_chips, clean_free
+                )
+                if loaded[1] != declared_sig:
+                    profile_state = self.profile_manager.create_cold_start_profile(onboarding)
+                    self.profile_store.save_state(profile_state, declared_sig)
+                    profile_reset_reason = "declared_changed"
+                else:
+                    profile_state = loaded[0]
+                    profile_reset_reason = None
+
+            req["user_id"] = user_id
+            req["weight_preset"] = profile_state.weight_preset
+
+        result = run_weekly_planner(
+            req,
+            candidates=self.rec_candidates,
+            sample_embeddings=self._sample_embeddings,
+            embedder=self.embedder,
+            credit_provider=self.demo_credit_provider,
+            config=self.rec_config,
+            chip_vec_cache=self.rec_chip_vec_cache,
+            profile_state=profile_state,
+            db_path=self.db_path,
+        )
+        result["pipeline_summary"]["data_source"] = "database"
+        result["pipeline_summary"]["db_path"] = self.db_path.name
+        if profile_state is not None:
+            result["profile_learning"] = self._format_profile_learning(
+                profile_state,
+                profile_reset_reason=profile_reset_reason,
+            )
+        else:
+            p_used = result["profile_used"]
+            result["profile_learning"] = {
+                "user_id": p_used["user_id"],
+                "current_weights": dict(p_used["weights"]),
+                "declared_weights": dict(p_used["weights"]),
+                "weight_preset": p_used["weight_preset"],
+                "behavior_count": 0,
+                "attribution_summary": [],
+                "profile_reset_reason": None,
+            }
+        return result
 
     def record_recommendation_behavior(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Record one user interaction (`POST /api/recommendation/behavior`) per §7."""
@@ -1061,12 +1168,19 @@ def make_handler(service: PrototypeService):
                     self._send_json(service.run_recommendation(body))
                 elif path == "/api/recommendation/mmr":
                     self._send_json(service.run_mmr_selection(body))
+                elif path == "/api/recommendation/plan":
+                    self._send_json(service.run_weekly_plan(body))
                 elif path == "/api/recommendation/behavior":
                     self._send_json(service.record_recommendation_behavior(body))
                 elif path == "/api/recommendation/profile/reset":
                     self._send_json(service.reset_recommendation_profile(body))
                 else:
                     self.send_error(HTTPStatus.NOT_FOUND, f"Unknown route: {path}")
+            except PlannerValidationError as exc:
+                self._send_json(
+                    {"error": str(exc), "violations": list(exc.violations)},
+                    status=HTTPStatus.BAD_REQUEST,
+                )
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
 

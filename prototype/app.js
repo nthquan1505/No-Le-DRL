@@ -70,6 +70,11 @@ const state = {
   mmrLastResult: null,
   mmrSubTab: "selected", // "selected" (P7 MMR) | "ranked" (pre-MMR P6 comparison)
   mmrNeedsRefresh: true,
+  // Tab 5 (Weekly Schedule Planner P7) state
+  plannerLastResult: null,
+  plannerLastError: null,
+  plannerSubTab: "core", // "core" | "optional" | "excluded" | "dropped"
+  plannerNeedsRefresh: true,
 };
 
 function escapeHtml(value) {
@@ -1318,6 +1323,7 @@ function renderRecommendationResults() {
         <div class="badge-row">
           <span class="mono text-muted" style="font-size:12px">${escapeHtml(res.elapsed_ms)} ms · mốc ${fmtShortDateTime(sum.reference_now)}</span>
           <button type="button" class="btn btn-primary btn-sm" data-open-mmr="1">Mở Bộ chọn MMR (P7) →</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-open-planner="1">Lập kế hoạch tuần (P7) →</button>
         </div>
       </div>
       <div class="badge-row" style="margin-top:8px">
@@ -1447,6 +1453,7 @@ function renderRecommendationResults() {
 
   pane.innerHTML = kpiHtml + bodyHtml;
   renderMmrProfileSummary();
+  renderPlannerProfileSummary();
 }
 
 function renderMmrResults() {
@@ -1600,6 +1607,643 @@ function renderMmrResults() {
   renderMmrProfileSummary();
 }
 
+/* =========================================================================
+   TAB 5: P7 WEEKLY SCHEDULE PLANNER (3-STAGE CP-SAT / GREEDY FALLBACK)
+   ========================================================================= */
+
+const PLANNER_TIER_META = {
+  mandatory: { label: "Bắt buộc (6.4)", badgeClass: "badge-danger", cardClass: "tier-mandatory" },
+  pinned: { label: "Đã xác nhận (DB)", badgeClass: "badge-purple", cardClass: "tier-pinned" },
+  core: { label: "Core Plan", badgeClass: "badge-teal", cardClass: "tier-core" },
+  optional: { label: "Optional (+)", badgeClass: "badge-orange", cardClass: "tier-optional" },
+};
+
+const PLANNER_TRACK_LABELS = {
+  fixed_schedule: "Lịch cố định (7×3)",
+  online_flexible: "Online linh hoạt",
+  long_campaign: "Chiến dịch ≥ 3 ngày",
+};
+
+const PLANNER_WARNING_TEXT = {
+  target_capped_by_remaining_total:
+    "Mục tiêu tuần vượt trần 100đ quy chế nên đã tự kẹp về R_total.",
+  missing_exact_time: "Thiếu giờ cụ thể (00:00), tạm gán buổi Sáng.",
+  long_campaign_unblocked: "Chiến dịch ≥ 3 ngày không khóa cứng toàn bộ buổi.",
+  early_morning_mapped: "Diễn ra trước 07:00, quy về buổi Sáng.",
+  lunch_gap_mapped: "Nằm trong khe nghỉ trưa (11:30–13:30), quy về buổi gần nhất.",
+  online_no_fixed_time: "Online không cố định giờ, tách ra khu vực linh hoạt.",
+};
+
+function fmtVnd(amount, feeUnknown = false) {
+  const val = Number(amount || 0);
+  if (feeUnknown) return "Chưa rõ phí";
+  if (val <= 0) return "Miễn phí (0đ)";
+  return `${val.toLocaleString("vi-VN")}đ`;
+}
+
+function fmtGridDateHeader(isoDay) {
+  const parts = String(isoDay || "").split("-");
+  if (parts.length !== 3) return isoDay;
+  const d = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+  const dowMap = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+  const dow = dowMap[d.getUTCDay()] || "";
+  return { dow, dateLabel: `${parts[2]}/${parts[1]}` };
+}
+
+function updatePlannerSummaryBadge() {
+  const badge = $("#plannerSummaryBadge");
+  if (!badge) return;
+  const solverVal = $("#plannerSolverBackend") ? $("#plannerSolverBackend").value : "cpsat";
+  const modeVal = $("#plannerMode") ? $("#plannerMode").value : "balanced";
+  const kVal = $("#plannerMaxK") ? $("#plannerMaxK").value || "4" : "4";
+  const kOptVal = $("#plannerMaxOptK") ? $("#plannerMaxOptK").value || "2" : "2";
+  const solverLbl = solverVal === "greedy" ? "Greedy" : "CP-SAT";
+  badge.textContent = `${solverLbl} · ${modeVal} · K=${kVal} (+${kOptVal})`;
+}
+
+function applyPlannerDefaultsToForm(defaults) {
+  const d = defaults || (state.recBootstrap && state.recBootstrap.planner_defaults) || {};
+  if ($("#plannerWeekStart")) $("#plannerWeekStart").value = "2026-11-16";
+  if ($("#plannerWeeklyTarget")) $("#plannerWeeklyTarget").value = "";
+  if ($("#plannerMode")) $("#plannerMode").value = d.default_mode || "balanced";
+  if ($("#plannerMaxK")) $("#plannerMaxK").value = d.default_max_events_k ?? 4;
+  if ($("#plannerMaxOptK")) $("#plannerMaxOptK").value = d.default_k_opt ?? 2;
+  if ($("#plannerMaxBudget")) $("#plannerMaxBudget").value = "";
+  if ($("#plannerHurdleTheta")) {
+    $("#plannerHurdleTheta").value =
+      d.optional_hurdle_theta !== undefined ? Number(d.optional_hurdle_theta).toFixed(2) : "0.60";
+  }
+  const hasOrtools =
+    state.recBootstrap && state.recBootstrap.planner_has_ortools !== undefined
+      ? Boolean(state.recBootstrap.planner_has_ortools)
+      : true;
+  if ($("#plannerSolverBackend")) {
+    $("#plannerSolverBackend").value =
+      d.prefer_cpsat === false || !hasOrtools ? "greedy" : "cpsat";
+  }
+  const ortBadge = $("#plannerOrtStatusBadge");
+  if (ortBadge) {
+    ortBadge.textContent = hasOrtools ? "OR-Tools ✓" : "Fallback only";
+    ortBadge.className = `badge ${hasOrtools ? "badge-teal" : "badge-orange"} mono`;
+  }
+  updatePlannerSummaryBadge();
+}
+
+function renderPlannerProfileSummary() {
+  const box = $("#plannerProfileSummary");
+  if (!box) return;
+  const res = state.plannerLastResult || state.recLastResult || state.mmrLastResult;
+  const userId = state.recActivePersonaId || "demo_sv_01";
+  const refDate = ($("#recRefNow") && $("#recRefNow").value) || "2026-10-01";
+  const homeCampus = ($("#recHomeCampus") && $("#recHomeCampus").value) || "cs1_nvc";
+  const p5BudgetRaw = ($("#recMaxBudget") && $("#recMaxBudget").value.trim()) || "";
+  const p5BudgetTxt = p5BudgetRaw === "" ? "Không giới hạn" : `${Number(p5BudgetRaw).toLocaleString("vi-VN")}đ`;
+  const cPts =
+    Number($("#recPtsC1")?.value || 0) +
+    Number($("#recPtsC2")?.value || 0) +
+    Number($("#recPtsC3")?.value || 0) +
+    Number($("#recPtsC4")?.value || 0) +
+    Number($("#recPtsC5")?.value || 0);
+  const tgtTotal = Number($("#recTargetTotal")?.value || 85);
+
+  if (!res) {
+    box.innerHTML = `
+      <div class="badge-row" style="margin-bottom:5px">
+        <span class="badge badge-teal mono">user: ${escapeHtml(userId)}</span>
+        <span class="badge badge-muted mono">Mốc ref_now: ${escapeHtml(refDate)}</span>
+      </div>
+      <div class="mono" style="font-size:11.5px">
+        ĐRL (M6): <strong>${cPts}/${tgtTotal}đ</strong> · Cơ sở: <strong>${escapeHtml(homeCampus)}</strong> · Lọc lẻ P5: <strong>${escapeHtml(p5BudgetTxt)}</strong>
+      </div>
+    `;
+    return;
+  }
+
+  const sum = res.pipeline_summary || {};
+  const m6 = res.demo_module6_state || {};
+  const confirmedCount = Array.isArray(sum.confirmed_event_ids) ? sum.confirmed_event_ids.length : 0;
+  box.innerHTML = `
+    <div class="badge-row" style="margin-bottom:5px">
+      <span class="badge badge-teal mono">user: ${escapeHtml(userId)}</span>
+      <span class="badge badge-muted mono">Đạt P5: ${sum.eligible_after_p5 ?? 0} SK</span>
+      <span class="badge badge-muted mono">Mốc: ${fmtShortDateTime(sum.reference_now || `${refDate}T08:00:00+07:00`)}</span>
+      ${
+        confirmedCount > 0
+          ? `<span class="badge badge-purple mono">DB xác nhận (C): ${confirmedCount}</span>`
+          : ""
+      }
+    </div>
+    <div class="mono" style="font-size:11.5px">
+      ĐRL (Demo M6): <strong>${m6.current_total ?? cPts}/${m6.target_total ?? tgtTotal}đ</strong> ·
+      Cơ sở: <strong>${escapeHtml(homeCampus)}</strong> ·
+      Lọc lẻ P5: <strong>${escapeHtml(p5BudgetTxt)}</strong>
+    </div>
+  `;
+}
+
+function buildPlannerPayloadFromForm() {
+  const payload = buildRecPayloadFromForm({ includeMmr: false });
+  delete payload.mmr;
+  const weekStart = $("#plannerWeekStart") ? $("#plannerWeekStart").value.trim() : "";
+  const wtRaw = $("#plannerWeeklyTarget") ? $("#plannerWeeklyTarget").value.trim() : "";
+  const maxKRaw = $("#plannerMaxK") ? $("#plannerMaxK").value.trim() : "4";
+  const maxOptKRaw = $("#plannerMaxOptK") ? $("#plannerMaxOptK").value.trim() : "2";
+  const budgetRaw = $("#plannerMaxBudget") ? $("#plannerMaxBudget").value.trim() : "";
+  const solverVal = $("#plannerSolverBackend") ? $("#plannerSolverBackend").value : "cpsat";
+  const thetaRaw = $("#plannerHurdleTheta") ? $("#plannerHurdleTheta").value.trim() : "0.60";
+
+  payload.planner = {
+    week_start: weekStart || null,
+    weekly_target: wtRaw === "" ? null : Number(wtRaw),
+    mode: $("#plannerMode") ? $("#plannerMode").value : "balanced",
+    max_events_k: maxKRaw === "" ? 4 : Number(maxKRaw),
+    max_optional_k: maxOptKRaw === "" ? 2 : Number(maxOptKRaw),
+    max_budget_vnd: budgetRaw === "" ? null : Number(budgetRaw),
+    prefer_cpsat: solverVal !== "greedy",
+    optional_hurdle_theta: thetaRaw === "" ? 0.6 : Number(thetaRaw),
+  };
+  return payload;
+}
+
+async function runPlannerQuery() {
+  const btn = $("#btnPlannerRun");
+  if (btn) btn.disabled = true;
+  try {
+    const payload = buildPlannerPayloadFromForm();
+    const res = await fetch("/api/recommendation/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      state.plannerLastError = {
+        status: res.status,
+        error: data.error || `HTTP ${res.status}`,
+        violations: Array.isArray(data.violations) ? data.violations : [],
+      };
+      renderPlannerResults();
+      showToast(`Planner lỗi: ${state.plannerLastError.error}`);
+      return;
+    }
+    state.plannerLastError = null;
+    state.plannerLastResult = data;
+    state.plannerNeedsRefresh = false;
+    renderPlannerResults();
+  } catch (err) {
+    state.plannerLastError = {
+      status: 0,
+      error: err.message,
+      violations: [],
+    };
+    renderPlannerResults();
+    showToast(`Lỗi chạy Planner: ${err.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderPlannerEventCard(item, { isOptional = false } = {}) {
+  const tierMeta = PLANNER_TIER_META[item.tier] || PLANNER_TIER_META.core;
+  const trackLabel = PLANNER_TRACK_LABELS[item.display_track] || item.display_track || "Lịch cố định";
+  const sessionsTxt =
+    Array.isArray(item.session_labels) && item.session_labels.length
+      ? item.session_labels.join(" · ")
+      : item.is_online_flexible
+        ? "Linh hoạt trong tuần (không khóa buổi)"
+        : "Không khóa buổi";
+
+  const warnPills = (item.warnings || [])
+    .map((w) => {
+      const txt = PLANNER_WARNING_TEXT[w] || w;
+      return `<span class="badge badge-orange mono" title="${escapeHtml(txt)}">${escapeHtml(w)}</span>`;
+    })
+    .join("");
+
+  return `
+    <div class="rec-card planner-event-card ${tierMeta.cardClass}">
+      <div class="rec-card-top">
+        <div>
+          <div class="badge-row" style="margin-bottom:5px">
+            <span class="badge ${tierMeta.badgeClass} mono">${escapeHtml(tierMeta.label)}</span>
+            <span class="badge badge-teal mono">${escapeHtml(item.rubric_item_id || "?")} · ${escapeHtml(item.parent_group_id || "?")}</span>
+            <span class="badge badge-muted mono">${escapeHtml(trackLabel)}</span>
+            ${
+              item.online_mode === "online"
+                ? `<span class="badge badge-teal mono">Online</span>`
+                : ""
+            }
+          </div>
+          <h3 class="card-subtitle" style="font-size:14.5px">${escapeHtml(item.title)}</h3>
+          <div class="rec-meta-line" style="margin-top:4px">
+            <span class="mono">ID: ${escapeHtml(item.event_id)}</span>
+            <span>📅 ${escapeHtml(sessionsTxt)}</span>
+            <span>⏱ ${item.duration_min ?? 0}p · 🚶 ${item.estimated_travel_min ?? 0}p</span>
+            <span>💰 ${escapeHtml(fmtVnd(item.fee_vnd, item.fee_unknown))}</span>
+          </div>
+        </div>
+        <div class="rec-score-box">
+          <div class="rec-score-total mono">+${fmtOptNum(item.marginal_effective_points, 2)}đ</div>
+          <div class="helper-text mono" style="font-size:11px">p_i = ${fmtOptNum(item.expected_points, 2)}đ</div>
+        </div>
+      </div>
+
+      <div class="planner-item-metrics mono">
+        <span>Int: <strong>${fmtOptNum(item.interest, 3)}</strong></span>
+        <span>Fit: <strong>${fmtOptNum(item.fit, 3)}</strong></span>
+        <span>Urg: <strong>${fmtOptNum(item.urgency, 3)}</strong></span>
+        <span>cost: <strong>${fmtOptNum(item.mode_cost, 3)}</strong></span>
+        ${
+          isOptional && item.optional_net_utility !== null && item.optional_net_utility !== undefined
+            ? `<span>net_opt: <strong class="text-teal">${Number(item.optional_net_utility) >= 0 ? "+" : ""}${fmtOptNum(item.optional_net_utility, 3)}</strong></span>`
+            : ""
+        }
+      </div>
+      ${warnPills ? `<div class="badge-row">${warnPills}</div>` : ""}
+    </div>
+  `;
+}
+
+function renderPlannerResults() {
+  const pane = $("#plannerResultPane");
+  if (!pane) return;
+
+  const errorBannerHtml = state.plannerLastError
+    ? `
+      <div class="card planner-error-box">
+        <div class="card-title-row">
+          <h2 class="card-title" style="color:#991B1B">Lỗi kiểm tra đầu vào (HTTP ${escapeHtml(state.plannerLastError.status || 400)})</h2>
+          <span class="badge badge-danger mono">PlannerValidationError</span>
+        </div>
+        <div style="margin-top:6px;font-weight:600;color:#7F1D1D">${escapeHtml(state.plannerLastError.error)}</div>
+        ${
+          state.plannerLastError.violations.length
+            ? `<ul class="drop-reason-list" style="margin-top:8px">
+                ${state.plannerLastError.violations
+                  .map(
+                    (v) =>
+                      `<li><code class="mono">${escapeHtml(v.code || "violation")}</code>: ${escapeHtml(v.message || JSON.stringify(v))}</li>`
+                  )
+                  .join("")}
+               </ul>`
+            : ""
+        }
+      </div>
+    `
+    : "";
+
+  const res = state.plannerLastResult;
+  if (!res || !res.planner_result) {
+    pane.innerHTML =
+      errorBannerHtml ||
+      `<div class="card empty-state">Bấm <strong>Chạy Lập kế hoạch tuần (P7)</strong> để xem kế hoạch tuần và lưới 7×3.</div>`;
+    renderPlannerProfileSummary();
+    return;
+  }
+
+  const pr = res.planner_result;
+  const sum = res.pipeline_summary || {};
+  const m6 = res.demo_module6_state || {};
+  const ca = pr.constraints_applied || {};
+  const mc = pr.metrics_core || {};
+  const mt = pr.metrics_total || {};
+  const si = pr.solver_info || {};
+  const coreEvents = pr.core_events || [];
+  const optionalEvents = pr.optional_events || [];
+  const flexibleEvents = pr.flexible_events || [];
+  const excludedEvents = pr.excluded_from_week || [];
+  const droppedEvents = res.dropped_events || [];
+
+  const statusMeta =
+    pr.status === "optimal"
+      ? { text: "Đạt mục tiêu (optimal)", cls: "badge-teal" }
+      : pr.status === "partial_target"
+        ? { text: "Chưa đủ mục tiêu (partial_target)", cls: "badge-orange" }
+        : { text: "Không có sự kiện trong tuần (empty_pool)", cls: "badge-muted" };
+
+  const backendLabel = si.backend === "cp_sat" ? "CP-SAT (OR-Tools)" : `Fallback (${si.backend || "greedy"})`;
+  const budgetCapTxt =
+    ca.max_budget_vnd !== null && ca.max_budget_vnd !== undefined
+      ? fmtVnd(ca.max_budget_vnd, false)
+      : "Không giới hạn";
+
+  const remCaps = ca.remaining_cap_by_group || {};
+  const groupCaps = m6.group_caps || { C1: 30, C2: 20, C3: 25, C4: 25, C5: 30 };
+  const gainedTotalByGroup = mt.points_gained_by_group || {};
+  const projTotalByGroup = mt.projected_by_group || {};
+
+  const groupStripHtml = ["C1", "C2", "C3", "C4", "C5"]
+    .map((grp) => {
+      const gained = Number(gainedTotalByGroup[grp] || 0);
+      const proj = Number(projTotalByGroup[grp] || 0);
+      const cap = Number(groupCaps[grp] || 25);
+      const rem = Number(remCaps[grp] ?? Math.max(0, cap - proj));
+      return `
+        <div class="planner-group-pill">
+          <div class="mono" style="font-weight:700;color:var(--color-fg-teal)">${grp}</div>
+          <div class="mono" style="font-size:12px"><strong>${fmtOptNum(proj, 1)}</strong> / ${fmtOptNum(cap, 0)}</div>
+          <div class="mono text-muted" style="font-size:11px">+${fmtOptNum(gained, 1)}đ (dư ${fmtOptNum(rem, 1)})</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const globalWarningsHtml =
+    Array.isArray(pr.warnings) && pr.warnings.length
+      ? `
+        <div class="planner-warning-strip">
+          ${pr.warnings
+            .map(
+              (w) =>
+                `<span class="badge badge-orange mono" title="${escapeHtml(PLANNER_WARNING_TEXT[w] || w)}">⚠ ${escapeHtml(PLANNER_WARNING_TEXT[w] || w)}</span>`
+            )
+            .join("")}
+        </div>
+      `
+      : "";
+
+  const kpiCardHtml = `
+    <div class="card">
+      <div class="card-title-row">
+        <div>
+          <h2 class="card-title">Kế hoạch tuần ${escapeHtml(pr.week_start)} → ${escapeHtml(pr.week_end)}</h2>
+          <div class="helper-text mono" style="font-size:11.5px">
+            mode: <strong>${escapeHtml(pr.mode)}</strong> · target_source: ${escapeHtml(pr.target_source)} ·
+            trong tuần: ${si.candidate_count ?? sum.in_week_candidates ?? 0}/${sum.eligible_after_p5 ?? 0} SK đạt P5
+          </div>
+        </div>
+        <div class="badge-row">
+          <span class="badge ${statusMeta.cls} mono">${escapeHtml(statusMeta.text)}</span>
+          <span class="badge ${si.backend === "cp_sat" ? "badge-teal" : "badge-orange"} mono">
+            ${escapeHtml(backendLabel)} · ${fmtOptNum(si.solve_ms, 2)} ms
+          </span>
+        </div>
+      </div>
+
+      <div class="badge-row" style="margin-top:8px">
+        <span class="badge badge-muted mono">Step1: ${escapeHtml(si.status_step1 || "—")} (G*=${fmtOptNum(pr.max_achievable_points, 2)})</span>
+        <span class="badge badge-muted mono">Step2: ${escapeHtml(si.status_step2 || "—")}</span>
+        <span class="badge badge-muted mono">Step3: ${escapeHtml(si.status_step3 || "—")}</span>
+        ${
+          pr.target_capped_by_total
+            ? `<span class="badge badge-orange mono">Target kẹp trần 100: ${fmtOptNum(pr.raw_target_points, 1)} → ${fmtOptNum(pr.target_points, 1)}</span>`
+            : ""
+        }
+      </div>
+
+      <div class="planner-kpi-grid" style="margin-top:12px">
+        <div class="kpi-box">
+          <div class="kpi-label">Điểm Core Plan</div>
+          <div class="kpi-val mono text-teal">+${fmtOptNum(mc.total_points_gained, 2)} <span class="text-muted" style="font-size:12px">/ ${fmtOptNum(pr.target_points, 1)}đ</span></div>
+          <div class="helper-text mono" style="font-size:11px">
+            Dự kiến: ${fmtOptNum(mc.projected_total_score, 1)}/100đ · G*=${fmtOptNum(pr.max_achievable_points, 1)}
+          </div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Tổng (Core + Optional)</div>
+          <div class="kpi-val mono text-teal">+${fmtOptNum(mt.total_points_gained, 2)}đ</div>
+          <div class="helper-text mono" style="font-size:11px">
+            Dự kiến: ${fmtOptNum(mt.projected_total_score, 1)}/100đ ${pr.shortfall_points > 0 ? `· Thiếu ${fmtOptNum(pr.shortfall_points, 1)}đ` : ""}
+          </div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Số hoạt động (K / +K_opt)</div>
+          <div class="kpi-val mono">${mc.event_count ?? 0} <span class="text-muted" style="font-size:12px">+ ${optionalEvents.length} opt</span></div>
+          <div class="helper-text mono" style="font-size:11px">
+            K=${ca.max_events_k ?? 4}, K_opt=${ca.max_optional_k ?? 2} · Online: ${mt.online_count ?? 0} · Linh hoạt: ${flexibleEvents.length}
+          </div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Chi phí &amp; Thời gian tuần</div>
+          <div class="kpi-val mono" style="font-size:14px">${escapeHtml(fmtVnd(mt.total_fee_vnd, false))}</div>
+          <div class="helper-text mono" style="font-size:11px">
+            Trần B: ${escapeHtml(budgetCapTxt)} · ${mt.total_duration_min ?? 0}p (+${mt.total_travel_min ?? 0}p đi)
+          </div>
+        </div>
+      </div>
+
+      <div class="planner-group-strip" style="margin-top:10px">${groupStripHtml}</div>
+      ${globalWarningsHtml}
+    </div>
+  `;
+
+  // Lookup event objects for grid cells
+  const itemLookup = new Map();
+  [...coreEvents, ...optionalEvents].forEach((it) => {
+    itemLookup.set(String(it.event_id), it);
+  });
+
+  const gridDays = Object.keys(pr.session_grid || {}).sort();
+  const slotDefs = [
+    { key: "morning", label: "Sáng", time: "07:00–11:30" },
+    { key: "afternoon", label: "Chiều", time: "13:30–17:30" },
+    { key: "evening", label: "Tối", time: "sau 17:30" },
+  ];
+
+  const gridCardHtml = gridDays.length
+    ? `
+      <div class="card">
+        <div class="card-title-row" style="margin-bottom:10px">
+          <div>
+            <h3 class="card-title" style="font-size:15px">Lưới lịch cố định 7 ngày × 3 buổi (<code class="mono">session_grid</code>)</h3>
+            <div class="helper-text">Chỉ chứa hoạt động có thời gian cố định (<code>fixed_schedule</code>). Không trùng buổi giữa Core và Optional.</div>
+          </div>
+          <div class="badge-row">
+            <span class="badge badge-danger mono">6.4 Bắt buộc</span>
+            <span class="badge badge-purple mono">Đã xác nhận</span>
+            <span class="badge badge-teal mono">Core</span>
+            <span class="badge badge-orange mono">Optional (nét đứt)</span>
+          </div>
+        </div>
+        <div class="planner-grid-wrap">
+          <table class="planner-grid-table">
+            <thead>
+              <tr>
+                <th class="planner-slot-col">Buổi</th>
+                ${gridDays
+                  .map((day) => {
+                    const hdr = fmtGridDateHeader(day);
+                    return `<th><div>${escapeHtml(hdr.dow)}</div><div class="mono text-muted" style="font-size:11px">${escapeHtml(hdr.dateLabel)}</div></th>`;
+                  })
+                  .join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${slotDefs
+                .map((slot) => {
+                  const cells = gridDays
+                    .map((day) => {
+                      const cell = pr.session_grid?.[day]?.[slot.key] || null;
+                      if (!cell) {
+                        return `<td class="planner-grid-empty">—</td>`;
+                      }
+                      const item = itemLookup.get(String(cell.event_id));
+                      const tier = cell.tier || (item && item.tier) || "core";
+                      const tierMeta = PLANNER_TIER_META[tier] || PLANNER_TIER_META.core;
+                      const title = item ? item.title : cell.event_id;
+                      const pts = item ? `+${fmtOptNum(item.marginal_effective_points, 1)}đ` : "";
+                      const grp = item ? item.parent_group_id || "" : "";
+                      const isOnline = item && item.online_mode === "online";
+                      return `
+                        <td>
+                          <div class="planner-cell-card ${tierMeta.cardClass}" title="${escapeHtml(title)}">
+                            <div class="planner-cell-top mono">
+                              <span>${escapeHtml(grp || "?")} ${escapeHtml(pts)}</span>
+                              ${isOnline ? `<span class="badge badge-teal" style="padding:0 5px;font-size:10px">Online</span>` : ""}
+                            </div>
+                            <div class="planner-cell-title">${escapeHtml(title)}</div>
+                            <div class="planner-cell-foot mono">${escapeHtml(cell.event_id)} · ${escapeHtml(tier)}</div>
+                          </div>
+                        </td>
+                      `;
+                    })
+                    .join("");
+                  return `
+                    <tr>
+                      <th class="planner-slot-col">
+                        <div>${escapeHtml(slot.label)}</div>
+                        <div class="mono text-muted" style="font-size:10.5px">${escapeHtml(slot.time)}</div>
+                      </th>
+                      ${cells}
+                    </tr>
+                  `;
+                })
+                .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `
+    : "";
+
+  const flexibleHtml = `
+    <div class="card">
+      <div class="card-title-row" style="margin-bottom:8px">
+        <div>
+          <h3 class="card-title" style="font-size:15px">Hoạt động linh hoạt trong tuần (<code class="mono">flexible_events</code> · ${flexibleEvents.length})</h3>
+          <div class="helper-text">Tách khỏi lưới 7×3 (<code>a_ij = 0 ∀ j</code>): gồm Online không cố định giờ &amp; Chiến dịch ≥ 3 ngày; vẫn tính vào <code>K</code>, <code>B</code> và trần điểm.</div>
+        </div>
+      </div>
+      ${
+        flexibleEvents.length
+          ? `<div class="planner-flex-grid">
+              ${flexibleEvents
+                .map((it) => {
+                  const tMeta = PLANNER_TIER_META[it.tier] || PLANNER_TIER_META.core;
+                  const trackLbl = PLANNER_TRACK_LABELS[it.display_track] || it.display_track;
+                  return `
+                    <div class="planner-flex-card ${tMeta.cardClass}">
+                      <div class="badge-row" style="margin-bottom:5px">
+                        <span class="badge ${tMeta.badgeClass} mono">${escapeHtml(tMeta.label)}</span>
+                        <span class="badge badge-muted mono">${escapeHtml(trackLbl)}</span>
+                        <span class="badge badge-teal mono">${escapeHtml(it.parent_group_id || "?")} +${fmtOptNum(it.marginal_effective_points, 1)}đ</span>
+                      </div>
+                      <div style="font-weight:700;font-size:13.5px">${escapeHtml(it.title)}</div>
+                      <div class="rec-meta-line mono" style="margin-top:4px">
+                        <span>${escapeHtml(it.event_id)}</span>
+                        <span>${fmtShortDateTime(it.start_datetime)} → ${fmtShortDateTime(it.end_datetime)}</span>
+                        <span>${escapeHtml(fmtVnd(it.fee_vnd, it.fee_unknown))}</span>
+                      </div>
+                      ${
+                        it.warnings && it.warnings.length
+                          ? `<div class="badge-row" style="margin-top:5px">${it.warnings
+                              .map((w) => `<span class="badge badge-orange mono">${escapeHtml(w)}</span>`)
+                              .join("")}</div>`
+                          : ""
+                      }
+                    </div>
+                  `;
+                })
+                .join("")}
+            </div>`
+          : `<div class="helper-text">Không có sự kiện online linh hoạt hoặc chiến dịch ≥ 3 ngày nào được chọn trong tuần này.</div>`
+      }
+    </div>
+  `;
+
+  const subTabsHtml = `
+    <div class="card" style="padding:12px 16px">
+      <div class="rec-subtabs">
+        <div class="status-filter-pills">
+          <button type="button" class="filter-pill ${state.plannerSubTab === "core" ? "active" : ""}" data-planner-subtab="core">
+            Core Plan (${coreEvents.length})
+          </button>
+          <button type="button" class="filter-pill ${state.plannerSubTab === "optional" ? "active" : ""}" data-planner-subtab="optional">
+            Optional (${optionalEvents.length})
+          </button>
+          <button type="button" class="filter-pill ${state.plannerSubTab === "excluded" ? "active" : ""}" data-planner-subtab="excluded">
+            Ngoài khung tuần (${excludedEvents.length})
+          </button>
+          <button type="button" class="filter-pill ${state.plannerSubTab === "dropped" ? "active" : ""}" data-planner-subtab="dropped">
+            Bị lọc P5 (${droppedEvents.length})
+          </button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-planner-back-scoring="1">← Chỉnh ở Tab 3</button>
+      </div>
+    </div>
+  `;
+
+  let detailHtml = "";
+  if (state.plannerSubTab === "core") {
+    detailHtml = coreEvents.length
+      ? coreEvents.map((it) => renderPlannerEventCard(it, { isOptional: false })).join("")
+      : `<div class="card empty-state">Không có sự kiện nào trong Core Plan.</div>`;
+  } else if (state.plannerSubTab === "optional") {
+    detailHtml = optionalEvents.length
+      ? optionalEvents.map((it) => renderPlannerEventCard(it, { isOptional: true })).join("")
+      : `<div class="card empty-state">${
+          pr.is_target_feasible
+            ? "Không có sự kiện Optional nào vượt ngưỡng hurdle θ = 0.60 (hoặc đã kín lịch / hết ngân sách)."
+            : "Nhánh partial_target dừng sau Core Plan nên không gợi ý Optional."
+        }</div>`;
+  } else if (state.plannerSubTab === "excluded") {
+    detailHtml = excludedEvents.length
+      ? excludedEvents
+          .map(
+            (ex) => `
+              <div class="dropped-card">
+                <div class="card-title-row">
+                  <strong>${escapeHtml(ex.title || ex.event_id)}</strong>
+                  <span class="badge badge-muted mono">${escapeHtml(ex.reason_code || "excluded")}</span>
+                </div>
+                <div class="rec-meta-line mono">
+                  <span>ID: ${escapeHtml(ex.event_id)}</span>
+                  <span>${escapeHtml(ex.detail || "")}</span>
+                </div>
+              </div>
+            `
+          )
+          .join("")
+      : `<div class="card empty-state">Tất cả sự kiện đạt P5 đều nằm trong khung tuần này.</div>`;
+  } else {
+    detailHtml = droppedEvents.length
+      ? droppedEvents
+          .map(
+            (d) => `
+              <div class="dropped-card">
+                <div class="card-title-row">
+                  <strong>${escapeHtml(d.title || d.event_id)}</strong>
+                  <span class="badge badge-danger mono">${escapeHtml((d.reasons || []).map((r) => r.code).join(", "))}</span>
+                </div>
+                <div class="rec-meta-line mono">
+                  <span>${escapeHtml(d.event_id)}</span>
+                  <span>Start: ${fmtShortDateTime(d.start_datetime)}</span>
+                  <span>Phí: ${escapeHtml(fmtVnd(d.fee_vnd, d.fee_vnd === null || d.fee_vnd === undefined))}</span>
+                </div>
+                <ul class="drop-reason-list">
+                  ${(d.reasons || []).map((r) => `<li>${escapeHtml(r.message)}</li>`).join("")}
+                </ul>
+              </div>
+            `
+          )
+          .join("")
+      : `<div class="card empty-state">Không có sự kiện nào bị loại ở P5.</div>`;
+  }
+
+  pane.innerHTML = errorBannerHtml + kpiCardHtml + gridCardHtml + flexibleHtml + subTabsHtml + detailHtml;
+  renderPlannerProfileSummary();
+}
+
 async function runRecommendationQuery() {
   const btn = $("#btnRecRun");
   if (btn) btn.disabled = true;
@@ -1608,6 +2252,7 @@ async function runRecommendationQuery() {
     const res = await apiPost("/api/recommendation/run", payload);
     state.recLastResult = res;
     state.mmrNeedsRefresh = true;
+    state.plannerNeedsRefresh = true;
     renderRecommendationResults();
   } catch (err) {
     showToast(`Lỗi chạy Scoring: ${err.message}`);
@@ -1700,6 +2345,8 @@ function initRecommendationControls(recBoot) {
 
   applyRecPersona("balanced_cs1");
   applyMmrDefaultsToForm(recBoot.mmr_defaults);
+  applyPlannerDefaultsToForm(recBoot.planner_defaults);
+  renderPlannerProfileSummary();
 }
 
 /* =========================================================================
@@ -1713,6 +2360,11 @@ function setupListeners() {
       switchTab(target);
       if (target === "mmr" && (state.mmrNeedsRefresh || !state.mmrLastResult)) {
         await runMmrQuery();
+      } else if (target === "planner") {
+        renderPlannerProfileSummary();
+        if (state.plannerNeedsRefresh || !state.plannerLastResult) {
+          await runPlannerQuery();
+        }
       }
     });
   });
@@ -1958,6 +2610,12 @@ function setupListeners() {
       await runMmrQuery();
       return;
     }
+    if (e.target.closest("button[data-open-planner]")) {
+      switchTab("planner");
+      renderPlannerProfileSummary();
+      await runPlannerQuery();
+      return;
+    }
     const subBtn = e.target.closest("button[data-rec-subtab]");
     if (subBtn) {
       state.recSubTab = subBtn.dataset.recSubtab;
@@ -2079,6 +2737,61 @@ function setupListeners() {
         renderRecUserActionState();
         await runMmrQuery();
         showToast(`Đã ẩn ${eid} → đã cập nhật danh sách MMR`);
+      }
+    });
+  }
+
+  // --- Tab 5: Weekly Schedule Planner (P7) Listeners ---
+  ["#plannerMode", "#plannerMaxK", "#plannerMaxOptK", "#plannerSolverBackend"].forEach((sel) => {
+    const el = $(sel);
+    if (el) {
+      el.addEventListener("input", updatePlannerSummaryBadge);
+      el.addEventListener("change", updatePlannerSummaryBadge);
+    }
+  });
+
+  if ($("#plannerWeekPresets")) {
+    $("#plannerWeekPresets").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-week-start]");
+      if (!btn) return;
+      if ($("#plannerWeekStart")) {
+        $("#plannerWeekStart").value = btn.dataset.weekStart || "";
+      }
+      await runPlannerQuery();
+    });
+  }
+
+  if ($("#plannerForm")) {
+    $("#plannerForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await runPlannerQuery();
+    });
+  }
+
+  if ($("#btnPlannerReset")) {
+    $("#btnPlannerReset").addEventListener("click", async () => {
+      applyPlannerDefaultsToForm();
+      await runPlannerQuery();
+      showToast("Đã đặt lại tham số Planner mặc định");
+    });
+  }
+
+  if ($("#btnPlannerBackToScoring")) {
+    $("#btnPlannerBackToScoring").addEventListener("click", () => {
+      switchTab("recommend");
+    });
+  }
+
+  if ($("#plannerResultPane")) {
+    $("#plannerResultPane").addEventListener("click", (e) => {
+      if (e.target.closest("button[data-planner-back-scoring]")) {
+        switchTab("recommend");
+        return;
+      }
+      const subBtn = e.target.closest("button[data-planner-subtab]");
+      if (subBtn) {
+        state.plannerSubTab = subBtn.dataset.plannerSubtab;
+        renderPlannerResults();
       }
     });
   }

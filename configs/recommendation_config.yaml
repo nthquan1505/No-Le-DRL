@@ -208,6 +208,49 @@ selection:
     exploration_gain_weight: 0.60       # ExploreScore = (w_g*Gain + w_f*Fit) * (1 - max_sim)
     exploration_fit_weight: 0.40
     pin_mandatory: true                 # Pin mandatory events (e.g. 6.4 SHCD) at top of list
+  planner:
+    enabled: true
+    default_mode: "balanced"                  # "fast" | "interest" | "balanced"
+    default_max_events_k: 4                   # Hạn mức K mặc định cho Core Plan trong 1 tuần
+    default_k_opt: 2                          # Số gợi ý Optional tối đa (được vượt nhẹ K)
+    default_event_duration_min: 120           # Khớp schedule.default_event_duration_min (Module 4)
+    max_duration_cap_min: 480                 # Trần thời lượng (8h) tránh event nhiều ngày làm lệch effort
+    effort_ref_min: 240.0                     # Mốc chuẩn hóa thời gian (4h = 1.0)
+    cost_epsilon: 0.05                        # Sàn dương tối thiểu > 0 để Core Plan không thừa event
+    auto_pin_mandatory: true                  # Tự đưa sự kiện bắt buộc (6.4 SHCD) trong tuần vào C
+    async_online_multiday_no_session_block: true
+    async_online_max_hours: 6.0
+    online_flexible_effort_min: 60            # Thời lượng hiệu dụng cho online không giờ cố định / long_campaign
+    long_campaign_max_days: 3                 # >= 3 ngày (vd cuộc thi 18 ngày) không khóa buổi
+    date_only_fallback_slot: "morning"        # Fallback khi event có start = 00:00:00 và thiếu end
+    lunch_gap_split_hour: 12.5                # Mốc chia khe nghỉ trưa [11:30, 13:30) về Sáng/Chiều
+    session_bounds:
+      morning: [7.0, 11.5]                    # Sáng: 07:00 – 11:30
+      afternoon: [13.5, 17.5]                 # Chiều: 13:30 – 17:30
+      evening: [17.5, 24.0]                   # Tối: sau 17:30
+    mode_weights:
+      fast:
+        effort: 0.65
+        disfit: 0.35
+      interest:
+        disinterest: 0.85
+        disfit: 0.15
+      balanced:
+        disinterest: 0.45
+        disfit: 0.35
+        effort: 0.20
+        use_profile_weights: false
+    optional:
+      alpha_gain: 0.40
+      p_ref: 10.0                             # Khớp scoring.gain.p_ref
+      suitability_interest_weight: 0.60
+      suitability_fit_weight: 0.40
+      hurdle_theta: 0.60                      # Ngưỡng tối thiểu để "thực sự phù hợp để đi"
+    solver:
+      prefer_cpsat: true
+      max_time_seconds: 1.0                   # Timeout mỗi tầng CP-SAT trước khi fallback Greedy
+      scale_points: 100
+      scale_objective: 10000
 
 # =============================================================================
 # Phase 7: P8 EXPLAIN v3.1 (Grounded Templates + Optional Layer 3 Smoother)

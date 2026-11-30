@@ -202,6 +202,7 @@ class HardConstraintFilter:
         sched_cfg = cfg.get("schedule") or {}
         tz_hours = int(sched_cfg.get("default_timezone_offset_hours", 7))
         self._default_tz = timezone(timedelta(hours=tz_hours))
+        self._default_event_duration_min = int(sched_cfg.get("default_event_duration_min", 120))
 
     def filter_candidates(
         self,
@@ -212,6 +213,7 @@ class HardConstraintFilter:
         credit_provider: DemoCreditProvider,
         ledger: UserLedger,
         reference_now: Optional[datetime] = None,
+        confirmed_event_ids: Optional[Sequence[str]] = None,
     ) -> FilterReport:
         ref_now = (
             parse_reference_now(reference_now, self._default_tz)
@@ -228,6 +230,9 @@ class HardConstraintFilter:
 
         participated_set = set(profile.participated_event_ids or [])
         hidden_set = set(profile.hidden_event_ids or [])
+        confirmed_set = {
+            str(eid).strip() for eid in (confirmed_event_ids or []) if str(eid).strip()
+        }
 
         excluded_not_predicted = 0
         excluded_status_counts: Dict[str, int] = {}
@@ -246,6 +251,7 @@ class HardConstraintFilter:
             ev = item.event
             rubric_item_id = cls.get("predicted_criterion_ref")
             parent_group_id = cls.get("predicted_group_id")
+            is_confirmed = ev.event_id in confirmed_set
 
             # Evaluate M6 credit & mandatory status
             credit = credit_provider.estimate_event_credit(
@@ -295,28 +301,67 @@ class HardConstraintFilter:
                 except ValueError:
                     end_dt_parsed = None
 
-            if eff_deadline is not None and eff_deadline < ref_now:
-                reasons.append(
-                    DropReason(
-                        code="expired",
-                        message=f"Đã quá hạn đăng ký/diễn ra ({eff_deadline.strftime('%d/%m/%Y %H:%M')}).",
-                        details={
-                            "effective_deadline": eff_deadline.isoformat(),
-                            "reference_now": ref_now.isoformat(),
-                        },
+            if is_confirmed:
+                # D-P7P-7: User-confirmed events (event_subscription registered/in_progress)
+                # ignore reg_end_datetime < ref_now; only expired when event itself has ended
+                # (ev_end <= ref_now, falling back to ev_start + default_event_duration_min).
+                start_dt_parsed: Optional[datetime] = None
+                if ev.start_datetime:
+                    try:
+                        p_start = parse_iso_datetime(ev.start_datetime)
+                        if p_start is not None:
+                            start_dt_parsed = _ensure_aware(p_start, self._default_tz)
+                    except ValueError:
+                        start_dt_parsed = None
+
+                ev_end_effective: Optional[datetime] = None
+                if end_dt_parsed is not None and (
+                    start_dt_parsed is None or end_dt_parsed > start_dt_parsed
+                ):
+                    ev_end_effective = end_dt_parsed
+                elif start_dt_parsed is not None:
+                    ev_end_effective = start_dt_parsed + timedelta(
+                        minutes=self._default_event_duration_min
                     )
-                )
-            elif end_dt_parsed is not None and end_dt_parsed < ref_now:
-                reasons.append(
-                    DropReason(
-                        code="expired",
-                        message=f"Sự kiện đã kết thúc ({end_dt_parsed.strftime('%d/%m/%Y %H:%M')}).",
-                        details={
-                            "end_datetime": end_dt_parsed.isoformat(),
-                            "reference_now": ref_now.isoformat(),
-                        },
+
+                if ev_end_effective is not None and ev_end_effective <= ref_now:
+                    reasons.append(
+                        DropReason(
+                            code="expired",
+                            message=(
+                                f"Sự kiện đã kết thúc "
+                                f"({ev_end_effective.strftime('%d/%m/%Y %H:%M')})."
+                            ),
+                            details={
+                                "end_datetime": ev_end_effective.isoformat(),
+                                "reference_now": ref_now.isoformat(),
+                                "confirmed_event": True,
+                            },
+                        )
                     )
-                )
+            else:
+                if eff_deadline is not None and eff_deadline < ref_now:
+                    reasons.append(
+                        DropReason(
+                            code="expired",
+                            message=f"Đã quá hạn đăng ký/diễn ra ({eff_deadline.strftime('%d/%m/%Y %H:%M')}).",
+                            details={
+                                "effective_deadline": eff_deadline.isoformat(),
+                                "reference_now": ref_now.isoformat(),
+                            },
+                        )
+                    )
+                elif end_dt_parsed is not None and end_dt_parsed < ref_now:
+                    reasons.append(
+                        DropReason(
+                            code="expired",
+                            message=f"Sự kiện đã kết thúc ({end_dt_parsed.strftime('%d/%m/%Y %H:%M')}).",
+                            details={
+                                "end_datetime": end_dt_parsed.isoformat(),
+                                "reference_now": ref_now.isoformat(),
+                            },
+                        )
+                    )
 
             # F4: audience_mismatch (conservative: only filter when structured list is non-empty)
             ta = ev.target_audience
@@ -367,12 +412,13 @@ class HardConstraintFilter:
                     )
                 )
 
-            # F6: over_budget (mandatory events bypass when configured)
+            # F6: over_budget (mandatory events & confirmed events bypass)
             if (
                 profile.max_budget_vnd is not None
                 and ev.fee_vnd is not None
                 and ev.fee_vnd > profile.max_budget_vnd
                 and not (mandatory_info.is_mandatory and mandatory_bypass_budget)
+                and not is_confirmed
             ):
                 reasons.append(
                     DropReason(
@@ -410,11 +456,11 @@ class HardConstraintFilter:
                     )
                 )
 
-            # F8: no_credit_gain (mandatory events ALWAYS pass when configured)
+            # F8: no_credit_gain (mandatory events & confirmed events bypass)
             zero_gain = (not credit.is_credit_eligible) or (credit.effective_points <= 0.0)
             interest_bypass = allow_zero_in_interest and profile.weight_preset == "interest_first"
             mandatory_bypass = mandatory_info.is_mandatory and mandatory_bypass_zero_gain
-            if zero_gain and not mandatory_bypass and not interest_bypass:
+            if zero_gain and not mandatory_bypass and not interest_bypass and not is_confirmed:
                 cap_msg = (
                     f"Nhóm {credit.group_id} đã chạm trần điểm ĐRL."
                     if credit.capped_by == "group"

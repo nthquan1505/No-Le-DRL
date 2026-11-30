@@ -67,6 +67,15 @@
             </svg>
             <span>Bộ chọn MMR (P7)</span>
           </button>
+          <button class="nav-tab" role="tab" aria-selected="false" data-tab="planner">
+            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+              <line x1="16" y1="2" x2="16" y2="6" />
+              <line x1="8" y1="2" x2="8" y2="6" />
+              <line x1="3" y1="10" x2="21" y2="10" />
+            </svg>
+            <span>Lập kế hoạch tuần (P7)</span>
+          </button>
         </nav>
 
         <div class="topbar-meta">
@@ -582,6 +591,152 @@
           <!-- Right Column: MMR Metrics, P6 vs MMR Comparison & Selected Cards -->
           <div id="mmrResultPane" class="result-col">
             <div class="card empty-state">Bấm <strong>Chạy Chọn lọc MMR (P7)</strong> để so sánh Top-N sau MMR với bảng Scoring gốc P6.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           TAB 5: P7 WEEKLY SCHEDULE PLANNER (3-STAGE CP-SAT / GREEDY FALLBACK)
+      ================================================================= -->
+      <section id="tab-planner" class="tab-panel" role="tabpanel">
+        <div class="split-layout rec-split-layout">
+          <!-- Left Column: Weekly Planner Controls -->
+          <div class="card rec-control-card">
+            <div class="card-header">
+              <div class="card-title-row">
+                <h1 class="card-title">Lập kế hoạch tuần (P7)</h1>
+                <span id="plannerSummaryBadge" class="badge badge-teal mono">CP-SAT · balanced · K=4</span>
+              </div>
+              <p class="helper-text">
+                Tối ưu hóa lịch tuần 3 tầng (<strong>Feasibility → Core Plan → Optional</strong>) bằng
+                <strong>OR-Tools CP-SAT</strong> theo 3 buổi chuẩn HCMUS
+                (<code>07:00–11:30</code>, <code>13:30–17:30</code>, <code>sau 17:30</code>).
+              </p>
+            </div>
+
+            <!-- Synced Profile Summary (from Tab 3) -->
+            <div class="rec-section">
+              <div class="card-title-row" style="margin-bottom:6px">
+                <div class="rec-section-title" style="margin-bottom:0">Hồ sơ &amp; Lịch đầu vào (đồng bộ Tab 3)</div>
+                <button id="btnPlannerBackToScoring" type="button" class="btn btn-ghost btn-sm">← Chỉnh ở Tab 3</button>
+              </div>
+              <div id="plannerProfileSummary" class="db-source-box helper-text">
+                Đang đồng bộ hồ sơ P4 / Demo M4 / Demo M6...
+              </div>
+            </div>
+
+            <form id="plannerForm" class="form-stack">
+              <div class="rec-section">
+                <div class="rec-section-title">1. Khung tuần &amp; Mục tiêu điểm</div>
+                <div class="form-row-2">
+                  <div class="form-field">
+                    <label for="plannerWeekStart">Tuần bắt đầu (<code class="mono">week_start</code>)</label>
+                    <input id="plannerWeekStart" type="date" class="input-text mono" value="2026-11-16" />
+                  </div>
+                  <div class="form-field">
+                    <label for="plannerWeeklyTarget">Mục tiêu điểm tuần (<code class="mono">Target</code>)</label>
+                    <input
+                      id="plannerWeeklyTarget"
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.5"
+                      class="input-text mono"
+                      placeholder="Để trống = thiếu học kỳ"
+                    />
+                  </div>
+                </div>
+                <div id="plannerWeekPresets" class="quick-samples" style="margin:8px 0 0">
+                  <span class="quick-label">Tuần mẫu:</span>
+                  <button type="button" class="chip-btn mono" data-week-start="2026-11-16">16/11 (5 SK)</button>
+                  <button type="button" class="chip-btn mono" data-week-start="2026-11-23">23/11 (5 SK)</button>
+                  <button type="button" class="chip-btn mono" data-week-start="2026-10-05">05/10 (4 SK)</button>
+                  <button type="button" class="chip-btn mono" data-week-start="2026-10-12">12/10 (4 SK)</button>
+                  <button type="button" class="chip-btn mono" data-week-start="2026-10-19">19/10 (3 SK)</button>
+                  <button type="button" class="chip-btn mono" data-week-start="">Theo ref_now</button>
+                </div>
+              </div>
+
+              <div class="rec-section">
+                <div class="rec-section-title">2. Chế độ &amp; Ràng buộc tuần</div>
+                <div class="form-field">
+                  <label for="plannerMode">Chế độ tối ưu Core Plan (<code class="mono">mode</code>)</label>
+                  <select id="plannerMode" class="input-text">
+                    <option value="balanced" selected>Cân bằng (balanced)</option>
+                    <option value="fast">Nhanh gọn (fast — ít thời gian &amp; di chuyển)</option>
+                    <option value="interest">Sở thích (interest — thích nhất trên mỗi điểm)</option>
+                  </select>
+                </div>
+
+                <div class="form-row-2" style="margin-top:8px">
+                  <div class="form-field">
+                    <label for="plannerMaxK" class="mono">Tối đa Core (K)</label>
+                    <input id="plannerMaxK" type="number" min="0" max="21" step="1" value="4" class="input-text mono" />
+                  </div>
+                  <div class="form-field">
+                    <label for="plannerMaxOptK" class="mono">Thêm Optional (K_opt)</label>
+                    <input id="plannerMaxOptK" type="number" min="0" max="10" step="1" value="2" class="input-text mono" />
+                  </div>
+                </div>
+
+                <div class="form-field" style="margin-top:8px">
+                  <label for="plannerMaxBudget">Tổng ngân sách tuần (<code class="mono">B</code>, VNĐ)</label>
+                  <input
+                    id="plannerMaxBudget"
+                    type="number"
+                    min="0"
+                    step="5000"
+                    class="input-text mono"
+                    placeholder="Không giới hạn"
+                  />
+                  <div class="helper-text" style="font-size:11.5px;margin-top:3px">
+                    Tách độc lập với lệ phí đơn lẻ P5 (<code>D-P7P-14</code>). Áp cứng chung cho <code>(Core ∪ Optional) \ 6.4</code>.
+                  </div>
+                </div>
+              </div>
+
+              <details class="collapsible-box">
+                <summary class="collapsible-summary">
+                  <span>3. Cấu hình Solver &amp; Ngưỡng Optional</span>
+                  <span id="plannerOrtStatusBadge" class="badge badge-teal mono">OR-Tools</span>
+                </summary>
+                <div class="collapsible-body">
+                  <div class="form-row-2">
+                    <div class="form-field">
+                      <label for="plannerSolverBackend">Bộ giải (<code class="mono">solver</code>)</label>
+                      <select id="plannerSolverBackend" class="input-text">
+                        <option value="cpsat" selected>CP-SAT (OR-Tools)</option>
+                        <option value="greedy">Greedy Fallback (2 chiến lược)</option>
+                      </select>
+                    </div>
+                    <div class="form-field">
+                      <label for="plannerHurdleTheta" class="mono">Hurdle Optional (θ)</label>
+                      <input
+                        id="plannerHurdleTheta"
+                        type="number"
+                        min="0"
+                        max="1"
+                        step="0.05"
+                        value="0.60"
+                        class="input-text mono"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </details>
+
+              <div class="form-row-2">
+                <button id="btnPlannerRun" type="submit" class="btn btn-primary btn-full">Chạy Lập kế hoạch tuần (P7)</button>
+                <button id="btnPlannerReset" type="button" class="btn btn-ghost btn-full">Mặc định Planner</button>
+              </div>
+            </form>
+          </div>
+
+          <!-- Right Column: Planner KPI, 7x3 Session Grid, Flexible Events & Detail Lists -->
+          <div id="plannerResultPane" class="result-col">
+            <div class="card empty-state">
+              Bấm <strong>Chạy Lập kế hoạch tuần (P7)</strong> để xem kế hoạch Core Plan, Optional và lưới 7 ngày × 3 buổi.
+            </div>
           </div>
         </div>
       </section>
