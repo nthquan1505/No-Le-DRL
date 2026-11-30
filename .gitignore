@@ -106,3 +106,6 @@ __pycache__/
 runtime/module4/
 calendar-token.json
 client_secret*.json
+
+*.db-shm
+*.db-wal
