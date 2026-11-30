@@ -48,6 +48,8 @@ from src.credit_calculation.credit_calculator import (
 )
 from src.db_event_adapter import _extract_organizer_from_sources
 from src.model import User, require_current_user
+from src.notification import mark_notifications_read
+from src.progress_tracking import VALID_SUBSCRIPTION_STATUSES, check_user_progress
 
 router = APIRouter(tags=["student-dashboard"])
 
@@ -207,119 +209,8 @@ def sync_user_lifecycle_and_notifications(
     *,
     now_dt: Optional[datetime] = None,
 ) -> List[Dict[str, Any]]:
-    """Execute `NTF(U)` (Steps 5–6), `PRG(U)` status checks, and `CRD(U)` (Step 7) on dashboard open."""
-    now = now_dt or datetime.now(UTC7_TIMEZONE)
-    now_iso = now.isoformat()
-
-    # Step 7 first: finalize any already-done subscriptions where credit IS NULL
-    finalize_completed_subscriptions(user_id, db=db)
-
-    subs = db.fetch_all(
-        "SELECT * FROM event_subscription WHERE user_id = ? ORDER BY event_id DESC;",
-        (user_id,),
-        table="event_subscription",
-    )
-    if not subs:
-        return []
-
-    existing_notifs = db.fetch_all(
-        "SELECT event_id, type, content FROM notifications WHERE user_id = ?;",
-        (user_id,),
-        table="notifications",
-    )
-    seen_reminders = {
-        (int(n["event_id"]), str(n.get("type") or ""))
-        for n in existing_notifs
-        if n.get("event_id") is not None
-    }
-
-    prg_prompts: List[Dict[str, Any]] = []
-
-    for sub in subs:
-        eid = int(sub["event_id"])
-        status = str(sub.get("status") or "interested")
-        role = normalize_role(sub.get("role"))
-        ev = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (eid,), table="events")
-        if not ev or bool(ev.get("is_cancelled", False)):
-            continue
-
-        title = str(ev.get("title") or f"Sự kiện #{eid}")
-        reg_start = _parse_iso_utc7(ev.get("reg_start_datetime"))
-        reg_end = _parse_iso_utc7(ev.get("reg_end_datetime"))
-        ev_start = _parse_iso_utc7(ev.get("event_start_datetime"))
-        ev_end = _parse_iso_utc7(ev.get("event_end_datetime"))
-        if ev_end is None and ev_start is not None:
-            ev_end = ev_start + timedelta(hours=3)
-
-        # Step 5A: NTF(U) registration-open reminder
-        if status == "interested" and reg_start is not None and now >= reg_start:
-            if (reg_end is None or now <= reg_end) and (eid, "reminder_reg") not in seen_reminders:
-                db.insert_record(
-                    "notifications",
-                    {
-                        "user_id": user_id,
-                        "type": "reminder_reg",
-                        "content": f"Sự kiện '{title}' đã mở cổng đăng ký. Hãy hoàn tất biểu mẫu trước hạn chót!",
-                        "event_id": eid,
-                        "is_read": False,
-                        "created_at": now_iso,
-                    },
-                )
-                seen_reminders.add((eid, "reminder_reg"))
-
-        # Step 6A: NTF(U) attendance reminder + auto-transition to `in_progress`
-        if status in ("registered", "in_progress") and ev_start is not None:
-            if (ev_start - timedelta(hours=24)) <= now <= (ev_end or ev_start + timedelta(hours=3)):
-                if (eid, "reminder_attend") not in seen_reminders:
-                    db.insert_record(
-                        "notifications",
-                        {
-                            "user_id": user_id,
-                            "type": "reminder_attend",
-                            "content": f"Nhắc nhở tham dự sự kiện '{title}' ({ev.get('location') or 'Online'}).",
-                            "event_id": eid,
-                            "is_read": False,
-                            "created_at": now_iso,
-                        },
-                    )
-                    seen_reminders.add((eid, "reminder_attend"))
-
-            if status == "registered" and now >= ev_start and (ev_end is None or now <= ev_end):
-                db.update_records(
-                    "event_subscription",
-                    {"status": "in_progress"},
-                    {"user_id": user_id, "event_id": eid},
-                )
-                status = "in_progress"
-
-        # Step 6B: PRG(U) post-event completion & role verification prompt
-        if status in ("registered", "in_progress", "interested") and ev_end is not None and now > ev_end:
-            prg_prompts.append(
-                {
-                    "prompt_type": "confirm_completion",
-                    "event_id": eid,
-                    "title": title,
-                    "current_status": status,
-                    "current_role": role,
-                    "ended_at": ev_end.isoformat(),
-                    "message": f"Sự kiện '{title}' đã kết thúc. Bạn có hoàn thành hoạt động này không?",
-                }
-            )
-        # Step 5B: PRG(U) post-registration-deadline verification prompt
-        elif status == "interested" and reg_end is not None and now > reg_end:
-            prg_prompts.append(
-                {
-                    "prompt_type": "confirm_registration",
-                    "event_id": eid,
-                    "title": title,
-                    "current_status": status,
-                    "current_role": role,
-                    "deadline_at": reg_end.isoformat(),
-                    "message": f"Đã qua hạn đăng ký '{title}'. Bạn đã đăng ký thành công chưa?",
-                }
-            )
-
-    return prg_prompts
+    """Execute `PRG` + `NTF` + `CRD` lifecycle sync via `src/progress_tracking`."""
+    return check_user_progress(user_id, db=db, now_dt=now_dt, finalize_credits=True).prompts
 
 
 def _format_event_for_client(
@@ -683,7 +574,7 @@ async def api_subscribe_event(
         )
         reg_url = str(ev.get("registration_url") or "").strip()
         initial_status = "registered" if not reg_url else "interested"
-        if body.get("status") in ("interested", "registered", "in_progress", "done"):
+        if body.get("status") in VALID_SUBSCRIPTION_STATUSES:
             initial_status = str(body["status"])
 
         role = normalize_role(body.get("role") or (existing.get("role") if existing else "participant"))
@@ -766,7 +657,7 @@ async def api_update_subscription_lifecycle(
             updates["role"] = normalize_role(body["role"])
         if body.get("status"):
             st = str(body["status"]).strip()
-            if st not in ("interested", "registered", "in_progress", "done"):
+            if st not in VALID_SUBSCRIPTION_STATUSES:
                 raise HTTPException(status_code=400, detail=f"Invalid status '{st}'.")
             updates["status"] = st
 
@@ -996,23 +887,16 @@ async def api_mark_notifications_read(
     def _mark() -> Dict[str, Any]:
         db = get_drl_db()
         nid = body.get("notification_id")
-        if nid is not None:
-            db.update_records(
-                "notifications",
-                {"is_read": True},
-                {"user_id": user.user_id, "notification_id": int(nid)},
-            )
-        else:
-            db.update_records("notifications", {"is_read": True}, {"user_id": user.user_id})
-        notifs = db.fetch_all(
-            "SELECT * FROM notifications WHERE user_id = ? ORDER BY notification_id DESC LIMIT 50;",
-            (user.user_id,),
-            table="notifications",
+        res = mark_notifications_read(
+            user.user_id,
+            notification_id=int(nid) if nid is not None else None,
+            db=db,
+            limit=50,
         )
         return {
             "ok": True,
-            "unread_count": sum(1 for n in notifs if not bool(n.get("is_read", False))),
-            "items": notifs,
+            "unread_count": res["unread_count"],
+            "items": res["items"],
         }
 
     return await asyncio.to_thread(_mark)

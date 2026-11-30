@@ -1,4 +1,5 @@
 """Authentication & session controller for client user Sign In / Sign Up and session inspection."""
+import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -18,7 +19,9 @@ from src.model import (
     start_admin_session,
     start_user_session,
 )
+from src.progress_tracking import check_user_progress
 
+logger = logging.getLogger(__name__)
 router = APIRouter(tags=["auth"])
 
 
@@ -48,6 +51,10 @@ def api_auth_login(body: UserLoginRequest, response: Response):
         raise HTTPException(status_code=401, detail="Invalid username or password.")
 
     start_user_session(response, user)
+    try:
+        check_user_progress(user.user_id)
+    except Exception as exc:
+        logger.warning("PRG check_user_progress failed on login for user_id=%s: %s", user.user_id, exc)
     if is_admin_user(user):
         start_admin_session(response, user_id=user.user_id)
         return {"ok": True, "role": "admin", "user": user.to_dict()}

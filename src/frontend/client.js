@@ -148,6 +148,8 @@ function statusLabelVN(status) {
       return 'Đã đăng ký';
     case 'interested':
       return 'Quan tâm';
+    case 'missed':
+      return 'Đã bỏ lỡ';
     default:
       return 'Chưa đăng ký';
   }
