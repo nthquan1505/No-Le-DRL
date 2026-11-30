@@ -17,10 +17,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 
-from events import ingest_email_message
-from src.backend.runtime import manager
 from src.model import (
-    EmailIngestRequest,
     User,
     get_current_user_optional,
     require_current_user,
@@ -146,29 +143,74 @@ async def api_client_mmr(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.post("/api/client/inbox")
-async def api_client_forward_email(
-    body: EmailIngestRequest,
+@router.post("/api/client/plan")
+async def api_client_plan(
+    request: Request,
+    payload: Dict[str, Any] = Body(default_factory=dict),
     user: User = Depends(require_current_user),
 ):
-    """Allow an authenticated student to forward an event-related email (`ING(S)` shallow dedup -> `EXT(S)`)."""
-    if not body.content or not body.content.strip():
-        raise HTTPException(status_code=400, detail="Email content must not be empty.")
+    """Run P7 Weekly Planner bound to the logged-in user and optional Google Calendar token."""
+    req = dict(payload or {})
+    req["use_db_user"] = True
+    req["user_id"] = user.user_id
+    req.pop("persona_id", None)
+    svc = await asyncio.to_thread(get_prototype_service)
+    calendar_token = None
+    try:
+        from src.backend.google_web import credential
 
-    result = await asyncio.to_thread(
-        ingest_email_message,
-        content=body.content,
-        subject=body.subject,
-        client_id=user.username or user.user_id,
-        message_id=body.message_id,
-        sender=body.sender or user.email,
-        received_at=body.received_at,
-        media_urls=body.media_urls,
-    )
-    await manager.broadcast_to_all({"event": "inbox_updated", "result": result, "refresh_tree": True})
-    if result.get("is_updated") and result.get("event"):
-        await manager.broadcast_event_updated(result["event"], result.get("changes"))
-    return result
+        calendar_token = credential(request)
+    except Exception:
+        calendar_token = None
+    try:
+        return await asyncio.to_thread(svc.run_weekly_plan, req, calendar_token=calendar_token)
+    except PlannerValidationError as exc:
+        return JSONResponse(
+            status_code=400,
+            content={"error": str(exc), "violations": list(exc.violations)},
+        )
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
+@router.post("/api/client/behavior")
+async def api_client_behavior(
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Record a P4 user interaction event bound to the logged-in user."""
+    req = dict(payload or {})
+    req["user_id"] = user.user_id
+    svc = await asyncio.to_thread(get_prototype_service)
+    try:
+        return await asyncio.to_thread(svc.record_recommendation_behavior, req)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
+@router.post("/api/client/profile/reset")
+async def api_client_profile_reset(
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Reset learned P4 weights back to declared weights for the logged-in user."""
+    req = dict(payload or {})
+    req["user_id"] = user.user_id
+    svc = await asyncio.to_thread(get_prototype_service)
+    try:
+        return await asyncio.to_thread(svc.reset_recommendation_profile, req)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
+@router.get("/api/client/profile/learning")
+async def api_client_profile_learning(user: User = Depends(require_current_user)):
+    """Return persisted P4 learning summary for the logged-in user."""
+    svc = await asyncio.to_thread(get_prototype_service)
+    try:
+        return await asyncio.to_thread(svc.get_recommendation_profile, user.user_id)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
 
 
 # --- Unified Classification & Recommendation Endpoints (`/api/*`) ---
@@ -273,10 +315,28 @@ async def api_recommendation_mmr(body: Dict[str, Any] = Body(default_factory=dic
 
 
 @router.post("/api/recommendation/plan")
-async def api_recommendation_plan(body: Dict[str, Any] = Body(default_factory=dict)):
+async def api_recommendation_plan(request: Request, body: Dict[str, Any] = Body(default_factory=dict)):
     svc = await asyncio.to_thread(get_prototype_service)
+    req = dict(body or {})
+    calendar_token = None
     try:
-        return await asyncio.to_thread(svc.run_weekly_plan, body)
+        from src.backend.google_web import credential
+
+        user = get_current_user_optional(request)
+        if (
+            user
+            and req.get("user_id") in (None, "", user.user_id)
+            and req.get("persona_id") in (None, "", user.user_id)
+        ):
+            token = credential(request)
+            if token is not None:
+                calendar_token = token
+                req["user_id"] = user.user_id
+                req["use_db_user"] = True
+    except Exception:
+        calendar_token = None
+    try:
+        return await asyncio.to_thread(svc.run_weekly_plan, req, calendar_token=calendar_token)
     except PlannerValidationError as exc:
         return JSONResponse(
             status_code=400,

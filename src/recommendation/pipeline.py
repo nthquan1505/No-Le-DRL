@@ -471,6 +471,168 @@ def _ensure_chip_vectors_cached(
             chip_vec_cache[cid] = l2_normalize(vec)
 
 
+def _build_schedule_engine(
+    payload: Dict[str, Any],
+    *,
+    profile: DemoUserProfile,
+    candidates: Sequence[RecommendationCandidateInput],
+    ref_now_dt: datetime,
+    cfg: Dict[str, Any],
+    db_user_dict: Optional[Dict[str, Any]] = None,
+    calendar_token: Optional[Path] = None,
+) -> Tuple[ScheduleEngine, DemoScheduleProvider, Module4ScheduleContext, List[Module4WeeklyBusySlot], str]:
+    """Construct Module 4 `ScheduleEngine` supporting presets, `.ics`, Google Calendar, and `CarRouting`."""
+    sched_payload = payload.get("schedule")
+    if isinstance(sched_payload, dict) and sched_payload:
+        sched_provider = DemoScheduleProvider.from_demo_payload(sched_payload, config=cfg)
+    else:
+        sched_provider = DemoScheduleProvider.from_preset(profile.schedule_preset, config=cfg)
+
+    base_ctx = sched_provider.get_schedule_context()
+    m4_busy = [
+        Module4BusyInterval(
+            start_datetime=b.start_datetime,
+            end_datetime=b.end_datetime,
+            label=b.label,
+            location=b.location,
+            is_exam=b.is_exam,
+        )
+        for b in base_ctx.busy_intervals
+    ]
+    m4_weekly = [
+        Module4WeeklyBusySlot(
+            day_of_week=s.day_of_week,
+            start_hour=s.start_hour,
+            end_hour=s.end_hour,
+            label=s.label,
+            location=s.location,
+            is_exam=s.is_exam,
+            valid_from=s.valid_from,
+            valid_until=s.valid_until,
+        )
+        for s in sched_provider.weekly_slots
+    ]
+    m4_flexible: List[Module4BusyInterval] = []
+    if isinstance(sched_payload, dict):
+        for raw_flex in sched_payload.get("flexible_intervals") or []:
+            if raw_flex.get("start_datetime") and raw_flex.get("end_datetime"):
+                m4_flexible.append(
+                    Module4BusyInterval(
+                        start_datetime=str(raw_flex["start_datetime"]),
+                        end_datetime=str(raw_flex["end_datetime"]),
+                        label=str(raw_flex.get("label") or ""),
+                        location=raw_flex.get("location"),
+                        is_exam=False,
+                    )
+                )
+        ics_raw = sched_payload.get("ics_text")
+        if isinstance(ics_raw, str) and ics_raw.strip():
+            ics_ctx, ics_slots = parse_ics_schedule(ics_raw)
+            for b in ics_ctx.busy_intervals:
+                m4_busy.append(
+                    Module4BusyInterval(
+                        start_datetime=b.start_datetime,
+                        end_datetime=b.end_datetime,
+                        label=b.label,
+                        location=b.location,
+                        is_exam=b.is_exam,
+                    )
+                )
+            for s in ics_slots:
+                m4_weekly.append(
+                    Module4WeeklyBusySlot(
+                        day_of_week=s.day_of_week,
+                        start_hour=s.start_hour,
+                        end_hour=s.end_hour,
+                        label=s.label,
+                        location=s.location,
+                        is_exam=s.is_exam,
+                        valid_from=s.valid_from,
+                        valid_until=s.valid_until,
+                    )
+                )
+
+    schedule_context = Module4ScheduleContext(
+        busy_intervals=m4_busy,
+        exam_weeks=list(base_ctx.exam_weeks),
+        default_travel_buffer_min=base_ctx.default_travel_buffer_min,
+        weekly_slots=m4_weekly,
+        flexible_intervals=m4_flexible,
+    )
+    if isinstance(sched_payload, dict) and sched_payload.get("calendar_items"):
+        schedule_context = add_calendar_events(
+            schedule_context,
+            sched_payload["calendar_items"],
+            exam_event_ids=sched_payload.get("calendar_exam_event_ids", ()),
+            exclude_event_ids=sched_payload.get("calendar_excluded_event_ids", ()),
+        )
+
+    engine_cfg = dict(cfg)
+    if isinstance(sched_payload, dict) and isinstance(sched_payload.get("travel_overrides"), dict):
+        sched_sec = dict(engine_cfg.get("schedule") or {})
+        campus_mins = dict(sched_sec.get("campus_travel_minutes") or {})
+        for tk, tv in sched_payload["travel_overrides"].items():
+            if tv is not None:
+                campus_mins[str(tk)] = max(0, int(tv))
+        sched_sec["campus_travel_minutes"] = campus_mins
+        engine_cfg["schedule"] = sched_sec
+
+    calendar_status = "local"
+    if calendar_token is not None:
+        schedule = ScheduleEngine(schedule_context, config=engine_cfg)
+        windows = [
+            window for item in candidates
+            if (window := schedule._window(item.event)) and window[1] > ref_now_dt
+        ]
+        if windows:
+            options = sched_payload if isinstance(sched_payload, dict) else {}
+            padding = timedelta(minutes=max(0, schedule_context.default_travel_buffer_min))
+            first = (min(start for start, _ in windows) - padding).date()
+            last = (max(end for _, end in windows) + padding).date()
+            try:
+                from src.schedule.oauth import load_calendar_service
+
+                schedule_context = read_all_calendars(
+                    load_calendar_service(calendar_token),
+                    schedule_context,
+                    time_min=datetime.combine(first, clock_time.min, schedule._tz),
+                    time_max=datetime.combine(last + timedelta(days=1), clock_time.min, schedule._tz),
+                    exam_event_ids=options.get("calendar_exam_event_ids", ()),
+                    exclude_event_ids=options.get("calendar_excluded_event_ids", ()),
+                )
+                calendar_status = "synced"
+            except (CalendarReadError, ImportError):
+                calendar_status = "unavailable"
+
+    raw_router = CarRouting.from_environment()
+    route_memo: Dict[Any, Any] = {}
+
+    def _memoized_route(origin: str, destination: str) -> Any:
+        key = (origin, destination)
+        if key not in route_memo:
+            resolve = getattr(raw_router, "estimate", raw_router)
+            route_memo[key] = resolve(origin, destination)
+        return route_memo[key]
+
+    home_address = (
+        str(
+            payload.get("home_address")
+            or (sched_payload.get("home_address") if isinstance(sched_payload, dict) else "")
+            or (db_user_dict.get("default_coordinate") if db_user_dict is not None else "")
+            or ""
+        ).strip()
+        or None
+    )
+    schedule_engine = ScheduleEngine(
+        schedule_context,
+        weekly_slots=tuple(m4_weekly),
+        config=engine_cfg,
+        route_minutes=_memoized_route,
+        home_address=home_address,
+    )
+    return schedule_engine, sched_provider, schedule_context, m4_weekly, calendar_status
+
+
 def run_recommendation_demo(
     payload: Dict[str, Any],
     *,
@@ -679,152 +841,16 @@ def run_recommendation_demo(
     )
 
     # 2. Build Module 4 ScheduleEngine (supporting presets, custom slots, .ics, Google Calendar, & routing)
-    sched_payload = payload.get("schedule")
-    if isinstance(sched_payload, dict) and sched_payload:
-        sched_provider = DemoScheduleProvider.from_demo_payload(sched_payload, config=cfg)
-    else:
-        sched_provider = DemoScheduleProvider.from_preset(profile.schedule_preset, config=cfg)
-
-    base_ctx = sched_provider.get_schedule_context()
-    m4_busy = [
-        Module4BusyInterval(
-            start_datetime=b.start_datetime,
-            end_datetime=b.end_datetime,
-            label=b.label,
-            location=b.location,
-            is_exam=b.is_exam,
+    schedule_engine, sched_provider, schedule_context, m4_weekly, calendar_status = (
+        _build_schedule_engine(
+            payload,
+            profile=profile,
+            candidates=candidates,
+            ref_now_dt=ref_now_dt,
+            cfg=cfg,
+            db_user_dict=db_user_dict,
+            calendar_token=calendar_token,
         )
-        for b in base_ctx.busy_intervals
-    ]
-    m4_weekly = [
-        Module4WeeklyBusySlot(
-            day_of_week=s.day_of_week,
-            start_hour=s.start_hour,
-            end_hour=s.end_hour,
-            label=s.label,
-            location=s.location,
-            is_exam=s.is_exam,
-            valid_from=s.valid_from,
-            valid_until=s.valid_until,
-        )
-        for s in sched_provider.weekly_slots
-    ]
-    m4_flexible: List[Module4BusyInterval] = []
-    if isinstance(sched_payload, dict):
-        for raw_flex in sched_payload.get("flexible_intervals") or []:
-            if raw_flex.get("start_datetime") and raw_flex.get("end_datetime"):
-                m4_flexible.append(
-                    Module4BusyInterval(
-                        start_datetime=str(raw_flex["start_datetime"]),
-                        end_datetime=str(raw_flex["end_datetime"]),
-                        label=str(raw_flex.get("label") or ""),
-                        location=raw_flex.get("location"),
-                        is_exam=False,
-                    )
-                )
-        ics_raw = sched_payload.get("ics_text")
-        if isinstance(ics_raw, str) and ics_raw.strip():
-            ics_ctx, ics_slots = parse_ics_schedule(ics_raw)
-            for b in ics_ctx.busy_intervals:
-                m4_busy.append(
-                    Module4BusyInterval(
-                        start_datetime=b.start_datetime,
-                        end_datetime=b.end_datetime,
-                        label=b.label,
-                        location=b.location,
-                        is_exam=b.is_exam,
-                    )
-                )
-            for s in ics_slots:
-                m4_weekly.append(
-                    Module4WeeklyBusySlot(
-                        day_of_week=s.day_of_week,
-                        start_hour=s.start_hour,
-                        end_hour=s.end_hour,
-                        label=s.label,
-                        location=s.location,
-                        is_exam=s.is_exam,
-                        valid_from=s.valid_from,
-                        valid_until=s.valid_until,
-                    )
-                )
-
-    schedule_context = Module4ScheduleContext(
-        busy_intervals=m4_busy,
-        exam_weeks=list(base_ctx.exam_weeks),
-        default_travel_buffer_min=base_ctx.default_travel_buffer_min,
-        weekly_slots=m4_weekly,
-        flexible_intervals=m4_flexible,
-    )
-    if isinstance(sched_payload, dict) and sched_payload.get("calendar_items"):
-        schedule_context = add_calendar_events(
-            schedule_context,
-            sched_payload["calendar_items"],
-            exam_event_ids=sched_payload.get("calendar_exam_event_ids", ()),
-            exclude_event_ids=sched_payload.get("calendar_excluded_event_ids", ()),
-        )
-
-    engine_cfg = dict(cfg)
-    if isinstance(sched_payload, dict) and isinstance(sched_payload.get("travel_overrides"), dict):
-        sched_sec = dict(engine_cfg.get("schedule") or {})
-        campus_mins = dict(sched_sec.get("campus_travel_minutes") or {})
-        for tk, tv in sched_payload["travel_overrides"].items():
-            if tv is not None:
-                campus_mins[str(tk)] = max(0, int(tv))
-        sched_sec["campus_travel_minutes"] = campus_mins
-        engine_cfg["schedule"] = sched_sec
-
-    calendar_status = "local"
-    if calendar_token is not None:
-        schedule = ScheduleEngine(schedule_context, config=engine_cfg)
-        windows = [
-            window for item in candidates
-            if (window := schedule._window(item.event)) and window[1] > ref_now_dt
-        ]
-        if windows:
-            options = sched_payload if isinstance(sched_payload, dict) else {}
-            padding = timedelta(minutes=max(0, schedule_context.default_travel_buffer_min))
-            first = (min(start for start, _ in windows) - padding).date()
-            last = (max(end for _, end in windows) + padding).date()
-            try:
-                from src.schedule.oauth import load_calendar_service
-
-                schedule_context = read_all_calendars(
-                    load_calendar_service(calendar_token), schedule_context,
-                    time_min=datetime.combine(first, clock_time.min, schedule._tz),
-                    time_max=datetime.combine(last + timedelta(days=1), clock_time.min, schedule._tz),
-                    exam_event_ids=options.get("calendar_exam_event_ids", ()),
-                    exclude_event_ids=options.get("calendar_excluded_event_ids", ()),
-                )
-                calendar_status = "synced"
-            except (CalendarReadError, ImportError):
-                calendar_status = "unavailable"
-
-    raw_router = CarRouting.from_environment()
-    route_memo: Dict[Any, Any] = {}
-
-    def _memoized_route(origin: str, destination: str) -> Any:
-        key = (origin, destination)
-        if key not in route_memo:
-            resolve = getattr(raw_router, "estimate", raw_router)
-            route_memo[key] = resolve(origin, destination)
-        return route_memo[key]
-
-    home_address = (
-        str(
-            payload.get("home_address")
-            or (sched_payload.get("home_address") if isinstance(sched_payload, dict) else "")
-            or (db_user_dict.get("default_coordinate") if db_user_dict is not None else "")
-            or ""
-        ).strip()
-        or None
-    )
-    schedule_engine = ScheduleEngine(
-        schedule_context,
-        weekly_slots=tuple(m4_weekly),
-        config=engine_cfg,
-        route_minutes=_memoized_route,
-        home_address=home_address,
     )
 
     # 3. Build Demo Module 6 ledger & shortfall
@@ -1043,8 +1069,19 @@ _PLANNER_REQUEST_KEYS = frozenset(
 _PLANNER_IGNORED_PAYLOAD_KEYS = frozenset({"pinned_event_ids", "confirmed_event_ids"})
 
 
+_RO_JSON_LIST_FIELDS: Dict[str, Tuple[str, ...]] = {
+    "events": ("keywords", "target_audience", "topic", "format", "images_url"),
+    "users": ("weights", "credits", "preferred_topics", "preferred_formats"),
+    "rubric": ("max_credit",),
+}
+
+
+def _is_postgres_env() -> bool:
+    return os.environ.get("DRL_DATABASE_URL", "").strip().lower().startswith(_POSTGRES_URL_PREFIXES)
+
+
 class _ReadOnlySQLiteAdapter:
-    """Minimal read-only sqlite3 adapter matching `DRLDatabaseManager.fetch_all`.
+    """Minimal read-only sqlite3 adapter matching `DRLDatabaseManager.fetch_all` / `fetch_one`.
 
     Allows querying an explicit SQLite `db_path` (e.g. a temp database in tests)
     without mutating or colliding with the process-wide `DRLDatabaseManager` singleton.
@@ -1052,6 +1089,26 @@ class _ReadOnlySQLiteAdapter:
 
     def __init__(self, db_path: Path) -> None:
         self.db_path = db_path
+        self.is_postgres = False
+        self.is_sqlite = True
+
+    @staticmethod
+    def _decode_row(row: sqlite3.Row, table: Optional[str]) -> Dict[str, Any]:
+        out = dict(row)
+        for field in _RO_JSON_LIST_FIELDS.get(table or "", ()):
+            raw = out.get(field)
+            if isinstance(raw, str):
+                s = raw.strip()
+                if s:
+                    try:
+                        parsed = json.loads(s)
+                        if isinstance(parsed, list):
+                            out[field] = parsed
+                    except json.JSONDecodeError:
+                        pass
+                else:
+                    out[field] = []
+        return out
 
     def fetch_all(
         self,
@@ -1067,11 +1124,54 @@ class _ReadOnlySQLiteAdapter:
         conn.row_factory = sqlite3.Row
         try:
             rows = conn.execute(query, params).fetchall()
-            return [dict(r) for r in rows]
+            return [self._decode_row(r, table) for r in rows]
         except sqlite3.OperationalError:
             return list(fallback) if fallback is not None else []
         finally:
             conn.close()
+
+    def fetch_one(
+        self,
+        query: str,
+        params: Sequence[Any] = (),
+        *,
+        table: Optional[str] = None,
+        fallback: Any = None,
+    ) -> Optional[Dict[str, Any]]:
+        rows = self.fetch_all(query, params, table=table, fallback=None)
+        return rows[0] if rows else fallback
+
+
+def _resolve_readonly_db_handle(
+    *,
+    db: Any = None,
+    db_path: Optional[Union[str, Path]] = None,
+) -> Any:
+    """Resolve a DB manager or read-only SQLite adapter without mutating the singleton."""
+    if db is not None:
+        return db
+
+    from database.drl_db_manager import DRLDatabaseManager, get_drl_db
+
+    inst = DRLDatabaseManager._instance
+    if db_path is None:
+        if inst is not None:
+            return inst
+        if _is_postgres_env():
+            return get_drl_db()
+        return _ReadOnlySQLiteAdapter(DEFAULT_DB_PATH)
+
+    if isinstance(db_path, str) and db_path.strip().lower().startswith(_POSTGRES_URL_PREFIXES):
+        return get_drl_db(db_path=db_path)
+
+    target_path = Path(db_path)
+    if inst is not None and inst.is_sqlite:
+        try:
+            if inst.db_path.resolve() == target_path.resolve():
+                return inst
+        except OSError:
+            pass
+    return _ReadOnlySQLiteAdapter(target_path)
 
 
 def _fetch_subscriptions_safe(
@@ -1151,7 +1251,7 @@ def run_weekly_planner(
     candidates: Sequence[RecommendationCandidateInput],
     sample_embeddings: np.ndarray,
     embedder: BaseEmbedder,
-    credit_provider: Optional[DemoCreditProvider] = None,
+    credit_provider: Optional[CreditCalculatorProtocol] = None,
     config: Optional[Dict[str, Any]] = None,
     chip_vec_cache: Optional[Dict[str, List[float]]] = None,
     profile_state: Optional[UserProfileState] = None,
@@ -1159,26 +1259,69 @@ def run_weekly_planner(
     db_path: Optional[Union[str, Path]] = None,
     confirmed_event_ids: Optional[Sequence[str]] = None,
     planner: Optional[WeeklySchedulePlanner] = None,
+    calendar_token: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    """Run P7 Weekly Planner pipeline (`P4 -> Demo M4/M6 -> P5 -> P6 -> P7 Planner`).
+    """Run P7 Weekly Planner pipeline (`P4 -> SCH(U)/M4 -> CRD(U)/M6 -> P5 -> P6 -> P7 Planner`).
 
-    Strictly independent of P7 MMR and P8 Explain (`D-P7P-16`), hydrates user
-    subscriptions from `event_subscription` (`D-P7P-7`), and keeps P5 single-event
+    Strictly independent of P7 MMR and P8 Explain (`D-P7P-16`), hydrates real DB
+    user profile & `event_subscription` (`D-P7P-7`), supports `.ics` / Google
+    Calendar / `CarRouting` via `ScheduleEngine`, and keeps P5 single-event
     `profile.max_budget_vnd` separate from Planner weekly `planner.max_budget_vnd`
     (`D-P7P-14`).
     """
     t0 = time.perf_counter()
     cfg = config if config is not None else load_recommendation_config()
     pen_cfg = (cfg.get("scoring") or {}).get("penalty_mandatory") or {}
+    resolved_db_path = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
+
+    # 1. Resolve UserProfile (preferring DEMO_PERSONAS if named, else real DB user when bound)
+    persona_id = str(payload.get("persona_id") or "").strip()
+    req_user_id = str(payload.get("user_id") or "").strip()
+    db_user_dict: Optional[Dict[str, Any]] = None
+    use_db_user_flag = bool(payload.get("use_db_user", False))
+    has_db_binding = (
+        (db is not None)
+        or (db_path is not None)
+        or use_db_user_flag
+        or _is_postgres_env()
+    )
+
+    if persona_id in DEMO_PERSONAS:
+        base = dict(DEMO_PERSONAS[persona_id])
+    elif has_db_binding:
+        resolved_db = _resolve_readonly_db_handle(db=db, db_path=db_path)
+        lookup_uid = (
+            req_user_id
+            if req_user_id and req_user_id not in ("demo_user", "demo_sv_01") and req_user_id not in DEMO_PERSONAS
+            else (persona_id if persona_id else None)
+        )
+        user_row = fetch_user_from_db(lookup_uid, db=resolved_db, db_path=resolved_db_path)
+        if user_row is None and (use_db_user_flag or lookup_uid is None):
+            user_row = fetch_user_from_db(None, db=resolved_db, db_path=resolved_db_path)
+        if user_row is not None:
+            db_user_dict = _serialize_db_user_record(
+                user_row,
+                db=resolved_db,
+                db_path=resolved_db_path,
+                config=cfg,
+            )
+            base = dict(db_user_dict)
+        else:
+            base = {}
+    else:
+        base = {}
 
     if credit_provider is None:
-        credit_provider = DemoCreditProvider(
-            enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False))
-        )
-
-    # 1. Resolve DemoUserProfile (reusing P4 UserProfileState or persona/payload fields)
-    persona_id = str(payload.get("persona_id") or "").strip()
-    base = dict(DEMO_PERSONAS[persona_id]) if persona_id in DEMO_PERSONAS else {}
+        if db is not None or use_db_user_flag:
+            credit_provider = CreditCalculator(
+                db=db,
+                db_path=resolved_db_path,
+                enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False)),
+            )
+        else:
+            credit_provider = DemoCreditProvider(
+                enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False))
+            )
 
     def _pick(key: str, default: Any) -> Any:
         if key in payload and payload[key] is not None:
@@ -1187,6 +1330,7 @@ def run_weekly_planner(
             return base[key]
         return default
 
+    default_chips = [] if db_user_dict is not None else ["ai_tech", "academic_nckh"]
     if "interest_chips" in payload and payload["interest_chips"] is not None:
         interest_chips = list(payload["interest_chips"])
     elif "interest_chips" in base:
@@ -1194,7 +1338,7 @@ def run_weekly_planner(
     elif profile_state is not None and profile_state.profile.interest_tags:
         interest_chips = list(profile_state.profile.interest_tags)
     else:
-        interest_chips = ["ai_tech", "academic_nckh"]
+        interest_chips = default_chips
 
     if "free_text" in payload and payload["free_text"] is not None:
         free_text = payload["free_text"]
@@ -1255,8 +1399,9 @@ def run_weekly_planner(
         )
         default_user_id = profile_state.profile.user_id
     else:
-        weight_preset_req = str(_pick("weight_preset", "balanced"))
-        custom_weights = payload.get("custom_weights") or payload.get("weights")
+        default_preset = "custom" if db_user_dict is not None else "balanced"
+        weight_preset_req = str(_pick("weight_preset", default_preset))
+        custom_weights = payload.get("custom_weights") or payload.get("weights") or base.get("weights")
         resolved_preset, weights = resolve_demo_weights(
             weight_preset_req,
             custom_weights if weight_preset_req == "custom" else None,
@@ -1276,11 +1421,23 @@ def run_weekly_planner(
             chip_vec_cache=resolved_chip_cache,
         )
         hidden_event_ids = list(payload.get("hidden_event_ids") or [])
-        participated_event_ids = list(payload.get("participated_event_ids") or [])
+        participated_event_ids = list(
+            payload.get("participated_event_ids")
+            if payload.get("participated_event_ids") is not None
+            else (base.get("participated_event_ids") or [])
+        )
         saved_event_ids = list(payload.get("saved_event_ids") or [])
         default_user_id = persona_id or "demo_sv_01"
 
-    resolved_user_id = str(_pick("user_id", default_user_id))
+    resolved_user_id = (
+        default_user_id
+        if profile_state is not None
+        else (
+            db_user_dict["user_id"]
+            if (db_user_dict is not None and req_user_id in ("", "demo_user", "demo_sv_01"))
+            else str(_pick("user_id", default_user_id))
+        )
+    )
 
     # Hydrate `event_subscription` rows for `user_id` (D-P7P-7):
     # - status == 'done' -> merge into participated_event_ids (P5 F1)
@@ -1410,14 +1567,20 @@ def run_weekly_planner(
         reference_now=ref_now_dt.isoformat(),
     )
 
-    # 2. Build Demo Module 4 provider
-    sched_payload = payload.get("schedule")
-    if isinstance(sched_payload, dict) and sched_payload:
-        sched_provider = DemoScheduleProvider.from_demo_payload(sched_payload, config=cfg)
-    else:
-        sched_provider = DemoScheduleProvider.from_preset(profile.schedule_preset, config=cfg)
+    # 2. Build Module 4 ScheduleEngine (presets, custom slots, .ics, Google Calendar, & CarRouting)
+    schedule_engine, sched_provider, schedule_context, m4_weekly, calendar_status = (
+        _build_schedule_engine(
+            payload,
+            profile=profile,
+            candidates=candidates,
+            ref_now_dt=ref_now_dt,
+            cfg=cfg,
+            db_user_dict=db_user_dict,
+            calendar_token=calendar_token,
+        )
+    )
 
-    # 3. Build Demo Module 6 ledger & shortfall
+    # 3. Build Module 6 ledger & shortfall (respecting DB school rubric group_caps if present)
     ledger = credit_provider.build_ledger_from_group_totals(
         profile.current_by_group,
         target_total=profile.target_total,
@@ -1425,6 +1588,45 @@ def run_weekly_planner(
     )
     ledger_eval = credit_provider.evaluate_ledger(ledger)
     shortfall = credit_provider.compute_group_shortfall(ledger)
+    if db_user_dict is not None and isinstance(db_user_dict.get("group_caps"), dict):
+        custom_caps = {
+            k: float(v)
+            for k, v in db_user_dict["group_caps"].items()
+            if v is not None
+        }
+        if custom_caps:
+            merged_curr = {
+                grp: min(
+                    custom_caps.get(grp, credit_provider.group_caps.get(grp, 0.0)),
+                    max(0.0, float(profile.current_by_group.get(grp, 0.0))),
+                )
+                for grp in ("C1", "C2", "C3", "C4", "C5")
+            }
+            merged_rem = {
+                grp: max(
+                    0.0,
+                    custom_caps.get(grp, credit_provider.group_caps.get(grp, 0.0)) - merged_curr[grp],
+                )
+                for grp in ("C1", "C2", "C3", "C4", "C5")
+            }
+            merged_gap = {
+                grp: max(
+                    0.0,
+                    min(
+                        custom_caps.get(grp, credit_provider.group_caps.get(grp, 0.0)),
+                        float(profile.target_by_group.get(grp, custom_caps.get(grp, 0.0))),
+                    )
+                    - merged_curr[grp],
+                )
+                for grp in ("C1", "C2", "C3", "C4", "C5")
+            }
+            shortfall = type(shortfall)(
+                current_by_group=merged_curr,
+                remaining_cap_by_group=merged_rem,
+                target_gap_by_group=merged_gap,
+                current_total=min(100.0, sum(merged_curr.values())),
+                target_total=shortfall.target_total,
+            )
 
     # 4. Prepare candidate pool (+ optional synthetic 6.4 mandatory event)
     active_candidates = list(candidates)
@@ -1454,7 +1656,7 @@ def run_weekly_planner(
     filter_report = hard_filter.filter_candidates(
         active_candidates,
         profile=profile,
-        schedule_provider=sched_provider,
+        schedule_provider=schedule_engine,
         credit_provider=credit_provider,
         ledger=ledger,
         reference_now=ref_now_dt,
@@ -1467,7 +1669,7 @@ def run_weekly_planner(
     scored_candidates, _cal_range = scorer.score_candidates(
         filter_report.eligible,
         profile=profile,
-        schedule_provider=sched_provider,
+        schedule_provider=schedule_engine,
         credit_provider=credit_provider,
         shortfall=shortfall,
         sample_embeddings=sample_embeddings,
@@ -1566,8 +1768,28 @@ def run_weekly_planner(
     dropped_dicts = [d.to_dict() for d in filter_report.dropped]
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
 
+    provider_name = type(credit_provider).__name__
+    rule_ver = str(getattr(credit_provider, "rule_version", "drl2025-mvp-v1"))
+    effective_caps = (
+        dict(db_user_dict["group_caps"])
+        if (db_user_dict is not None and isinstance(db_user_dict.get("group_caps"), dict))
+        else credit_provider.group_caps
+    )
+    m6_state = {
+        "provider": provider_name,
+        "rule_version": rule_ver,
+        "group_caps": effective_caps,
+        "current_by_group": shortfall.current_by_group,
+        "remaining_cap_by_group": shortfall.remaining_cap_by_group,
+        "target_gap_by_group": shortfall.target_gap_by_group,
+        "current_total": shortfall.current_total,
+        "target_total": shortfall.target_total,
+    }
+
     return {
         "elapsed_ms": round(elapsed_ms, 2),
+        "module6_provider": provider_name,
+        "module6_rule_version": rule_ver,
         "pipeline_summary": {
             "total_input": filter_report.total_input,
             "predicted_input": filter_report.predicted_input,
@@ -1582,20 +1804,17 @@ def run_weekly_planner(
             "reference_now": ref_now_dt.isoformat(),
         },
         "profile_used": profile.to_dict(),
-        "demo_module6_state": {
-            "group_caps": credit_provider.group_caps,
-            "current_by_group": ledger_eval.capped_by_group,
-            "remaining_cap_by_group": ledger_eval.remaining_cap_by_group,
-            "target_gap_by_group": shortfall.target_gap_by_group,
-            "current_total": ledger_eval.total_score,
-            "target_total": shortfall.target_total,
-        },
+        "module6_state": m6_state,
+        "demo_module6_state": dict(m6_state),
         "demo_module4_state": {
+            "engine": "src.schedule.ScheduleEngine",
             "preset_id": sched_provider.preset_id,
-            "weekly_slots_count": len(sched_provider.weekly_slots),
-            "busy_intervals_count": len(sched_provider.get_schedule_context().busy_intervals),
-            "exam_weeks": [list(p) for p in sched_provider.get_schedule_context().exam_weeks],
-            "default_travel_buffer_min": sched_provider.get_schedule_context().default_travel_buffer_min,
+            "weekly_slots_count": len(m4_weekly),
+            "busy_intervals_count": len(schedule_context.busy_intervals),
+            "calendar_status": calendar_status,
+            "flexible_intervals_count": len(schedule_context.flexible_intervals),
+            "exam_weeks": [list(p) for p in schedule_context.exam_weeks],
+            "default_travel_buffer_min": schedule_context.default_travel_buffer_min,
         },
         "planner_result": planner_result.to_dict(),
         "dropped_events": dropped_dicts,

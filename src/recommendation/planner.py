@@ -2385,14 +2385,26 @@ class WeeklySchedulePlanner:
 
         points_gained_by_group: Dict[str, float] = {}
         projected_by_group: Dict[str, float] = {}
+        raw_added_by_group: Dict[str, float] = {grp: 0.0 for grp in POSITIVE_GROUPS}
+        for item in selected_items:
+            if item.parent_group_id in raw_added_by_group and item.expected_points > 0.0:
+                raw_added_by_group[item.parent_group_id] += float(item.expected_points)
+
         for grp in POSITIVE_GROUPS:
-            m6_delta = max(
-                0.0,
-                float(eval_after.capped_by_group[grp]) - float(eval_before.capped_by_group[grp]),
-            )
-            g_c = min(r_by_group[grp], m6_delta)
+            cap_c = float(engine.group_caps[grp])
+            raw_curr = max(0.0, float(shortfall.current_by_group.get(grp, curr_by_group[grp])))
+            if raw_curr + float(r_by_group[grp]) > cap_c + _EPS_TOL:
+                g_c = min(r_by_group[grp], raw_added_by_group[grp])
+                base_c = raw_curr
+            else:
+                m6_delta = max(
+                    0.0,
+                    float(eval_after.capped_by_group[grp]) - float(eval_before.capped_by_group[grp]),
+                )
+                g_c = min(r_by_group[grp], m6_delta)
+                base_c = curr_by_group[grp]
             points_gained_by_group[grp] = round(g_c, 4)
-            projected_by_group[grp] = round(curr_by_group[grp] + g_c, 4)
+            projected_by_group[grp] = round(base_c + g_c, 4)
 
         total_gained = min(r_total, sum(points_gained_by_group.values()))
         projected_total = min(float(engine.total_max), float(shortfall.current_total) + total_gained)

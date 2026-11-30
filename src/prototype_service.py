@@ -230,7 +230,11 @@ class PrototypeService:
         self.profile_store = (
             profile_store
             if profile_store is not None
-            else RecProfileStore(profile_db_path if profile_db_path is not None else self.db_path)
+            else (
+                RecProfileStore(profile_db_path)
+                if profile_db_path is not None
+                else RecProfileStore(db_path=self.db_path, db=self.db)
+            )
         )
         explain_cfg = self.rec_config.get("explain") or {}
         self.explainer: Optional[Explainer] = (
@@ -1077,13 +1081,18 @@ class PrototypeService:
         req["mmr"] = mmr_cfg
         return self.run_recommendation(req)
 
-    def run_weekly_plan(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Dedicated P7 Weekly Schedule Planner endpoint (`POST /api/recommendation/plan`).
+    def run_weekly_plan(
+        self,
+        payload: Dict[str, Any],
+        *,
+        calendar_token: Optional[Path] = None,
+    ) -> Dict[str, Any]:
+        """Dedicated P7 Weekly Schedule Planner endpoint (`POST /api/recommendation/plan` & `/api/client/plan`).
 
         Reads P4 profile state from `RecProfileStore` by `user_id` (matching `/run` & `/mmr`),
-        hydrates `event_subscription` (`registered`/`in_progress` -> `C_user`, `done` ->
-        `participated_event_ids`), and runs `P4 -> M4/M6 -> P5 -> P6 -> P7 Planner` without
-        MMR or P8 Explain (`D-P7P-16`). Raises `PlannerValidationError` on invalid planner inputs.
+        hydrates real DB user profile & `event_subscription` (`registered`/`in_progress` -> `C_user`,
+        `done` -> `participated_event_ids`), and runs `P4 -> SCH(U)/M4 -> CRD(U)/M6 -> P5 -> P6 -> P7 Planner`
+        without MMR or P8 Explain (`D-P7P-16`). Raises `PlannerValidationError` on invalid planner inputs.
         """
         req = dict(payload or {})
         if bool(req.get("refresh_db", False)) and hasattr(self, "dual_assets"):
@@ -1136,12 +1145,13 @@ class PrototypeService:
             candidates=self.rec_candidates,
             sample_embeddings=self._sample_embeddings,
             embedder=self.embedder,
-            credit_provider=self.demo_credit_provider,
+            credit_provider=self.credit_calculator,
             config=self.rec_config,
             chip_vec_cache=self.rec_chip_vec_cache,
             profile_state=profile_state,
             db=getattr(self, "db", None),
             db_path=self.db_path,
+            calendar_token=calendar_token,
         )
         result["pipeline_summary"]["data_source"] = "database"
         result["pipeline_summary"]["db_path"] = (
@@ -1657,7 +1667,7 @@ class PrototypeService:
         if in_mem_repo.get_event_record(event_id, user_id=user_id) is not None and user_id is None:
             repo = in_mem_repo
         else:
-            repo = DefaultEventRepository(db_path=self.db_path)
+            repo = DefaultEventRepository(db=getattr(self, "db", None), db_path=self.db_path)
 
         scorer = RuleBasedEventScorer(rules=self.drl_scoring_rules, repository=repo)
         res = scorer.calculate_event_score(
