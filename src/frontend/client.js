@@ -792,7 +792,7 @@ function renderDiscoverFeed() {
       const extLinks = [];
       if (ev.registration_url) {
         extLinks.push(
-          `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Đăng ký ↗</a>`
+          `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
         );
       }
       if (ev.post_url) {
@@ -1258,6 +1258,42 @@ function stepDetailImage(delta) {
   renderDetailImageStage();
 }
 
+async function onClickRegisterLink(domEvent, eventId) {
+  if (domEvent) domEvent.stopPropagation();
+  const eid = Number(eventId);
+  const { ev, subEntry } = findEventAndSubscription(eid);
+  if (!ev) return;
+  try {
+    if (subEntry) {
+      if (subEntry.status === 'interested') {
+        const res = await apiJson(`/api/client/subscriptions/${eid}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ status: 'registered' }),
+        });
+        applyDashboardPayload(res.dashboard);
+        showToast('Đã cập nhật trạng thái: Đã đăng ký.');
+      }
+      return;
+    }
+    const res = await apiJson('/api/client/subscriptions', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: eid,
+        role: 'participant',
+        status: 'registered',
+        gain: ev.gain,
+        fit: ev.fit,
+        interested: ev.interested,
+        urgency: ev.urgency,
+      }),
+    });
+    applyDashboardPayload(res.dashboard);
+    showToast('Đã ghi nhận đăng ký tham gia hoạt động!');
+  } catch (err) {
+    showToast(err.message);
+  }
+}
+
 async function quickSubscribeEvent(domEvent, eventId) {
   if (domEvent) domEvent.stopPropagation();
   const eid = Number(eventId);
@@ -1437,6 +1473,7 @@ async function onDetailPrimaryAction() {
   if (subEntry) {
     if (ev.registration_url && subEntry.status === 'interested') {
       window.open(ev.registration_url, '_blank', 'noopener,noreferrer');
+      await updateSubscriptionLifecycle(eid, 'registered');
       return;
     }
     closeModal('detailModal');
@@ -1454,6 +1491,7 @@ async function onDetailPrimaryAction() {
       body: JSON.stringify({
         event_id: eid,
         role,
+        status: 'registered',
         gain: ev.gain,
         fit: ev.fit,
         interested: ev.interested,

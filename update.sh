@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# update.sh - Automated Git Pull & Service Restart for 24/7 Ngrok VM
+# update.sh - Automated Git Pull & Service Restart for No-Le-DRL VM
 # ==============================================================================
 set -euo pipefail
 
@@ -8,53 +8,64 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR"
 
+SERVICE_NAME="${SERVICE_NAME:-nole-drl-server}"
+HOST="${HOST:-0.0.0.0}"
+PORT="${PORT:-8000}"
+FORCE_UPDATE="${FORCE_UPDATE:-0}"
+
+TARGET_BRANCH="${1:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)}"
+if [ -z "$TARGET_BRANCH" ] || [ "$TARGET_BRANCH" = "HEAD" ]; then
+    TARGET_BRANCH="main"
+fi
+
 echo "=================================================="
-echo " [$(date '+%Y-%m-%d %H:%M:%S')] Starting VM Auto-Update"
+echo " [$(date '+%Y-%m-%d %H:%M:%S')] Checking VM Auto-Update ($TARGET_BRANCH)"
 echo " Working directory: $SCRIPT_DIR"
 echo "=================================================="
 
-# 2. Stop running server first so SQLite database and feed files are released
+# 2. Check remote first to avoid unnecessary server restarts
+git fetch origin "$TARGET_BRANCH"
+LOCAL_SHA=$(git rev-parse HEAD)
+REMOTE_SHA=$(git rev-parse "origin/$TARGET_BRANCH")
+
+if [ "$LOCAL_SHA" = "$REMOTE_SHA" ] && [ "$FORCE_UPDATE" != "1" ]; then
+    echo ">> Already up to date ($LOCAL_SHA). No restart needed."
+    exit 0
+fi
+
+# 3. Stop running server so SQLite WAL files and feeds are cleanly released
 echo ">> Stopping any running server to unlock database files..."
-if systemctl is-active --quiet rss-bot 2>/dev/null; then
-    sudo systemctl stop rss-bot || true
-elif systemctl is-active --quiet fb-rss 2>/dev/null; then
-    sudo systemctl stop fb-rss || true
+if systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
+    sudo systemctl stop "$SERVICE_NAME" || true
 fi
 SERVER_PID=$(pgrep -f "python.*(main\.py\s+serve|server\.py|uvicorn.*server:app)" || true)
 if [ -n "$SERVER_PID" ]; then
     echo ">> Terminating background server process (PID: $SERVER_PID)..."
     kill -15 $SERVER_PID 2>/dev/null || kill -9 $SERVER_PID 2>/dev/null || true
-    sleep 1
+    sleep 2
 fi
 
-# 3. Preserve live SQLite databases locally on VM (data is NOT synced via GitHub)
+# 4. Preserve live SQLite database files locally on VM (drl_database.db is tracked in Git)
 TMP_BACKUP_DIR=$(mktemp -d)
-for db_file in webapp.db rss_bot.db; do
+for db_file in drl_database.db drl_database.db-wal drl_database.db-shm; do
     if [ -f "$SCRIPT_DIR/$db_file" ]; then
         cp -p "$SCRIPT_DIR/$db_file" "$TMP_BACKUP_DIR/$db_file"
     fi
 done
 
-TARGET_BRANCH="${1:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo deploy_server)}"
-if [ -z "$TARGET_BRANCH" ] || [ "$TARGET_BRANCH" = "HEAD" ]; then
-    TARGET_BRANCH="deploy_server"
-fi
-
-echo ">> Fetching latest code from origin/$TARGET_BRANCH..."
-git fetch origin "$TARGET_BRANCH"
-echo ">> Resetting code to origin/$TARGET_BRANCH (preserving VM database files)..."
+echo ">> Updating $LOCAL_SHA -> $REMOTE_SHA (preserving VM database files)..."
 git reset --hard "origin/$TARGET_BRANCH"
 
-for db_file in webapp.db rss_bot.db; do
+for db_file in drl_database.db drl_database.db-wal drl_database.db-shm; do
     if [ -f "$TMP_BACKUP_DIR/$db_file" ]; then
         cp -p "$TMP_BACKUP_DIR/$db_file" "$SCRIPT_DIR/$db_file"
     fi
 done
 rm -rf "$TMP_BACKUP_DIR"
 
-# 4. Activate Python virtual environment
+# 5. Activate Python virtual environment
 VENV_DIR=""
-for venv_path in "$SCRIPT_DIR/venv" "$SCRIPT_DIR/.venv" "$HOME/venv" "$HOME/.venv"; do
+for venv_path in "$SCRIPT_DIR/.venv" "$SCRIPT_DIR/venv" "$HOME/.venv" "$HOME/venv"; do
     if [ -f "$venv_path/bin/activate" ]; then
         VENV_DIR="$venv_path"
         break
@@ -69,40 +80,25 @@ else
     echo ">> [WARNING] Virtual environment not found. Using system python3."
 fi
 
-# 5. Upgrade Python dependencies if requirements.txt changed
+# 6. Upgrade Python dependencies
 if [ -f "requirements.txt" ]; then
-    echo ">> Checking and installing updated dependencies..."
+    echo ">> Checking and installing updated dependencies (requirements.txt)..."
     pip install -q -r requirements.txt
 fi
-
-# 6. Ensure Playwright browser binaries are present
-if command -v playwright &> /dev/null; then
-    echo ">> Ensuring Playwright Chromium is installed..."
-    playwright install chromium || true
+if [ -f "pyproject.toml" ]; then
+    echo ">> Ensuring package & [ml] extras are up to date..."
+    pip install -q --no-build-isolation -e ".[ml]" || pip install -q -e ".[ml]"
 fi
 
-# 7. Restart the background server / scheduler daemon
-echo ">> Restarting service daemon..."
-if systemctl is-active --quiet rss-bot 2>/dev/null; then
-    echo ">> Restarting systemd service: rss-bot"
-    sudo systemctl restart rss-bot
-elif systemctl is-active --quiet fb-rss 2>/dev/null; then
-    echo ">> Restarting systemd service: fb-rss"
-    sudo systemctl restart fb-rss
-elif command -v pm2 &> /dev/null && pm2 list | grep -q "server"; then
-    echo ">> Reloading PM2 process..."
-    pm2 restart all
+# 7. Start / Restart the FastAPI web server service
+echo ">> Starting service..."
+if systemctl list-unit-files | grep -q "^${SERVICE_NAME}\.service"; then
+    echo ">> Starting systemd service: $SERVICE_NAME"
+    sudo systemctl start "$SERVICE_NAME"
+    sudo systemctl status "$SERVICE_NAME" --no-pager -l | head -n 15 || true
 else
-    echo ">> Checking for running server / main.py processes..."
-    SERVER_PID=$(pgrep -f "python.*(main\.py\s+serve|server\.py|uvicorn.*server:app)" || true)
-    if [ -n "$SERVER_PID" ]; then
-        echo ">> Stopping existing server (PID: $SERVER_PID)..."
-        kill -15 $SERVER_PID 2>/dev/null || kill -9 $SERVER_PID 2>/dev/null || true
-        sleep 2
-    fi
-
-    echo ">> Starting new server in background (nohup)..."
-    nohup python main.py serve --host 0.0.0.0 --port 8000 >> "$SCRIPT_DIR/server.log" 2>&1 &
+    echo ">> systemd unit '$SERVICE_NAME' not found; starting in background (nohup)..."
+    nohup python main.py serve --host "$HOST" --port "$PORT" >> "$SCRIPT_DIR/server.log" 2>&1 &
     sleep 2
     NEW_PID=$(pgrep -f "python.*(main\.py\s+serve|uvicorn.*server:app)" || true)
     echo ">> Server started with PID: $NEW_PID"

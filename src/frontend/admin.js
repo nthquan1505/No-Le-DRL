@@ -56,7 +56,7 @@ async function adminApiJson(url, options = {}) {
     headers,
   });
   if (res.status === 401) {
-    window.location.href = '/login?tab=admin';
+    window.location.href = '/login';
     throw new Error('Phiên quản trị đã hết hạn.');
   }
   const raw = await res.text();
