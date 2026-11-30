@@ -264,7 +264,7 @@
     <!-- Admin: password of user id = ADMIN -->
     <div id="adminForm" style="display:none;">
       <div class="field">
-        <label for="adminPassword">Mật khẩu quản trị (ADMIN)</label>
+        <label for="adminPassword">Mật khẩu quản trị (ADMIN_TOKEN)</label>
         <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu admin" onkeydown="if(event.key==='Enter') submitAdmin()" />
       </div>
       <button id="adminSubmitBtn" type="button" class="primary" onclick="submitAdmin()">Đăng nhập quản trị</button>
@@ -289,6 +289,8 @@
 
   <script>
     let mode = 'student';
+    // Drop any cached student data so a different account never sees the previous user's data.
+    try { sessionStorage.removeItem('nole_drl_cache_dashboard'); sessionStorage.removeItem('nole_drl_cache_discover'); } catch (e) {}
     const params = new URLSearchParams(window.location.search);
     if (params.get('tab') === 'admin') mode = 'admin';
 
@@ -357,7 +359,7 @@
       btn.disabled = true;
       setMsg('Đang đăng nhập quản trị...');
       try {
-        await apiJson('/api/auth/login', { method: 'POST', body: JSON.stringify({ username: 'ADMIN', password }) });
+        await apiJson('/api/admin/login', { method: 'POST', body: JSON.stringify({ token: password }) });
         window.location.href = nextUrl || '/admin';
       } catch (err) {
         setMsg(err.message, true);
