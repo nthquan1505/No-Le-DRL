@@ -23,6 +23,7 @@ from src.extraction import (
     get_public_filter_config,
     ingest_email_batch_to_drl,
     sync_gmail_via_access_token,
+    sync_outlook_via_access_token,
 )
 from src.extraction.inbox_service import verify_ingest_token
 
@@ -343,6 +344,91 @@ class TestInboxServiceAndEmailIngestionContract(unittest.TestCase):
         res2 = sync_gmail_via_access_token(
             "ya29.fake",
             client_id="stu_gmail_1",
+            pipeline=self.pipeline,
+            seen_hashes_path=self.seen_hashes_path,
+            http_get=fake_http_get,
+        )
+        self.assertEqual(res2["fetched"], 3)
+        self.assertEqual(res2["verified"], 1)
+        self.assertEqual(res2["unseen"], 0)
+        self.assertEqual(res2["processed"], 0)
+
+    def test_sync_outlook_via_access_token_filters_private_and_persists_events(self) -> None:
+        class _FakeResp:
+            def __init__(self, payload: dict, status_code: int = 200) -> None:
+                self._payload = payload
+                self.status_code = status_code
+                self.ok = 200 <= status_code < 300
+
+            def raise_for_status(self) -> None:
+                if not self.ok:
+                    raise RuntimeError(f"HTTP {self.status_code}")
+
+            def json(self) -> dict:
+                return self._payload
+
+        graph_payload = {
+            "value": [
+                {
+                    "id": "out_otp",
+                    "from": {"emailAddress": {"name": "HCMUS Portal", "address": "no-reply@hcmus.edu.vn"}},
+                    "subject": "Mã OTP Portal",
+                    "receivedDateTime": "2026-11-20T09:00:00Z",
+                    "body": {"contentType": "text", "content": "Mã OTP: 999888. Workshop https://forms.gle/fake"},
+                    "hasAttachments": False,
+                },
+                {
+                    "id": "out_ws",
+                    "from": {"emailAddress": {"name": "CTSV HCMUS", "address": "ctsv@hcmus.edu.vn"}},
+                    "subject": "Workshop Kỹ năng Nghiên cứu Khoa học 2026",
+                    "receivedDateTime": "2026-11-20T03:00:00Z",
+                    "body": {
+                        "contentType": "html",
+                        "content": (
+                            "<p>Mời sinh viên tham gia Workshop Kỹ năng Nghiên cứu Khoa học 2026.</p>"
+                            "<p>Thời gian: 09h00 ngày 07/12/2026</p>"
+                            "<p>Địa điểm: Hội trường I, 227 Nguyễn Văn Cừ, Quận 5</p>"
+                            '<p>Đăng ký <a href="https://forms.gle/outws2026">tại đây</a></p>'
+                        ),
+                    },
+                    "hasAttachments": False,
+                },
+                {
+                    "id": "out_ext",
+                    "from": {"emailAddress": {"name": "Promo", "address": "promo@gmail.com"}},
+                    "subject": "Workshop sale",
+                    "receivedDateTime": "2026-11-20T04:00:00Z",
+                    "body": {"contentType": "text", "content": "Workshop giảm giá."},
+                    "hasAttachments": False,
+                },
+            ]
+        }
+
+        def fake_http_get(url: str, headers=None, params=None, timeout=30):
+            if url.endswith("/me/messages"):
+                return _FakeResp(graph_payload)
+            return _FakeResp({})
+
+        res1 = sync_outlook_via_access_token(
+            "eyJ.fake.outlook",
+            client_id="stu_outlook_1",
+            pipeline=self.pipeline,
+            seen_hashes_path=self.seen_hashes_path,
+            http_get=fake_http_get,
+        )
+        self.assertEqual(res1["fetched"], 3)
+        self.assertEqual(res1["verified"], 1)
+        self.assertEqual(res1["unseen"], 1)
+        self.assertEqual(res1["created"], 1)
+
+        all_rows = self.db.fetch_all("SELECT title, coordinate, registration_url FROM events;", table="events")
+        self.assertEqual(len(all_rows), 1)
+        self.assertEqual(all_rows[0]["coordinate"], "10.762622,106.682172")
+        self.assertEqual(all_rows[0]["registration_url"], "https://forms.gle/outws2026")
+
+        res2 = sync_outlook_via_access_token(
+            "eyJ.fake.outlook",
+            client_id="stu_outlook_1",
             pipeline=self.pipeline,
             seen_hashes_path=self.seen_hashes_path,
             http_get=fake_http_get,

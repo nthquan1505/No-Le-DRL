@@ -43,6 +43,7 @@ from .inbox_service import (
     load_seen_email_hashes,
     record_seen_email_hashes,
     sync_gmail_via_access_token,
+    sync_outlook_via_access_token,
     verify_ingest_token,
 )
 from .llm_client import DirectLLMExtractor, GeminiKeyPool
@@ -102,5 +103,6 @@ __all__ = [
     "resolve_registration_url_from_posters",
     "sanitize_and_enrich_draft",
     "sync_gmail_via_access_token",
+    "sync_outlook_via_access_token",
     "verify_ingest_token",
 ]

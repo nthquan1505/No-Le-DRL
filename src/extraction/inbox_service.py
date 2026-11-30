@@ -10,6 +10,7 @@ Pure-Python service layer (zero FastAPI / SQLAlchemy dependencies) providing:
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timedelta, timezone
 import hmac
 import json
 import os
@@ -385,6 +386,208 @@ def sync_gmail_via_access_token(
     )
     return {
         "fetched": len(message_refs),
+        "verified": len(verified_payloads),
+        "unseen": len(unseen),
+        **batch_res,
+    }
+
+
+def _collapse_outlook_sender_domains(allowed_senders: Sequence[str]) -> List[str]:
+    """Collapse subdomains/addresses into minimal root domains for Graph $search KQL."""
+    raw = [str(s or "").strip().lower() for s in (allowed_senders or []) if str(s or "").strip()]
+    domains = sorted({s.split("@", 1)[1] if "@" in s else s for s in raw}, key=len)
+    roots: List[str] = []
+    for d in domains:
+        if not any(d == r or d.endswith("." + r) for r in roots):
+            roots.append(d)
+    return roots
+
+
+def _build_outlook_graph_query(allowed_senders: Sequence[str], newer_than_days: int = 14) -> str:
+    """Build Microsoft Graph $search KQL with sender roots + received>=cutoff."""
+    clauses: List[str] = []
+    roots = _collapse_outlook_sender_domains(allowed_senders)
+    if roots:
+        if len(roots) == 1:
+            clauses.append(f"from:{roots[0]}")
+        else:
+            sender_terms = " OR ".join(f"from:{r}" for r in roots[:5])
+            clauses.append(f"({sender_terms})")
+
+    if newer_than_days and int(newer_than_days) > 0:
+        cutoff_date = (datetime.now(timezone.utc) - timedelta(days=int(newer_than_days))).strftime("%Y-%m-%d")
+        clauses.append(f"received>={cutoff_date}")
+
+    if not clauses:
+        return ""
+    return f'"{" AND ".join(clauses)}"'
+
+
+def sync_outlook_via_access_token(
+    access_token: str,
+    *,
+    client_id: str,
+    config_path: Path = DEFAULT_FILTER_CONFIG_PATH,
+    pipeline: Optional[ExtractionPipeline] = None,
+    seen_hashes_path: Path = DEFAULT_EMAIL_SEEN_HASHES_PATH,
+    http_get: Optional[Callable[..., Any]] = None,
+    max_results: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Fetch Outlook Graph messages with an OAuth access token, filter in-memory, and ingest unseen DRL events."""
+    if str(EMAIL_INGESTION_DIR) not in sys.path:
+        sys.path.insert(0, str(EMAIL_INGESTION_DIR))
+
+    from privacy_filter import (  # noqa: E402
+        append_qr_links_to_text,
+        decode_qr_from_bytes,
+        extract_html_media_urls,
+        format_for_server,
+        has_registration_link,
+        load_filter_config,
+        passes_privacy_and_keyword_gate,
+        strip_html,
+    )
+
+    cfg = load_filter_config(str(config_path))
+    query = _build_outlook_graph_query(
+        allowed_senders=cfg.get("allowed_senders", []),
+        newer_than_days=cfg.get("newer_than_days", 14),
+    )
+    limit = int(max_results if max_results is not None else cfg.get("max_results", 20))
+    effective_top = min(max(limit, 50), 100)
+    getter = http_get or requests.get
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "ConsistencyLevel": "eventual",
+    }
+    params: Dict[str, Any] = {
+        "$top": effective_top,
+        "$select": "id,subject,from,receivedDateTime,bodyPreview,body,hasAttachments",
+    }
+    if query:
+        params["$search"] = query
+
+    list_resp = getter(
+        "https://graph.microsoft.com/v1.0/me/messages",
+        headers=headers,
+        params=params,
+        timeout=30,
+    )
+    if getattr(list_resp, "status_code", None) == 400 and query and " AND " in query:
+        inner = query.strip('"')
+        date_clauses = [p.strip() for p in inner.split(" AND ") if p.strip().startswith("received>=")]
+        if date_clauses:
+            params["$search"] = f'"{date_clauses[0]}"'
+        else:
+            params.pop("$search", None)
+        list_resp = getter(
+            "https://graph.microsoft.com/v1.0/me/messages",
+            headers=headers,
+            params=params,
+            timeout=30,
+        )
+    list_resp.raise_for_status()
+    messages = list_resp.json().get("value") or []
+
+    verified_payloads: List[Dict[str, Any]] = []
+    for msg in messages:
+        msg_id = str(msg.get("id") or "").strip()
+        sender_info = (msg.get("from") or {}).get("emailAddress") or {}
+        sender_addr = str(sender_info.get("address") or "").strip()
+        sender_name = str(sender_info.get("name") or "").strip()
+        sender = f"{sender_name} <{sender_addr}>" if sender_name else sender_addr
+
+        subject = str(msg.get("subject") or "")
+        date_str = str(msg.get("receivedDateTime") or "")
+        body_obj = msg.get("body") or {}
+        raw_content = str(body_obj.get("content") or msg.get("bodyPreview") or "")
+        is_html = str(body_obj.get("contentType") or "").lower() == "html"
+        body_text = strip_html(raw_content) if is_html else raw_content
+        media_urls = extract_html_media_urls(raw_content) if is_html else []
+        has_img_att = bool(msg.get("hasAttachments")) or ("cid:" in raw_content.lower())
+
+        passed, _, matched_kw = passes_privacy_and_keyword_gate(
+            from_addr=sender,
+            subject=subject,
+            body_text=body_text,
+            config=cfg,
+        )
+        if not passed:
+            continue
+
+        if msg_id and has_img_att and not has_registration_link(body_text):
+            try:
+                att_resp = getter(
+                    f"https://graph.microsoft.com/v1.0/me/messages/{msg_id}/attachments",
+                    headers={"Authorization": f"Bearer {access_token}"},
+                    timeout=30,
+                )
+                if getattr(att_resp, "ok", False):
+                    qr_links: List[str] = []
+                    for att in (att_resp.json().get("value") or []):
+                        if att.get("@odata.type") != "#microsoft.graph.fileAttachment":
+                            continue
+                        ctype = str(att.get("contentType") or "").lower()
+                        name = str(att.get("name") or "").lower()
+                        b64 = att.get("contentBytes")
+                        if not b64 or not (ctype.startswith("image/") or name.endswith((".png", ".jpg", ".jpeg", ".webp"))):
+                            continue
+                        try:
+                            raw_bytes = base64.urlsafe_b64decode(b64) if "-" in b64 or "_" in b64 else base64.b64decode(b64)
+                            if raw_bytes and len(raw_bytes) <= 10 * 1024 * 1024:
+                                link = decode_qr_from_bytes(raw_bytes)
+                                if link and link not in qr_links:
+                                    qr_links.append(link)
+                                    if len(qr_links) >= 3:
+                                        break
+                        except Exception:
+                            continue
+                    if qr_links:
+                        body_text = append_qr_links_to_text(body_text, qr_links)
+            except Exception:
+                pass
+
+        verified = format_for_server(
+            source="outlook",
+            msg_id=msg_id,
+            from_str=sender,
+            subject=subject,
+            date_str=date_str,
+            body_text=body_text,
+            matched_keywords=matched_kw,
+            media_urls=media_urls,
+        )
+        verified_payloads.append(
+            {
+                "client_id": client_id,
+                "message_id": verified["message_id"],
+                "content_hash": verified["content_hash"],
+                "source": "outlook",
+                "subject": verified["subject"],
+                "sender": verified["from"],
+                "received_at": verified["date"],
+                "content": verified["text"],
+                "media_urls": verified["media_urls"],
+            }
+        )
+
+    known_hashes: set[str] = set()
+    if verified_payloads:
+        chk = check_known_email_hashes(
+            [p["content_hash"] for p in verified_payloads],
+            store_path=seen_hashes_path,
+        )
+        known_hashes = set(chk.get("known") or [])
+
+    unseen = [p for p in verified_payloads if p["content_hash"] not in known_hashes]
+    batch_res = ingest_email_batch_to_drl(
+        unseen,
+        caller_client_id=client_id,
+        pipeline=pipeline,
+        seen_hashes_path=seen_hashes_path,
+    )
+    return {
+        "fetched": len(messages),
         "verified": len(verified_payloads),
         "unseen": len(unseen),
         **batch_res,

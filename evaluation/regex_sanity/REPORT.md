@@ -1,7 +1,7 @@
 # Regex, Grounding & DB Sanity Evaluation Report
 
-- **Generated at:** `2026-11-30T19:04:42+07:00`
-- **Runtime:** `5.2 ms` (0 LLM / network calls)
+- **Generated at:** `2026-11-30T19:36:49+07:00`
+- **Runtime:** `5.1 ms` (0 LLM / network calls)
 - **Score:** **45 PASS / 0 FAIL** (45 checks)
 
 ## Summary by Suite

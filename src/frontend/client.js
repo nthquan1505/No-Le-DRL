@@ -1823,9 +1823,15 @@ async function submitSettingsModal() {
   }
 }
 
+function setEmailSyncButtonsDisabled(provider, disabled) {
+  document.querySelectorAll(`[data-sync-btn="${provider}"]`).forEach((btn) => {
+    btn.disabled = disabled;
+    btn.setAttribute('aria-busy', disabled ? 'true' : 'false');
+  });
+}
+
 async function syncGmailEvents() {
-  const btn = document.getElementById('syncGmailBtn');
-  if (btn) btn.disabled = true;
+  setEmailSyncButtonsDisabled('gmail', true);
   try {
     const resp = await fetch('/api/client/sync-gmail', {
       method: 'POST',
@@ -1850,7 +1856,148 @@ async function syncGmailEvents() {
   } catch (err) {
     showToast(err.message || 'Không thể đồng bộ Gmail.');
   } finally {
-    if (btn) btn.disabled = false;
+    setEmailSyncButtonsDisabled('gmail', false);
+  }
+}
+
+let _outlookPollTimer = null;
+let _outlookFlowInfo = null;
+let _outlookPopupWin = null;
+
+function closeOutlookPopup() {
+  if (_outlookPopupWin && !_outlookPopupWin.closed) {
+    try {
+      _outlookPopupWin.close();
+    } catch (_) {}
+  }
+  _outlookPopupWin = null;
+}
+
+function closeOutlookModal() {
+  if (_outlookPollTimer) {
+    clearInterval(_outlookPollTimer);
+    _outlookPollTimer = null;
+  }
+  closeOutlookPopup();
+  const modal = document.getElementById('outlookModal');
+  if (modal) modal.hidden = true;
+}
+
+function openOutlookVerification() {
+  if (!_outlookFlowInfo) return;
+  const targetUrl = _outlookFlowInfo.verification_uri || 'https://microsoft.com/devicelogin';
+  const w = 480;
+  const h = 640;
+  const dualScreenLeft = window.screenLeft !== undefined ? window.screenLeft : window.screenX || 0;
+  const dualScreenTop = window.screenTop !== undefined ? window.screenTop : window.screenY || 0;
+  const outerW = window.outerWidth || document.documentElement.clientWidth || screen.width;
+  const outerH = window.outerHeight || document.documentElement.clientHeight || screen.height;
+  const left = Math.max(0, Math.round(dualScreenLeft + (outerW - w) / 2));
+  const top = Math.max(0, Math.round(dualScreenTop + (outerH - h) / 2));
+  const features = `popup=yes,width=${w},height=${h},left=${left},top=${top},menubar=no,toolbar=no,location=yes,status=no,resizable=yes,scrollbars=yes`;
+
+  closeOutlookPopup();
+  _outlookPopupWin = window.open(targetUrl, 'outlookDeviceLogin', features);
+  if (_outlookPopupWin && typeof _outlookPopupWin.focus === 'function') {
+    _outlookPopupWin.focus();
+  }
+
+  const code = _outlookFlowInfo.user_code;
+  if (!_outlookPopupWin) {
+    showToast('Trình duyệt đang chặn cửa sổ bật lên (pop-up). Hãy cho phép pop-up hoặc mở microsoft.com/devicelogin.');
+    return;
+  }
+
+  if (navigator.clipboard && code) {
+    navigator.clipboard
+      .writeText(code)
+      .then(() => {
+        showToast(`Đã copy mã ${code} — hãy dán vào cửa sổ Microsoft vừa mở.`);
+      })
+      .catch(() => {});
+  }
+}
+
+async function runOutlookSyncRequest() {
+  const resp = await fetch('/api/client/sync-outlook', {
+    method: 'POST',
+    credentials: 'same-origin',
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw { status: resp.status, data };
+  }
+  const created = Number(data.created || 0);
+  const updated = Number(data.updated || 0);
+  if (created + updated > 0) {
+    await loadDiscoverEvents();
+  }
+  showToast(
+    `Outlook: quét ${data.fetched || 0} thư, hợp lệ ${data.verified || 0}, mới ${created}, cập nhật ${updated}.`
+  );
+}
+
+async function startOutlookDeviceFlow() {
+  const modal = document.getElementById('outlookModal');
+  const codeEl = document.getElementById('outlookUserCode');
+  const statusEl = document.getElementById('outlookPollStatus');
+  if (_outlookPollTimer) {
+    clearInterval(_outlookPollTimer);
+    _outlookPollTimer = null;
+  }
+
+  const resp = await fetch('/api/client/outlook/device-start', {
+    method: 'POST',
+    credentials: 'same-origin',
+  });
+  const flow = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    throw new Error(flow.detail || `Lỗi khởi tạo Outlook (${resp.status})`);
+  }
+
+  _outlookFlowInfo = flow;
+  if (codeEl) codeEl.textContent = flow.user_code || '--------';
+  if (statusEl) statusEl.textContent = 'Đang chờ bạn xác nhận đăng nhập trên Microsoft...';
+  if (modal) modal.hidden = false;
+
+  const pollMs = Math.max(3000, Number(flow.interval || 4) * 1000);
+  _outlookPollTimer = setInterval(async () => {
+    try {
+      const pollResp = await fetch('/api/client/outlook/device-poll', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+      const pollData = await pollResp.json().catch(() => ({}));
+      if (pollData.status === 'connected') {
+        closeOutlookModal();
+        showToast('Đã kết nối Outlook! Đang đồng bộ email...');
+        await runOutlookSyncRequest();
+      } else if (pollData.status && pollData.status !== 'pending') {
+        if (statusEl) statusEl.textContent = `Đăng nhập chưa hoàn tất (${pollData.status}).`;
+        clearInterval(_outlookPollTimer);
+        _outlookPollTimer = null;
+      }
+    } catch (_) {}
+  }, pollMs);
+}
+
+async function syncOutlookEvents() {
+  setEmailSyncButtonsDisabled('outlook', true);
+  try {
+    await runOutlookSyncRequest();
+  } catch (err) {
+    if (err && err.status === 403) {
+      try {
+        await startOutlookDeviceFlow();
+      } catch (startErr) {
+        showToast(startErr.message || 'Không thể kết nối Outlook.');
+      }
+    } else {
+      const msg = (err && err.data && err.data.detail) || (err && err.message) || 'Không thể đồng bộ Outlook.';
+      showToast(msg);
+    }
+  } finally {
+    setEmailSyncButtonsDisabled('outlook', false);
   }
 }
 
