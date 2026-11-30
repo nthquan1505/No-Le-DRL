@@ -232,6 +232,21 @@ class PrototypeService:
         )
         self._unsubscribe_credit_bridge = connect_classifier_to_credit(db=self.db, bus=signal_bus)
 
+    def close(self) -> None:
+        """Unsubscribe signal bus listeners registered by this service instance."""
+        for unsub_name in (
+            "_unsubscribe_cls_signal",
+            "_unsubscribe_crd_signal",
+            "_unsubscribe_credit_bridge",
+        ):
+            unsub = getattr(self, unsub_name, None)
+            if callable(unsub):
+                try:
+                    unsub()
+                except Exception:
+                    pass
+                setattr(self, unsub_name, None)
+
     def _on_downstream_db_mutated(
         self, sig: Optional[ClassificationCompletedSignal | CreditCompletedSignal] = None
     ) -> None:
@@ -813,6 +828,8 @@ def reset_prototype_service() -> None:
     """Reset cached `PrototypeService` singleton (used by isolated database unit tests)."""
     global _SHARED_PROTOTYPE_SERVICE
     with _SERVICE_LOCK:
+        if _SHARED_PROTOTYPE_SERVICE is not None:
+            _SHARED_PROTOTYPE_SERVICE.close()
         _SHARED_PROTOTYPE_SERVICE = None
 
 

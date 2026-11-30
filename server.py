@@ -33,6 +33,7 @@ from src.backend import (
     trigger_unified_scrape,
     ws_router,
 )
+from src.backend.recommendation_controller import get_prototype_service, reset_prototype_service
 from src.model import init_db
 
 # Runtime schedule globals (configurable via `main.py serve`)
@@ -49,6 +50,10 @@ async def lifespan(app: FastAPI):
     try:
         await asyncio.to_thread(sync_pending_classification_and_credits, db)
         await asyncio.to_thread(sync_all_event_folders)
+        try:
+            await asyncio.to_thread(get_prototype_service)
+        except Exception as exc:
+            print(f"[server] Warning: PrototypeService pre-warm failed: {exc}")
         cfg = sync_settings_from_server_module()
         if cfg.auto_scrape:
             if cfg.interval_seconds is not None:
@@ -75,6 +80,7 @@ async def lifespan(app: FastAPI):
     finally:
         if scheduler.running:
             scheduler.shutdown(wait=False)
+        reset_prototype_service()
         unsubscribe_signals()
 
 
