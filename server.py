@@ -1,7 +1,7 @@
 """FastAPI MVC Web Server entrypoint (`src.model`, `src.frontend`, `src.backend`)."""
 import asyncio
 from contextlib import asynccontextmanager
-from typing import Optional
+from typing import Any, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -47,13 +47,18 @@ SERVER_AUTO_SCRAPE: bool = True
 async def lifespan(app: FastAPI):
     db = init_db()
     unsubscribe_signals = connect_server_pipeline_signals(db=db, embedder=SharedLazyEmbedder())
+    prewarm_task: Optional[asyncio.Task[Any]] = None
     try:
         await asyncio.to_thread(sync_pending_classification_and_credits, db)
         await asyncio.to_thread(sync_all_event_folders)
-        try:
-            await asyncio.to_thread(get_prototype_service)
-        except Exception as exc:
-            print(f"[server] Warning: PrototypeService pre-warm failed: {exc}")
+
+        async def _prewarm_prototype_service() -> None:
+            try:
+                await asyncio.to_thread(get_prototype_service)
+            except Exception as exc:
+                print(f"[server] Warning: PrototypeService pre-warm failed: {exc}")
+
+        prewarm_task = asyncio.create_task(_prewarm_prototype_service())
         cfg = sync_settings_from_server_module()
         if cfg.auto_scrape:
             if cfg.interval_seconds is not None:
@@ -78,6 +83,12 @@ async def lifespan(app: FastAPI):
             scheduler.start()
         yield
     finally:
+        if prewarm_task is not None and not prewarm_task.done():
+            prewarm_task.cancel()
+            try:
+                await prewarm_task
+            except (asyncio.CancelledError, Exception):
+                pass
         if scheduler.running:
             scheduler.shutdown(wait=False)
         reset_prototype_service()
