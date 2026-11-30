@@ -108,3 +108,6 @@ calendar-token.json
 /server/data/
 /server/runtime/
 client_secret*.json
+
+*.db-shm
+*.db-wal

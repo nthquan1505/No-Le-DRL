@@ -719,6 +719,31 @@ async def api_subscribe_event(
     return await asyncio.to_thread(_subscribe)
 
 
+def _adjust_user_category_credit(db, user_id: str, category: Optional[int], delta: int) -> None:
+    """Adjust `users.credits[category - 1]` by `delta`, clamped to `[0, rubric.max_credit[category - 1]]`."""
+    if not delta or category is None or not (1 <= int(category) <= 5):
+        return
+    u_row = db.fetch_one("SELECT credits, school_id FROM users WHERE user_id = ?;", (user_id,), table="users")
+    if not u_row:
+        return
+    max_caps = list(DEFAULT_MAX_CREDIT)
+    if u_row.get("school_id") is not None:
+        r_row = db.fetch_one(
+            "SELECT max_credit FROM rubric WHERE school_id = ?;",
+            (int(u_row["school_id"]),),
+            table="rubric",
+        )
+        if r_row and r_row.get("max_credit"):
+            decoded = decode_json_list(r_row["max_credit"], list(DEFAULT_MAX_CREDIT))
+            max_caps = [int(decoded[i]) if i < len(decoded) else DEFAULT_MAX_CREDIT[i] for i in range(5)]
+
+    raw_credits = decode_json_list(u_row.get("credits"), [0, 0, 0, 0, 0])
+    u_ints = [int(raw_credits[i]) if i < len(raw_credits) else 0 for i in range(5)]
+    idx = int(category) - 1
+    u_ints[idx] = min(max_caps[idx], max(0, u_ints[idx] + int(delta)))
+    db.update_records("users", {"credits": u_ints}, {"user_id": user_id})
+
+
 @router.patch("/api/client/subscriptions/{event_id}")
 async def api_update_subscription_lifecycle(
     event_id: int,
@@ -745,6 +770,24 @@ async def api_update_subscription_lifecycle(
                 raise HTTPException(status_code=400, detail=f"Invalid status '{st}'.")
             updates["status"] = st
 
+        # If role changed on an already-done subscription, recalculate credit & adjust users.credits
+        if (
+            existing.get("status") == "done"
+            and existing.get("credit") is not None
+            and "role" in updates
+            and updates["role"] != normalize_role(existing.get("role"))
+            and updates.get("status", "done") == "done"
+        ):
+            ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+            if ev_row:
+                calc = CreditCalculator(db=db)
+                est = calc.estimate_event_credit(ev_row, role=updates["role"])
+                old_credit = int(existing.get("credit") or 0)
+                new_credit = int(est.credit)
+                updates["credit"] = new_credit
+                cat = ev_row.get("category") if isinstance(ev_row.get("category"), int) else est.category
+                _adjust_user_category_credit(db, user.user_id, cat, new_credit - old_credit)
+
         if updates:
             db.update_records(
                 "event_subscription",
@@ -753,7 +796,7 @@ async def api_update_subscription_lifecycle(
             )
 
         finalized = []
-        if updates.get("status") == "done":
+        if updates.get("status") == "done" or (existing.get("status") == "done" and existing.get("credit") is None):
             finalized = finalize_completed_subscriptions(user.user_id, db=db)
 
         return {
@@ -770,9 +813,22 @@ async def api_remove_subscription(
     event_id: int,
     user: User = Depends(require_current_user),
 ):
-    """Remove an `event_subscription` row (e.g. when student declines a `PRG(U)` registration/attendance prompt)."""
+    """Remove an `event_subscription` row and rollback any finalized credit if it was `'done'`."""
     def _remove() -> Dict[str, Any]:
         db = get_drl_db()
+        existing = db.fetch_one(
+            "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+            (user.user_id, int(event_id)),
+            table="event_subscription",
+        )
+        if existing and existing.get("status") == "done" and int(existing.get("credit") or 0) > 0:
+            ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+            cat = None
+            if ev_row:
+                _, inferred_cat = infer_rubric_item(ev_row)
+                cat = ev_row.get("category") if isinstance(ev_row.get("category"), int) else inferred_cat
+            _adjust_user_category_credit(db, user.user_id, cat, -int(existing["credit"]))
+
         db.delete_records("event_subscription", {"user_id": user.user_id, "event_id": int(event_id)})
         ev_dir = EVIDENCE_ROOT / _safe_segment(user.user_id) / str(int(event_id))
         shutil.rmtree(ev_dir, ignore_errors=True)

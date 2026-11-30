@@ -98,7 +98,7 @@
     }
     .tabs {
       display: grid;
-      grid-template-columns: 1fr 1fr 1fr;
+      grid-template-columns: 1fr 1fr;
       gap: 6px;
       background: #f2f5f3;
       padding: 5px;
@@ -236,10 +236,9 @@
     <div class="tabs">
       <button id="tabSignin" class="tab-btn active" onclick="switchMode('signin')">Đăng nhập</button>
       <button id="tabSignup" class="tab-btn" onclick="switchMode('signup')">Đăng ký</button>
-      <button id="tabAdmin" class="tab-btn" onclick="switchMode('admin')">Quản trị (Admin)</button>
     </div>
 
-    <!-- User Sign In / Sign Up Form -->
+    <!-- Sign In / Sign Up Form -->
     <div id="userForm">
       <div class="field">
         <label for="username">Tên đăng nhập</label>
@@ -257,15 +256,6 @@
       <button id="userSubmitBtn" class="primary" onclick="submitForm()">Đăng nhập</button>
     </div>
 
-    <!-- Admin Session Form -->
-    <div id="adminForm" style="display:none;">
-      <div class="field">
-        <label for="adminToken">Mã quản trị máy chủ (<code>ADMIN_TOKEN</code>)</label>
-        <input id="adminToken" type="password" placeholder="Nhập ADMIN_TOKEN" onkeydown="if(event.key==='Enter') submitForm()" />
-      </div>
-      <button id="adminSubmitBtn" class="primary" onclick="submitForm()">Đăng nhập Quản trị</button>
-    </div>
-
     <div id="msg"></div>
   </div>
 
@@ -273,7 +263,6 @@
     let mode = 'signin';
     const params = new URLSearchParams(window.location.search);
     if (params.get('tab') === 'signup' || params.get('tab') === 'register') mode = 'signup';
-    if (params.get('tab') === 'admin') mode = 'admin';
 
     function setMsg(text, isError = false) {
       const el = document.getElementById('msg');
@@ -299,13 +288,10 @@
     }
 
     function switchMode(nextMode) {
-      mode = nextMode;
+      mode = nextMode === 'signup' ? 'signup' : 'signin';
       document.getElementById('tabSignin').classList.toggle('active', mode === 'signin');
       document.getElementById('tabSignup').classList.toggle('active', mode === 'signup');
-      document.getElementById('tabAdmin').classList.toggle('active', mode === 'admin');
 
-      document.getElementById('userForm').style.display = mode === 'admin' ? 'none' : 'block';
-      document.getElementById('adminForm').style.display = mode === 'admin' ? 'block' : 'none';
       document.getElementById('startYearField').style.display = mode === 'signup' ? 'block' : 'none';
       document.getElementById('userSubmitBtn').textContent = mode === 'signup' ? 'Tạo tài khoản & Đăng nhập' : 'Đăng nhập';
       setMsg('');
@@ -318,38 +304,21 @@
         const uRow = document.getElementById('userSessionRow');
         const aRow = document.getElementById('adminSessionRow');
 
-        if (s.user_authenticated && s.user) {
+        const isAdminUser = Boolean(s.user && String(s.user.user_id || '').toUpperCase() === 'ADMIN');
+        if (s.user_authenticated && s.user && !isAdminUser) {
           uRow.style.display = 'flex';
           document.getElementById('userSessionLabel').textContent = `${s.user.username} · K${String(s.user.start_year || 2025).slice(-2)}`;
         } else {
           uRow.style.display = 'none';
         }
 
-        aRow.style.display = s.admin_authenticated ? 'flex' : 'none';
+        aRow.style.display = (s.admin_authenticated || isAdminUser) ? 'flex' : 'none';
         banner.style.display = (s.user_authenticated || s.admin_authenticated) ? 'block' : 'none';
       } catch (e) {}
     }
 
     async function submitForm() {
       const nextUrl = params.get('next');
-      if (mode === 'admin') {
-        const token = document.getElementById('adminToken').value.trim();
-        if (!token) return setMsg('Vui lòng nhập ADMIN_TOKEN.', true);
-        const btn = document.getElementById('adminSubmitBtn');
-        btn.disabled = true;
-        setMsg('Đang xác thực phiên quản trị...');
-        try {
-          await apiJson('/api/admin/login', { method: 'POST', body: JSON.stringify({ token }) });
-          sessionStorage.setItem('adminToken', token);
-          window.location.href = nextUrl || '/admin';
-        } catch (err) {
-          setMsg(err.message, true);
-        } finally {
-          btn.disabled = false;
-        }
-        return;
-      }
-
       const username = document.getElementById('username').value.trim();
       const password = document.getElementById('password').value;
       const start_year = parseInt(document.getElementById('startYear').value || '2025', 10) || 2025;
@@ -362,7 +331,7 @@
         const endpoint = mode === 'signup' ? '/api/auth/register' : '/api/auth/login';
         const payload = mode === 'signup' ? { username, password, start_year } : { username, password };
         const res = await apiJson(endpoint, { method: 'POST', body: JSON.stringify(payload) });
-        const isAdmin = res.role === 'admin' || String(res.user?.user_id || '').toUpperCase() === 'ADMIN';
+        const isAdmin = String(res.role || '').toUpperCase() === 'ADMIN' || String(res.user?.user_id || '').toUpperCase() === 'ADMIN';
         window.location.href = nextUrl || (isAdmin ? '/admin' : '/client');
       } catch (err) {
         setMsg(err.message, true);
@@ -377,7 +346,10 @@
     }
 
     async function logoutAdmin() {
-      try { await apiJson('/api/admin/logout', { method: 'POST' }); } catch (e) {}
+      try {
+        await apiJson('/api/admin/logout', { method: 'POST' });
+        await apiJson('/api/auth/logout', { method: 'POST' });
+      } catch (e) {}
       sessionStorage.removeItem('adminToken');
       refreshSessionBanner();
     }

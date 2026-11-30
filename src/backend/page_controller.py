@@ -54,7 +54,7 @@ def serve_client_js():
 def serve_admin_page(request: Request):
     """Render the full Admin Console with all current functions (requires an active admin session)."""
     if not is_admin_authenticated(request):
-        return RedirectResponse(url="/login?tab=admin", status_code=302)
+        return RedirectResponse(url="/login", status_code=302)
     return render_view("admin.html")
 
 
