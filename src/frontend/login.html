@@ -236,10 +236,33 @@
     <div class="tabs">
       <button id="tabSignin" class="tab-btn active" onclick="switchMode('signin')">Đăng nhập</button>
       <button id="tabSignup" class="tab-btn" onclick="switchMode('signup')">Đăng ký</button>
+      <button id="tabAdmin" class="tab-btn" onclick="switchMode('admin')">Quản trị viên</button>
     </div>
 
     <!-- Sign In / Sign Up Form -->
-    <div id="userForm">
+    <div id="userForm" style="display:none;">
+      <div class="field">
+        <label for="username">Tên đăng nhập</label>
+        <input id="username" autocomplete="username" placeholder="Ví dụ: vttaan" onkeydown="if(event.key==='Enter') submitForm()" />
+      </div>
+      <div class="field">
+        <label for="password">Mật khẩu</label>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" onkeydown="if(event.key==='Enter') submitForm()" />
+      </div>
+      <div class="field" id="startYearField" style="display:none;">
+        <label for="startYear">Năm nhập học</label>
+        <input id="startYear" type="number" min="2000" max="2035" value="2025" onkeydown="if(event.key==='Enter') submitForm()" />
+      </div>
+      <a href="/auth/google">Đăng nhập bằng Google</a>
+      <button id="userSubmitBtn" class="primary" onclick="submitForm()">Đăng nhập</button>
+    </div>
+    <div id="adminForm" style="display:none;">
+      <div class="field">
+        <label for="adminPassword">Mật khẩu Quản trị</label>
+        <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu admin" onkeydown="if(event.key==='Enter') submitForm()" />
+      </div>
+      <button id="adminSubmitBtn" class="primary" onclick="submitForm()">Đăng nhập Quản trị</button>
+    </div>
       <div class="field">
         <label for="username">Tên đăng nhập</label>
         <input id="username" autocomplete="username" placeholder="Ví dụ: vttaan" onkeydown="if(event.key==='Enter') submitForm()" />
@@ -288,6 +311,19 @@
     }
 
     function switchMode(nextMode) {
+      mode = nextMode === 'signup' ? 'signup' : (nextMode === 'admin' ? 'admin' : 'signin');
+      document.getElementById('tabSignin').classList.toggle('active', mode === 'signin');
+      document.getElementById('tabSignup').classList.toggle('active', mode === 'signup');
+      document.getElementById('tabAdmin').classList.toggle('active', mode === 'admin');
+
+      // Show/hide forms based on mode
+      document.getElementById('userForm').style.display = (mode === 'signin' || mode === 'signup') ? 'block' : 'none';
+      document.getElementById('adminForm').style.display = mode === 'admin' ? 'block' : 'none';
+
+      document.getElementById('startYearField').style.display = mode === 'signup' ? 'block' : 'none';
+      document.getElementById('userSubmitBtn').textContent = mode === 'signup' ? 'Tạo tài khoản & Đăng nhập' : 'Đăng nhập';
+      setMsg('');
+    }
       mode = nextMode === 'signup' ? 'signup' : 'signin';
       document.getElementById('tabSignin').classList.toggle('active', mode === 'signin');
       document.getElementById('tabSignup').classList.toggle('active', mode === 'signup');
@@ -318,6 +354,41 @@
     }
 
     async function submitForm() {
+        const nextUrl = params.get('next');
+        const username = document.getElementById('username').value.trim();
+        const password = document.getElementById('password').value;
+        const start_year = parseInt(document.getElementById('startYear').value || '2025', 10) || 2025;
+        const adminPassword = document.getElementById('adminPassword')?.value;
+        if (mode === 'admin') {
+          if (!adminPassword) return setMsg('Vui lòng nhập mật khẩu quản trị.', true);
+        } else {
+          if (!username || !password) return setMsg('Vui lòng nhập tên đăng nhập và mật khẩu.', true);
+        }
+        const btn = mode === 'admin' ? document.getElementById('adminSubmitBtn') : document.getElementById('userSubmitBtn');
+        btn.disabled = true;
+        setMsg(mode === 'admin' ? 'Đang đăng nhập quản trị...' : (mode === 'signup' ? 'Đang khởi tạo tài khoản...' : 'Đang đăng nhập...'));
+        try {
+          let endpoint, payload;
+          if (mode === 'admin') {
+            // Use ADMIN user ID with provided password
+            endpoint = '/api/auth/login';
+            payload = { username: 'ADMIN', password: adminPassword };
+          } else if (mode === 'signup') {
+            endpoint = '/api/auth/register';
+            payload = { username, password, start_year };
+          } else {
+            endpoint = '/api/auth/login';
+            payload = { username, password };
+          }
+          const res = await apiJson(endpoint, { method: 'POST', body: JSON.stringify(payload) });
+          const isAdmin = String(res.role || '').toUpperCase() === 'ADMIN' || String(res.user?.user_id || '').toUpperCase() === 'ADMIN';
+          window.location.href = nextUrl || (isAdmin ? '/admin' : '/client');
+        } catch (err) {
+          setMsg(err.message, true);
+        } finally {
+          btn.disabled = false;
+        }
+      }
       const nextUrl = params.get('next');
       const username = document.getElementById('username').value.trim();
       const password = document.getElementById('password').value;
