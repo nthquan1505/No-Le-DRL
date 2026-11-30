@@ -12,7 +12,6 @@ import numpy as np
 from src.embedder import BaseEmbedder
 from src.recommendation import (
     DEMO_PERSONAS,
-    DemoCreditProvider,
     EligibleCandidate,
     MMRConfig,
     MMRSelector,
@@ -28,6 +27,7 @@ from src.recommendation import (
 from src.recommendation.pipeline import DEFAULT_SAMPLE_EMB_PATH
 from src.recommendation.schedule_adapter import ConflictCheckResult, FitAssessment
 from src.schemas import CreditEstimate, EventNormalized, ScoredEvent, ScoringWeights
+from src.utility.credit_calculator import CreditCalculator
 from src.vector_ops import l2_normalize
 
 TZ = timezone(timedelta(hours=7))
@@ -365,7 +365,7 @@ class TestMMRRealDatasetPipelineIntegration(unittest.TestCase):
         cls.candidates = load_recommendation_candidate_pool()
         cls.sample_embeddings = np.load(DEFAULT_SAMPLE_EMB_PATH)
         cls.embedder = _DeterministicStubEmbedder()
-        cls.credit_provider = DemoCreditProvider()
+        cls.credit_provider = CreditCalculator()
 
     def test_pipeline_emits_mmr_selection_for_all_demo_personas(self) -> None:
         for pid in DEMO_PERSONAS:

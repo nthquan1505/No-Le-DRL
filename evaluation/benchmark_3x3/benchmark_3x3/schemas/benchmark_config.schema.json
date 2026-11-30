@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BenchmarkConfig",
+  "type": "object",
+  "required": ["project", "paths", "dataset", "split", "query_variants", "benchmark", "integrity"],
+  "properties": {
+    "project": {
+      "type": "object",
+      "required": ["name", "benchmark_version"],
+      "properties": {
+        "name": {"type": "string"},
+        "benchmark_version": {"type": "string"}
+      }
+    },
+    "paths": {
+      "type": "object",
+      "required": [
+        "sample_dataset",
+        "sample_metadata",
+        "sample_embeddings",
+        "rubric_yaml",
+        "rubric_prototypes",
+        "rubric_embeddings",
+        "rubric_metadata",
+        "embedding_config",
+        "production_config",
+        "output_root"
+      ]
+    },
+    "split": {
+      "type": "object",
+      "required": ["train_ratio", "dev_ratio", "test_ratio", "random_seed", "group_column", "stratify_column"]
+    },
+    "query_variants": {
+      "type": "array",
+      "items": {"enum": ["V1", "V2", "V3"]},
+      "minItems": 3,
+      "maxItems": 3
+    }
+  }
+}

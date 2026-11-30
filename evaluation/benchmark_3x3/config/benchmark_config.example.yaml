@@ -1,0 +1,84 @@
+# Example configuration for the isolated 3x3 HCMUS DRL classification benchmark.
+# Copy or edit paths and split settings without changing any framework source code.
+
+project:
+  name: "HCMUS_DRL"
+  benchmark_version: "3x3-v2"
+
+paths:
+  sample_dataset: "data/raw/activities_sample.csv"
+  sample_metadata: "data/processed/cls_index/sample_metadata.parquet"
+  sample_embeddings: "data/processed/cls_index/sample_embeddings.npy"
+  rubric_yaml: "outputs/rubric_rebuild_v2/rubric_v2.yaml"
+  rubric_prototypes: "outputs/rubric_rebuild_v2/rubric_prototypes_v2.jsonl"
+  rubric_embeddings: "outputs/rubric_rebuild_v2/rubric_embeddings_v2.npy"
+  rubric_metadata: "outputs/rubric_rebuild_v2/rubric_embeddings_metadata_v2.parquet"
+  embedding_config: "outputs/rubric_rebuild_v2/rubric_embedding_config_v2.json"
+  production_config: "configs/classification_config.yaml"
+  output_root: "outputs/benchmark_3x3_v2/runs"
+  baseline_snapshot_path: "outputs/benchmark_3x3_v2/production_baseline_snapshot.json"
+  pipeline_inventory_path: "outputs/benchmark_3x3_v2/pipeline_reuse_inventory.md"
+
+dataset:
+  # Column mapping for the CSV sample dataset. Set optional columns to null if absent.
+  # For richer future datasets with descriptions/formats, set description: "Mo_Ta" and format: "Hinh_Thuc".
+  columns:
+    record_id: "STT"
+    title: "Ten_Hoat_Dong"
+    description: null
+    format: null
+    label: "Ma_Muc"
+    organizer: "Organizer"
+    role: "Vai_Tro"
+    source_post_id: null
+    source_url: null
+    registration_url: null
+    event_date: null
+    semester: null
+    event_family_id: null
+
+split:
+  train_ratio: 0.70
+  dev_ratio: 0.15
+  test_ratio: 0.15
+  random_seed: 42
+  group_column: "event_family_id"
+  stratify_column: "Ma_Muc"
+  # Set to an existing run directory (e.g. "outputs/benchmark_3x3_v2/runs/<run_id>")
+  # to enforce frozen-split reuse verification instead of building a new split.
+  reuse_frozen_split_from: null
+
+event_family:
+  fuzzy_high_threshold: 0.88
+  fuzzy_jaccard_threshold: 0.75
+  fuzzy_review_threshold: 0.82
+  min_stem_chars: 6
+  min_stem_tokens: 2
+
+query_variants:
+  - V1
+  - V2
+  - V3
+
+benchmark:
+  run_all_nine_on_dev: true
+  run_selected_only_on_test: true
+  selected_configuration: null
+  embedding_device: "cpu"
+  embedding_batch_size: 32
+  l2_tolerance: 1.0e-4
+
+integrity:
+  verify_production_hashes: true
+  fail_on_unexpected_modification: true
+
+shadow_db:
+  database_path: "drl_database.db"
+  output_root: "outputs/benchmark_3x3_v2/db_shadow/runs"
+  exclude_cancelled: true
+  overlap_near_dup_ratio: 0.85
+  overlap_near_dup_jaccard: 0.70
+  overlap_possible_ratio: 0.72
+  overlap_possible_jaccard: 0.50
+  overlap_cosine_near_threshold: 0.96
+  overlap_cosine_possible_threshold: 0.90

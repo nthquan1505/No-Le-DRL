@@ -1,11 +1,12 @@
-"""Interactive Web Server & Service for No-Le-DRL (DB-Backed Classification, Demo M6, Scoring & MMR).
+"""Interactive Web Server & Service for No-Le-DRL (DB-Backed Classification, CreditCalculator M6, Scoring & MMR).
 
 Exposes strictly the real, implemented backend modules backed by `drl_database.db`:
 - Embedding: Unified `intfloat/multilingual-e5-small` (`384d` L2-normalized) via `src.embedder`.
 - Classification: Dual-Branch Hierarchical 2-Stage kNN + Stage-wise Fusion (`src.classification`),
   computing 3 query vectors (`title`, `title_description`, `title_description_format`) from `drl_database.db`.
-- Credit Estimation: Isolated deterministic Demo Module 6 (`DemoCreditProvider` wrapping
-  `module6.RubricCreditEngine` driven by `data/raw/rubric.yaml`; does NOT use `credit_calculator.py`).
+- Credit Estimation & Scoring (Module 6): Deterministic rule-based `CreditCalculator`
+  (`src.utility.credit_calculator` + `configs/drl_scoring_rules.yaml`), populating `events.min_credit`,
+  evaluating recommendation `gain_calc`, and finalizing real credits on completion.
 - Recommendation: 4-field `passage:` event embeddings (`title + description + topic + format`)
   from `drl_database.db`, P5 Hard Filter, P6 Multi-Criteria Scoring, and separate P7 MMR Selector.
 
@@ -17,19 +18,20 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
+import re
 import time
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 
 from configs.model_config import MODEL_DEVICE, MODEL_ID, PROJECT_ROOT
-from module6 import AttributeExtractor, RubricCreditEngine
 from src.classification.algorithms.algorithm_registry import build_default_registry
 from src.classification.data.loaders import load_all_assets
 from src.classification.data.validators import validate_loaded_assets
@@ -46,7 +48,6 @@ from src.db_event_adapter import fetch_events_from_db
 from src.embedder import create_embedder
 from src.recommendation import (
     REC_EMBEDDING_FIELDS,
-    DemoCreditProvider,
     DemoScheduleProvider,
     MMRConfig,
     available_demo_personas,
@@ -58,10 +59,18 @@ from src.recommendation import (
 )
 from src.recommendation.pipeline import DEFAULT_REC_EMB_PATH, DEFAULT_REC_META_PATH
 from src.schemas import EventNormalized
+from src.scoring import (
+    DefaultEventRepository,
+    InMemoryEventRepository,
+    RuleBasedEventScorer,
+    load_scoring_rules,
+)
+from src.utility.credit_calculator import CreditCalculator
 from src.vector_ops import l2_norm, l2_normalize
 
 PROTOTYPE_DIR = PROJECT_ROOT / "prototype"
 CLASSIFICATION_CONFIG_PATH = PROJECT_ROOT / "configs" / "classification_config.yaml"
+BENCHMARK_RUNS_DIR = PROJECT_ROOT / "outputs" / "benchmark_3x3_v2" / "runs"
 
 
 class PrototypeService:
@@ -103,21 +112,18 @@ class PrototypeService:
             max_suggested_candidates=int(self.dual_default_params.get("max_suggested_candidates", 5)),
         )
 
-        # 3. Isolated Demo Module 6 Shared Credit Engine (driven by data/raw/rubric.yaml)
-        self.attribute_extractor = AttributeExtractor()
-        self.credit_engine = RubricCreditEngine(attribute_extractor=self.attribute_extractor)
-        self.rubric_name_by_id: Dict[str, str] = {
-            str(spec["ref"]): str(spec["name"])
-            for spec in self.credit_engine.rubric["items"].values()
-        }
-
-        # 4. Recommendation Subsystem (P4 Demo + Demo M4/M6 + P5 + P6 Scoring + P7 MMR)
+        # 3. Deterministic Rule-Based DRL Scoring Catalog & Module 6 CreditCalculator
+        self.drl_scoring_rules = load_scoring_rules()
         self.rec_config = load_recommendation_config()
         pen_cfg = (self.rec_config.get("scoring") or {}).get("penalty_mandatory") or {}
-        self.demo_credit_provider = DemoCreditProvider(
-            credit_engine=self.credit_engine,
+        self.credit_calculator = CreditCalculator(
+            db_path=self.db_path,
+            rules=self.drl_scoring_rules,
             enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False)),
         )
+        self.rubric_name_by_id: Dict[str, str] = self._build_rubric_name_map()
+
+        # 4. Recommendation Subsystem (P4 Demo + Demo M4 + CreditCalculator M6 + P5 + P6 Scoring + P7 MMR)
         self.rec_chip_vec_cache: Dict[str, List[float]] = {}
 
         # 5. Load & embed ALL active events strictly from `drl_database.db` (no events.json)
@@ -131,6 +137,30 @@ class PrototypeService:
         self.rec_candidates: List[Any] = []
 
         self._load_dual_branch_batch_from_db()
+
+    def _build_rubric_name_map(self) -> Dict[str, str]:
+        """Build `criterion_ref -> Vietnamese title` map from active Rubric v2 & scoring rules."""
+        names: Dict[str, str] = {}
+        for ref, spec in self.drl_scoring_rules.criteria.items():
+            title = str(spec.get("official_name") or spec.get("official_text") or "").strip()
+            if title:
+                names[str(ref)] = title
+        rubric_dict = self.dual_assets.rubric or {}
+        items = rubric_dict.get("items")
+        if isinstance(items, dict):
+            for spec in items.values():
+                if isinstance(spec, dict) and spec.get("ref"):
+                    title = str(spec.get("name") or spec.get("official_text") or "").strip()
+                    if title:
+                        names[str(spec["ref"])] = title
+        criteria = rubric_dict.get("criteria")
+        if isinstance(criteria, list):
+            for spec in criteria:
+                if isinstance(spec, dict) and spec.get("ref"):
+                    title = str(spec.get("official_name") or spec.get("official_text") or "").strip()
+                    if title:
+                        names[str(spec["ref"])] = title
+        return names
 
     def _reload_recommendation_pool_from_db(self) -> None:
         """Build Recommendation candidate pool strictly from `drl_database.db` using 4-field passage embeddings."""
@@ -196,6 +226,14 @@ class PrototypeService:
                     if "title_description" in prof_map:
                         self.dual_query_vectors_by_post_id[pid] = prof_map["title_description"]
 
+        self.credit_calculator.classification_by_event_id = dict(self.dual_classification_by_event_id)
+        min_credits_updated = 0
+        if write_back_db:
+            min_credits_updated = self.credit_calculator.update_missing_min_credits(
+                classification_by_event_id=self.dual_classification_by_event_id,
+            )
+        result["min_credits_updated"] = min_credits_updated
+
         self._reload_recommendation_pool_from_db()
         return result
 
@@ -218,6 +256,14 @@ class PrototypeService:
         active_rubric = self.dual_last_vector_routing.get(
             "rubric_branch", str(bvs.get("rubric_branch", "title_description"))
         )
+        rubric_meta = self.dual_assets.rubric.get("meta") or {}
+        rubric_version = str(rubric_meta.get("version") or "rubric-v1")
+        try:
+            rubric_source = self.dual_assets.rubric_path.relative_to(PROJECT_ROOT).as_posix()
+        except ValueError:
+            rubric_source = self.dual_assets.rubric_path.as_posix()
+        rm = self.dual_assets.rubric_branch.metadata
+        rubric_stage2_count = int(((rm["stage"] == "criterion") & (rm["event_matchable"])).sum())
         return {
             "enabled": True,
             "source_mode": "database",
@@ -225,9 +271,12 @@ class PrototypeService:
             "algorithm": self.dual_algorithm_name,
             "registered_algorithms": self.dual_registry.list_algorithms(),
             "parameter_status": "provisional_not_evaluated",
+            "rubric_version": rubric_version,
+            "rubric_source": rubric_source,
             "sample_reference_count": self.dual_sample_retriever.eligible_count,
             "rubric_stage1_count": len(self.dual_rubric_retriever.eligible_stage1_groups),
-            "rubric_total_prototypes": int(len(self.dual_assets.rubric_branch.metadata)),
+            "rubric_stage2_count": rubric_stage2_count,
+            "rubric_total_prototypes": int(len(rm)),
             "batch_events_count": len(self.dual_batch_events),
             "status_counts": status_counts,
             "classification_vector_profiles": list(CLASSIFICATION_VECTOR_PROFILES),
@@ -314,6 +363,7 @@ class PrototypeService:
             "skipped_events_count": result["skipped_events_count"],
             "status_counts": result["status_counts"],
             "db_categories_updated": result["db_categories_updated"],
+            "min_credits_updated": result.get("min_credits_updated", 0),
             "all_checks_passed": bool(result.get("asset_validation_passed", True)),
             "dual_branch_events": self.get_dual_branch_events(),
         }
@@ -325,7 +375,7 @@ class PrototypeService:
         return res
 
     def inspect_classify(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Run Dual-Branch Hierarchical 2-Stage kNN + Stage-wise Fusion + Demo Module 6 estimation."""
+        """Run Dual-Branch Hierarchical 2-Stage kNN + Stage-wise Fusion + CreditCalculator M6 estimation."""
         title = str(payload.get("title") or "").strip()
         description = str(payload.get("description") or "").strip()
         organizer = str(payload.get("organizer") or "").strip()
@@ -515,7 +565,7 @@ class PrototypeService:
             description=description,
             organizer=organizer,
         )
-        credit_est = self.credit_engine.estimate_event_credit(
+        credit_est = self.credit_calculator.estimate_event_credit(
             event=ev,
             rubric_item_id=m6_ref,
             ledger=None,
@@ -530,8 +580,21 @@ class PrototypeService:
             ((rm["stage"] == "criterion") & (rm["group_id"].isin(selected_groups)) & (rm["event_matchable"])).sum()
         )
 
+        rubric_meta = self.dual_assets.rubric.get("meta") or {}
+        try:
+            rubric_source = self.dual_assets.rubric_path.relative_to(PROJECT_ROOT).as_posix()
+        except ValueError:
+            rubric_source = self.dual_assets.rubric_path.as_posix()
+
         return {
             "embedder_status": asdict(self.embedder_status),
+            "rubric_meta": {
+                "version": str(rubric_meta.get("version") or "rubric-v1"),
+                "source": rubric_source,
+                "total_prototypes": int(len(rm)),
+                "stage1_groups": len(self.dual_rubric_retriever.eligible_stage1_groups),
+                "stage2_criteria": int(((rm["stage"] == "criterion") & (rm["event_matchable"])).sum()),
+            },
             "formatted_query_text": query_text,
             "profile_query_texts": profile_texts,
             "reused_cached_query": reused_query_vec,
@@ -608,8 +671,10 @@ class PrototypeService:
             "personas": available_demo_personas(),
             "weight_presets": dict(self.rec_config.get("weight_presets") or {}),
             "schedule_presets": DemoScheduleProvider.available_presets(),
-            "credit_presets": DemoCreditProvider.available_presets(),
-            "group_caps": self.demo_credit_provider.group_caps,
+            "credit_presets": CreditCalculator.available_presets(),
+            "group_caps": self.credit_calculator.group_caps,
+            "module6_provider": "CreditCalculator",
+            "module6_rule_version": self.credit_calculator.rule_version,
             "reference_now_presets": self._build_reference_now_presets(),
             "rec_embedding_fields": list(REC_EMBEDDING_FIELDS),
             "mmr_defaults": MMRConfig.from_config(self.rec_config).to_dict(),
@@ -624,7 +689,7 @@ class PrototypeService:
         }
 
     def run_recommendation(self, payload: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute Recommendation pipeline strictly on `drl_database.db` (Demo M4/M6 + P5 + P6 [+ optional P7])."""
+        """Execute Recommendation pipeline on `drl_database.db` (Demo M4 + CreditCalculator M6 + P5/P6/P7)."""
         req = dict(payload or {})
         if bool(req.get("refresh_db", False)):
             self._load_dual_branch_batch_from_db(write_back_db=True, write_output_files=True)
@@ -634,7 +699,8 @@ class PrototypeService:
             candidates=self.rec_candidates,
             sample_embeddings=self.dual_assets.sample_branch.embeddings,
             embedder=self.embedder,
-            credit_provider=self.demo_credit_provider,
+            credit_provider=self.credit_calculator,
+            db_path=self.db_path,
             config=self.rec_config,
             chip_vec_cache=self.rec_chip_vec_cache,
         )
@@ -649,6 +715,397 @@ class PrototypeService:
         mmr_cfg["enabled"] = True
         req["mmr"] = mmr_cfg
         return self.run_recommendation(req)
+
+    # ------------------------------------------------------------------
+    # Benchmark 3x3 Read-Only Reporting API
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _parse_scalar_cell(value: str) -> Any:
+        s = (value or "").strip()
+        if s == "":
+            return None
+        if re.fullmatch(r"-?\d+", s):
+            try:
+                return int(s)
+            except ValueError:
+                return s
+        if re.fullmatch(r"-?\d+\.\d+", s):
+            try:
+                return float(s)
+            except ValueError:
+                return s
+        return s
+
+    @staticmethod
+    def _read_csv_dicts(path: Path, *, string_cols: tuple[str, ...] = ()) -> List[Dict[str, Any]]:
+        if not path.is_file():
+            return []
+        str_set = set(string_cols)
+        rows: List[Dict[str, Any]] = []
+        with open(path, "r", encoding="utf-8-sig", newline="") as f:
+            reader = csv.DictReader(f)
+            for raw in reader:
+                row: Dict[str, Any] = {}
+                for k, v in raw.items():
+                    if k is None:
+                        continue
+                    row[k] = (v or "").strip() if k in str_set else PrototypeService._parse_scalar_cell(v or "")
+                rows.append(row)
+        return rows
+
+    @staticmethod
+    def _read_confusion_matrix_csv(path: Path) -> Optional[Dict[str, Any]]:
+        if not path.is_file():
+            return None
+        with open(path, "r", encoding="utf-8-sig", newline="") as f:
+            rows_raw = list(csv.reader(f))
+        if len(rows_raw) < 2:
+            return None
+        cols = [str(c).strip() for c in rows_raw[0][1:]]
+        row_labels: List[str] = []
+        matrix_vals: List[List[int]] = []
+        for r in rows_raw[1:]:
+            if not r:
+                continue
+            row_labels.append(str(r[0]).strip())
+            vals = []
+            for cell in r[1:]:
+                try:
+                    vals.append(int(float(cell)))
+                except (ValueError, TypeError):
+                    vals.append(0)
+            matrix_vals.append(vals)
+        return {"rows": row_labels, "cols": cols, "values": matrix_vals}
+
+    @staticmethod
+    def _read_optional_json(path: Path) -> Optional[Dict[str, Any]]:
+        if not path.is_file():
+            return None
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def _read_optional_text(path: Path) -> Optional[str]:
+        if not path.is_file():
+            return None
+        return path.read_text(encoding="utf-8")
+
+    @staticmethod
+    def _safe_benchmark_run_dir(run_id: str) -> Path:
+        rid = str(run_id or "").strip()
+        if not rid or "/" in rid or "\\" in rid or ".." in rid:
+            raise ValueError(f"Invalid benchmark run_id: {run_id!r}")
+        base = BENCHMARK_RUNS_DIR.resolve()
+        candidate = (base / rid).resolve()
+        if candidate.parent != base:
+            raise ValueError(f"Invalid benchmark run path: {run_id!r}")
+        if not candidate.is_dir():
+            raise FileNotFoundError(f"Benchmark run not found: {rid!r}")
+        return candidate
+
+    def list_benchmark_runs(self) -> Dict[str, Any]:
+        """List available isolated 3x3 benchmark runs newest-first (read-only)."""
+        if not BENCHMARK_RUNS_DIR.is_dir():
+            return {"runs_dir": str(BENCHMARK_RUNS_DIR), "runs": []}
+
+        runs: List[Dict[str, Any]] = []
+        for entry in BENCHMARK_RUNS_DIR.iterdir():
+            if not entry.is_dir():
+                continue
+            manifest = self._read_optional_json(entry / "run_manifest.json")
+            selected = self._read_optional_json(entry / "selected_configuration.json")
+            integrity = self._read_optional_json(entry / "production_integrity_after.json")
+            split_lock = self._read_optional_json(entry / "split_manifest_lock.json")
+            report_text = self._read_optional_text(entry / "benchmark_report.md") or ""
+            dev_rows = self._read_csv_dicts(
+                entry / "metrics_dev_all_runs.csv",
+                string_cols=("config_id", "sample_variant", "rubric_variant", "partition"),
+            )
+            if manifest is None and not dev_rows:
+                continue
+
+            m_status = re.search(r"-\s*\*\*Final Status:\*\*\s*`([^`]+)`", report_text)
+            final_status = (
+                m_status.group(1)
+                if m_status
+                else (
+                    integrity.get("status")
+                    if integrity and integrity.get("status") != "PASS"
+                    else "UNKNOWN"
+                )
+            )
+            pcounts = (split_lock or {}).get("partition_counts") or {}
+            runs.append(
+                {
+                    "run_id": entry.name,
+                    "created_at_utc": (manifest or {}).get("created_at_utc") or "",
+                    "framework_version": (manifest or {}).get("framework_version") or "",
+                    "selected_config_id": (selected or {}).get("config_id"),
+                    "integrity_status": (integrity or {}).get("status"),
+                    "final_status": final_status,
+                    "train_count": pcounts.get("train"),
+                    "dev_count": pcounts.get("dev"),
+                    "test_count": pcounts.get("test"),
+                    "dev_configs_count": len(dev_rows),
+                }
+            )
+
+        runs.sort(key=lambda r: (str(r.get("created_at_utc") or ""), str(r["run_id"])), reverse=True)
+        return {"runs_dir": str(BENCHMARK_RUNS_DIR), "runs": runs}
+
+    def get_benchmark_run_detail(self, run_id: Optional[str] = None) -> Dict[str, Any]:
+        """Load full read-only metrics, confusion matrices, error analysis, and audits for one benchmark run."""
+        runs_listing = self.list_benchmark_runs()
+        runs = runs_listing["runs"]
+        if not run_id:
+            if not runs:
+                return {"available_runs": [], "run_id": None, "empty": True}
+            target_id = runs[0]["run_id"]
+        else:
+            target_id = str(run_id).strip()
+
+        run_dir = self._safe_benchmark_run_dir(target_id)
+        manifest = self._read_optional_json(run_dir / "run_manifest.json")
+        selected = self._read_optional_json(run_dir / "selected_configuration.json")
+        test_log = self._read_optional_json(run_dir / "locked_test_access_log.json")
+        split_lock = self._read_optional_json(run_dir / "split_manifest_lock.json")
+        bench_cfgs = self._read_optional_json(run_dir / "benchmark_configurations.json")
+        integrity_raw = self._read_optional_json(run_dir / "production_integrity_after.json")
+        baseline_raw = self._read_optional_json(run_dir / "production_baseline_snapshot.json")
+
+        integrity_summary = None
+        if integrity_raw:
+            tot = int(integrity_raw.get("total_checked_files") or 0)
+            mismatches = list(integrity_raw.get("mismatches") or [])
+            integrity_summary = {
+                "status": integrity_raw.get("status"),
+                "verified_at_utc": integrity_raw.get("verified_at_utc"),
+                "all_protected_files_match": bool(integrity_raw.get("all_protected_files_match")),
+                "git_head_unchanged": bool(integrity_raw.get("git_head_unchanged")),
+                "total_checked_files": tot,
+                "matched_files": max(0, tot - len(mismatches)),
+                "mismatches": mismatches,
+                "unexpected_git_changes": list(integrity_raw.get("unexpected_git_changes") or []),
+                "git": integrity_raw.get("git") or {},
+            }
+
+        baseline_summary = None
+        if baseline_raw:
+            baseline_summary = {
+                "captured_at_utc": baseline_raw.get("captured_at_utc"),
+                "total_protected_files": baseline_raw.get("total_protected_files"),
+                "git": baseline_raw.get("git") or {},
+            }
+
+        str_cols = ("partition", "config_id", "sample_variant", "rubric_variant", "criterion_ref")
+        dev_metrics = self._read_csv_dicts(run_dir / "metrics_dev_all_runs.csv", string_cols=str_cols)
+        test_metrics_list = self._read_csv_dicts(run_dir / "metrics_test_selected.csv", string_cols=str_cols)
+        test_metrics = test_metrics_list[0] if test_metrics_list else None
+
+        sel_id = str((selected or {}).get("config_id") or (test_metrics or {}).get("config_id") or "")
+        per_crit_all = self._read_csv_dicts(run_dir / "per_criterion_metrics.csv", string_cols=str_cols)
+        per_criterion_test = sorted(
+            [r for r in per_crit_all if r.get("partition") == "test"],
+            key=lambda r: (-int(r.get("support") or 0), str(r.get("criterion_ref") or "")),
+        )
+        per_criterion_dev_selected = sorted(
+            [r for r in per_crit_all if r.get("partition") == "dev" and str(r.get("config_id")) == sel_id],
+            key=lambda r: (-int(r.get("support") or 0), str(r.get("criterion_ref") or "")),
+        )
+
+        cm_crit = self._read_confusion_matrix_csv(run_dir / "confusion_matrices" / f"test_{sel_id}_criterion.csv") if sel_id else None
+        cm_grp = self._read_confusion_matrix_csv(run_dir / "confusion_matrices" / f"test_{sel_id}_group.csv") if sel_id else None
+
+        # Exclusion counts
+        excl_rows = self._read_csv_dicts(
+            run_dir / "cohort_exclusion_report.csv",
+            string_cols=("record_id", "Ma_Muc", "exclusion_reason"),
+        )
+        excl_by_reason: Dict[str, int] = {}
+        for er in excl_rows:
+            rsn = str(er.get("exclusion_reason") or "unknown")
+            excl_by_reason[rsn] = excl_by_reason.get(rsn, 0) + 1
+
+        # Query field fill rates (description / format)
+        query_field_stats: Dict[str, Any] = {}
+        all_variants_identical = True
+        for part in ("dev", "test"):
+            qrows = self._read_csv_dicts(
+                run_dir / f"{part}_queries.csv",
+                string_cols=("record_id", "title", "description", "format", "query_text_V1", "query_text_V2", "query_text_V3"),
+            )
+            desc_ne = sum(1 for r in qrows if str(r.get("description") or "").strip())
+            fmt_ne = sum(1 for r in qrows if str(r.get("format") or "").strip())
+            v1_eq_v3 = sum(1 for r in qrows if r.get("query_text_V1") == r.get("query_text_V3"))
+            if qrows and v1_eq_v3 < len(qrows):
+                all_variants_identical = False
+            query_field_stats[part] = {
+                "count": len(qrows),
+                "description_non_empty": desc_ne,
+                "format_non_empty": fmt_ne,
+                "v1_eq_v3_count": v1_eq_v3,
+            }
+
+        # Error analysis (focus on Locked Test; include full wrong_auto + bounded abstentions)
+        err_raw = self._read_csv_dicts(
+            run_dir / "error_analysis.csv",
+            string_cols=(
+                "partition", "config_id", "record_id", "source_stt", "event_family_id", "title",
+                "gold_group_ref", "gold_criterion_ref", "status", "predicted_criterion_ref",
+                "top_candidate_criterion_ref", "stage2_sample_top1", "stage2_rubric_top1",
+                "error_category", "failure_stage", "review_reasons_json",
+            ),
+        )
+        test_errors = [r for r in err_raw if r.get("partition") == "test"]
+        cat_counts: Dict[str, int] = {}
+        stage_counts: Dict[str, int] = {}
+        confusion_counts: Dict[tuple[str, str], int] = {}
+        formatted_cases: List[Dict[str, Any]] = []
+        wrong_count = 0
+        abstain_shown = 0
+
+        for er in test_errors:
+            ec = str(er.get("error_category") or "")
+            fs = str(er.get("failure_stage") or "")
+            cat_counts[ec] = cat_counts.get(ec, 0) + 1
+            stage_counts[fs] = stage_counts.get(fs, 0) + 1
+            if ec == "WRONG_AUTO_PREDICTION":
+                pair = (str(er.get("gold_criterion_ref") or ""), str(er.get("predicted_criterion_ref") or ""))
+                confusion_counts[pair] = confusion_counts.get(pair, 0) + 1
+                wrong_count += 1
+            elif abstain_shown >= 150:
+                continue
+            else:
+                abstain_shown += 1
+
+            reasons_raw = er.get("review_reasons_json") or "[]"
+            try:
+                reasons_list = json.loads(str(reasons_raw)) if isinstance(reasons_raw, str) else list(reasons_raw)
+            except Exception:
+                reasons_list = [str(reasons_raw)]
+
+            formatted_cases.append(
+                {
+                    "record_id": er.get("record_id"),
+                    "source_stt": er.get("source_stt"),
+                    "title": er.get("title"),
+                    "gold_group_ref": er.get("gold_group_ref"),
+                    "gold_criterion_ref": er.get("gold_criterion_ref"),
+                    "status": er.get("status"),
+                    "predicted_criterion_ref": er.get("predicted_criterion_ref"),
+                    "top_candidate_criterion_ref": er.get("top_candidate_criterion_ref"),
+                    "stage2_sample_top1": er.get("stage2_sample_top1"),
+                    "stage2_rubric_top1": er.get("stage2_rubric_top1"),
+                    "branch_agreement": er.get("branch_agreement"),
+                    "error_category": ec,
+                    "failure_stage": fs,
+                    "review_reasons": reasons_list,
+                }
+            )
+
+        # Put wrong auto predictions first for immediate visibility
+        formatted_cases.sort(key=lambda c: (0 if c["error_category"] == "WRONG_AUTO_PREDICTION" else 1, str(c["gold_criterion_ref"] or "")))
+        top_confusions = [
+            {"gold": g, "predicted": p, "count": cnt}
+            for (g, p), cnt in sorted(confusion_counts.items(), key=lambda kv: (-kv[1], kv[0]))[:15]
+        ]
+
+        report_md = self._read_optional_text(run_dir / "benchmark_report.md")
+        m_status = re.search(r"-\s*\*\*Final Status:\*\*\s*`([^`]+)`", report_md or "")
+        leakage_md = self._read_optional_text(run_dir / "leakage_audit.md")
+        leakage_passed = "`PASS`" in (leakage_md or "")
+
+        return {
+            "empty": False,
+            "run_id": target_id,
+            "available_runs": runs,
+            "final_status": m_status.group(1) if m_status else (integrity_summary["status"] if integrity_summary else "UNKNOWN"),
+            "leakage_passed": leakage_passed,
+            "query_field_stats": query_field_stats,
+            "all_variants_identical": all_variants_identical,
+            "cohort_excluded_count": len(excl_rows),
+            "cohort_excluded_by_reason": excl_by_reason,
+            "split_lock": split_lock,
+            "run_manifest": manifest,
+            "selected_configuration": selected,
+            "locked_test_access": test_log,
+            "benchmark_configurations": bench_cfgs,
+            "baseline_snapshot": baseline_summary,
+            "integrity_after": integrity_summary,
+            "dev_metrics": dev_metrics,
+            "test_metrics": test_metrics,
+            "per_criterion_test": per_criterion_test,
+            "per_criterion_dev_selected": per_criterion_dev_selected,
+            "confusion_matrix_test_criterion": cm_crit,
+            "confusion_matrix_test_group": cm_grp,
+            "error_analysis": {
+                "partition": "test",
+                "total_error_and_abstained": len(test_errors),
+                "wrong_auto_count": wrong_count,
+                "category_counts": cat_counts,
+                "failure_stage_counts": stage_counts,
+                "top_wrong_auto_confusions": top_confusions,
+                "cases": formatted_cases,
+                "truncated_abstentions": len(test_errors) > len(formatted_cases),
+            },
+            "markdown_docs": {
+                "benchmark_report": report_md,
+                "leakage_audit": leakage_md,
+                "split_summary": self._read_optional_text(run_dir / "split_summary.md"),
+                "query_audit": self._read_optional_text(run_dir / "query_representation_audit.md"),
+                "configuration_selection": self._read_optional_text(run_dir / "configuration_selection.md"),
+                "pipeline_reuse_inventory": self._read_optional_text(run_dir / "pipeline_reuse_inventory.md"),
+            },
+        }
+
+    def get_scoring_rules_summary(self) -> Dict[str, Any]:
+        """Return deterministic DRL rule catalog metadata (`GET /api/scoring/rules`)."""
+        return {
+            "rule_version": self.drl_scoring_rules.rule_version,
+            "source_document": self.drl_scoring_rules.source_document,
+            "defaults": self.drl_scoring_rules.defaults,
+            "group_caps": self.drl_scoring_rules.group_caps(),
+            "criteria_count": len(self.drl_scoring_rules.criteria),
+            "criteria_by_scope": self.drl_scoring_rules.list_criteria_by_scope(),
+        }
+
+    def score_event(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Evaluate deterministic event-level DRL score from stored classification (`POST /api/scoring/event`)."""
+        if "event_id" not in body or body.get("event_id") is None or str(body.get("event_id")).strip() == "":
+            raise ValueError("Missing required field 'event_id'.")
+        event_id = body["event_id"]
+        role = body.get("role")
+        user_id = body.get("user_id")
+        semester_id = body.get("semester_id")
+        metadata_override = body.get("metadata_override")
+        counted_keys = body.get("counted_keys")
+
+        in_mem_repo = InMemoryEventRepository(self.dual_batch_events)
+        if in_mem_repo.get_event_record(event_id, user_id=user_id) is not None and user_id is None:
+            repo = in_mem_repo
+        else:
+            repo = DefaultEventRepository(db_path=self.db_path)
+
+        scorer = RuleBasedEventScorer(rules=self.drl_scoring_rules, repository=repo)
+        res = scorer.calculate_event_score(
+            event_id=event_id,
+            role=role,
+            user_id=user_id,
+            semester_id=semester_id,
+            metadata_override=metadata_override if isinstance(metadata_override, dict) else None,
+            counted_keys=counted_keys if isinstance(counted_keys, list) else None,
+        )
+        return res.to_dict()
+
+    def complete_event_subscription(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        """Complete an event participation and update user DRL credits via CreditCalculator (`POST /api/scoring/complete`)."""
+        if not body.get("user_id") or body.get("event_id") is None:
+            raise ValueError("Missing required fields 'user_id' and 'event_id'.")
+        return self.credit_calculator.complete_and_score_subscription(
+            user_id=str(body["user_id"]),
+            event_id=int(body["event_id"]),
+            role=str(body.get("role") or "participant"),
+            other_awards=body.get("other_awards"),
+        )
 
 
 def make_handler(service: PrototypeService):
@@ -697,6 +1154,19 @@ def make_handler(service: PrototypeService):
                 self._send_json(service.get_dual_branch_events())
             elif path == "/api/recommendation/bootstrap":
                 self._send_json(service.get_recommendation_bootstrap())
+            elif path == "/api/benchmark/runs":
+                self._send_json(service.list_benchmark_runs())
+            elif path == "/api/scoring/rules":
+                self._send_json(service.get_scoring_rules_summary())
+            elif path == "/api/benchmark/run":
+                qs = parse_qs(urlparse(self.path).query)
+                req_run_id = (qs.get("run_id") or [None])[0]
+                try:
+                    self._send_json(service.get_benchmark_run_detail(req_run_id))
+                except ValueError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+                except FileNotFoundError as exc:
+                    self._send_json({"error": str(exc)}, status=HTTPStatus.NOT_FOUND)
             else:
                 self.send_error(HTTPStatus.NOT_FOUND, f"Unknown route: {path}")
 
@@ -714,6 +1184,10 @@ def make_handler(service: PrototypeService):
                     self._send_json(service.run_recommendation(body))
                 elif path == "/api/recommendation/mmr":
                     self._send_json(service.run_mmr_selection(body))
+                elif path == "/api/scoring/event":
+                    self._send_json(service.score_event(body))
+                elif path == "/api/scoring/complete":
+                    self._send_json(service.complete_event_subscription(body))
                 else:
                     self.send_error(HTTPStatus.NOT_FOUND, f"Unknown route: {path}")
             except Exception as exc:
@@ -738,7 +1212,8 @@ def main() -> None:
     print(f"  • Database    : {service.db_path} ({db['batch_events_count']} sự kiện)")
     print(
         f"  • Dual-Branch : {db['algorithm']} "
-        f"(Sample={db['sample_reference_count']}, Rubric={db['rubric_total_prototypes']}, "
+        f"(Sample={db['sample_reference_count']}, Rubric={db['rubric_total_prototypes']} "
+        f"[{db['rubric_version']} · {db['rubric_source']}], "
         f"β={db['default_params']['beta']}, α={db['default_params']['alpha']}, provisional)"
     )
     print(f"  • DB Events   : {db['batch_events_count']} sự kiện -> {db['status_counts']}")

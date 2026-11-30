@@ -44,7 +44,6 @@ from src.db_event_adapter import (
     write_classification_category_to_db,
 )
 from src.embedder import BaseEmbedder
-from src.recommendation.demo_module6 import DemoCreditProvider
 from src.recommendation.pipeline import (
     build_demo_profile_from_db_user,
     load_recommendation_candidate_pool_from_db,
@@ -56,6 +55,7 @@ from src.recommendation.rec_embedder import (
     build_recommendation_event_text,
     generate_or_load_recommendation_embeddings,
 )
+from src.utility.credit_calculator import CreditCalculator
 
 CONFIG_PATH = PROJECT_ROOT / "configs" / "classification_config.yaml"
 
@@ -660,8 +660,9 @@ class TestDBMultiVectorArchitecture(unittest.TestCase):
             candidates=pool,
             sample_embeddings=sample_embs,
             embedder=self.embedder,
-            credit_provider=DemoCreditProvider(),
+            credit_provider=CreditCalculator(db=self.db),
         )
+        self.assertEqual(out["module6_provider"], "CreditCalculator")
         self.assertEqual(out["pipeline_summary"]["total_batch_events"], 1)
         self.assertEqual(out["pipeline_summary"]["eligible_after_p5"], 1)
         self.assertEqual(len(out["ranked_events"]), 1)
@@ -669,6 +670,11 @@ class TestDBMultiVectorArchitecture(unittest.TestCase):
         self.assertEqual(top["parent_group_id"], "C1")
         self.assertEqual(top["credit_estimate"]["effective_points"], 4.0)
         self.assertEqual(top["credit_estimate"]["source"], "explicit")
+        self.assertEqual(top["gain_details"].get("db_min_credit"), 4)
+        self.assertEqual(
+            top["gain_details"].get("engine"),
+            "src.utility.credit_calculator.CreditCalculator",
+        )
         self.assertIn("db_min_credit_group_level", top["credit_estimate"]["warning_flags"])
         self.assertTrue(str(top.get("rec_embedding_text") or "").startswith("passage: "))
 

@@ -12,7 +12,6 @@ import numpy as np
 from src.embedder import BaseEmbedder
 from src.recommendation import (
     DEMO_PERSONAS,
-    DemoCreditProvider,
     DemoScheduleProvider,
     DemoUserProfile,
     HardConstraintFilter,
@@ -28,6 +27,7 @@ from src.recommendation import (
 )
 from src.recommendation.pipeline import DEFAULT_SAMPLE_EMB_PATH
 from src.schemas import BusyInterval, EventNormalized, ScheduleContext, ScoringWeights, TargetAudienceStructured
+from src.utility.credit_calculator import CreditCalculator
 from src.vector_ops import l2_normalize
 
 TZ = timezone(timedelta(hours=7))
@@ -227,7 +227,7 @@ class TestDemoModule4ComputeFitSpec(unittest.TestCase):
 
 class TestDemoModule6AndP5P6(unittest.TestCase):
     def setUp(self) -> None:
-        self.credit_provider = DemoCreditProvider()
+        self.credit_provider = CreditCalculator()
         self.hard_filter = HardConstraintFilter()
         self.scorer = MultiCriteriaScorer()
         self.ref_now = datetime(2026, 11, 1, 8, 0, tzinfo=TZ)
@@ -459,7 +459,7 @@ class TestRealDatasetPipelineIntegration(unittest.TestCase):
         cls.candidates = load_recommendation_candidate_pool()
         cls.sample_embeddings = np.load(DEFAULT_SAMPLE_EMB_PATH)
         cls.embedder = _DeterministicStubEmbedder()
-        cls.credit_provider = DemoCreditProvider()
+        cls.credit_provider = CreditCalculator()
         cls.predicted_count = sum(
             1 for c in cls.candidates if c.classification.get("status") == "PREDICTED"
         )
@@ -480,11 +480,18 @@ class TestRealDatasetPipelineIntegration(unittest.TestCase):
                 embedder=self.embedder,
                 credit_provider=self.credit_provider,
             )
+            self.assertEqual(res["module6_provider"], "CreditCalculator")
             ps = res["pipeline_summary"]
             self.assertEqual(ps["excluded_not_predicted"], self.not_predicted_count)
             expected_pred = self.predicted_count + (1 if pid == "mandatory_shcd_test" else 0)
             self.assertEqual(ps["predicted_events_entered_p5"], expected_pred)
             self.assertEqual(ps["eligible_after_p5"] + ps["dropped_by_p5"], expected_pred)
+
+            for ev in res["ranked_events"]:
+                self.assertEqual(
+                    ev["gain_details"].get("engine"),
+                    "src.utility.credit_calculator.CreditCalculator",
+                )
 
             # Verify c1_capped drops all C1 events
             if pid == "c1_capped_need_points":

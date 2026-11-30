@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Sequence, Union
 import numpy as np
 
 from configs.model_config import PROJECT_ROOT
+from module6.interface import CreditCalculatorProtocol
 from src.db_event_adapter import (
     DB_CATEGORY_TO_GROUP_ID,
     compute_events_fingerprint,
@@ -28,7 +29,6 @@ from src.db_event_adapter import (
 from src.embedder import BaseEmbedder
 from src.recommendation.config import load_recommendation_config
 from src.recommendation.demo_module4 import DemoScheduleProvider
-from src.recommendation.demo_module6 import DemoCreditProvider
 from src.recommendation.demo_profile import (
     DEMO_PERSONAS,
     DemoUserProfile,
@@ -50,6 +50,7 @@ from src.recommendation.rec_embedder import (
 from src.recommendation.scoring import MultiCriteriaScorer
 from src.recommendation.selector import MMRSelector
 from src.schemas import EventNormalized
+from src.utility.credit_calculator import CreditCalculator
 from src.vector_ops import l2_normalize
 
 DEFAULT_FIXTURES_PATH = PROJECT_ROOT / "data" / "processed" / "test_fixtures_events.json"
@@ -308,23 +309,35 @@ def run_recommendation_demo(
     candidates: Sequence[RecommendationCandidateInput],
     sample_embeddings: np.ndarray,
     embedder: BaseEmbedder,
-    credit_provider: Optional[DemoCreditProvider] = None,
+    credit_provider: Optional[CreditCalculatorProtocol] = None,
+    db_path: Optional[Union[str, Path]] = None,
     config: Optional[Dict[str, Any]] = None,
     chip_vec_cache: Optional[Dict[str, List[float]]] = None,
 ) -> Dict[str, Any]:
-    """Run full Demo Recommendation pipeline (P4 -> Demo M4/M6 -> P5 -> P6) and return JSON dict."""
+    """Run Recommendation pipeline (P4 -> Demo M4 / Module 6 CreditCalculator -> P5 -> P6 -> P7)."""
     t0 = time.perf_counter()
     cfg = config if config is not None else load_recommendation_config()
     pen_cfg = (cfg.get("scoring") or {}).get("penalty_mandatory") or {}
+    resolved_db_path = Path(db_path) if db_path is not None else DEFAULT_DB_PATH
 
     if credit_provider is None:
-        credit_provider = DemoCreditProvider(
-            enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False))
+        credit_provider = CreditCalculator(
+            db_path=resolved_db_path,
+            enable_item_2_2_penalty_link=bool(pen_cfg.get("enable_item_2_2_penalty_link", False)),
         )
 
-    # 1. Resolve DemoUserProfile (optionally starting from a named persona)
+    # 1. Resolve DemoUserProfile (optionally starting from DB user or a named persona)
     persona_id = str(payload.get("persona_id") or "").strip()
     base = dict(DEMO_PERSONAS[persona_id]) if persona_id in DEMO_PERSONAS else {}
+    if bool(payload.get("use_db_user", False)) and payload.get("user_id"):
+        db_prof = build_demo_profile_from_db_user(
+            str(payload["user_id"]),
+            db_path=resolved_db_path,
+            embedder=embedder,
+            config=cfg,
+        )
+        if db_prof is not None:
+            base.update(db_prof.to_dict())
 
     def _pick(key: str, default: Any) -> Any:
         if key in payload and payload[key] is not None:
@@ -490,8 +503,23 @@ def run_recommendation_demo(
 
     selected_dicts = [sc.to_dict() for sc in mmr_result.selected]
 
+    provider_name = type(credit_provider).__name__
+    rule_ver = str(getattr(credit_provider, "rule_version", "drl2025-mvp-v1"))
+    m6_state = {
+        "provider": provider_name,
+        "rule_version": rule_ver,
+        "group_caps": credit_provider.group_caps,
+        "current_by_group": ledger_eval.capped_by_group,
+        "remaining_cap_by_group": ledger_eval.remaining_cap_by_group,
+        "target_gap_by_group": shortfall.target_gap_by_group,
+        "current_total": ledger_eval.total_score,
+        "target_total": shortfall.target_total,
+    }
+
     return {
         "elapsed_ms": round(elapsed_ms, 2),
+        "module6_provider": provider_name,
+        "module6_rule_version": rule_ver,
         "pipeline_summary": {
             "total_batch_events": filter_report.total_input,
             "predicted_events_entered_p5": filter_report.predicted_input,
@@ -505,14 +533,8 @@ def run_recommendation_demo(
             "reference_now": ref_now_dt.isoformat(),
         },
         "profile_used": profile.to_dict(),
-        "demo_module6_state": {
-            "group_caps": credit_provider.group_caps,
-            "current_by_group": ledger_eval.capped_by_group,
-            "remaining_cap_by_group": ledger_eval.remaining_cap_by_group,
-            "target_gap_by_group": shortfall.target_gap_by_group,
-            "current_total": ledger_eval.total_score,
-            "target_total": shortfall.target_total,
-        },
+        "module6_state": m6_state,
+        "demo_module6_state": dict(m6_state),
         "demo_module4_state": {
             "preset_id": sched_provider.preset_id,
             "weekly_slots_count": len(sched_provider.weekly_slots),

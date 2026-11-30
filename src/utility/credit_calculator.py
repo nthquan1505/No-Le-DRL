@@ -1,42 +1,89 @@
 """[CRD] Credit Calculation Module (`src/utility/credit_calculator.py`).
 
-Implements the CRD responsibilities defined in `SYSTEM_ARCHITECTURE.md`:
-1. `credit_calc(event_or_id, role='participant') -> int`:
-   Deterministic event credit calculation from event metadata (`title`, `description`,
-   `keywords`, `topic`, `format`, `award`, `sources`, start/end timestamps, `category`)
-   and the user's participation `role` (`'participant'`, `'host'`, `'collaborator'`),
-   following HCMUS Regulation 1028/QĐ-KHTN-CTSV.
-2. `gain_calc(...) -> float`:
-   Computes the Remaining-Rubric-Aware normalized `gain` in `[0.0, 1.0]` for `RCM`:
-   - If `not credit.is_credit_eligible` or `credit.effective_points <= 0` -> `0.0`
-   - Otherwise:
-       P_use = min(P_eff, 0.7 * P_min + 0.3 * P_exp)  if source == "rule_fallback"
-             = P_eff                                   otherwise
-       Gain  = clip_[0, 1]( min(1.0, P_use / 10.0) * (0.5 + 0.5 * target_gap_c / M_c) * r_src )
-     with r_src in {1.00 ("explicit"), 0.90 ("rule"), 0.80 ("rule_fallback")}.
-3. Database integration helpers (`drl_database.db` via `DRLDatabaseManager`):
-   - `update_missing_min_credits()`: CRD(S) batch populates `events.min_credit` where `NULL`.
-   - `finalize_completed_subscriptions()`: CRD(U) finalizes `event_subscription.credit` where
-     `status = 'done' AND credit IS NULL` and increments `users.credits[category - 1]` capped at
-     `rubric.max_credit[category - 1]`.
+Deterministic rule-based Module 6 implementation aligned with:
+  1. `res/drl2025.pdf` (Decision 1028/QĐ-KHTN-CTSV) via `src.scoring` & `configs/drl_scoring_rules.yaml`.
+  2. `SYSTEM_ARCHITECTURE.md` database workflows (`CRD(S)` & `CRD(U)`):
+     - `credit_calc(event_id, role='participant') -> int`:
+       Post-classification minimum credit (`events.min_credit`) and completion real credit.
+     - `gain_calc(...) -> float`:
+       Recommendation `gain` in `[0.0, 1.0]` computed from `events.min_credit` and
+       Remaining-Rubric-Aware group/total caps.
+     - `update_missing_min_credits()`: batch populates `events.min_credit` after `CLF` sets `events.category`.
+     - `finalize_completed_subscriptions()` & `complete_and_score_subscription()`:
+       Finalizes `event_subscription.credit` with the user's actual `role` and updates
+       `users.credits[category - 1]` and total score safely.
+  3. `CreditCalculatorProtocol` (`module6/interface.py`) so `CreditCalculator` plugs directly
+     into Recommendation P5/P6 (`src/recommendation/filter.py`, `scoring.py`, `pipeline.py`, `app.py`).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 import json
+from pathlib import Path
 import re
-from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 import unicodedata
 
 from database import DRLDatabaseManager, decode_json_list, encode_json_list, get_drl_db
+from module6.interface import (
+    CreditCalculatorProtocol,
+    LedgerEntry,
+    LedgerEvaluation,
+    UserLedger,
+)
+from src.schemas import CreditEstimate as SchemaCreditEstimate, EventNormalized, GroupShortfall
+from src.scoring import (
+    CanonicalLevel,
+    CanonicalRole,
+    DefaultEventRepository,
+    InMemoryEventRepository,
+    RuleBasedEventScorer,
+    ScoringRuleCatalog,
+    ScoringStatus,
+    load_scoring_rules,
+)
 
-# Default HCMUS 5-category caps (Muc 1..5 in Quy che 1028/QD-KHTN-CTSV): 30, 20, 25, 25, 30
-DEFAULT_MAX_CREDIT: Tuple[int, int, int, int, int] = (30, 20, 25, 25, 30)
-TOTAL_MAX_SCORE: int = 100
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+POSITIVE_GROUPS: Tuple[str, ...] = ("C1", "C2", "C3", "C4", "C5")
+GROUP_ID_TO_CATEGORY: Dict[str, int] = {"C1": 1, "C2": 2, "C3": 3, "C4": 4, "C5": 5}
+CATEGORY_TO_GROUP_ID: Dict[int, str] = {v: k for k, v in GROUP_ID_TO_CATEGORY.items()}
 
-# Gain formula constants
+# Singleton cached catalog loaded from configs/drl_scoring_rules.yaml
+_RULES_CATALOG: Optional[ScoringRuleCatalog] = None
+
+
+def _get_rules() -> ScoringRuleCatalog:
+    global _RULES_CATALOG
+    if _RULES_CATALOG is None:
+        _RULES_CATALOG = load_scoring_rules()
+    return _RULES_CATALOG
+
+
+def _load_default_caps() -> Tuple[Tuple[int, int, int, int, int], int]:
+    try:
+        catalog = _get_rules()
+        caps = catalog.group_caps()
+        max_tuple = (
+            int(caps.get("C1") or 30),
+            int(caps.get("C2") or 20),
+            int(caps.get("C3") or 25),
+            int(caps.get("C4") or 25),
+            int(caps.get("C5") or 30),
+        )
+        total = int(catalog.aggregation.get("total_max", 100))
+        return max_tuple, total
+    except Exception:
+        return (30, 20, 25, 25, 30), 100
+
+
+# Official HCMUS 5-category caps from configs/drl_scoring_rules.yaml: C1=30, C2=20, C3=25, C4=25, C5=30
+DEFAULT_MAX_CREDIT: Tuple[int, int, int, int, int]
+TOTAL_MAX_SCORE: int
+DEFAULT_MAX_CREDIT, TOTAL_MAX_SCORE = _load_default_caps()
+
+# Gain formula constants (aligned with P6 scoring config)
 GAIN_P_REF: float = 10.0
 GAIN_GAP_FLOOR: float = 0.5
 GAIN_FALLBACK_MIN_WEIGHT: float = 0.7
@@ -47,26 +94,67 @@ SOURCE_RELIABILITY: Dict[str, float] = {
     "rule_fallback": 0.80,
 }
 
-ROLE_ALIASES: Dict[str, str] = {
-    "participant": "participant",
-    "attendee": "participant",
-    "member": "participant",
-    "volunteer": "participant",
-    "tnv": "participant",
-    "tinh nguyen vien": "participant",
-    "tham gia": "participant",
-    "du thi": "participant",
-    "thi sinh": "participant",
-    "huy dong luc luong": "participant",
-    "gay quy": "participant",
-    "host": "host",
-    "organizer": "host",
-    "btc": "host",
-    "ban to chuc": "host",
-    "thanh vien ban to chuc": "host",
-    "collaborator": "collaborator",
-    "ctv": "collaborator",
-    "cong tac vien": "collaborator",
+# Mapping between CanonicalRole (src.scoring) and SQLite event_subscription.role CHECK values
+_CANON_TO_DB_ROLE: Dict[CanonicalRole, str] = {
+    CanonicalRole.PARTICIPANT: "participant",
+    CanonicalRole.ORGANIZER: "host",
+    CanonicalRole.COLLABORATOR: "collaborator",
+}
+
+_DB_TO_CANON_ROLE: Dict[str, CanonicalRole] = {
+    "participant": CanonicalRole.PARTICIPANT,
+    "host": CanonicalRole.ORGANIZER,
+    "organizer": CanonicalRole.ORGANIZER,
+    "collaborator": CanonicalRole.COLLABORATOR,
+}
+
+# Presets available for interactive UI simulation & unit testing
+DEFAULT_CREDIT_PRESETS: Dict[str, Dict[str, Any]] = {
+    "mid_semester": {
+        "id": "mid_semester",
+        "label": "Giữa kỳ — còn thiếu C3/C4 (57/85đ)",
+        "description": "C1 còn dư 8đ, C3 và C4 còn thiếu nhiều so với mục tiêu 85 điểm.",
+        "current_by_group": {"C1": 22.0, "C2": 15.0, "C3": 10.0, "C4": 10.0, "C5": 0.0},
+        "target_total": 85.0,
+        "target_by_group": {"C1": 25.0, "C2": 18.0, "C3": 22.0, "C4": 20.0, "C5": 0.0},
+    },
+    "c1_capped": {
+        "id": "c1_capped",
+        "label": "Chạm trần C1 (30/30đ) — cần C3/C4",
+        "description": "C1 đã đạt trần tối đa 30/30đ; P5 sẽ lọc toàn bộ hoạt động thuộc nhóm C1.",
+        "current_by_group": {"C1": 30.0, "C2": 15.0, "C3": 10.0, "C4": 10.0, "C5": 0.0},
+        "target_total": 85.0,
+        "target_by_group": {"C1": 30.0, "C2": 18.0, "C3": 22.0, "C4": 20.0, "C5": 0.0},
+    },
+    "near_target": {
+        "id": "near_target",
+        "label": "Gần đạt mục tiêu (83/85đ)",
+        "description": "Tổng điểm đã gần đạt mục tiêu 85; phù hợp test chế độ ưu tiên sở thích.",
+        "current_by_group": {"C1": 25.0, "C2": 18.0, "C3": 22.0, "C4": 18.0, "C5": 0.0},
+        "target_total": 85.0,
+        "target_by_group": {"C1": 26.0, "C2": 18.0, "C3": 23.0, "C4": 20.0, "C5": 0.0},
+    },
+}
+
+# Symmetric exclusivity pairs derived from regulation Appendix (5.1 vs 5.2, 5.11 vs 5.8..5.10)
+_EXCLUSIVE_CRITERIA_PAIRS: Dict[str, Tuple[str, ...]] = {
+    "5.1": ("5.2",),
+    "5.2": ("5.1",),
+    "5.8": ("5.11",),
+    "5.9": ("5.11",),
+    "5.10": ("5.11",),
+    "5.11": ("5.8", "5.9", "5.10"),
+}
+
+# Sub-items inside C1..C5 that can be mapped inside `events.category (1..5)` fallback
+# NOTE: Pure semester/profile items (1.1-1.4, 2.1, 3.7, 4.1, 4.7-4.8, 5.7-5.11, 6.2-6.6)
+# are NEVER fabricated by keyword guessing from an unannotated DB category.
+DEFAULT_CATEGORY_SUBITEM: Dict[int, str] = {
+    1: "1.9",
+    2: "2.3",
+    3: "3.5",
+    4: "4.3",
+    5: "5.2",
 }
 
 
@@ -88,18 +176,29 @@ def _has_phrase(padded_norm_text: str, phrase: str) -> bool:
     return bool(p) and f" {p} " in padded_norm_text
 
 
+def normalize_role_strict(role: Optional[str]) -> Tuple[str, str]:
+    """Normalize raw role using the controlled table in `configs/drl_scoring_rules.yaml`.
+
+    Returns `(canonical_db_role, state)` where:
+      - `state == 'OK'`: matched controlled alias (`'participant' | 'host' | 'collaborator'`)
+      - `state == 'MISSING'`: blank/None -> defaults to `'participant'`
+      - `state == 'UNKNOWN'`: non-empty unrecognized string (`''`, `'UNKNOWN'`)
+    """
+    if role is None or not str(role).strip():
+        return "participant", "MISSING"
+    rules = _get_rules()
+    canon, state = rules.normalize_role(role)
+    if state == "OK" and canon is not None:
+        return _CANON_TO_DB_ROLE[canon], "OK"
+    return "", "UNKNOWN"
+
+
 def normalize_role(role: Optional[str]) -> str:
-    """Normalize role input into canonical DB role (`'participant'`, `'host'`, `'collaborator'`)."""
-    if not role:
-        return "participant"
-    norm = normalize_vi(str(role))
-    if norm in ROLE_ALIASES:
-        return ROLE_ALIASES[norm]
-    if "ban to chuc" in norm or norm == "btc" or "host" in norm or "organizer" in norm:
-        return "host"
-    if "cong tac vien" in norm or norm == "ctv" or "collaborat" in norm:
-        return "collaborator"
-    return "participant"
+    """Normalize valid role aliases into canonical DB role (`'participant'`, `'host'`, `'collaborator'`)."""
+    db_role, state = normalize_role_strict(role)
+    if state == "UNKNOWN":
+        raise ValueError(f"Unrecognized DRL role: {role!r}")
+    return db_role
 
 
 def _coerce_str_list(val: Any) -> List[str]:
@@ -120,11 +219,20 @@ def _coerce_str_list(val: Any) -> List[str]:
     return [str(val).strip()]
 
 
-def _coerce_5_floats(values: Optional[Sequence[Union[int, float]]], default: Sequence[Union[int, float]]) -> List[float]:
+def _coerce_5_floats(
+    values: Optional[Sequence[Union[int, float]]],
+    default: Sequence[Union[int, float]],
+) -> List[float]:
     if values is None:
         return [float(x) for x in default]
     if isinstance(values, str):
-        values = decode_json_list(values, default=list(default))
+        stripped = values.strip()
+        if (stripped.startswith("'") and stripped.endswith("'")) or (
+            stripped.startswith('"') and stripped.endswith('"')
+        ):
+            stripped = stripped[1:-1].strip()
+        decoded = decode_json_list(stripped, default=[])
+        values = decoded if len(decoded) >= 5 else list(default)
     items = list(values)
     if len(items) < 5:
         items.extend(default[len(items) : 5])
@@ -132,10 +240,26 @@ def _coerce_5_floats(values: Optional[Sequence[Union[int, float]]], default: Seq
 
 
 @dataclass(frozen=True)
-class CreditEstimate:
-    """Structured credit evaluation result for an event and user role."""
+class MandatoryPenaltyInfo:
+    """High-mandatory penalty-avoidance metadata resolved by Module 6."""
 
-    event_id: Optional[int]
+    is_mandatory: bool
+    penalty_if_missed: Optional[float] = None  # negative points if missed (e.g. -20.0)
+    reason: str = ""
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "is_mandatory": self.is_mandatory,
+            "penalty_if_missed": self.penalty_if_missed,
+            "reason": self.reason,
+        }
+
+
+@dataclass(frozen=True)
+class CreditEstimate:
+    """Structured credit evaluation result compatible with DB CRD and Recommendation P5/P6."""
+
+    event_id: Optional[Union[int, str]]
     category: Optional[int]  # 1..5 (None if mandatory 6.4 or unmapped)
     rubric_item_id: Optional[str]  # e.g. "1.6", "1.7", "3.1", "3.14", "4.3", "4.4", "6.4"
     role: str  # 'participant' | 'host' | 'collaborator'
@@ -143,12 +267,38 @@ class CreditEstimate:
     expected_points: float  # P_exp
     min_points: float  # P_min
     max_points: float  # P_max
-    effective_points: float  # P_eff (remaining-rubric-aware; equals expected_points if no user ledger)
+    effective_points: float  # P_eff (remaining-rubric-aware)
     source: str  # 'explicit' | 'rule' | 'rule_fallback'
     capped_by: Optional[str] = None
     inferred_level: Optional[str] = None
     inferred_duration: Optional[str] = None
     warnings: Tuple[str, ...] = ()
+    # Extended fields matching src.schemas.CreditEstimate & src.scoring traceability
+    group_id: Optional[str] = None
+    warning_flags: Tuple[str, ...] = ()
+    rule_version: str = "drl2025-mvp-v1"
+    scoring_status: Optional[str] = None
+    source_reference: Optional[Dict[str, Any]] = None
+    missing_fields: Tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        # Synchronize group_id from category or rubric_item_id if omitted
+        if self.group_id is None:
+            resolved_grp: Optional[str] = None
+            if self.category is not None and self.category in CATEGORY_TO_GROUP_ID:
+                resolved_grp = CATEGORY_TO_GROUP_ID[self.category]
+            elif self.rubric_item_id:
+                spec = _get_rules().get_criterion(self.rubric_item_id)
+                if spec is not None:
+                    resolved_grp = str(spec["group"])
+            if resolved_grp is not None:
+                object.__setattr__(self, "group_id", resolved_grp)
+
+        # Synchronize `warnings` and `warning_flags` so callers of either attribute see identical flags
+        if self.warnings and not self.warning_flags:
+            object.__setattr__(self, "warning_flags", tuple(self.warnings))
+        elif self.warning_flags and not self.warnings:
+            object.__setattr__(self, "warnings", tuple(self.warning_flags))
 
     @property
     def credit(self) -> int:
@@ -159,10 +309,27 @@ class CreditEstimate:
             return max(0, int(round(self.min_points)))
         return max(0, int(round(self.expected_points)))
 
+    def to_schema_estimate(self) -> SchemaCreditEstimate:
+        """Convert to `src.schemas.CreditEstimate`."""
+        return SchemaCreditEstimate(
+            event_id=str(self.event_id if self.event_id is not None else ""),
+            rubric_item_id=self.rubric_item_id,
+            group_id=self.group_id,
+            is_credit_eligible=self.is_credit_eligible,
+            expected_points=self.expected_points,
+            min_points=self.min_points,
+            max_points=self.max_points,
+            effective_points=self.effective_points,
+            capped_by=self.capped_by,
+            source=self.source,
+            warning_flags=list(self.warnings),
+        )
+
     def to_dict(self) -> Dict[str, Any]:
         return {
             "event_id": self.event_id,
             "category": self.category,
+            "group_id": self.group_id,
             "rubric_item_id": self.rubric_item_id,
             "role": self.role,
             "is_credit_eligible": self.is_credit_eligible,
@@ -176,284 +343,16 @@ class CreditEstimate:
             "inferred_level": self.inferred_level,
             "inferred_duration": self.inferred_duration,
             "warnings": list(self.warnings),
+            "warning_flags": list(self.warnings),
+            "rule_version": self.rule_version,
+            "scoring_status": self.scoring_status,
+            "source_reference": self.source_reference,
+            "missing_fields": list(self.missing_fields),
         }
 
 
 # =====================================================================
-# RUBRIC SPECIFICATION (Quy chế 1028/QĐ-KHTN-CTSV — ĐH KHTN, ĐHQG-HCM)
-# =====================================================================
-# Roles in `points`: 'participant', 'host' (Ban tổ chức), 'collaborator' (Cộng tác viên)
-RUBRIC_ITEMS: Dict[str, Dict[str, Any]] = {
-    # Category 1: Học tập & NCKH (max 30)
-    "1.5": {
-        "category": 1,
-        "kind": "achievement",
-        "variant_by": "none",
-        "points": {"participant": {"any": 15}},
-        "role_redirect": {"host": "1.7", "collaborator": "1.7"},
-    },
-    "1.6": {
-        "category": 1,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 5}},
-        "role_redirect": {"host": "1.7", "collaborator": "1.7"},
-    },
-    "1.7": {
-        "category": 1,
-        "kind": "role_variant",
-        "variant_by": "none",
-        "points": {
-            "host": {"any": 10},
-            "collaborator": {"any": 5},
-            "participant": {"any": 5},
-        },
-    },
-    "1.8": {
-        "category": 1,
-        "kind": "membership",
-        "variant_by": "none",
-        "points": {
-            "participant": {"any": 5},
-            "host": {"any": 5},
-            "collaborator": {"any": 5},
-        },
-    },
-    "1.9": {
-        "category": 1,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {
-            "participant": {"any": 5},
-            "host": {"any": 5},
-            "collaborator": {"any": 5},
-        },
-    },
-    # Category 2: Chấp hành nội quy, quy chế (max 20)
-    "2.2": {
-        "category": 2,
-        "kind": "task",
-        "variant_by": "none",
-        "points": {"participant": {"any": 5}},
-    },
-    "2.3": {
-        "category": 2,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {
-            "participant": {"any": 5},
-            "host": {"any": 5},
-            "collaborator": {"any": 5},
-        },
-    },
-    # Category 3: Chính trị - XH, VH-VN, TDTT (max 25)
-    "3.1": {
-        "category": 3,
-        "kind": "event",
-        "variant_by": "level",
-        "points": {
-            "participant": {"truong_tro_len": 10, "khoa": 5, "lop": 5},
-        },
-        "default_expected": {"participant": 5},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.2": {
-        "category": 3,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 5}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.3": {
-        "category": 3,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 5}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.4": {
-        "category": 3,
-        "kind": "membership",
-        "variant_by": "none",
-        "points": {"participant": {"any": 5}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.5": {
-        "category": 3,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 5}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.6": {
-        "category": 3,
-        "kind": "achievement",
-        "variant_by": "none",
-        "points": {"participant": {"any": 15}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.8": {
-        "category": 3,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 5}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.9": {
-        "category": 3,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 5}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.10": {
-        "category": 3,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 5}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.11": {
-        "category": 3,
-        "kind": "achievement",
-        "variant_by": "none",
-        "points": {"participant": {"any": 15}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.12": {
-        "category": 3,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 15}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.13": {
-        "category": 3,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 10}},
-        "role_redirect": {"host": "3.14", "collaborator": "3.14"},
-    },
-    "3.14": {
-        "category": 3,
-        "kind": "role_variant",
-        "variant_by": "level",
-        "points": {
-            "host": {"truong_tro_len": 10, "khoa": 5, "lop": 5},
-            "collaborator": {"truong_tro_len": 5, "khoa": 3, "lop": 0},
-        },
-        "fallback_min": {"host": 5, "collaborator": 3},
-        "default_expected": {"host": 5, "collaborator": 3},
-    },
-    # Category 4: Xây dựng và phát triển cộng đồng (max 25)
-    "4.2": {
-        "category": 4,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 10}},
-        "role_redirect": {"host": "4.4", "collaborator": "4.4"},
-    },
-    "4.3": {
-        "category": 4,
-        "kind": "event",
-        "variant_by": "duration",
-        "points": {
-            "participant": {"lt_24h": 5, "24h_to_lt_1w": 10, "ge_1w": 15},
-        },
-        "fallback_min": {"participant": 5},
-        "default_expected": {"participant": 5},
-        "role_redirect": {"host": "4.4", "collaborator": "4.4"},
-    },
-    "4.4": {
-        "category": 4,
-        "kind": "role_variant",
-        "variant_by": "level",
-        "points": {
-            "host": {"truong_tro_len": 10, "khoa": 5, "lop": 5},
-            "collaborator": {"truong_tro_len": 5, "khoa": 3, "lop": 0},
-        },
-        "fallback_min": {"host": 5, "collaborator": 3},
-        "default_expected": {"host": 5, "collaborator": 3},
-    },
-    "4.5": {
-        "category": 4,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 3}},
-        "role_redirect": {"host": "4.4", "collaborator": "4.4"},
-    },
-    "4.6": {
-        "category": 4,
-        "kind": "event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 10}},
-        "role_redirect": {"host": "4.4", "collaborator": "4.4"},
-    },
-    # Category 5: Nội dung khuyến khích (max 30)
-    "5.1": {
-        "category": 5,
-        "kind": "achievement",
-        "variant_by": "award_tier",
-        "points": {
-            "participant": {"quoc_te": 20, "quoc_gia": 15, "truong": 10, "doan_the": 5},
-        },
-        "fallback_min": {"participant": 5},
-        "default_expected": {"participant": 10},
-    },
-    "5.2": {
-        "category": 5,
-        "kind": "achievement",
-        "variant_by": "award_tier",
-        "points": {
-            "participant": {"first": 5, "other": 3},
-        },
-        "fallback_min": {"participant": 3},
-        "default_expected": {"participant": 5},
-    },
-    "5.3": {
-        "category": 5,
-        "kind": "achievement",
-        "variant_by": "none",
-        "points": {"participant": {"any": 15}},
-    },
-    "5.4": {
-        "category": 5,
-        "kind": "achievement",
-        "variant_by": "none",
-        "points": {"participant": {"any": 25}},
-    },
-    "5.5": {
-        "category": 5,
-        "kind": "achievement",
-        "variant_by": "none",
-        "points": {"participant": {"any": 15}},
-    },
-    "5.7": {
-        "category": 5,
-        "kind": "achievement",
-        "variant_by": "none",
-        "points": {"participant": {"any": 10}},
-    },
-    # Penalty / Mandatory event (0 bonus points; attend to avoid -20/-10 penalty)
-    "6.4": {
-        "category": None,
-        "kind": "mandatory_event",
-        "variant_by": "none",
-        "points": {"participant": {"any": 0}},
-    },
-}
-
-DEFAULT_CATEGORY_SUBITEM: Dict[int, str] = {
-    1: "1.9",
-    2: "2.3",
-    3: "3.5",
-    4: "4.3",
-    5: "5.2",
-}
-
-
-# =====================================================================
-# DETERMINISTIC ATTRIBUTE & ITEM INFERENCE HELPERS
+# DETERMINISTIC ATTRIBUTE, EXPLICIT POINTS & DB FALLBACK INFERENCE HELPERS
 # =====================================================================
 
 _NEGATION_RE = re.compile(
@@ -463,18 +362,26 @@ _NEGATION_RE = re.compile(
 
 _ROLE_POINT_PATTERNS: Dict[str, Tuple[re.Pattern[str], ...]] = {
     "host": (
-        re.compile(r"\b(?:ban\s+to\s+chuc|btc)\s*[:\-–]?\s*\+?\s*(\d{1,2})\s*(?:diem\s*(?:ren\s+luyen|rl|drl)|drl|d\b)"),
+        re.compile(
+            r"\b(?:ban\s+to\s+chuc|btc)\s*[:\-–]?\s*\+?\s*(\d{1,2})\s*(?:diem\s*(?:ren\s+luyen|rl|drl)|drl|d\b)"
+        ),
     ),
     "collaborator": (
-        re.compile(r"\b(?:cong\s+tac\s+vien|ctv)\s*[:\-–]?\s*\+?\s*(\d{1,2})\s*(?:diem\s*(?:ren\s+luyen|rl|drl)|drl|d\b)"),
+        re.compile(
+            r"\b(?:cong\s+tac\s+vien|ctv)\s*[:\-–]?\s*\+?\s*(\d{1,2})\s*(?:diem\s*(?:ren\s+luyen|rl|drl)|drl|d\b)"
+        ),
     ),
     "participant": (
-        re.compile(r"\b(?:tham\s+gia|nguoi\s+tham\s+du|thi\s+sinh|tinh\s+nguyen\s+vien|tnv)\s*[:\-–]?\s*\+?\s*(\d{1,2})\s*(?:diem\s*(?:ren\s+luyen|rl|drl)|drl|d\b)"),
+        re.compile(
+            r"\b(?:tham\s+gia|nguoi\s+tham\s+du|thi\s+sinh|tinh\s+nguyen\s+vien|tnv)\s*[:\-–]?\s*\+?\s*(\d{1,2})\s*(?:diem\s*(?:ren\s+luyen|rl|drl)|drl|d\b)"
+        ),
     ),
 }
 
 _GENERAL_EXPLICIT_PTS_PATTERNS: Tuple[re.Pattern[str], ...] = (
-    re.compile(r"(?:cong|nhan\s+duoc|nhan|duoc\s+cong|huong)\s*\+?\s*(\d{1,2})\s*(?:diem\s+(?:ren\s+luyen|rl|drl)|drl)\b"),
+    re.compile(
+        r"(?:cong|nhan\s+duoc|nhan|duoc\s+cong|huong)\s*\+?\s*(\d{1,2})\s*(?:diem\s+(?:ren\s+luyen|rl|drl)|drl)\b"
+    ),
     re.compile(r"\+\s*(\d{1,2})\s*(?:diem\s+(?:ren\s+luyen|rl|drl)|drl)\b"),
     re.compile(r"\b(\d{1,2})\s*(?:diem\s+ren\s+luyen|diem\s+rl|drl)\b"),
 )
@@ -547,22 +454,45 @@ _LEVEL_PATTERNS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ),
 )
 
+_LEGACY_TO_CANON_LEVEL: Dict[str, str] = {
+    "truong_tro_len": CanonicalLevel.UNIVERSITY.value,
+    "khoa": CanonicalLevel.FACULTY.value,
+    "lop": CanonicalLevel.CLASS.value,
+}
+
+_CANON_TO_LEGACY_LEVEL: Dict[str, str] = {
+    CanonicalLevel.CITY_OR_ABOVE.value: "truong_tro_len",
+    CanonicalLevel.UNIVERSITY.value: "truong_tro_len",
+    CanonicalLevel.FACULTY.value: "khoa",
+    CanonicalLevel.CLASS.value: "lop",
+}
+
 _DURATION_TEXT_RE = re.compile(r"\b(\d{1,2})\s*(tuan|thang|ngay|gio|tieng)\b")
+
+_DURATION_LEGACY_TO_HOURS: Dict[str, float] = {
+    "lt_24h": 4.0,
+    "24h_to_lt_1w": 48.0,
+    "ge_1w": 168.0,
+}
+
+_DURATION_LEGACY_TO_BUCKET: Dict[str, str] = {
+    "lt_24h": "BELOW_24H",
+    "24h_to_lt_1w": "24H_TO_BELOW_1W",
+    "ge_1w": "ONE_WEEK_OR_MORE",
+}
 
 
 def extract_explicit_points(
     event: Mapping[str, Any],
     role: str = "participant",
 ) -> Tuple[bool, Optional[int]]:
-    """Extract `(is_negated, explicit_points)` from `award`, `title`, and `description`.
+    """Extract `(is_negated, explicit_points)` from `award`, `title`, and `description`."""
+    canon_role, state = normalize_role_strict(role)
+    if state == "UNKNOWN":
+        canon_role = "participant"
 
-    Returns:
-      - `(True, None)` if the announcement explicitly states no DRL points are granted.
-      - `(False, pts)` if explicit DRL points (`1..30`) applicable to `role` are found.
-      - `(False, None)` otherwise.
-    """
-    canon_role = normalize_role(role)
-    award_norm = normalize_vi(str(event.get("award") or ""))
+    meta = event.get("metadata") if isinstance(event.get("metadata"), Mapping) else {}
+    award_norm = normalize_vi(str(event.get("award") or meta.get("award") or ""))
     body_norm = normalize_vi(f"{event.get('title') or ''} {event.get('description') or ''}")
     combined = f"{award_norm} {body_norm}".strip()
 
@@ -572,7 +502,6 @@ def extract_explicit_points(
     if _NEGATION_RE.search(combined):
         return True, None
 
-    # 1. Check role-specific explicit point announcements first (works for participant/host/collaborator)
     for pat in _ROLE_POINT_PATTERNS.get(canon_role, ()):
         m = pat.search(combined)
         if m:
@@ -580,8 +509,6 @@ def extract_explicit_points(
             if 1 <= pts <= 30:
                 return False, pts
 
-    # 2. General announced DRL points apply directly to 'participant'
-    #    (host/collaborator credits follow BTC/CTV rubric schedules unless explicitly specified above)
     if canon_role == "participant":
         for target_text in (award_norm, body_norm):
             if not target_text:
@@ -597,18 +524,30 @@ def extract_explicit_points(
 
 
 def extract_event_level(event: Mapping[str, Any]) -> Optional[str]:
-    """Infer organization scope bucket (`'truong_tro_len'`, `'khoa'`, `'lop'`, or `None`)."""
+    """Infer legacy organization scope bucket (`'truong_tro_len'`, `'khoa'`, `'lop'`, or `None`)."""
+    meta = event.get("metadata") if isinstance(event.get("metadata"), Mapping) else {}
+    explicit_raw = (
+        event.get("activity_level")
+        or event.get("competition_level")
+        or event.get("organization_level")
+        or meta.get("activity_level")
+        or meta.get("competition_level")
+        or meta.get("organization_level")
+    )
+    if explicit_raw:
+        norm_lvl, state = _get_rules().normalize_level(str(explicit_raw))
+        if state == "OK" and norm_lvl is not None:
+            return _CANON_TO_LEGACY_LEVEL.get(norm_lvl.value)
+
     title = str(event.get("title") or "")
     desc = str(event.get("description") or "")
     sources = str(event.get("sources") or "")
     organizer = str(event.get("organizer") or "")
     fanpage = str(event.get("fanpage_name") or "")
 
-    # Check organizer/sources first for strong structural unit cues (e.g., Chi hội vs Đoàn khoa vs Đoàn trường)
     org_padded = _pad(normalize_vi(f"{organizer} {fanpage} {sources}"))
     full_padded = _pad(normalize_vi(f"{title} {desc} {organizer} {fanpage} {sources}"))
 
-    # Explicit scope keywords in full text ("cấp trường", "cấp khoa", "cấp lớp", "toàn quốc", "quốc tế"...)
     explicit_truong = (
         "quoc te",
         "cap quoc gia",
@@ -630,8 +569,6 @@ def extract_event_level(event: Mapping[str, Any]) -> Optional[str]:
     if any(_has_phrase(full_padded, p) for p in ("cap lop", "sinh hoat lop", "tap the lop")):
         return "lop"
 
-    # Unit-based inference: check higher-level units (school -> faculty) before class units
-    # so "Liên chi Hội" / "Đoàn Khoa" is never shadowed by the substring "chi hội".
     for bucket, phrases in _LEVEL_PATTERNS:
         if any(_has_phrase(org_padded, p) for p in phrases):
             return bucket
@@ -640,6 +577,39 @@ def extract_event_level(event: Mapping[str, Any]) -> Optional[str]:
         if any(_has_phrase(full_padded, p) for p in phrases):
             return bucket
 
+    return None
+
+
+def _extract_canonical_level_override(event: Mapping[str, Any], inferred_legacy_level: Optional[str]) -> Optional[str]:
+    """Resolve most specific CanonicalLevel (distinguishing `CITY_OR_ABOVE` when explicitly stated)."""
+    meta = event.get("metadata") if isinstance(event.get("metadata"), Mapping) else {}
+    explicit_raw = (
+        event.get("activity_level")
+        or event.get("competition_level")
+        or event.get("organization_level")
+        or meta.get("activity_level")
+        or meta.get("competition_level")
+        or meta.get("organization_level")
+    )
+    if explicit_raw:
+        norm_lvl, state = _get_rules().normalize_level(str(explicit_raw))
+        if state == "OK" and norm_lvl is not None:
+            return norm_lvl.value
+
+    full_padded = _pad(
+        normalize_vi(
+            f"{event.get('title') or ''} {event.get('description') or ''} "
+            f"{event.get('organizer') or ''} {event.get('sources') or ''}"
+        )
+    )
+    if any(
+        _has_phrase(full_padded, p)
+        for p in ("quoc te", "international", "cap quoc gia", "toan quoc", "cap thanh pho", "cap thanh")
+    ):
+        return CanonicalLevel.CITY_OR_ABOVE.value
+
+    if inferred_legacy_level:
+        return _LEGACY_TO_CANON_LEVEL.get(inferred_legacy_level)
     return None
 
 
@@ -659,16 +629,33 @@ def _parse_iso_dt(value: Any) -> Optional[datetime]:
 
 def extract_duration_bucket(event: Mapping[str, Any]) -> Optional[str]:
     """Infer canonical volunteering duration bucket (`'lt_24h'`, `'24h_to_lt_1w'`, `'ge_1w'`)."""
+    meta = event.get("metadata") if isinstance(event.get("metadata"), Mapping) else {}
+    raw_hours = (
+        event.get("volunteer_duration_hours")
+        or event.get("actual_working_hours")
+        or meta.get("volunteer_duration_hours")
+        or meta.get("actual_working_hours")
+    )
+    if raw_hours is not None:
+        try:
+            h = float(raw_hours)
+            if h >= 168.0:
+                return "ge_1w"
+            if h >= 24.0:
+                return "24h_to_lt_1w"
+            if h > 0.0:
+                return "lt_24h"
+        except (TypeError, ValueError):
+            pass
+
     text_norm = normalize_vi(f"{event.get('title') or ''} {event.get('description') or ''}")
     padded = _pad(text_norm)
 
-    # Known long-term campaign priors
     if any(_has_phrase(padded, p) for p in ("mua he xanh", "xuan tinh nguyen", "tiep suc mua thi")):
         return "ge_1w"
     if any(_has_phrase(padded, p) for p in ("chu nhat xanh", "ngay chu nhat xanh")):
         return "lt_24h"
 
-    # Explicit duration expressions in text (e.g. "2 ngày 1 đêm", "4 giờ", "2 tuần")
     for m in _DURATION_TEXT_RE.finditer(text_norm):
         num = int(m.group(1))
         unit = m.group(2)
@@ -687,7 +674,6 @@ def extract_duration_bucket(event: Mapping[str, Any]) -> Optional[str]:
                 return "24h_to_lt_1w"
             return "lt_24h"
 
-    # Fallback to event start/end timestamps
     start_dt = _parse_iso_dt(event.get("event_start_datetime") or event.get("start_datetime"))
     end_dt = _parse_iso_dt(event.get("event_end_datetime") or event.get("end_datetime"))
     if start_dt is not None and end_dt is not None and end_dt > start_dt:
@@ -701,48 +687,100 @@ def extract_duration_bucket(event: Mapping[str, Any]) -> Optional[str]:
     return None
 
 
-def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional[int]]:
-    """Infer `(rubric_item_id, category)` from CLF output or event record fields.
+def _resolve_award_tier_hint(event: Mapping[str, Any], item_id: str) -> Optional[str]:
+    meta = event.get("metadata") if isinstance(event.get("metadata"), Mapping) else {}
+    explicit_tier = event.get("award_tier") or meta.get("award_tier")
+    if explicit_tier:
+        norm = _get_rules().normalize_award_tier(item_id, str(explicit_tier))
+        if norm:
+            return norm
 
-    Supports three synchronization contracts with Classification (`CLF`):
-    1. Fine-grained sub-item ref (`rubric_item_id`, `sub_code`, `predicted_criterion_ref`,
-       or `event["classification"]["predicted_criterion_ref"]` from Module 3 kNN classifier).
-    2. Database category (`events.category` in `1..5` populated by `CLF(S)` in `drl_database.db`),
-       narrowing resolution to sub-items within that category.
-    3. Standalone fallback inference from `title`, `description`, `topic`, `format`, `keywords`, `award`
-       when `CLF` has not classified the event yet.
+    text = _pad(
+        normalize_vi(
+            f"{event.get('title') or ''} {event.get('description') or ''} {event.get('award') or meta.get('award') or ''}"
+        )
+    )
+    if item_id == "5.1":
+        if _has_phrase(text, "quoc te"):
+            return "INTERNATIONAL_MEDAL"
+        if _has_phrase(text, "quoc gia") or _has_phrase(text, "giam doc dai hoc quoc gia"):
+            return "VNU_OR_PROVINCIAL_MERIT" if "giam doc dai hoc quoc gia" in text else "NATIONAL_MEDAL"
+        if _has_phrase(text, "hieu truong"):
+            return "RECTOR_COMMENDATION"
+        if _has_phrase(text, "bang khen"):
+            return "MASS_ORG_MERIT"
+        if _has_phrase(text, "giay khen"):
+            return "MASS_ORG_OR_LOCAL_COMMENDATION"
+        return None
+    if item_id == "5.2":
+        if any(_has_phrase(text, p) for p in ("giai nhat", "giai dac biet", "vo dich", "quan quan")):
+            return "HIGHEST_SPECIAL_FIRST"
+        if any(_has_phrase(text, p) for p in ("giai nhi", "giai ba", "khuyen khich", "giai phu", "a quan")):
+            return "SECOND_THIRD_ENCOURAGEMENT_OTHER"
+        return None
+    return None
+
+
+def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional[int]]:
+    """Infer `(rubric_item_id, category)` from CLF output or DB `events.category`.
+
+    Sync contracts:
+      1. Stored fine-grained Classification payload (`event["classification"]`):
+         resolves `predicted_criterion_ref` / `predicted_criterion_key` via `configs/drl_scoring_rules.yaml`,
+         never overriding CLF predictions.
+      2. Explicit `rubric_item_id` / `sub_code` / `predicted_criterion_ref` on event/metadata.
+      3. Database major group (`events.category` in `1..5`): maps deterministically to an
+         event-scorable sub-criterion inside that group (never fabricating semester-only
+         items such as `1.2`, `1.4`, `5.8`).
+      4. Standalone fallback when unclassified & passed inline dictionary (6.4 SHCD & explicit event cues).
     """
+    rules = _get_rules()
     cls_obj = event.get("classification")
     if isinstance(cls_obj, Mapping):
-        cls_status = str(cls_obj.get("status") or "").upper()
-        if cls_status in ("NO_MATCH", "SKIPPED_NOT_EVENT", "REJECTED"):
-            return None, None
-        cls_ref = cls_obj.get("predicted_criterion_ref") or cls_obj.get("rubric_item_id")
-        if isinstance(cls_ref, str) and cls_ref.strip() in RUBRIC_ITEMS:
-            sub_id = cls_ref.strip()
-            return sub_id, RUBRIC_ITEMS[sub_id]["category"]
+        cls_status = str(cls_obj.get("status") or "").strip().upper()
+        policy_action = rules.classification_status_policy.get(cls_status)
+        if policy_action in ("SKIPPED", "NEEDS_REVIEW"):
+            ref_hint = cls_obj.get("predicted_criterion_ref") or cls_obj.get("predicted_criterion_key")
+            resolved_hint = rules.resolve_category_to_criterion(ref_hint)
+            if policy_action == "SKIPPED":
+                return None, None
+            # NEEDS_REVIEW without explicit rubric override: do not confirm a criterion
+            return resolved_hint, None
+        cls_ref = (
+            cls_obj.get("predicted_criterion_ref")
+            or cls_obj.get("rubric_item_id")
+            or cls_obj.get("predicted_criterion_key")
+        )
+        resolved = rules.resolve_category_to_criterion(str(cls_ref) if cls_ref else None)
+        if resolved is not None:
+            spec = rules.get_criterion(resolved) or {}
+            cat = GROUP_ID_TO_CATEGORY.get(str(spec.get("group") or ""))
+            return resolved, cat
 
+    meta = event.get("metadata") if isinstance(event.get("metadata"), Mapping) else {}
     explicit_sub = (
         event.get("rubric_item_id")
         or event.get("sub_code")
         or event.get("predicted_criterion_ref")
+        or meta.get("rubric_item_id")
     )
-    if isinstance(explicit_sub, str) and explicit_sub.strip() in RUBRIC_ITEMS:
-        sub_id = explicit_sub.strip()
-        return sub_id, RUBRIC_ITEMS[sub_id]["category"]
+    if explicit_sub:
+        resolved = rules.resolve_category_to_criterion(str(explicit_sub))
+        if resolved is not None:
+            spec = rules.get_criterion(resolved) or {}
+            cat = GROUP_ID_TO_CATEGORY.get(str(spec.get("group") or ""))
+            return resolved, cat
 
     title_norm = normalize_vi(str(event.get("title") or ""))
     desc_norm = normalize_vi(str(event.get("description") or ""))
-    award_norm = normalize_vi(str(event.get("award") or ""))
+    award_norm = normalize_vi(str(event.get("award") or meta.get("award") or ""))
 
-    topics = _coerce_str_list(event.get("topic"))
+    topics = _coerce_str_list(event.get("topic") or meta.get("topic"))
     if not topics and isinstance(event.get("category"), (list, tuple)):
         topics = _coerce_str_list(event.get("category"))
-    formats = _coerce_str_list(event.get("format"))
-    keywords = _coerce_str_list(event.get("keywords"))
+    formats = _coerce_str_list(event.get("format") or meta.get("format"))
+    keywords = _coerce_str_list(event.get("keywords") or meta.get("keywords"))
 
-    # Strip university-name boilerplate ("Đại học Khoa học Tự nhiên") before topical matching
-    # so the substring "khoa hoc" does not falsely trigger Category 1 on cultural/ceremonial events.
     title_clean = re.sub(r"\bkhoa hoc tu nhien\b", "hcmus", title_norm)
     desc_clean = re.sub(r"\bkhoa hoc tu nhien\b", "hcmus", desc_norm)
 
@@ -758,9 +796,9 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
     ):
         return "6.4", None
 
-    # Check if CLF already assigned category in 1..5
-    raw_cat = event.get("category")
-    assigned_cat: Optional[int] = raw_cat if isinstance(raw_cat, int) and 1 <= raw_cat <= 5 else None
+    # Check DB integer category (1..5) stored by CLF(S)
+    raw_cat = event.get("category") if isinstance(event.get("category"), int) else meta.get("db_category")
+    assigned_cat: Optional[int] = raw_cat if isinstance(raw_cat, int) and not isinstance(raw_cat, bool) and 1 <= raw_cat <= 5 else None
 
     is_contest = any(
         _has_phrase(full_padded, p)
@@ -780,7 +818,6 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
         )
     ) or any(_has_phrase(tags_padded, p) for p in ("cuoc thi", "thi", "competition", "contest"))
 
-    # If CLF assigned a category (1..5), pick the most specific sub-item inside that category
     if assigned_cat == 1:
         if any(
             _has_phrase(full_padded, p)
@@ -794,8 +831,6 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
         return "1.9", 1
 
     if assigned_cat == 2:
-        if any(_has_phrase(full_padded, p) for p in ("danh gia mon hoc", "danh gia giang day", "danh gia khoa hoc")):
-            return "2.2", 2
         return "2.3", 2
 
     if assigned_cat == 3:
@@ -840,13 +875,11 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
             return "5.4", 5
         if any(_has_phrase(full_padded, p) for p in ("bai bao khoa hoc", "tap chi trong nuoc", "hoi thao khoa hoc cap quoc gia")):
             return "5.5", 5
-        if any(_has_phrase(full_padded, p) for p in ("hoc bong vuot kho",)):
-            return "5.7", 5
         if any(_has_phrase(full_padded, p) for p in ("huy chuong", "bang khen", "giay khen hieu truong")):
             return "5.1", 5
         return "5.2", 5
 
-    # Unclassified event (category is None): infer across all categories in priority order
+    # Unclassified standalone dict fallback (event-scorable cues only)
     if any(_has_phrase(full_padded, p) for p in ("hien mau", "giot hong", "giot mau")):
         return "4.2", 4
 
@@ -855,9 +888,6 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
         for p in ("hien phap", "tuyen truyen phap luat", "ngay phap luat", "luat cu tru", "lua dao mang", "buon ban nguoi", "an toan giao thong")
     ):
         return "4.6", 4
-
-    if any(_has_phrase(full_padded, p) for p in ("danh gia mon hoc", "danh gia giang day")):
-        return "2.2", 2
 
     if any(_has_phrase(full_padded, p) for p in ("khao sat", "dieu tra xa hoi", "lay y kien sinh vien")) and not is_contest:
         return "2.3", 2
@@ -934,7 +964,6 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
             "khoa hoc",
         )
     ):
-        # Distinguish cultural/craft/tradition workshops (3.5/3.9) from academic/skill/career workshops (1.9)
         if any(_has_phrase(title_padded, p) for p in ("truyen thong", "ngay van hoa", "co phuc", "thu cong")) and not any(
             _has_phrase(full_padded, p) for p in ("hoc thuat", "khoa hoc", "ai", "lap trinh", "huong nghiep", "cv", "toeic")
         ):
@@ -956,53 +985,332 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
     return None, None
 
 
-def _resolve_award_tier(event: Mapping[str, Any], item_id: str) -> Optional[str]:
-    text = _pad(normalize_vi(f"{event.get('title') or ''} {event.get('description') or ''} {event.get('award') or ''}"))
-    if item_id == "5.1":
-        if _has_phrase(text, "quoc te"):
-            return "quoc_te"
-        if _has_phrase(text, "quoc gia") or _has_phrase(text, "giam doc dai hoc quoc gia"):
-            return "quoc_gia"
-        if _has_phrase(text, "hieu truong") or _has_phrase(text, "bang khen"):
-            return "truong"
-        if _has_phrase(text, "giay khen"):
-            return "doan_the"
-        return None
-    if item_id == "5.2":
-        if any(_has_phrase(text, p) for p in ("giai nhat", "giai dac biet", "vo dich", "quan quan")):
-            return "first"
-        if any(_has_phrase(text, p) for p in ("giai nhi", "giai ba", "khuyen khich", "giai phu", "a quan")):
-            return "other"
-        return None
-    return None
-
-
 # =====================================================================
-# CORE CRD CALCULATOR CLASS & MODULE-LEVEL FUNCTIONS
+# CORE CRD CALCULATOR CLASS (`CreditCalculatorProtocol` + DB Workflows)
 # =====================================================================
 
-class CreditCalculator:
-    """Deterministic CRD engine for `credit_calc`, `gain_calc`, and `drl_database.db` workflows."""
 
-    def __init__(self, db: Optional[DRLDatabaseManager] = None) -> None:
+class CreditCalculator(CreditCalculatorProtocol):
+    """Deterministic CRD engine powered by `configs/drl_scoring_rules.yaml` (`src.scoring`)
+    and `drl_database.db` (`CRD(S)` & `CRD(U)`).
+    """
+
+    def __init__(
+        self,
+        db: Optional[DRLDatabaseManager] = None,
+        *,
+        db_path: Optional[Union[str, Path]] = None,
+        rules: Optional[ScoringRuleCatalog] = None,
+        classification_by_event_id: Optional[Dict[int, Dict[str, Any]]] = None,
+        classification_json_path: Optional[Path] = None,
+        enable_item_2_2_penalty_link: bool = False,
+    ) -> None:
         self._db = db
+        self._db_path = Path(db_path) if db_path is not None else None
+        self.rules: ScoringRuleCatalog = rules if rules is not None else _get_rules()
+        self.enable_item_2_2_penalty_link = bool(enable_item_2_2_penalty_link)
+        self._classification_override = dict(classification_by_event_id) if classification_by_event_id else None
+        self._cls_repo: Optional[DefaultEventRepository] = DefaultEventRepository(
+            classification_json_path=classification_json_path,
+            db_path=self._db_path or PROJECT_ROOT / "drl_database.db",
+        )
+        # Baseline compliance defaults matching regulation 1.1(+15), 2.1(+15), 3.7(+10), 4.1(+10)
+        self._baseline_items: Dict[str, Tuple[str, float]] = {
+            "1.1": ("C1", 15.0),
+            "2.1": ("C2", 15.0),
+            "3.7": ("C3", 10.0),
+            "4.1": ("C4", 10.0),
+        }
+
+    @property
+    def rule_version(self) -> str:
+        return self.rules.rule_version
 
     @property
     def db(self) -> DRLDatabaseManager:
         if self._db is None:
-            self._db = get_drl_db()
+            self._db = get_drl_db(db_path=self._db_path)
         return self._db
 
-    def _load_event(self, event_or_id: Union[int, Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    @property
+    def group_caps(self) -> Dict[str, float]:
+        caps = self.rules.group_caps()
+        return {g: float(caps[g]) for g in POSITIVE_GROUPS if caps.get(g) is not None}
+
+    @property
+    def total_max(self) -> float:
+        return float(self.rules.aggregation.get("total_max", TOTAL_MAX_SCORE))
+
+    @staticmethod
+    def available_presets() -> List[Dict[str, Any]]:
+        return [dict(v) for v in DEFAULT_CREDIT_PRESETS.values()]
+
+    # ------------------------------------------------------------------
+    # Ledger & Shortfall Protocol Methods (for Recommendation P5/P6)
+    # ------------------------------------------------------------------
+
+    def build_ledger_from_group_totals(
+        self,
+        current_by_group: Dict[str, float],
+        *,
+        target_total: float = 85.0,
+        target_by_group: Optional[Dict[str, float]] = None,
+    ) -> UserLedger:
+        """Build a `UserLedger` from C1..C5 group totals."""
+        synth_ref = {"C1": "1.1", "C2": "2.1", "C3": "3.7", "C4": "4.1", "C5": "5.7"}
+        entries: List[LedgerEntry] = []
+        caps = self.group_caps
+        for grp in POSITIVE_GROUPS:
+            pts = max(0.0, float(current_by_group.get(grp, 0.0)))
+            if pts > 0.0:
+                entries.append(
+                    LedgerEntry(
+                        rubric_item_id=synth_ref[grp],
+                        points=pts,
+                        source="credit_calculator_group_total",
+                    )
+                )
+
+        resolved_targets: Dict[str, float] = {}
+        if target_by_group:
+            for grp in POSITIVE_GROUPS:
+                if grp in target_by_group and target_by_group[grp] is not None:
+                    resolved_targets[grp] = min(
+                        caps[grp],
+                        max(0.0, float(target_by_group[grp])),
+                    )
+
+        return UserLedger(
+            entries=entries,
+            use_default_compliance_baseline=False,
+            target_total=max(0.0, min(self.total_max, float(target_total))),
+            target_by_group=resolved_targets,
+        )
+
+    def evaluate_ledger(self, ledger: UserLedger) -> LedgerEvaluation:
+        """Evaluate current semester DRL totals using `configs/drl_scoring_rules.yaml` caps."""
+        raw_by_group: Dict[str, float] = {grp: 0.0 for grp in POSITIVE_GROUPS}
+        total_penalties = 0.0
+
+        disabled_baseline = set(ledger.disabled_baseline_items)
+        present_item_ids = {e.rubric_item_id for e in ledger.entries}
+
+        if ledger.use_default_compliance_baseline:
+            for ref, (grp, pts) in self._baseline_items.items():
+                if ref not in disabled_baseline and ref not in present_item_ids:
+                    raw_by_group[grp] += pts
+
+        for entry in ledger.entries:
+            spec = self.rules.get_criterion(entry.rubric_item_id)
+            if spec is None:
+                continue
+            grp = str(spec["group"])
+            if grp == "P" or entry.points < 0:
+                total_penalties += float(entry.points)
+            elif grp in raw_by_group:
+                raw_by_group[grp] += float(entry.points)
+
+        caps = self.group_caps
+        capped_by_group: Dict[str, float] = {}
+        remaining_cap_by_group: Dict[str, float] = {}
+        for grp in POSITIVE_GROUPS:
+            cap = caps[grp]
+            capped = min(raw_by_group[grp], cap)
+            capped_by_group[grp] = capped
+            remaining_cap_by_group[grp] = max(0.0, cap - capped)
+
+        total_before_clamp = sum(capped_by_group.values()) + total_penalties
+        total_score = min(self.total_max, max(0.0, total_before_clamp))
+
+        return LedgerEvaluation(
+            raw_by_group=raw_by_group,
+            capped_by_group=capped_by_group,
+            total_penalties=total_penalties,
+            total_before_clamp=total_before_clamp,
+            total_score=total_score,
+            remaining_cap_by_group=remaining_cap_by_group,
+        )
+
+    def compute_group_shortfall(self, ledger: UserLedger) -> GroupShortfall:
+        """Compute per-group remaining cap and shortfall toward user's targets."""
+        eval_res = self.evaluate_ledger(ledger)
+        caps = self.group_caps
+        target_gap: Dict[str, float] = {}
+        for grp in POSITIVE_GROUPS:
+            target = float(ledger.target_by_group.get(grp, caps[grp]))
+            target = min(target, caps[grp])
+            target_gap[grp] = max(0.0, target - eval_res.capped_by_group[grp])
+
+        return GroupShortfall(
+            current_by_group=dict(eval_res.capped_by_group),
+            remaining_cap_by_group=dict(eval_res.remaining_cap_by_group),
+            target_gap_by_group=target_gap,
+            current_total=eval_res.total_score,
+            target_total=float(ledger.target_total),
+        )
+
+    def get_mandatory_penalty_info(
+        self,
+        event: Union[EventNormalized, Mapping[str, Any]],
+        credit: Optional[Union[CreditEstimate, SchemaCreditEstimate]] = None,
+    ) -> MandatoryPenaltyInfo:
+        """Identify high-mandatory events where skipping incurs DRL penalty (from `6.4` rule)."""
+        meta = (event.metadata or {}) if isinstance(event, EventNormalized) else (event.get("metadata") or {})
+        meta_mandatory = bool(meta.get("is_mandatory", False))
+        meta_penalty = meta.get("penalty_if_missed_points")
+
+        ref = (credit.rubric_item_id if credit is not None else None) or str(
+            meta.get("rubric_item_id") or ""
+        ).strip()
+        warnings = list(credit.warning_flags) if credit is not None else []
+
+        if "mandatory_event_avoid_penalty" in warnings or ref == "6.4":
+            spec_64 = self.rules.get_criterion(ref or "6.4") or {}
+            outcomes = spec_64.get("outcomes") or {}
+            neg_vals = [float(v) for v in outcomes.values() if float(v) < 0]
+            deduct = min(neg_vals) if neg_vals else -20.0
+            if meta_penalty is not None:
+                deduct = -abs(float(meta_penalty))
+            return MandatoryPenaltyInfo(
+                is_mandatory=True,
+                penalty_if_missed=deduct,
+                reason=f"Hoạt động bắt buộc theo quy chế (mục {ref or '6.4'}: bỏ lỡ bị trừ {abs(deduct):.0f}đ)",
+            )
+
+        if self.enable_item_2_2_penalty_link and ref == "2.2":
+            return MandatoryPenaltyInfo(
+                is_mandatory=True,
+                penalty_if_missed=-5.0,
+                reason="Đánh giá môn học bắt buộc (mục 2.2 / 6.1: bỏ lỡ bị trừ 5đ)",
+            )
+
+        if meta_mandatory:
+            deduct_val = -abs(float(meta_penalty)) if meta_penalty is not None else None
+            msg = (
+                f"Hoạt động bắt buộc (bỏ lỡ bị trừ {abs(deduct_val):.0f}đ)"
+                if deduct_val is not None
+                else "Hoạt động được đánh dấu bắt buộc cao"
+            )
+            return MandatoryPenaltyInfo(
+                is_mandatory=True,
+                penalty_if_missed=deduct_val,
+                reason=msg,
+            )
+
+        return MandatoryPenaltyInfo(is_mandatory=False, penalty_if_missed=None, reason="")
+
+    # ------------------------------------------------------------------
+    # Internal Event / Classification / User Loaders
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _parse_numeric_id(value: Any) -> Optional[int]:
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+        if isinstance(value, str):
+            s = value.strip()
+            if s.isdigit():
+                return int(s)
+            if s.lower().startswith("db_") and s[3:].isdigit():
+                return int(s[3:])
+        return None
+
+    def _is_default_production_db(self) -> bool:
+        try:
+            resolved = Path(self.db.db_path).resolve()
+            prod = (PROJECT_ROOT / "drl_database.db").resolve()
+            return resolved == prod
+        except Exception:
+            return False
+
+    def _lookup_stored_classification(
+        self,
+        numeric_eid: Optional[int],
+        event_title: Optional[str],
+    ) -> Optional[Dict[str, Any]]:
+        if numeric_eid is None:
+            return None
+        if self._classification_override is not None and numeric_eid in self._classification_override:
+            return dict(self._classification_override[numeric_eid])
+        if not self._is_default_production_db() or self._cls_repo is None:
+            return None
+        rec = self._cls_repo.get_event_record(numeric_eid)
+        if rec is None or not rec.classification:
+            return None
+        # Guard against mismatched titles if DB was partially altered
+        if event_title and rec.event.get("title"):
+            if normalize_vi(str(event_title)) != normalize_vi(str(rec.event.get("title"))):
+                return None
+        return dict(rec.classification)
+
+    def _event_normalized_to_dict(self, ev: EventNormalized) -> Dict[str, Any]:
+        meta = dict(ev.metadata or {})
+        d: Dict[str, Any] = {
+            "event_id": ev.event_id,
+            "title": ev.title,
+            "description": ev.description,
+            "organizer": ev.organizer,
+            "start_datetime": ev.start_datetime,
+            "end_datetime": ev.end_datetime,
+            "reg_end_datetime": ev.reg_end_datetime,
+            "online_mode": ev.online_mode,
+            "is_online": ev.is_online,
+            "location": ev.location,
+            "fee_vnd": ev.fee_vnd,
+            "fee_raw": ev.fee_raw,
+            "topic": list(meta.get("topic") or ev.categories or []),
+            "format": list(meta.get("format") or []),
+            "keywords": list(meta.get("keywords") or []),
+            "award": meta.get("award") or "",
+            "is_cancelled": bool(meta.get("is_cancelled", False)),
+            "metadata": meta,
+        }
+        if meta.get("db_category") is not None:
+            d["db_category"] = meta["db_category"]
+        if meta.get("db_min_credit") is not None:
+            d["min_credit"] = meta["db_min_credit"]
+        if meta.get("rubric_item_id") is not None:
+            d["rubric_item_id"] = meta["rubric_item_id"]
+        return d
+
+    def _load_event(
+        self,
+        event_or_id: Union[int, str, Mapping[str, Any], EventNormalized],
+    ) -> Optional[Dict[str, Any]]:
+        if isinstance(event_or_id, EventNormalized):
+            ev = self._event_normalized_to_dict(event_or_id)
+            num_eid = self._parse_numeric_id(ev.get("metadata", {}).get("db_event_id") or ev.get("event_id"))
+            if "classification" not in ev and num_eid is not None:
+                cls_found = self._lookup_stored_classification(num_eid, ev.get("title"))
+                if cls_found:
+                    ev["classification"] = cls_found
+            return ev
+
         if isinstance(event_or_id, Mapping):
-            return dict(event_or_id)
-        if isinstance(event_or_id, int):
-            return self.db.fetch_one(
+            ev = dict(event_or_id)
+            num_eid = self._parse_numeric_id(ev.get("event_id") or ev.get("post_id"))
+            if "classification" not in ev and num_eid is not None:
+                cls_found = self._lookup_stored_classification(num_eid, ev.get("title"))
+                if cls_found:
+                    ev["classification"] = cls_found
+            return ev
+
+        num_id = self._parse_numeric_id(event_or_id)
+        if num_id is not None:
+            row = self.db.fetch_one(
                 "SELECT * FROM events WHERE event_id = ?;",
-                (int(event_or_id),),
+                (int(num_id),),
                 table="events",
             )
-        raise TypeError(f"Expected event_id (int) or event mapping, got {type(event_or_id).__name__}")
+            if row is not None:
+                cls_found = self._lookup_stored_classification(int(num_id), row.get("title"))
+                if cls_found:
+                    row["classification"] = cls_found
+            return row
+
+        raise TypeError(
+            f"Expected event_id (int/str), EventNormalized, or event mapping, got {type(event_or_id).__name__}"
+        )
 
     def _load_user_and_rubric(
         self,
@@ -1034,29 +1342,148 @@ class CreditCalculator:
                 table="rubric",
             )
             if rubric_row and rubric_row.get("max_credit"):
-                max_credits = _coerce_5_floats(rubric_row["max_credit"], DEFAULT_MAX_CREDIT)
+                raw_mc = rubric_row["max_credit"]
+                parsed_mc = decode_json_list(raw_mc, default=[]) if isinstance(raw_mc, str) else list(raw_mc)
+                if len(parsed_mc) == 5 and all(float(v) > 0 for v in parsed_mc):
+                    max_credits = [float(parsed_mc[i]) for i in range(5)]
 
         return user_credits, max_credits
 
+    # ------------------------------------------------------------------
+    # Rule Evaluation Core (backed by src.scoring.RuleBasedEventScorer)
+    # ------------------------------------------------------------------
+
+    def _fallback_bounds_for_missing_metadata(
+        self,
+        criterion_id: str,
+        canon_role: str,
+        spec: Dict[str, Any],
+        missing_fields: Sequence[str],
+        inferred_legacy_level: Optional[str],
+    ) -> Tuple[bool, float, float, float, str, Optional[str], Tuple[str, ...]]:
+        """Compute conservative fallback points when multi-band objective metadata is absent."""
+        point_rule = str(spec.get("point_rule") or "")
+        canon_role_enum = _DB_TO_CANON_ROLE.get(canon_role, CanonicalRole.PARTICIPANT)
+        warn_list: List[str] = []
+
+        if point_rule == "level_variant":
+            variants = spec.get("level_variants") or {}
+            vals = [float(v) for v in variants.values() if float(v) > 0]
+            min_p, max_p = (min(vals), max(vals)) if vals else (0.0, 0.0)
+            warn_list.append("level_missing_conservative_fallback")
+            return min_p > 0, min_p, min_p, max_p, "rule_fallback", None, tuple(warn_list)
+
+        if point_rule == "duration_variant":
+            bands = spec.get("duration_bands") or {}
+            vals = [float(b["points"]) for b in bands.values() if isinstance(b, Mapping)]
+            min_p, max_p = (min(vals), max(vals)) if vals else (0.0, 0.0)
+            warn_list.append("duration_missing_conservative_fallback")
+            return min_p > 0, min_p, min_p, max_p, "rule_fallback", None, tuple(warn_list)
+
+        if point_rule == "role_level_variant":
+            role_table = (spec.get("role_level_variants") or {}).get(canon_role_enum.value, {})
+            if not role_table:
+                warn_list.append("role_not_defined_for_criterion")
+                return False, 0.0, 0.0, 0.0, "rule", "role_undefined", tuple(warn_list)
+
+            # Explicit CLASS level + COLLABORATOR is omitted in regulation 3.14/4.4 -> 0 pts
+            if canon_role_enum == CanonicalRole.COLLABORATOR and inferred_legacy_level == "lop":
+                warn_list.append("role_level_not_defined_in_regulation")
+                return False, 0.0, 0.0, 0.0, "rule", "role_level_undefined", tuple(warn_list)
+
+            vals = [float(v) for v in role_table.values() if float(v) > 0]
+            min_p, max_p = (min(vals), max(vals)) if vals else (0.0, 0.0)
+            warn_list.append("level_missing_conservative_fallback")
+            return min_p > 0, min_p, min_p, max_p, "rule_fallback", None, tuple(warn_list)
+
+        if point_rule == "role_variant":
+            # Passing PARTICIPANT into role-specific criterion (1.7) has no participant tier
+            warn_list.append("role_not_defined_for_criterion")
+            return False, 0.0, 0.0, 0.0, "rule", "role_undefined", tuple(warn_list)
+
+        if point_rule == "award_tier_variant":
+            tiers = spec.get("award_tiers") or {}
+            vals = [float(v) for v in tiers.values() if float(v) > 0]
+            min_p, max_p = (min(vals), max(vals)) if vals else (0.0, 0.0)
+            exp_p = 10.0 if criterion_id == "5.1" else max_p
+            warn_list.append("award_tier_missing_conservative_fallback")
+            return min_p > 0, exp_p, min_p, max_p, "rule_fallback", None, tuple(warn_list)
+
+        if point_rule in (
+            "team_threshold_and_level",
+            "selection_mode_match",
+            "level_threshold",
+            "publication_level_match",
+            "licensed_org_award",
+        ):
+            base_pts = float(spec.get("points") or 0.0)
+            # If objective field is present yet conflicted/wrong, do NOT award fallback points
+            if not missing_fields:
+                warn_list.append("objective_condition_mismatch")
+                return False, 0.0, 0.0, 0.0, "rule", "condition_mismatch", tuple(warn_list)
+            # Missing metadata on an already-classified fixed-value criterion: conservative rule_fallback
+            warn_list.append(f"{'_'.join(missing_fields)}_missing_fallback")
+            return base_pts > 0, base_pts, base_pts, base_pts, "rule_fallback", None, tuple(warn_list)
+
+        return False, 0.0, 0.0, 0.0, "rule", "unclassified", ("needs_review_missing_metadata",)
+
     def estimate_event_credit(
         self,
-        event_or_id: Union[int, Mapping[str, Any]],
+        event_or_id: Optional[Union[int, str, Mapping[str, Any], EventNormalized]] = None,
+        rubric_item_id_or_role: Optional[str] = None,
+        ledger: Optional[UserLedger] = None,
         role: Optional[str] = "participant",
+        inferred_level: Optional[str] = None,
+        inferred_duration: Optional[str] = None,
+        explicit_points: Optional[float] = None,
         *,
+        event: Optional[Union[int, str, Mapping[str, Any], EventNormalized]] = None,
+        rubric_item_id: Optional[str] = None,
         user_credits: Optional[Sequence[Union[int, float]]] = None,
         max_credit: Optional[Sequence[Union[int, float]]] = None,
-        use_cached_min_credit: bool = False,
+        use_cached_min_credit: Optional[bool] = None,
     ) -> CreditEstimate:
-        """Evaluate eligibility, raw `(P_exp, P_min, P_max)`, `P_eff`, and `source` for an event + role."""
-        canon_role = normalize_role(role)
-        event = self._load_event(event_or_id)
-        if not event:
-            eid = int(event_or_id) if isinstance(event_or_id, int) else None
+        """Evaluate eligibility, `(P_exp, P_min, P_max)`, `P_eff`, `source`, and `rule_version`.
+
+        Supports BOTH:
+          - Legacy DB / dict callers: `estimate_event_credit(event_or_id, role='participant', user_credits=...)`
+          - Protocol callers (`P5`/`P6`): `estimate_event_credit(event=ev, rubric_item_id=ref, ledger=ledger, role='participant')`
+        """
+        target = event if event is not None else event_or_id
+        if target is None:
+            raise TypeError("estimate_event_credit() missing required event or event_id")
+
+        # Resolve ambiguous 2nd positional arg (`rubric_item_id_or_role`) cleanly
+        eff_role_input = role
+        eff_rubric_param = rubric_item_id
+        if rubric_item_id_or_role is not None:
+            candidate_str = str(rubric_item_id_or_role).strip()
+            if eff_rubric_param is None and self.rules.resolve_category_to_criterion(candidate_str) is not None:
+                eff_rubric_param = candidate_str
+            else:
+                eff_role_input = candidate_str
+
+        # Default use_cached_min_credit to True for Recommendation Protocol callers (`ledger is not None`)
+        should_use_cached_min = (
+            bool(use_cached_min_credit)
+            if use_cached_min_credit is not None
+            else (ledger is not None)
+        )
+
+        # Normalize role strictly
+        canon_role, role_state = normalize_role_strict(eff_role_input)
+        resolved_role_label = canon_role if role_state != "UNKNOWN" else str(eff_role_input or "").strip()
+
+        ev = self._load_event(target)
+        if not ev:
+            eid_val = self._parse_numeric_id(target) if isinstance(target, (int, str)) else None
+            if eid_val is None and isinstance(target, str):
+                eid_val = target
             return CreditEstimate(
-                event_id=eid,
+                event_id=eid_val,
                 category=None,
                 rubric_item_id=None,
-                role=canon_role,
+                role=resolved_role_label or "participant",
                 is_credit_eligible=False,
                 expected_points=0.0,
                 min_points=0.0,
@@ -1065,17 +1492,26 @@ class CreditCalculator:
                 source="rule",
                 capped_by="unclassified",
                 warnings=("event_not_found",),
+                rule_version=self.rule_version,
+                scoring_status=ScoringStatus.SKIPPED.value,
             )
 
-        raw_eid = event.get("event_id")
-        event_id = int(raw_eid) if isinstance(raw_eid, int) or (isinstance(raw_eid, str) and raw_eid.isdigit()) else None
+        raw_eid = ev.get("event_id")
+        if isinstance(raw_eid, int) and not isinstance(raw_eid, bool):
+            out_eid: Optional[Union[int, str]] = int(raw_eid)
+        elif raw_eid is not None and str(raw_eid).strip():
+            s_eid = str(raw_eid).strip()
+            out_eid = int(s_eid) if s_eid.isdigit() else s_eid
+        else:
+            out_eid = None
 
-        if bool(event.get("is_cancelled", False)):
+        if bool(ev.get("is_cancelled", False)):
+            raw_c = ev.get("category") if isinstance(ev.get("category"), int) else None
             return CreditEstimate(
-                event_id=event_id,
-                category=event.get("category") if isinstance(event.get("category"), int) else None,
+                event_id=out_eid,
+                category=raw_c,
                 rubric_item_id=None,
-                role=canon_role,
+                role=resolved_role_label or "participant",
                 is_credit_eligible=False,
                 expected_points=0.0,
                 min_points=0.0,
@@ -1084,16 +1520,131 @@ class CreditCalculator:
                 source="rule",
                 capped_by="cancelled",
                 warnings=("event_cancelled",),
+                rule_version=self.rule_version,
+                scoring_status=ScoringStatus.SKIPPED.value,
             )
 
+        meta = ev.get("metadata") if isinstance(ev.get("metadata"), Mapping) else {}
         warnings: List[str] = []
 
-        # 1. Infer rubric sub-item & category
-        base_item_id, category = infer_rubric_item(event)
-        if base_item_id == "6.4":
+        # Fast-path DB group-level min_credit contract (`db_category` + `db_min_credit` with no rubric_item_id)
+        db_cat_raw = meta.get("db_category")
+        if db_cat_raw is None and isinstance(ev.get("category"), int):
+            db_cat_raw = ev.get("category")
+        raw_db_min = ev.get("min_credit") if ev.get("min_credit") is not None else meta.get("db_min_credit")
+        if (
+            isinstance(target, EventNormalized)
+            and not eff_rubric_param
+            and not (isinstance(ev.get("classification"), Mapping) and ev["classification"].get("predicted_criterion_ref"))
+            and db_cat_raw is not None
+            and raw_db_min is not None
+        ):
+            cat_int = int(db_cat_raw)
+            grp = CATEGORY_TO_GROUP_ID.get(cat_int)
+            raw_pts = max(0.0, float(raw_db_min))
+            eff_pts, capped_by = self._apply_caps(
+                raw_pts=raw_pts,
+                cat_int=cat_int,
+                user_credits=user_credits,
+                max_credit=max_credit,
+                ledger=ledger,
+            )
             return CreditEstimate(
-                event_id=event_id,
+                event_id=out_eid,
+                category=cat_int if grp else None,
+                group_id=grp,
+                rubric_item_id=None,
+                role=resolved_role_label or "participant",
+                is_credit_eligible=raw_pts > 0.0 and (eff_pts > 0.0 or (ledger is None and user_credits is None)),
+                expected_points=raw_pts,
+                min_points=raw_pts,
+                max_points=raw_pts,
+                effective_points=eff_pts,
+                source="explicit",
+                capped_by=capped_by,
+                warnings=("db_min_credit_group_level",),
+                rule_version=self.rule_version,
+                scoring_status=ScoringStatus.SCORED.value if raw_pts > 0.0 else ScoringStatus.NEEDS_REVIEW.value,
+            )
+
+        # Reject unknown non-empty roles strictly
+        if role_state == "UNKNOWN":
+            return CreditEstimate(
+                event_id=out_eid,
+                category=db_cat_raw if isinstance(db_cat_raw, int) else None,
+                rubric_item_id=eff_rubric_param,
+                role=resolved_role_label,
+                is_credit_eligible=False,
+                expected_points=0.0,
+                min_points=0.0,
+                max_points=0.0,
+                effective_points=0.0,
+                source="rule",
+                capped_by="unknown_role",
+                warnings=("unknown_role",),
+                rule_version=self.rule_version,
+                scoring_status=ScoringStatus.NEEDS_REVIEW.value,
+                missing_fields=("role",),
+            )
+
+        # 1. Resolve rubric item ID & category
+        if eff_rubric_param:
+            base_item_id = self.rules.resolve_category_to_criterion(str(eff_rubric_param))
+            if base_item_id is not None:
+                spec_b = self.rules.get_criterion(base_item_id) or {}
+                category = GROUP_ID_TO_CATEGORY.get(str(spec_b.get("group") or ""))
+            else:
+                category = None
+        else:
+            base_item_id, category = infer_rubric_item(ev)
+
+        # Respect upstream CLF NO_MATCH / SKIPPED / NEEDS_REVIEW when no explicit override was provided
+        cls_obj = ev.get("classification") if isinstance(ev.get("classification"), Mapping) else None
+        if not eff_rubric_param and cls_obj is not None:
+            cls_st = str(cls_obj.get("status") or "").strip().upper()
+            pol = self.rules.classification_status_policy.get(cls_st)
+            if pol == "SKIPPED":
+                return CreditEstimate(
+                    event_id=out_eid,
+                    category=None,
+                    rubric_item_id=None,
+                    role=canon_role,
+                    is_credit_eligible=False,
+                    expected_points=0.0,
+                    min_points=0.0,
+                    max_points=0.0,
+                    effective_points=0.0,
+                    source="rule",
+                    capped_by="unclassified",
+                    warnings=(f"classification_{cls_st.lower()}",),
+                    rule_version=self.rule_version,
+                    scoring_status=ScoringStatus.SKIPPED.value,
+                )
+            if pol == "NEEDS_REVIEW":
+                return CreditEstimate(
+                    event_id=out_eid,
+                    category=category,
+                    rubric_item_id=base_item_id,
+                    role=canon_role,
+                    is_credit_eligible=False,
+                    expected_points=0.0,
+                    min_points=0.0,
+                    max_points=0.0,
+                    effective_points=0.0,
+                    source="rule",
+                    capped_by="needs_review",
+                    warnings=("classification_needs_review",),
+                    rule_version=self.rule_version,
+                    scoring_status=ScoringStatus.NEEDS_REVIEW.value,
+                )
+
+        # Mandatory 6.4 event -> 0 bonus credit + mandatory penalty flag
+        if base_item_id == "6.4":
+            src_64 = self.rules.get_source_reference("6.4")
+            return CreditEstimate(
+                event_id=out_eid,
                 category=None,
+                group_id="P",
                 rubric_item_id="6.4",
                 role=canon_role,
                 is_credit_eligible=False,
@@ -1102,15 +1653,18 @@ class CreditCalculator:
                 max_points=0.0,
                 effective_points=0.0,
                 source="rule",
-                capped_by="mandatory_event",
+                capped_by="penalty_group",
                 warnings=("mandatory_event_avoid_penalty",),
+                rule_version=self.rule_version,
+                scoring_status=ScoringStatus.NEEDS_REVIEW.value,
+                source_reference=src_64.to_dict() if src_64 else None,
             )
 
-        # 2. Check explicit non-DRL negation or explicit DRL point announcement
-        is_negated, explicit_pts = extract_explicit_points(event, role=canon_role)
+        # 2. Check explicit negation or explicit announced DRL points
+        is_negated, parsed_explicit_pts = extract_explicit_points(ev, role=canon_role)
         if is_negated:
             return CreditEstimate(
-                event_id=event_id,
+                event_id=out_eid,
                 category=category,
                 rubric_item_id=base_item_id,
                 role=canon_role,
@@ -1122,19 +1676,34 @@ class CreditCalculator:
                 source="explicit",
                 capped_by="explicit_negation",
                 warnings=("explicit_non_drl_negation",),
+                rule_version=self.rule_version,
+                scoring_status=ScoringStatus.SKIPPED.value,
             )
 
-        if base_item_id is None or base_item_id not in RUBRIC_ITEMS:
-            if explicit_pts is not None:
+        resolved_explicit_pts: Optional[float] = (
+            float(explicit_points)
+            if explicit_points is not None
+            else (float(parsed_explicit_pts) if parsed_explicit_pts is not None else None)
+        )
+
+        # Handle unmapped event
+        if base_item_id is None or self.rules.get_criterion(base_item_id) is None:
+            if resolved_explicit_pts is not None:
                 fallback_cat = category if category is not None else 3
-                expected_pts = float(explicit_pts)
-                min_pts = expected_pts
-                max_pts = expected_pts
+                expected_pts = max(0.0, resolved_explicit_pts)
+                min_pts = max_pts = expected_pts
                 source = "explicit"
                 eff_item_id = None
+                inferred_lv = None
+                inferred_dur = None
+                sc_status = ScoringStatus.SCORED.value
+                sc_src_ref = None
+                sc_missing: Tuple[str, ...] = ()
+                is_eligible_rule = expected_pts > 0.0
+                rule_capped_by = None
             else:
                 return CreditEstimate(
-                    event_id=event_id,
+                    event_id=out_eid,
                     category=category,
                     rubric_item_id=None,
                     role=canon_role,
@@ -1146,131 +1715,185 @@ class CreditCalculator:
                     source="rule",
                     capped_by="unclassified",
                     warnings=("unmapped_event",),
+                    rule_version=self.rule_version,
+                    scoring_status=ScoringStatus.NEEDS_REVIEW.value,
                 )
         else:
-            spec = RUBRIC_ITEMS[base_item_id]
-            eff_item_id = base_item_id
-            redirects = spec.get("role_redirect") or {}
-            if canon_role in redirects:
-                eff_item_id = redirects[canon_role]
-                spec = RUBRIC_ITEMS[eff_item_id]
+            # 3. Evaluate through the new deterministic src.scoring.RuleBasedEventScorer
+            if inferred_level is not None:
+                norm_lv, lv_st = self.rules.normalize_level(inferred_level)
+                inferred_lv = _CANON_TO_LEGACY_LEVEL.get(norm_lv.value) if (lv_st == "OK" and norm_lv) else inferred_level
+            else:
+                inferred_lv = extract_event_level(ev)
+
+            if inferred_duration is not None:
+                inferred_dur = inferred_duration
+            else:
+                inferred_dur = extract_duration_bucket(ev)
+
+            meta_override: Dict[str, Any] = dict(meta)
+            canon_lvl_override = (
+                self.rules.normalize_level(inferred_level)[0].value
+                if (inferred_level and self.rules.normalize_level(inferred_level)[1] == "OK")
+                else _extract_canonical_level_override(ev, inferred_lv)
+            )
+            if canon_lvl_override:
+                meta_override["activity_level"] = canon_lvl_override
+
+            if inferred_dur and "volunteer_duration_hours" not in meta_override and "duration_bucket" not in meta_override:
+                if inferred_dur in _DURATION_LEGACY_TO_HOURS:
+                    meta_override["volunteer_duration_hours"] = _DURATION_LEGACY_TO_HOURS[inferred_dur]
+                elif inferred_dur in _DURATION_LEGACY_TO_BUCKET:
+                    meta_override["duration_bucket"] = _DURATION_LEGACY_TO_BUCKET[inferred_dur]
+
+            if base_item_id in ("5.1", "5.2") and "award_tier" not in meta_override:
+                tier_hint = _resolve_award_tier_hint(ev, base_item_id)
+                if tier_hint:
+                    meta_override["award_tier"] = tier_hint
+
+            synthetic_cls = {
+                "status": "PREDICTED",
+                "predicted_criterion_ref": base_item_id,
+                "predicted_group_id": str(self.rules.get_criterion(base_item_id)["group"]),
+            }
+            synthetic_event = {
+                "event_id": "eval_tmp",
+                "title": ev.get("title") or "",
+                "description": ev.get("description") or "",
+                "start_datetime": ev.get("start_datetime") or ev.get("event_start_datetime"),
+                "end_datetime": ev.get("end_datetime") or ev.get("event_end_datetime"),
+                "classification": synthetic_cls,
+                "metadata": meta_override,
+            }
+            scorer = RuleBasedEventScorer(
+                rules=self.rules,
+                repository=InMemoryEventRepository([synthetic_event]),
+            )
+            score_res = scorer.calculate_event_score(
+                "eval_tmp",
+                canon_role,
+                metadata_override=meta_override,
+            )
+
+            eff_item_id = score_res.criterion_id or base_item_id
+            resolved_spec = self.rules.get_criterion(eff_item_id) or {}
+            resolved_grp = str(score_res.group or resolved_spec.get("group") or "")
+            fallback_cat = GROUP_ID_TO_CATEGORY.get(resolved_grp)
+            sc_status = score_res.status
+            sc_src_ref = score_res.source_reference.to_dict() if score_res.source_reference else None
+            sc_missing = tuple(score_res.missing_fields)
+
+            if eff_item_id != base_item_id:
                 warnings.append(f"role_redirected_to:{eff_item_id}")
 
-            fallback_cat = spec["category"]
-            inferred_level: Optional[str] = None
-            inferred_duration: Optional[str] = None
-
-            if explicit_pts is not None:
-                expected_pts = float(explicit_pts)
-                min_pts = expected_pts
-                max_pts = expected_pts
-                source = "explicit"
-            else:
-                points_table = spec["points"]
-                role_variants = points_table.get(canon_role) or points_table.get("participant") or {}
-                variant_by = spec.get("variant_by", "none")
-
-                if not role_variants:
-                    expected_pts, min_pts, max_pts, source = 0.0, 0.0, 0.0, "rule_fallback"
-                    warnings.append("missing_role_points")
-                elif variant_by == "none" or "any" in role_variants:
-                    val = float(role_variants["any"])
-                    expected_pts, min_pts, max_pts, source = val, val, val, "rule"
-                elif variant_by == "level":
-                    inferred_level = extract_event_level(event)
-                    positive_vals = [float(v) for v in role_variants.values() if float(v) > 0]
-                    all_vals = [float(v) for v in role_variants.values()]
-                    max_pts = max(all_vals)
-                    min_pts = float(
-                        (spec.get("fallback_min") or {}).get(
-                            canon_role,
-                            min(positive_vals) if positive_vals else min(all_vals),
-                        )
+            # Symmetric exclusive_with against existing ledger entries
+            if ledger is not None:
+                conflict = self._find_exclusive_conflict(eff_item_id, ledger)
+                if conflict:
+                    warnings.append(f"exclusive_with_existing:{','.join(sorted(conflict))}")
+                    return CreditEstimate(
+                        event_id=out_eid,
+                        category=fallback_cat,
+                        group_id=resolved_grp or None,
+                        rubric_item_id=eff_item_id,
+                        role=canon_role,
+                        is_credit_eligible=False,
+                        expected_points=0.0,
+                        min_points=0.0,
+                        max_points=0.0,
+                        effective_points=0.0,
+                        source="rule",
+                        capped_by="exclusive_with",
+                        inferred_level=inferred_lv,
+                        inferred_duration=inferred_dur,
+                        warnings=tuple(warnings),
+                        rule_version=self.rule_version,
+                        scoring_status=ScoringStatus.SKIPPED.value,
+                        source_reference=sc_src_ref,
                     )
-                    if inferred_level and inferred_level in role_variants:
-                        val = float(role_variants[inferred_level])
-                        expected_pts, min_pts, max_pts, source = val, val, val, "rule"
-                    else:
-                        expected_pts = float((spec.get("default_expected") or {}).get(canon_role, min_pts))
-                        source = "rule_fallback"
-                        warnings.append("level_missing_conservative_fallback")
-                elif variant_by == "duration":
-                    inferred_duration = extract_duration_bucket(event)
-                    all_vals = [float(v) for v in role_variants.values()]
-                    min_pts, max_pts = min(all_vals), max(all_vals)
-                    if inferred_duration and inferred_duration in role_variants:
-                        val = float(role_variants[inferred_duration])
-                        expected_pts, min_pts, max_pts, source = val, val, val, "rule"
-                    else:
-                        expected_pts = float((spec.get("default_expected") or {}).get(canon_role, min_pts))
-                        source = "rule_fallback"
-                        warnings.append("duration_missing_conservative_fallback")
-                elif variant_by == "award_tier":
-                    tier = _resolve_award_tier(event, eff_item_id)
-                    all_vals = [float(v) for v in role_variants.values()]
-                    min_pts, max_pts = min(all_vals), max(all_vals)
-                    if tier and tier in role_variants:
-                        val = float(role_variants[tier])
-                        expected_pts, min_pts, max_pts, source = val, val, val, "rule"
-                    else:
-                        expected_pts = float((spec.get("default_expected") or {}).get(canon_role, min_pts))
-                        source = "rule_fallback"
-                        warnings.append("award_tier_missing_conservative_fallback")
-                else:
-                    all_vals = [float(v) for v in role_variants.values()]
-                    min_pts, max_pts = min(all_vals), max(all_vals)
-                    expected_pts = min_pts
-                    source = "rule_fallback"
 
-        # If CRD(U) feed scoring passes an event that already has `events.min_credit` cached by CRD(S)
+            if resolved_explicit_pts is not None:
+                expected_pts = max(0.0, resolved_explicit_pts)
+                min_pts = max_pts = expected_pts
+                source = "explicit"
+                is_eligible_rule = expected_pts > 0.0
+                rule_capped_by = None
+            elif score_res.status == ScoringStatus.SCORED.value and score_res.points is not None:
+                pts_val = float(score_res.points)
+                if pts_val <= 0.0 or resolved_grp == "P":
+                    expected_pts = min_pts = max_pts = 0.0
+                    source = "rule"
+                    is_eligible_rule = False
+                    rule_capped_by = "penalty_group"
+                else:
+                    expected_pts = min_pts = max_pts = pts_val
+                    source = "rule"
+                    is_eligible_rule = True
+                    rule_capped_by = None
+            elif score_res.status in (ScoringStatus.NOT_EVENT_SCORABLE.value, ScoringStatus.SKIPPED.value):
+                expected_pts = min_pts = max_pts = 0.0
+                source = "rule"
+                is_eligible_rule = False
+                rule_capped_by = "not_event_scorable" if score_res.status == ScoringStatus.NOT_EVENT_SCORABLE.value else "skipped"
+                warnings.append(score_res.status.lower())
+            else:
+                # NEEDS_REVIEW due to missing objective metadata or undefined role-level
+                (
+                    is_eligible_rule,
+                    expected_pts,
+                    min_pts,
+                    max_pts,
+                    source,
+                    rule_capped_by,
+                    fb_warnings,
+                ) = self._fallback_bounds_for_missing_metadata(
+                    criterion_id=eff_item_id,
+                    canon_role=canon_role,
+                    spec=resolved_spec,
+                    missing_fields=score_res.missing_fields,
+                    inferred_legacy_level=inferred_lv,
+                )
+                warnings.extend(fb_warnings)
+
+        # 4. Workflow Step 2: When Recommendation / gain_calc runs, incorporate cached `events.min_credit`
         if (
-            use_cached_min_credit
+            should_use_cached_min
             and canon_role == "participant"
-            and isinstance(event.get("min_credit"), int)
-            and event["min_credit"] >= 0
+            and isinstance(raw_db_min, (int, float))
+            and not isinstance(raw_db_min, bool)
+            and int(raw_db_min) >= 0
+            and eff_item_id != "6.4"
+            and not is_negated
+            and resolved_explicit_pts is None
         ):
-            cached = float(event["min_credit"])
+            cached = float(int(raw_db_min))
             min_pts = min(min_pts, cached) if min_pts > 0 else cached
             expected_pts = cached
+            is_eligible_rule = cached > 0.0
+            if "used_cached_min_credit" not in warnings:
+                warnings.append("used_cached_min_credit")
 
-        inferred_lv = locals().get("inferred_level")
-        inferred_dur = locals().get("inferred_duration")
-        final_cat = category if category is not None else locals().get("fallback_cat")
+        final_cat = fallback_cat if "fallback_cat" in locals() and fallback_cat is not None else category
+        final_grp = CATEGORY_TO_GROUP_ID.get(final_cat) if final_cat is not None else None
 
-        # 3. Apply Remaining-Rubric-Aware caps when `user_credits` is provided
-        effective_pts = max(0.0, expected_pts)
-        capped_by: Optional[str] = None
+        # 5. Apply Remaining-Rubric-Aware caps (`user_credits` or `ledger`)
+        effective_pts, cap_reason = self._apply_caps(
+            raw_pts=expected_pts if is_eligible_rule else 0.0,
+            cat_int=final_cat,
+            user_credits=user_credits,
+            max_credit=max_credit,
+            ledger=ledger,
+        )
+        capped_by = cap_reason if cap_reason is not None else rule_capped_by
 
-        if user_credits is not None and final_cat is not None and 1 <= final_cat <= 5:
-            u_creds = _coerce_5_floats(user_credits, (0, 0, 0, 0, 0))
-            m_creds = _coerce_5_floats(max_credit, DEFAULT_MAX_CREDIT)
-
-            cat_idx = final_cat - 1
-            rem_cat = max(0.0, m_creds[cat_idx] - max(0.0, u_creds[cat_idx]))
-            current_total = sum(min(m_creds[i], max(0.0, u_creds[i])) for i in range(5))
-            rem_total = max(0.0, float(TOTAL_MAX_SCORE) - current_total)
-
-            if effective_pts > 0.0:
-                if rem_cat <= 0.0:
-                    effective_pts = 0.0
-                    capped_by = "category"
-                elif rem_total <= 0.0:
-                    effective_pts = 0.0
-                    capped_by = "total"
-                else:
-                    if effective_pts > rem_cat:
-                        effective_pts = rem_cat
-                        capped_by = "category"
-                    if effective_pts > rem_total:
-                        effective_pts = rem_total
-                        capped_by = "total"
-
-        is_eligible = expected_pts > 0.0 and (effective_pts > 0.0 or user_credits is None)
+        has_ledger_or_credits = (ledger is not None) or (user_credits is not None)
+        is_eligible = is_eligible_rule and expected_pts > 0.0 and (effective_pts > 0.0 or not has_ledger_or_credits)
 
         return CreditEstimate(
-            event_id=event_id,
+            event_id=out_eid,
             category=final_cat,
-            rubric_item_id=locals().get("eff_item_id"),
+            group_id=final_grp,
+            rubric_item_id=eff_item_id,
             role=canon_role,
             is_credit_eligible=is_eligible,
             expected_points=expected_pts,
@@ -1279,126 +1902,273 @@ class CreditCalculator:
             effective_points=effective_pts,
             source=source,
             capped_by=capped_by,
-            inferred_level=inferred_lv,
-            inferred_duration=inferred_dur,
+            inferred_level=locals().get("inferred_lv"),
+            inferred_duration=locals().get("inferred_dur"),
             warnings=tuple(warnings),
+            rule_version=self.rule_version,
+            scoring_status=locals().get("sc_status"),
+            source_reference=locals().get("sc_src_ref"),
+            missing_fields=locals().get("sc_missing", ()),
         )
+
+    def _find_exclusive_conflict(self, target_item_id: str, ledger: UserLedger) -> set[str]:
+        direct_excl = set(_EXCLUSIVE_CRITERIA_PAIRS.get(target_item_id, ()))
+        conflict: set[str] = set()
+        for entry in ledger.entries:
+            eid = str(entry.rubric_item_id).strip()
+            existing_excl = set(_EXCLUSIVE_CRITERIA_PAIRS.get(eid, ()))
+            if eid in direct_excl or target_item_id in existing_excl:
+                conflict.add(eid)
+        return conflict
+
+    def _apply_caps(
+        self,
+        *,
+        raw_pts: float,
+        cat_int: Optional[int],
+        user_credits: Optional[Sequence[Union[int, float]]],
+        max_credit: Optional[Sequence[Union[int, float]]],
+        ledger: Optional[UserLedger],
+    ) -> Tuple[float, Optional[str]]:
+        """Clamp `raw_pts` to remaining group cap and remaining total 100 cap."""
+        effective_pts = max(0.0, float(raw_pts))
+        if cat_int is None or not (1 <= cat_int <= 5):
+            return effective_pts, None
+
+        if ledger is not None:
+            eval_res = self.evaluate_ledger(ledger)
+            grp = CATEGORY_TO_GROUP_ID[cat_int]
+            rem_cat = eval_res.remaining_cap_by_group.get(grp, 0.0)
+            rem_total = max(0.0, self.total_max - eval_res.total_score)
+        elif user_credits is not None:
+            u_creds = _coerce_5_floats(user_credits, (0, 0, 0, 0, 0))
+            m_creds = _coerce_5_floats(max_credit, DEFAULT_MAX_CREDIT)
+            cat_idx = cat_int - 1
+            rem_cat = max(0.0, m_creds[cat_idx] - max(0.0, u_creds[cat_idx]))
+            current_total = sum(min(m_creds[i], max(0.0, u_creds[i])) for i in range(5))
+            rem_total = max(0.0, float(self.total_max) - current_total)
+        else:
+            return effective_pts, None
+
+        capped_by: Optional[str] = None
+        if effective_pts > 0.0:
+            if rem_cat <= 0.0:
+                effective_pts = 0.0
+                capped_by = "group"
+            elif rem_total <= 0.0:
+                effective_pts = 0.0
+                capped_by = "total"
+            else:
+                if effective_pts > rem_cat:
+                    effective_pts = rem_cat
+                    capped_by = "group"
+                if effective_pts > rem_total:
+                    effective_pts = rem_total
+                    capped_by = "total"
+        return effective_pts, capped_by
 
     def credit_calc(
         self,
-        event_or_id: Union[int, Mapping[str, Any]],
+        event_or_id: Union[int, str, Mapping[str, Any], EventNormalized],
         role: Optional[str] = "participant",
     ) -> int:
-        """Compute integer DRL credit for `(event_or_id, role)`."""
-        est = self.estimate_event_credit(event_or_id, role=role)
+        """Compute integer DRL credit for `(event_or_id, role)` using drl2025 rules."""
+        est = self.estimate_event_credit(
+            event_or_id,
+            role=role,
+            use_cached_min_credit=False,
+        )
         return est.credit
+
+    @staticmethod
+    def _is_probable_event_identifier(val: Any) -> bool:
+        if isinstance(val, (int, Mapping, CreditEstimate, SchemaCreditEstimate, EventNormalized)):
+            return True
+        if isinstance(val, str):
+            s = val.strip()
+            return s.isdigit() or s.lower().startswith("db_")
+        return False
+
+    def _resolve_gain_arguments(
+        self,
+        first_arg: Any,
+        second_arg: Any,
+        *,
+        event_id: Any = None,
+        user_id: Any = None,
+    ) -> Tuple[Any, Any]:
+        """Support BOTH `(event_or_estimate, user_or_id)` and `(user_id, event_id)` signatures."""
+        if event_id is not None or user_id is not None:
+            ev_target = event_id if event_id is not None else first_arg
+            u_target = user_id if user_id is not None else second_arg
+            return ev_target, u_target
+
+        # Auto-detect swapped `(user_id, event_id)` positional invocation
+        if (
+            isinstance(first_arg, str)
+            and not self._is_probable_event_identifier(first_arg)
+            and self._is_probable_event_identifier(second_arg)
+        ):
+            return second_arg, first_arg
+        return first_arg, second_arg
 
     def gain_calc_with_details(
         self,
-        event_or_estimate: Union[int, Mapping[str, Any], CreditEstimate],
+        event_or_estimate: Optional[Union[int, str, Mapping[str, Any], CreditEstimate, SchemaCreditEstimate, EventNormalized]] = None,
         user_or_id: Optional[Union[str, Mapping[str, Any]]] = None,
         *,
+        event_id: Optional[Union[int, str]] = None,
+        user_id: Optional[str] = None,
         role: Optional[str] = "participant",
         user_credits: Optional[Sequence[Union[int, float]]] = None,
         max_credit: Optional[Sequence[Union[int, float]]] = None,
         target_credits: Optional[Sequence[Union[int, float]]] = None,
+        p_ref: float = GAIN_P_REF,
+        gap_floor: float = GAIN_GAP_FLOOR,
+        fallback_min_weight: float = GAIN_FALLBACK_MIN_WEIGHT,
+        source_reliability: Optional[Mapping[str, float]] = None,
+        db_min_credit: Optional[int] = None,
     ) -> Tuple[float, Dict[str, Any]]:
-        """Compute normalized `Gain` in `[0.0, 1.0]` and diagnostic breakdown.
+        """Compute normalized `Gain` in `[0.0, 1.0]` using DB `min_credit` & `CreditCalculator` rules.
 
         Formula:
           - If `not credit.is_credit_eligible` or `credit.effective_points <= 0`: Gain = 0.0
           - Else:
-              P_use = min(P_eff, 0.7 * P_min + 0.3 * P_exp)  if source == "rule_fallback"
-                    = P_eff                                   otherwise
-              Gain  = clip_[0, 1]( min(1.0, P_use / 10.0) * (0.5 + 0.5 * target_gap_c / M_c) * r_src )
-            with r_src in {1.00 (explicit), 0.90 (rule), 0.80 (rule_fallback)}.
+              P_use = min(P_eff, w_min * P_min + (1 - w_min) * P_exp)  if source == "rule_fallback"
+                    = P_eff                                             otherwise
+              Gain  = clip_[0, 1]( min(1.0, P_use / p_ref) * (gap_floor + (1 - gap_floor) * target_gap_c / M_c) * r_src )
         """
-        loaded_u_creds, loaded_m_creds = self._load_user_and_rubric(user_or_id)
+        ev_arg, u_arg = self._resolve_gain_arguments(
+            event_or_estimate,
+            user_or_id,
+            event_id=event_id,
+            user_id=user_id,
+        )
+        if ev_arg is None:
+            raise TypeError("gain_calc_with_details() missing required event or CreditEstimate")
+
+        loaded_u_creds, loaded_m_creds = self._load_user_and_rubric(u_arg)
         u_creds = _coerce_5_floats(user_credits, loaded_u_creds or (0, 0, 0, 0, 0))
         m_creds = _coerce_5_floats(max_credit, loaded_m_creds)
         t_creds = _coerce_5_floats(target_credits, m_creds)
+        rel_map = dict(SOURCE_RELIABILITY)
+        if source_reliability:
+            rel_map.update({str(k): float(v) for k, v in source_reliability.items()})
 
-        if isinstance(event_or_estimate, CreditEstimate):
-            credit = event_or_estimate
-            # Re-apply user_credits cap if caller passed a raw CreditEstimate alongside user_credits
-            if (user_credits is not None or user_or_id is not None) and credit.category and 1 <= credit.category <= 5:
-                c_idx = credit.category - 1
+        used_db_min_credit: Optional[int] = int(db_min_credit) if db_min_credit is not None else None
+
+        if isinstance(ev_arg, (CreditEstimate, SchemaCreditEstimate)):
+            credit_obj = ev_arg
+            cat_int = (
+                ev_arg.category
+                if isinstance(ev_arg, CreditEstimate)
+                else GROUP_ID_TO_CATEGORY.get(str(ev_arg.group_id or ""))
+            )
+            if (user_credits is not None or u_arg is not None) and cat_int and 1 <= cat_int <= 5:
+                c_idx = cat_int - 1
                 rem_cat = max(0.0, m_creds[c_idx] - max(0.0, u_creds[c_idx]))
                 cur_tot = sum(min(m_creds[i], max(0.0, u_creds[i])) for i in range(5))
-                rem_tot = max(0.0, float(TOTAL_MAX_SCORE) - cur_tot)
-                p_eff = max(0.0, min(credit.effective_points, rem_cat, rem_tot))
-                is_elig = credit.is_credit_eligible and p_eff > 0.0
+                rem_tot = max(0.0, float(self.total_max) - cur_tot)
+                p_eff = max(0.0, min(float(credit_obj.effective_points), rem_cat, rem_tot))
+                is_elig = bool(credit_obj.is_credit_eligible) and p_eff > 0.0
             else:
-                p_eff = credit.effective_points
-                is_elig = credit.is_credit_eligible
+                p_eff = float(credit_obj.effective_points)
+                is_elig = bool(credit_obj.is_credit_eligible)
         else:
-            credit = self.estimate_event_credit(
-                event_or_estimate,
+            ev_loaded = self._load_event(ev_arg)
+            if ev_loaded is not None and used_db_min_credit is None:
+                raw_mc = ev_loaded.get("min_credit")
+                if raw_mc is None and isinstance(ev_loaded.get("metadata"), Mapping):
+                    raw_mc = ev_loaded["metadata"].get("db_min_credit")
+                if isinstance(raw_mc, (int, float)) and not isinstance(raw_mc, bool):
+                    used_db_min_credit = int(raw_mc)
+
+            credit_obj = self.estimate_event_credit(
+                ev_loaded if ev_loaded is not None else ev_arg,
                 role=role,
                 user_credits=u_creds,
                 max_credit=m_creds,
                 use_cached_min_credit=True,
             )
-            p_eff = credit.effective_points
-            is_elig = credit.is_credit_eligible
+            cat_int = credit_obj.category
+            p_eff = credit_obj.effective_points
+            is_elig = credit_obj.is_credit_eligible
 
-        if (not is_elig) or p_eff <= 0.0 or credit.category is None or not (1 <= credit.category <= 5):
+        if (not is_elig) or p_eff <= 0.0 or cat_int is None or not (1 <= cat_int <= 5):
             return 0.0, {
                 "is_credit_eligible": False,
                 "p_eff": 0.0,
                 "p_use": 0.0,
                 "g_pts": 0.0,
                 "target_gap_c": 0.0,
+                "group_gap_points": 0.0,
                 "m_c": 0.0,
+                "group_cap": 0.0,
+                "gap_ratio": 0.0,
                 "m_gap": 0.0,
                 "r_src": 0.0,
-                "source": credit.source,
-                "category": credit.category,
-                "rubric_item_id": credit.rubric_item_id,
+                "source": credit_obj.source,
+                "category": cat_int,
+                "group_id": CATEGORY_TO_GROUP_ID.get(cat_int) if cat_int else None,
+                "rubric_item_id": credit_obj.rubric_item_id,
+                "db_min_credit": used_db_min_credit,
+                "rule_version": self.rule_version,
+                "engine": "src.utility.credit_calculator.CreditCalculator",
+                "reason": "no_positive_credit_points",
             }
 
-        if credit.source == "rule_fallback":
-            blended = GAIN_FALLBACK_MIN_WEIGHT * credit.min_points + (1.0 - GAIN_FALLBACK_MIN_WEIGHT) * credit.expected_points
+        if credit_obj.source == "rule_fallback":
+            w_min = max(0.0, min(1.0, float(fallback_min_weight)))
+            blended = w_min * float(credit_obj.min_points) + (1.0 - w_min) * float(credit_obj.expected_points)
             p_use = min(p_eff, blended)
         else:
             p_use = p_eff
 
-        g_pts = min(1.0, max(0.0, p_use / GAIN_P_REF))
+        g_pts = min(1.0, max(0.0, p_use / max(1e-6, float(p_ref))))
 
-        cat_idx = credit.category - 1
+        cat_idx = cat_int - 1
         m_c = max(1.0, float(m_creds[cat_idx]))
         current_c = min(m_c, max(0.0, float(u_creds[cat_idx])))
         target_c = min(m_c, max(0.0, float(t_creds[cat_idx])))
         target_gap_c = max(0.0, target_c - current_c)
 
         gap_ratio = max(0.0, min(1.0, target_gap_c / m_c))
-        m_gap = GAIN_GAP_FLOOR + (1.0 - GAIN_GAP_FLOOR) * gap_ratio
+        g_floor = max(0.0, min(1.0, float(gap_floor)))
+        m_gap = g_floor + (1.0 - g_floor) * gap_ratio
 
-        r_src = float(SOURCE_RELIABILITY.get(credit.source, 0.90))
+        r_src = float(rel_map.get(credit_obj.source, 0.90))
         gain = round(max(0.0, min(1.0, g_pts * m_gap * r_src)), 6)
 
         return gain, {
             "is_credit_eligible": True,
-            "p_min": round(credit.min_points, 4),
-            "p_exp": round(credit.expected_points, 4),
+            "p_min": round(float(credit_obj.min_points), 4),
+            "p_exp": round(float(credit_obj.expected_points), 4),
             "p_eff": round(p_eff, 4),
             "p_use": round(p_use, 4),
             "g_pts": round(g_pts, 6),
             "target_gap_c": round(target_gap_c, 4),
+            "group_gap_points": round(target_gap_c, 4),
             "m_c": round(m_c, 4),
+            "group_cap": round(m_c, 4),
             "gap_ratio": round(gap_ratio, 6),
             "m_gap": round(m_gap, 6),
             "r_src": round(r_src, 6),
-            "source": credit.source,
-            "category": credit.category,
-            "rubric_item_id": credit.rubric_item_id,
+            "source": credit_obj.source,
+            "category": cat_int,
+            "group_id": CATEGORY_TO_GROUP_ID[cat_int],
+            "rubric_item_id": credit_obj.rubric_item_id,
+            "db_min_credit": used_db_min_credit,
+            "rule_version": self.rule_version,
+            "engine": "src.utility.credit_calculator.CreditCalculator",
         }
 
     def gain_calc(
         self,
-        event_or_estimate: Union[int, Mapping[str, Any], CreditEstimate],
+        event_or_estimate: Optional[Union[int, str, Mapping[str, Any], CreditEstimate, SchemaCreditEstimate, EventNormalized]] = None,
         user_or_id: Optional[Union[str, Mapping[str, Any]]] = None,
         *,
+        event_id: Optional[Union[int, str]] = None,
+        user_id: Optional[str] = None,
         role: Optional[str] = "participant",
         user_credits: Optional[Sequence[Union[int, float]]] = None,
         max_credit: Optional[Sequence[Union[int, float]]] = None,
@@ -1408,6 +2178,8 @@ class CreditCalculator:
         gain, _ = self.gain_calc_with_details(
             event_or_estimate,
             user_or_id=user_or_id,
+            event_id=event_id,
+            user_id=user_id,
             role=role,
             user_credits=user_credits,
             max_credit=max_credit,
@@ -1419,22 +2191,180 @@ class CreditCalculator:
     # SYSTEM_ARCHITECTURE.md Database Workflows (`CRD(S)` & `CRD(U)`)
     # ------------------------------------------------------------------
 
-    def update_missing_min_credits(self, *, backfill_null_category: bool = False) -> int:
-        """CRD(S) workflow step 3: populate `events.min_credit` for active events where `min_credit IS NULL`."""
+    def update_missing_min_credits(
+        self,
+        *,
+        backfill_null_category: bool = False,
+        classification_by_event_id: Optional[Dict[int, Dict[str, Any]]] = None,
+        recompute_existing: bool = False,
+    ) -> int:
+        """CRD(S) workflow: populate `events.min_credit` using `credit_calc(event_id, 'participant')`.
+
+        - Runs on active events (`is_cancelled = FALSE`).
+        - Processes categorized events (`category IS NOT NULL`), plus any event explicitly
+          classified via `classification_by_event_id` (including clearing `min_credit = NULL`
+          when `recompute_existing` sees `category IS NULL`), or all events when
+          `backfill_null_category=True`.
+        """
+        cls_map = (
+            classification_by_event_id
+            if classification_by_event_id is not None
+            else self._classification_override
+        )
+        where_min = "" if recompute_existing else " AND min_credit IS NULL"
         rows = self.db.fetch_all(
-            "SELECT * FROM events WHERE is_cancelled = FALSE AND min_credit IS NULL ORDER BY event_id ASC;",
+            f"SELECT * FROM events WHERE is_cancelled = FALSE{where_min} ORDER BY event_id ASC;",
             table="events",
         )
         updated = 0
         for ev in rows:
-            est = self.estimate_event_credit(ev, role="participant")
+            eid = int(ev["event_id"])
+            stored_cls = cls_map.get(eid) if cls_map else None
+            if stored_cls is None:
+                stored_cls = self._lookup_stored_classification(eid, ev.get("title"))
+            if stored_cls is not None:
+                ev["classification"] = stored_cls
+
+            # Wait for CLF to populate `events.category` unless backfilling or explicitly NO_MATCH/6.4
+            has_cat = isinstance(ev.get("category"), int) and 1 <= ev["category"] <= 5
+            cls_ref = (stored_cls or {}).get("predicted_criterion_ref") if stored_cls else None
+            cls_st = str((stored_cls or {}).get("status") or "").upper()
+            if not has_cat and not backfill_null_category:
+                if cls_ref != "6.4" and cls_st not in ("NO_MATCH", "SKIPPED_NOT_EVENT"):
+                    continue
+
+            est = self.estimate_event_credit(ev, role="participant", use_cached_min_credit=False)
             updates: Dict[str, Any] = {"min_credit": est.credit}
             if backfill_null_category and ev.get("category") is None and est.category is not None:
                 updates["category"] = est.category
-            changed = self.db.update_records("events", updates, {"event_id": ev["event_id"]})
+            changed = self.db.update_records("events", updates, {"event_id": eid})
             if changed > 0:
                 updated += 1
         return updated
+
+    def _compute_total_score_from_credits(
+        self,
+        u_credits: Sequence[Union[int, float]],
+        max_caps: Sequence[Union[int, float]],
+    ) -> int:
+        capped_sum = sum(
+            min(float(max_caps[i]), max(0.0, float(u_credits[i])))
+            for i in range(5)
+        )
+        return int(min(float(self.total_max), capped_sum))
+
+    def complete_and_score_subscription(
+        self,
+        user_id: str,
+        event_id: int,
+        role: Optional[str] = "participant",
+        *,
+        other_awards: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Workflow Step 3: record actual completed `role`, compute `real_credit = credit_calc(event_id, role)`,
+        save `event_subscription.credit`, and update `users.credits[category - 1]` and total score.
+
+        Safe if called again after changing role: adjusts cleanly by `(real_credit - previous_credit)`
+        without double-counting.
+        """
+        canon_role, role_state = normalize_role_strict(role)
+        if role_state == "UNKNOWN":
+            raise ValueError(f"Invalid participation role: {role!r}")
+
+        ev = self._load_event(int(event_id))
+        if not ev:
+            raise ValueError(f"Event not found: event_id={event_id}")
+
+        est = self.estimate_event_credit(ev, role=canon_role, use_cached_min_credit=False)
+        real_credit = est.credit
+        cat = ev.get("category") if isinstance(ev.get("category"), int) else est.category
+
+        with self.db.transaction() as conn:
+            ph = "%s" if self.db.is_postgres else "?"
+            existing_sub = conn.execute(
+                f"SELECT credit FROM event_subscription WHERE user_id = {ph} AND event_id = {ph};",
+                (str(user_id), int(event_id)),
+            ).fetchone()
+            prev_credit = (
+                int(existing_sub["credit"])
+                if existing_sub is not None and existing_sub["credit"] is not None
+                else 0
+            )
+
+            if existing_sub is None:
+                cols = "user_id, event_id, role, status, credit"
+                vals: Tuple[Any, ...] = (str(user_id), int(event_id), canon_role, "done", real_credit)
+                phs = ", ".join([ph] * 5)
+                if other_awards is not None:
+                    cols += ", other_awards"
+                    vals = (*vals, other_awards)
+                    phs += f", {ph}"
+                conn.execute(f"INSERT INTO event_subscription ({cols}) VALUES ({phs});", vals)
+            else:
+                if other_awards is not None:
+                    conn.execute(
+                        f"UPDATE event_subscription SET role = {ph}, status = 'done', credit = {ph}, other_awards = {ph} "
+                        f"WHERE user_id = {ph} AND event_id = {ph};",
+                        (canon_role, real_credit, other_awards, str(user_id), int(event_id)),
+                    )
+                else:
+                    conn.execute(
+                        f"UPDATE event_subscription SET role = {ph}, status = 'done', credit = {ph} "
+                        f"WHERE user_id = {ph} AND event_id = {ph};",
+                        (canon_role, real_credit, str(user_id), int(event_id)),
+                    )
+
+            updated_credits: Optional[List[int]] = None
+            updated_total: Optional[int] = None
+            if cat is not None and 1 <= cat <= 5:
+                u_row = conn.execute(
+                    f"SELECT credits, school_id FROM users WHERE user_id = {ph};",
+                    (str(user_id),),
+                ).fetchone()
+                if u_row is not None:
+                    raw_u = decode_json_list(u_row["credits"], default=[0, 0, 0, 0, 0])
+                    u_ints = [int(raw_u[i]) if i < len(raw_u) else 0 for i in range(5)]
+                    max_caps = self._resolve_db_max_caps(conn, u_row["school_id"])
+
+                    idx = cat - 1
+                    delta = real_credit - prev_credit
+                    u_ints[idx] = max(0, min(max_caps[idx], u_ints[idx] + delta))
+                    updated_credits = u_ints
+                    updated_total = self._compute_total_score_from_credits(u_ints, max_caps)
+                    conn.execute(
+                        f"UPDATE users SET credits = {ph} WHERE user_id = {ph};",
+                        (encode_json_list(u_ints), str(user_id)),
+                    )
+
+        return {
+            "user_id": str(user_id),
+            "event_id": int(event_id),
+            "role": canon_role,
+            "category": cat,
+            "rubric_item_id": est.rubric_item_id,
+            "previous_credit": prev_credit,
+            "credit": real_credit,
+            "real_credit": real_credit,
+            "updated_user_credits": updated_credits,
+            "updated_total_score": updated_total,
+            "rule_version": self.rule_version,
+            "source_reference": est.source_reference,
+        }
+
+    def _resolve_db_max_caps(self, conn: Any, school_id: Any) -> List[int]:
+        max_caps = list(DEFAULT_MAX_CREDIT)
+        if school_id is not None:
+            ph = "%s" if self.db.is_postgres else "?"
+            r_row = conn.execute(
+                f"SELECT max_credit FROM rubric WHERE school_id = {ph};",
+                (int(school_id),),
+            ).fetchone()
+            if r_row is not None and r_row["max_credit"]:
+                raw_mc = r_row["max_credit"]
+                decoded = decode_json_list(raw_mc, default=[]) if isinstance(raw_mc, str) else list(raw_mc)
+                if len(decoded) == 5 and all(int(v) > 0 for v in decoded):
+                    max_caps = [int(decoded[i]) for i in range(5)]
+        return max_caps
 
     def finalize_completed_subscriptions(self, user_id: Optional[str] = None) -> List[Dict[str, Any]]:
         """CRD(U) workflow step 7: finalize `event_subscription` rows where `status = 'done' AND credit IS NULL`.
@@ -1456,59 +2386,52 @@ class CreditCalculator:
             )
 
         finalized: List[Dict[str, Any]] = []
+        ph = "%s" if self.db.is_postgres else "?"
         for sub in pending:
             uid = str(sub["user_id"])
             eid = int(sub["event_id"])
-            sub_role = normalize_role(sub.get("role"))
+            sub_role, role_state = normalize_role_strict(sub.get("role"))
+            if role_state == "UNKNOWN":
+                sub_role = "participant"
 
             ev = self._load_event(eid)
             if not ev:
                 continue
 
-            est = self.estimate_event_credit(ev, role=sub_role)
+            est = self.estimate_event_credit(ev, role=sub_role, use_cached_min_credit=False)
             awarded_credit = est.credit
             cat = ev.get("category") if isinstance(ev.get("category"), int) else est.category
 
             with self.db.transaction() as conn:
-                # Guard `credit IS NULL` inside the transaction to prevent double-counting
                 cur = conn.execute(
-                    "UPDATE event_subscription SET credit = ?, role = ? "
-                    "WHERE user_id = ? AND event_id = ? AND status = 'done' AND credit IS NULL;",
+                    f"UPDATE event_subscription SET credit = {ph}, role = {ph} "
+                    f"WHERE user_id = {ph} AND event_id = {ph} AND status = 'done' AND credit IS NULL;",
                     (awarded_credit, sub_role, uid, eid),
                 )
                 if cur.rowcount == 0:
                     continue
 
                 new_user_credits: Optional[List[int]] = None
-                if awarded_credit > 0 and cat is not None and 1 <= cat <= 5:
-                    u_row = conn.execute(
-                        "SELECT credits, school_id FROM users WHERE user_id = ?;",
-                        (uid,),
-                    ).fetchone()
-                    if u_row is not None:
-                        raw_u_credits = decode_json_list(u_row["credits"], default=[0, 0, 0, 0, 0])
-                        u_ints = [int(raw_u_credits[i]) if i < len(raw_u_credits) else 0 for i in range(5)]
+                updated_total: Optional[int] = None
+                u_row = conn.execute(
+                    f"SELECT credits, school_id FROM users WHERE user_id = {ph};",
+                    (uid,),
+                ).fetchone()
+                if u_row is not None:
+                    raw_u_credits = decode_json_list(u_row["credits"], default=[0, 0, 0, 0, 0])
+                    u_ints = [int(raw_u_credits[i]) if i < len(raw_u_credits) else 0 for i in range(5)]
+                    max_caps = self._resolve_db_max_caps(conn, u_row["school_id"])
 
-                        max_caps = list(DEFAULT_MAX_CREDIT)
-                        if u_row["school_id"] is not None:
-                            r_row = conn.execute(
-                                "SELECT max_credit FROM rubric WHERE school_id = ?;",
-                                (int(u_row["school_id"]),),
-                            ).fetchone()
-                            if r_row is not None and r_row["max_credit"]:
-                                decoded_caps = decode_json_list(r_row["max_credit"], default=list(DEFAULT_MAX_CREDIT))
-                                max_caps = [
-                                    int(decoded_caps[i]) if i < len(decoded_caps) else DEFAULT_MAX_CREDIT[i]
-                                    for i in range(5)
-                                ]
-
+                    if awarded_credit > 0 and cat is not None and 1 <= cat <= 5:
                         idx = cat - 1
                         u_ints[idx] = min(max_caps[idx], max(0, u_ints[idx]) + awarded_credit)
-                        new_user_credits = u_ints
                         conn.execute(
-                            "UPDATE users SET credits = ? WHERE user_id = ?;",
+                            f"UPDATE users SET credits = {ph} WHERE user_id = {ph};",
                             (encode_json_list(u_ints), uid),
                         )
+                    if awarded_credit > 0:
+                        new_user_credits = u_ints
+                    updated_total = self._compute_total_score_from_credits(u_ints, max_caps)
 
                 finalized.append(
                     {
@@ -1519,6 +2442,8 @@ class CreditCalculator:
                         "rubric_item_id": est.rubric_item_id,
                         "credit": awarded_credit,
                         "updated_user_credits": new_user_credits,
+                        "updated_total_score": updated_total,
+                        "rule_version": self.rule_version,
                     }
                 )
 
@@ -1529,8 +2454,9 @@ class CreditCalculator:
 # CONVENIENCE MODULE-LEVEL API (per SYSTEM_ARCHITECTURE.md)
 # =====================================================================
 
+
 def estimate_event_credit(
-    event_or_id: Union[int, Mapping[str, Any]],
+    event_or_id: Union[int, str, Mapping[str, Any], EventNormalized],
     role: Optional[str] = "participant",
     *,
     user_credits: Optional[Sequence[Union[int, float]]] = None,
@@ -1549,7 +2475,7 @@ def estimate_event_credit(
 
 
 def credit_calc(
-    event_or_id: Union[int, Mapping[str, Any]],
+    event_or_id: Union[int, str, Mapping[str, Any], EventNormalized],
     role: Optional[str] = "participant",
     *,
     db: Optional[DRLDatabaseManager] = None,
@@ -1559,19 +2485,23 @@ def credit_calc(
 
 
 def gain_calc(
-    event_or_estimate: Union[int, Mapping[str, Any], CreditEstimate],
+    event_or_estimate: Optional[Union[int, str, Mapping[str, Any], CreditEstimate, SchemaCreditEstimate, EventNormalized]] = None,
     user_or_id: Optional[Union[str, Mapping[str, Any]]] = None,
     *,
+    event_id: Optional[Union[int, str]] = None,
+    user_id: Optional[str] = None,
     role: Optional[str] = "participant",
     user_credits: Optional[Sequence[Union[int, float]]] = None,
     max_credit: Optional[Sequence[Union[int, float]]] = None,
     target_credits: Optional[Sequence[Union[int, float]]] = None,
     db: Optional[DRLDatabaseManager] = None,
 ) -> float:
-    """Calculate normalized `gain` in `[0.0, 1.0]` for event recommendation."""
+    """Calculate normalized `gain` in `[0.0, 1.0]` for event recommendation (from DB `min_credit`)."""
     return CreditCalculator(db=db).gain_calc(
         event_or_estimate,
         user_or_id=user_or_id,
+        event_id=event_id,
+        user_id=user_id,
         role=role,
         user_credits=user_credits,
         max_credit=max_credit,
@@ -1580,9 +2510,11 @@ def gain_calc(
 
 
 def gain_calc_with_details(
-    event_or_estimate: Union[int, Mapping[str, Any], CreditEstimate],
+    event_or_estimate: Optional[Union[int, str, Mapping[str, Any], CreditEstimate, SchemaCreditEstimate, EventNormalized]] = None,
     user_or_id: Optional[Union[str, Mapping[str, Any]]] = None,
     *,
+    event_id: Optional[Union[int, str]] = None,
+    user_id: Optional[str] = None,
     role: Optional[str] = "participant",
     user_credits: Optional[Sequence[Union[int, float]]] = None,
     max_credit: Optional[Sequence[Union[int, float]]] = None,
@@ -1593,6 +2525,8 @@ def gain_calc_with_details(
     return CreditCalculator(db=db).gain_calc_with_details(
         event_or_estimate,
         user_or_id=user_or_id,
+        event_id=event_id,
+        user_id=user_id,
         role=role,
         user_credits=user_credits,
         max_credit=max_credit,
@@ -1603,11 +2537,15 @@ def gain_calc_with_details(
 def update_missing_min_credits(
     *,
     backfill_null_category: bool = False,
+    classification_by_event_id: Optional[Dict[int, Dict[str, Any]]] = None,
+    recompute_existing: bool = False,
     db: Optional[DRLDatabaseManager] = None,
 ) -> int:
-    """CRD(S): Populate `events.min_credit` where `min_credit IS NULL`."""
+    """CRD(S): Populate `events.min_credit` where `min_credit IS NULL` using `credit_calc(event_id, 'participant')`."""
     return CreditCalculator(db=db).update_missing_min_credits(
         backfill_null_category=backfill_null_category,
+        classification_by_event_id=classification_by_event_id,
+        recompute_existing=recompute_existing,
     )
 
 
@@ -1618,3 +2556,20 @@ def finalize_completed_subscriptions(
 ) -> List[Dict[str, Any]]:
     """CRD(U): Finalize `event_subscription.credit` where `status = 'done' AND credit IS NULL`."""
     return CreditCalculator(db=db).finalize_completed_subscriptions(user_id=user_id)
+
+
+def complete_and_score_subscription(
+    user_id: str,
+    event_id: int,
+    role: Optional[str] = "participant",
+    *,
+    other_awards: Optional[str] = None,
+    db: Optional[DRLDatabaseManager] = None,
+) -> Dict[str, Any]:
+    """CRD(U) Step 3: Record completed `role`, calculate `real_credit`, and update `users.credits` + total."""
+    return CreditCalculator(db=db).complete_and_score_subscription(
+        user_id=user_id,
+        event_id=event_id,
+        role=role,
+        other_awards=other_awards,
+    )

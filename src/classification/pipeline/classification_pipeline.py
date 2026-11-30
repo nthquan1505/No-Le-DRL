@@ -248,19 +248,24 @@ class ClassificationPipeline:
                 )
                 cls_payload = decision_handler.decide(prediction=prediction, event=raw_event)
 
-                if (
-                    should_write_db
-                    and cls_payload.get("status") == "PREDICTED"
-                    and raw_event.get("event_id") is not None
-                ):
-                    ok_upd = write_classification_category_to_db(
-                        int(raw_event["event_id"]),
-                        cls_payload.get("predicted_group_id"),
-                        db=db,
-                        db_path=assets.events_path,
-                    )
-                    if ok_upd:
-                        db_categories_updated += 1
+                if should_write_db and raw_event.get("event_id") is not None:
+                    if cls_payload.get("status") == "PREDICTED":
+                        ok_upd = write_classification_category_to_db(
+                            int(raw_event["event_id"]),
+                            cls_payload.get("predicted_group_id"),
+                            db=db,
+                            db_path=assets.events_path,
+                        )
+                        if ok_upd:
+                            db_categories_updated += 1
+                    elif not only_unclassified and raw_event.get("db_category") is not None:
+                        write_classification_category_to_db(
+                            int(raw_event["event_id"]),
+                            None,
+                            db=db,
+                            db_path=assets.events_path,
+                            clear_if_none=True,
+                        )
 
             status = cls_payload["status"]
             status_counts[status] = status_counts.get(status, 0) + 1

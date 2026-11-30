@@ -10,12 +10,13 @@ config_status: provisional_not_evaluated
 paths:
   events_json: data/events.json
   db_path: drl_database.db
-  rubric_yaml: data/raw/rubric.yaml
+  # Temporary switch to isolated rubric_rebuild_v2 candidate (previous production paths kept in comments)
+  rubric_yaml: outputs/rubric_rebuild_v2/rubric_v2.yaml                     # prev: data/raw/rubric.yaml
   sample_embeddings: data/processed/cls_index/sample_embeddings.npy
   sample_metadata: data/processed/cls_index/sample_metadata.parquet
-  rubric_embeddings: data/processed/cls_index/rubric_embeddings.npy
-  rubric_metadata: data/processed/cls_index/rubric_metadata.parquet
-  embedding_config: data/processed/cls_index/embedding_config.json
+  rubric_embeddings: outputs/rubric_rebuild_v2/rubric_embeddings_v2.npy     # prev: data/processed/cls_index/rubric_embeddings.npy
+  rubric_metadata: outputs/rubric_rebuild_v2/rubric_embeddings_metadata_v2.parquet  # prev: data/processed/cls_index/rubric_metadata.parquet
+  embedding_config: outputs/rubric_rebuild_v2/rubric_embedding_config_v2.json       # prev: data/processed/cls_index/embedding_config.json
   query_embeddings: data/generated/events_query_embeddings.npy
   query_metadata: data/generated/events_query_metadata.json
   multi_profile_query_embeddings: data/generated/events_cls_multivector_embeddings.npz
@@ -69,6 +70,7 @@ algorithm:
 
     # Rubric Stage 2 type-stratified aggregation (prevents anchor-count bias)
     rubric_prototype_type_weights:
+      official_definition: 1.00
       criterion_definition: 1.00
       verified_anchor: 1.00
       partial_anchor: 0.85
