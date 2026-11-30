@@ -92,7 +92,7 @@ fi
 
 # 7. Start / Restart the FastAPI web server service
 echo ">> Starting service..."
-if systemctl list-unit-files | grep -q "^${SERVICE_NAME}\.service"; then
+if systemctl cat "${SERVICE_NAME}.service" >/dev/null 2>&1; then
     echo ">> Starting systemd service: $SERVICE_NAME"
     sudo systemctl start "$SERVICE_NAME"
     sudo systemctl status "$SERVICE_NAME" --no-pager -l | head -n 15 || true
