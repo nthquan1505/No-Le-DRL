@@ -36,6 +36,16 @@ from .heuristics import (
     heuristic_extract_item,
     sanitize_and_enrich_draft,
 )
+from .inbox_service import (
+    check_known_email_hashes,
+    get_public_filter_config,
+    ingest_email_batch_to_drl,
+    load_seen_email_hashes,
+    record_seen_email_hashes,
+    sync_gmail_via_access_token,
+    sync_outlook_via_access_token,
+    verify_ingest_token,
+)
 from .llm_client import DirectLLMExtractor, GeminiKeyPool
 from .media_qr import resolve_registration_url_from_posters
 from .pipeline import (
@@ -68,6 +78,7 @@ __all__ = [
     "SYSTEM_INSTRUCTION",
     "SourceChannel",
     "build_fallback_description",
+    "check_known_email_hashes",
     "clean_address_candidates",
     "clean_registration_url",
     "clean_summary_description",
@@ -80,11 +91,18 @@ __all__ = [
     "find_registration_url_in_text",
     "format_provenance_source",
     "get_extraction_pipeline",
+    "get_public_filter_config",
     "heuristic_extract_item",
+    "ingest_email_batch_to_drl",
+    "load_seen_email_hashes",
     "merge_sources_strings",
     "normalize_vi_ascii",
     "persist_extracted_draft",
     "reason_about_post",
+    "record_seen_email_hashes",
     "resolve_registration_url_from_posters",
     "sanitize_and_enrich_draft",
+    "sync_gmail_via_access_token",
+    "sync_outlook_via_access_token",
+    "verify_ingest_token",
 ]

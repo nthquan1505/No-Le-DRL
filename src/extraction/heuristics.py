@@ -19,6 +19,8 @@ from urllib.parse import parse_qs, unquote, urlencode, urlparse, urlunparse
 from database import to_iso_utc7
 
 from .contracts import (
+    ALLOWED_FORMATS,
+    ALLOWED_TOPICS,
     UTC7,
     EventClassification,
     ExtractedEventDraft,
@@ -263,10 +265,10 @@ def normalize_iso_datetime(val: Any) -> Optional[str]:
 # Rule-based Tag, Keyword & Lifecycle Inference
 # ---------------------------------------------------------------------------
 TOPIC_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
-    ("AI", re.compile(r"\b(?:ai|artificial intelligence|machine learning|deep learning|llm|genai)\b", re.I)),
+    ("AI", re.compile(r"\bAI\b|(?i:\b(?:artificial intelligence|trí tuệ nhân tạo|machine learning|deep learning|llm|genai)\b)")),
     ("lập trình", re.compile(r"\b(?:lập trình|coding|hackathon|icpc|algorithm|thuật toán|software)\b", re.I)),
     ("học thuật", re.compile(r"\b(?:học thuật|academic|nghiên cứu khoa học|nckh|olympic|chuyên đề)\b", re.I)),
-    ("khoa học", re.compile(r"\b(?:khoa học|stem|vật lý|hóa học|sinh học|toán học|công nghệ)\b", re.I)),
+    ("khoa học", re.compile(r"\b(?:khoa\s+học(?!\s+tự\s+nhiên)|stem|vật lý|hóa học|sinh học|toán học|công nghệ)\b", re.I)),
     ("hướng nghiệp", re.compile(r"\b(?:hướng nghiệp|career|tuyển dụng|cv|phỏng vấn|việc làm|job fair|thực tập)\b", re.I)),
     ("thiện nguyện", re.compile(r"\b(?:thiện nguyện|tình nguyện|mùa hè xanh|xuân tình nguyện|chủ nhật xanh|hiến máu)\b", re.I)),
     ("quyên góp", re.compile(r"\b(?:quyên góp|gây quỹ|ủng hộ|fundraising)\b", re.I)),
@@ -276,7 +278,7 @@ TOPIC_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("chính trị - xã hội", re.compile(r"\b(?:mác\s*[\-–]?\s*lênin|tư tưởng hồ chí minh|lịch sử đảng|đoàn thanh niên)\b", re.I)),
     ("kỹ năng", re.compile(r"\b(?:kỹ năng mềm|kỹ năng|quản lý thời gian|giao tiếp|thuyết trình)\b", re.I)),
     ("khởi nghiệp", re.compile(r"\b(?:khởi nghiệp|startup|đổi mới sáng tạo|innostar)\b", re.I)),
-    ("cộng đồng", re.compile(r"\b(?:sinh viên|cộng đồng|clb|câu lạc bộ|ngày hội)\b", re.I)),
+    ("cộng đồng", re.compile(r"\b(?:cộng đồng|clb|câu lạc bộ|ngày hội|giao lưu)\b", re.I)),
 )
 
 FORMAT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
@@ -382,8 +384,13 @@ def extract_verbatim_keywords(text: str, existing: Optional[Sequence[str]] = Non
 
     for kw in existing or []:
         clean_kw = unicodedata.normalize("NFC", str(kw or "")).strip()
-        if clean_kw and clean_kw.lower() in low_text and clean_kw.lower() not in seen:
-            seen.add(clean_kw.lower())
+        if not clean_kw:
+            continue
+        low_kw = clean_kw.lower()
+        if "http://" in low_kw or "https://" in low_kw or RAW_URL_RE.search(clean_kw):
+            continue
+        if low_kw in low_text and low_kw not in seen:
+            seen.add(low_kw)
             results.append(clean_kw)
 
     if len(results) < 5:
@@ -398,23 +405,56 @@ def extract_verbatim_keywords(text: str, existing: Optional[Sequence[str]] = Non
     return results[:12]
 
 
+_ALLOWED_TOPIC_MAP: Dict[str, str] = {t.lower(): t for t in ALLOWED_TOPICS}
+_ALLOWED_FORMAT_MAP: Dict[str, str] = {f.lower(): f for f in ALLOWED_FORMATS}
+
+
 def infer_topics_and_formats(text: str, topics: Sequence[str], formats: Sequence[str]) -> Tuple[List[str], List[str]]:
-    out_topics = [str(x).strip() for x in topics if str(x).strip()]
-    out_formats = [str(x).strip() for x in formats if str(x).strip()]
-    seen_t = {x.lower() for x in out_topics}
-    seen_f = {x.lower() for x in out_formats}
+    out_topics: List[str] = []
+    out_formats: List[str] = []
+    seen_t: set[str] = set()
+    seen_f: set[str] = set()
+
+    for raw_t in topics:
+        canonical = _ALLOWED_TOPIC_MAP.get(unicodedata.normalize("NFC", str(raw_t or "")).strip().lower())
+        if canonical and canonical.lower() not in seen_t:
+            seen_t.add(canonical.lower())
+            out_topics.append(canonical)
+
+    for raw_f in formats:
+        canonical = _ALLOWED_FORMAT_MAP.get(unicodedata.normalize("NFC", str(raw_f or "")).strip().lower())
+        if canonical and canonical.lower() not in seen_f:
+            seen_f.add(canonical.lower())
+            out_formats.append(canonical)
 
     for label, pat in TOPIC_PATTERNS:
-        if pat.search(text) and label.lower() not in seen_t:
-            seen_t.add(label.lower())
-            out_topics.append(label)
+        canonical = _ALLOWED_TOPIC_MAP.get(label.lower())
+        if canonical and pat.search(text) and canonical.lower() not in seen_t:
+            seen_t.add(canonical.lower())
+            out_topics.append(canonical)
 
     for label, pat in FORMAT_PATTERNS:
-        if pat.search(text) and label.lower() not in seen_f:
-            seen_f.add(label.lower())
-            out_formats.append(label)
+        canonical = _ALLOWED_FORMAT_MAP.get(label.lower())
+        if canonical and pat.search(text) and canonical.lower() not in seen_f:
+            seen_f.add(canonical.lower())
+            out_formats.append(canonical)
 
     return out_topics[:6], out_formats[:6]
+
+
+def _is_url_grounded_in_text(candidate_url: str, text: str) -> bool:
+    """Return True if `candidate_url` (raw or unwrapped from l.facebook.com) appears in `text`."""
+    cand_norm = (candidate_url or "").strip().rstrip("/").lower()
+    if not cand_norm:
+        return False
+    raw_text = text or ""
+    if cand_norm in raw_text.lower():
+        return True
+    for match in RAW_URL_RE.finditer(raw_text):
+        cleaned = clean_registration_url(match.group(0))
+        if cleaned and cleaned.rstrip("/").lower() == cand_norm:
+            return True
+    return False
 
 
 def clean_title(raw_title: str, fallback_text: str) -> str:
@@ -551,14 +591,29 @@ def sanitize_and_enrich_draft(
     if not desc:
         desc = build_fallback_description(full_text, title=title)
 
-    reg_start = normalize_iso_datetime(raw_data.get("reg_start_datetime"))
-    reg_end = normalize_iso_datetime(raw_data.get("reg_end_datetime")) or fallback["reg_end_datetime"]
+    raw_reg_start = normalize_iso_datetime(raw_data.get("reg_start_datetime"))
+    raw_reg_end = normalize_iso_datetime(raw_data.get("reg_end_datetime")) or fallback["reg_end_datetime"]
     ev_start = normalize_iso_datetime(raw_data.get("event_start_datetime")) or fallback["event_start_datetime"]
     ev_end = normalize_iso_datetime(raw_data.get("event_end_datetime")) or fallback["event_end_datetime"]
+
+    reg_start = raw_reg_start
+    reg_end = raw_reg_end
 
     # Chronological sanity checks
     if ev_start and ev_end and ev_end < ev_start:
         ev_end = None
+    if reg_end and ev_start and reg_end > ev_start:
+        # Allow ongoing multi-day registration only when bounded by event_end_datetime
+        if not (ev_end and reg_end <= ev_end):
+            reg_end = None
+
+    # Backfill missing registration window only on new/active events (never clobber on updates/cancellations)
+    if cls == "new_or_active_event":
+        if reg_start is None and item.published_at is not None:
+            reg_start = item.published_at_iso
+        if raw_reg_end is None and reg_end is None and ev_start is not None:
+            reg_end = ev_start
+
     if reg_start and reg_end and reg_end < reg_start:
         reg_start = None
 
@@ -576,6 +631,8 @@ def sanitize_and_enrich_draft(
         is_online = True
 
     reg_url = clean_registration_url(raw_data.get("registration_url"))
+    if reg_url is not None and not _is_url_grounded_in_text(reg_url, full_text):
+        reg_url = None
     if reg_url is None:
         reg_url = find_registration_url_in_text(full_text, self_post_url=item.post_url)
 

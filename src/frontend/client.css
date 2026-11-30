@@ -751,6 +751,76 @@ button, input, select, textarea {
    TAB 2: KHÁM PHÁ & TAB 3: SIDEBAR + CONTENT LAYOUT
    ========================================================================== */
 
+.email-sync-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  margin-bottom: 18px;
+}
+
+.email-sync-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.email-sync-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.email-sync-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.email-sync-sub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.email-sync-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.email-sync-btn {
+  padding: 8px 14px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.email-sync-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.email-sync-btn-gmail:hover:not(:disabled) {
+  border-color: #f3c4c0;
+  background: #fff6f5;
+}
+
+.email-sync-btn-outlook:hover:not(:disabled) {
+  border-color: #bdd8f2;
+  background: #f2f8ff;
+}
+
 .sidebar-layout {
   display: grid;
   grid-template-columns: 256px 1fr;

@@ -59,9 +59,10 @@ Analyze each Facebook post or Email announcement (Vietnamese or English) and ret
   * If only a date is given without a specific clock time, use `00:00:00+07:00` for start dates or `23:59:00+07:00` for deadlines. Return `null` when absent.
 - `location`: Venue (room, lecture hall, campus, street address, or online platform such as Zoom/Google Meet/MS Teams). Empty string `""` if unknown.
 - `is_online`: `true` if held online (Zoom, Meet, Teams, Livestream, online form), otherwise `false`.
-- `registration_url`: Only a genuine `http://` or `https://` registration URL. If no pre-registration is required or registration is QR-only on the poster, return `null` (NEVER return `"free"`, `"none"`, or `"null"` as strings).
-- `topic`: Relevant topic tags (prefer values from: {", ".join(ALLOWED_TOPICS)}).
-- `format`: Relevant format tags (prefer values from: {", ".join(ALLOWED_FORMATS)}).
+- `registration_url`: Only a genuine `http://` or `https://` registration URL taken verbatim from that item's own `text` (if the link only lives inside a QR code image or no link is present in that item, return `null`; NEVER copy a link from another `source_id` in the batch and NEVER return `"free"`, `"none"`, or `"null"` as strings).
+- STRICT BATCH ISOLATION: Extract every field strictly from that item's own `text` and `subject`. NEVER copy `registration_url`, dates, venues, or titles from another `source_id` in the same batch.
+- `topic`: Relevant topic tags (MUST use ONLY values from: {", ".join(ALLOWED_TOPICS)}).
+- `format`: Relevant format tags (MUST use ONLY values from: {", ".join(ALLOWED_FORMATS)}).
 - `award`: Explicitly stated benefits/rewards only (do not assume certificates imply guaranteed Điểm rèn luyện unless stated), or `""`.
 - `organizer`: Organizing club/faculty/unit if stated in the post, or `""`.
 """
@@ -100,8 +101,8 @@ GEMINI_ITEM_SCHEMA: Dict[str, Any] = {
         "location": {"type": "STRING"},
         "fee": {"type": "STRING"},
         "target_audience": {"type": "ARRAY", "items": {"type": "STRING"}},
-        "topic": {"type": "ARRAY", "items": {"type": "STRING"}},
-        "format": {"type": "ARRAY", "items": {"type": "STRING"}},
+        "topic": {"type": "ARRAY", "items": {"type": "STRING", "enum": list(ALLOWED_TOPICS)}},
+        "format": {"type": "ARRAY", "items": {"type": "STRING", "enum": list(ALLOWED_FORMATS)}},
         "award": {"type": "STRING"},
         "organizer": {"type": "STRING"},
         "registration_url": {"type": "STRING", "nullable": True},

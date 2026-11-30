@@ -21,7 +21,9 @@ from src.backend import (
     client_router,
     connect_server_pipeline_signals,
     event_router,
+    inbox_router,
     manager,
+    outlook_router,
     page_router,
     process_single_post_url,
     recommendation_router,
@@ -125,8 +127,10 @@ async def unhandled_exception_handler(request: Request, exc: Exception):
 
 from src.backend.google_web import router as google_router
 app.include_router(google_router)
+app.include_router(outlook_router)
 app.include_router(auth_router)
 app.include_router(admin_router)
+app.include_router(inbox_router)
 app.include_router(client_router)
 app.include_router(recommendation_router)
 app.include_router(event_router)

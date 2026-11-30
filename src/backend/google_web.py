@@ -1,4 +1,5 @@
 """Google Web OAuth for a single backend process. Credentials stay in session memory."""
+import asyncio
 import hashlib
 import json
 import os
@@ -7,12 +8,14 @@ import time
 from datetime import date, datetime, time as clock_time, timedelta, timezone
 from html import escape
 from pathlib import Path
+from typing import Dict, Set
 from urllib.parse import urlencode
 
 import requests
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from database import get_user_by_id, get_user_by_username, init_db
+from src.extraction.inbox_service import sync_gmail_via_access_token
 from src.model.session_model import USER_SESSION_COOKIE, get_current_user_optional, start_user_session
 from src.schedule.calendar import CalendarReadError, read_all_calendars
 from src.schedule.engine import ScheduleContext
@@ -21,8 +24,10 @@ from src.schedule.oauth import load_calendar_service
 router = APIRouter()
 SCOPES = ("https://www.googleapis.com/auth/calendar.events",
           "https://www.googleapis.com/auth/calendar.calendarlist.readonly")
+GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly"
 pending = {}
 sessions = {}
+session_scopes: Dict[str, Set[str]] = {}
 
 
 def config():
@@ -40,6 +45,7 @@ def credential(request):
     for key, (_, _, _, deadline) in list(sessions.items()):
         if deadline <= now:
             sessions.pop(key, None)
+            session_scopes.pop(key, None)
     key = request.cookies.get(USER_SESSION_COOKIE)
     entry = sessions.get(key)
     if entry is None:
@@ -79,7 +85,7 @@ def _pick_unique_google_username(base_name: str, uid: str) -> str:
 
 
 @router.get("/auth/google")
-def begin(request: Request, connect: bool = False):
+def begin(request: Request, connect: bool = False, gmail: bool = False):
     client = config()
     if connect and not get_current_user_optional(request):
         raise HTTPException(401)
@@ -89,10 +95,13 @@ def begin(request: Request, connect: bool = False):
         if entry[0] <= time.time():
             pending.pop(key, None)
     pending[state] = (time.time()+600, redirect, request.cookies.get(USER_SESSION_COOKIE) if connect else None)
+    requested_scopes = ["openid", "profile", "email", *SCOPES]
+    if gmail:
+        requested_scopes.append(GMAIL_SCOPE)
     response = RedirectResponse("https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
         "client_id": client["client_id"], "redirect_uri": redirect, "response_type": "code",
-        "state": state, "scope": " ".join(("openid", "profile", "email", *SCOPES)),
-        "access_type": "offline", "prompt": "consent" if connect else "select_account",
+        "state": state, "scope": " ".join(requested_scopes),
+        "access_type": "offline", "prompt": "consent" if (connect or gmail) else "select_account",
     }))
     response.set_cookie("google_state", state, max_age=600, httponly=True, samesite="lax",
                         secure=request.url.scheme == "https")
@@ -152,10 +161,12 @@ def google_callback(request: Request, state: str = "", code: str = ""):
             if not user:
                 raise HTTPException(409, "Cannot create Google profile")
             session = start_user_session(response, user)
-        if set(SCOPES).issubset(data.get("scope", "").split()):
+        granted = set(data.get("scope", "").split())
+        if set(SCOPES).issubset(granted) or GMAIL_SCOPE in granted:
             refresh = data.get("refresh_token")
             sessions[session] = (access, time.time() + int(data["expires_in"]),
                                  refresh, time.time() + 7 * 86400)
+            session_scopes[session] = granted
         response.delete_cookie("google_state")
         return response
     except (requests.RequestException, ValueError, KeyError) as exc:
@@ -239,4 +250,47 @@ def timetable(request: Request, day: date | None = None):
         '<p><a href="/auth/google?connect=true">Kết nối lại Google Calendar</a></p></main></html>',
         status_code=status, headers={"Cache-Control": "no-store"},
     )
+
+
+@router.get("/api/client/gmail-status")
+def gmail_status(request: Request):
+    user = get_current_user_optional(request)
+    if not user:
+        raise HTTPException(401, "Authentication required.")
+    token = credential(request)
+    key = request.cookies.get(USER_SESSION_COOKIE, "")
+    scopes = session_scopes.get(key, set())
+    return {
+        "connected": bool(token),
+        "gmail_authorized": bool(token and GMAIL_SCOPE in scopes),
+    }
+
+
+@router.post("/api/client/sync-gmail")
+async def sync_gmail_for_client(request: Request):
+    user = get_current_user_optional(request)
+    if not user:
+        raise HTTPException(401, "Authentication required.")
+    token = credential(request)
+    key = request.cookies.get(USER_SESSION_COOKIE, "")
+    scopes = session_scopes.get(key, set())
+    if not token or GMAIL_SCOPE not in scopes:
+        return JSONResponse(
+            status_code=403,
+            content={
+                "detail": "gmail_not_connected",
+                "connect_url": "/auth/google?connect=true&gmail=true",
+            },
+        )
+    try:
+        return await asyncio.to_thread(
+            sync_gmail_via_access_token,
+            token["access_token"],
+            client_id=str(user.user_id),
+        )
+    except requests.HTTPError as exc:
+        code = getattr(exc.response, "status_code", 502)
+        raise HTTPException(status_code=502, detail=f"Gmail API error ({code}).") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Gmail sync failed: {exc}") from exc
 

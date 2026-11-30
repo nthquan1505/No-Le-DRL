@@ -4,6 +4,8 @@ from .auth_controller import router as auth_router
 from .client_controller import router as client_router
 from .event_controller import router as event_router
 from .event_controller import ws_router
+from .inbox_controller import router as inbox_router
+from .outlook_web import router as outlook_router
 from .page_controller import router as page_router
 from .recommendation_controller import (
     PROTOTYPE_DIR,
@@ -43,7 +45,9 @@ __all__ = [
     "event_router",
     "get_prototype_service",
     "get_shared_embedder",
+    "inbox_router",
     "manager",
+    "outlook_router",
     "page_router",
     "process_single_post_url",
     "recommendation_router",

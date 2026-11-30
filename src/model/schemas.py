@@ -53,6 +53,8 @@ class ExtractPostRequest(BaseModel):
 class EmailIngestRequest(BaseModel):
     client_id: str = Field("anonymous", description="Client or user identifier submitting the email")
     message_id: Optional[str] = Field(None, description="Unique Email Message-ID header or UID")
+    content_hash: Optional[str] = Field(None, description="Deterministic SHA-256 content hash from client")
+    source: str = Field("email", description="Origin provider label ('gmail', 'outlook', or 'email')")
     subject: str = Field("", description="Email subject line")
     sender: Optional[str] = Field(None, description="Sender email address or display name")
     received_at: Optional[str] = Field(None, description="ISO 8601 timestamp when email was received")
@@ -62,6 +64,10 @@ class EmailIngestRequest(BaseModel):
 
 class BatchEmailIngestRequest(BaseModel):
     emails: List[EmailIngestRequest]
+
+
+class InboxHashCheckRequest(BaseModel):
+    hashes: List[str] = Field(default_factory=list, max_length=500, description="SHA-256 content hashes to pre-check")
 
 
 # --- Admin Management Schemas ---
