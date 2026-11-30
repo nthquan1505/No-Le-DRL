@@ -1,4 +1,6 @@
 """Shared WebSocket connection manager, scheduler state, and scrape/extraction orchestration."""
+from __future__ import annotations
+
 import asyncio
 import json
 import os

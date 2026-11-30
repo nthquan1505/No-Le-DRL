@@ -44,7 +44,7 @@ import pytest
 from app import PrototypeService, make_handler
 from configs.model_config import PROJECT_ROOT
 from database.drl_db_manager import SCHEMA_SQL_SQLITE
-from module6 import LedgerEntry, RubricCreditEngine, UserLedger
+from src.credit_calculation import LedgerEntry, RubricCreditEngine, UserLedger
 from src.db_event_adapter import db_row_to_event_normalized
 from src.embedder import BaseEmbedder
 from src.recommendation import (

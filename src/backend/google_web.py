@@ -1,4 +1,6 @@
 """Google Web OAuth for a single backend process. Credentials stay in session memory."""
+from __future__ import annotations
+
 import asyncio
 import hashlib
 import json

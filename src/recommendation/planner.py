@@ -40,8 +40,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
-from module6.credit_engine import POSITIVE_GROUPS, RubricCreditEngine
-from module6.interface import LedgerEntry, UserLedger
+from src.credit_calculation.credit_engine import POSITIVE_GROUPS, RubricCreditEngine
+from src.credit_calculation.interface import LedgerEntry, UserLedger
 from src.contract_validator import parse_iso_datetime
 from src.recommendation.config import load_recommendation_config
 from src.recommendation.filter import parse_reference_now

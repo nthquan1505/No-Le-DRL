@@ -33,6 +33,7 @@ from src.db_event_adapter import (
 from src.embedder import BaseEmbedder
 from src.recommendation.config import load_recommendation_config
 from src.recommendation.demo_module4 import DemoScheduleProvider
+from src.recommendation.demo_module6 import DemoCreditProvider
 from src.recommendation.demo_profile import (
     DEMO_PERSONAS,
     DemoUserProfile,
@@ -1484,7 +1485,10 @@ def run_weekly_planner(
     active_planner = (
         planner
         if planner is not None
-        else WeeklySchedulePlanner(config=cfg, credit_engine=credit_provider.engine)
+        else WeeklySchedulePlanner(
+            config=cfg,
+            credit_engine=getattr(credit_provider, "engine", None),
+        )
     )
     default_planner_cfg = PlannerConfig.from_config(cfg)
 
