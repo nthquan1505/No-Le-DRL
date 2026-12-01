@@ -1,15 +1,12 @@
 """Optional HTTP routing. The schedule engine can run without credentials or network."""
 
-from contextlib import closing
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from hashlib import sha256
 from math import ceil
 from math import isfinite
 import json
 import os
 from pathlib import Path
-import sqlite3
 from typing import Callable, Optional
 from urllib.error import URLError
 from urllib.parse import quote, urlencode
@@ -51,16 +48,11 @@ def _parse_lat_lng(value: Optional[str]) -> Optional[tuple[float, float]]:
 
 class CarRouting:
     def __init__(
-        self, *, google_key: Optional[str] = None,
-        quota_db: Path = Path(".module4-route-quota.db"), daily_google_limit: int = 250,
+        self, *,
         osrm_url: Optional[str] = None, geocode: Optional[Callable] = None,
         request_json: Optional[Callable] = None,
         catalog: Optional[dict] = None,
     ):
-        self.google_key = google_key
-        self.quota_db = quota_db
-        # 250/day leaves headroom below the 10,000/month Essentials allowance.
-        self.daily_google_limit = min(250, max(0, daily_google_limit))
         self.osrm_url = osrm_url
         self.geocode = geocode
         self._json = request_json or self._request_json
@@ -76,7 +68,6 @@ class CarRouting:
             self._times[(item["origin"], item["destination"])] = int(item["minutes"])
         self.cache_signature = sha256(json.dumps({
             "catalog": catalog, "osrm": osrm_url, "geocode_enabled": geocode is not None,
-            "google_enabled": bool(google_key),
         }, sort_keys=True).encode()).hexdigest()
 
     @classmethod
@@ -84,36 +75,54 @@ class CarRouting:
         # Nominatim is opt-in. Use a private endpoint for personal calendar addresses.
         nominatim = os.getenv("MODULE4_NOMINATIM_URL")
         catalog_path = os.getenv("MODULE4_LOCATION_CATALOG")
-        geocode = cls.nominatim_geocoder(nominatim) if nominatim else None
+        vietmap_key = os.getenv("VIETMAP_API_KEY", "").strip()
+        geocoders = [
+            resolver for resolver in (
+                cls.vietmap_geocoder(vietmap_key) if vietmap_key else None,
+                cls.nominatim_geocoder(nominatim) if nominatim else None,
+            ) if resolver is not None
+        ]
+
+        def geocode(address):
+            for resolve in geocoders:
+                try:
+                    if (point := resolve(address)) is not None:
+                        return point
+                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                    continue
+            return None
+
         return cls(
-            google_key=os.getenv("MODULE4_GOOGLE_ROUTES_KEY"),
             # Empty explicitly disables OSRM; an unset variable uses the demo service.
             osrm_url=os.getenv("MODULE4_OSRM_URL", PUBLIC_OSRM_URL),
-            geocode=geocode,
-            quota_db=Path(os.getenv("MODULE4_QUOTA_DB", ".module4-route-quota.db")),
+            geocode=geocode if geocoders else None,
             catalog=json.loads(Path(catalog_path).read_text(encoding="utf-8")) if catalog_path else None,
         )
-
-    def _admit_google(self) -> bool:
-        if self.daily_google_limit == 0:
-            return False
-        day = datetime.now(timezone.utc).date().isoformat()
-        try:
-            with closing(sqlite3.connect(self.quota_db)) as db, db:
-                db.execute("CREATE TABLE IF NOT EXISTS daily_calls (day TEXT PRIMARY KEY, calls INTEGER NOT NULL)")
-                result = db.execute(
-                    "INSERT INTO daily_calls VALUES (?, 1) "
-                    "ON CONFLICT(day) DO UPDATE SET calls = calls + 1 WHERE calls < ?",
-                    (day, self.daily_google_limit),
-                )
-                return result.rowcount == 1
-        except sqlite3.Error:
-            return False
 
     @staticmethod
     def _request_json(request):
         with urlopen(request, timeout=10) as response:
             return json.load(response)
+
+    @staticmethod
+    def vietmap_geocoder(api_key: str):
+        def lookup(endpoint, **params):
+            query = urlencode(dict(apikey=api_key, **params))
+            return CarRouting._request_json(f"https://maps.vietmap.vn/api/{endpoint}/v4?{query}")
+
+        def resolve(address):
+            matches = lookup("search", text=address, display_type=3)
+            if not isinstance(matches, list) or not matches:
+                return None
+            if len(matches) > 1:
+                matches = [item for item in matches if _key(item.get("display") or item.get("address") or "") == _key(address)]
+                if len(matches) != 1:
+                    return None
+            place = lookup("place", refid=matches[0]["ref_id"])
+            lat, lng = float(place["lat"]), float(place["lng"])
+            return (lng, lat) if -90 <= lat <= 90 and -180 <= lng <= 180 else None
+
+        return resolve
 
     @staticmethod
     def nominatim_geocoder(base_url: str):
@@ -142,14 +151,6 @@ class CarRouting:
             return parsed[1], parsed[0]
         return self.geocode(location) if self.geocode else None
 
-    def _google_waypoint(self, location: str) -> dict:
-        if location in self._places:
-            return {"address": self._places[location][0]}
-        parsed = _parse_lat_lng(location)
-        if parsed is not None:
-            return {"location": {"latLng": {"latitude": parsed[0], "longitude": parsed[1]}}}
-        return {"address": location}
-
     def __call__(self, origin: str, destination: str) -> Optional[int]:
         result = self.estimate(origin, destination)
         return result.minutes if result is not None else None
@@ -176,28 +177,6 @@ class CarRouting:
                     if not isfinite(seconds) or seconds < 0:
                         raise ValueError("Invalid OSRM duration")
                     return RouteEstimate(ceil(seconds / 60), "osrm")
-            except (URLError, OSError, ValueError, TypeError, KeyError, IndexError, OverflowError):
-                pass
-
-        if self.google_key and self._admit_google():
-            try:
-                body = {
-                    "origin": self._google_waypoint(origin),
-                    "destination": self._google_waypoint(destination),
-                    "travelMode": "DRIVE",
-                    "routingPreference": "TRAFFIC_UNAWARE",
-                }
-                request = Request(
-                    "https://routes.googleapis.com/directions/v2:computeRoutes",
-                    data=json.dumps(body).encode(),
-                    headers={
-                        "Content-Type": "application/json",
-                        "X-Goog-Api-Key": self.google_key,
-                        "X-Goog-FieldMask": "routes.duration",
-                    },
-                )
-                duration = self._json(request)["routes"][0]["duration"]
-                return RouteEstimate(max(0, ceil(float(duration.removesuffix("s")) / 60)), "google")
             except (URLError, OSError, ValueError, TypeError, KeyError, IndexError, OverflowError):
                 pass
 
