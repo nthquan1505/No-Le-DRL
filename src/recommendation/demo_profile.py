@@ -181,7 +181,12 @@ def build_demo_user_vector(
 
     vecs: List[List[float]] = [cache[cid] for cid in unique_chips]
     if clean_text:
-        vecs.append(l2_normalize(embedder.encode_query(clean_text)))
+        ft_key = f"__free_text__:{clean_text}"
+        if ft_key not in cache:
+            if len(cache) > 512:
+                cache.clear()
+            cache[ft_key] = l2_normalize(embedder.encode_query(clean_text))
+        vecs.append(cache[ft_key])
 
     dim = len(vecs[0])
     summed = [0.0] * dim

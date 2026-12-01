@@ -630,6 +630,56 @@ class TestFastAPIInboxRoutes(unittest.TestCase):
                     self.assertEqual(msgs[0]["sender"], "student_fp")
                     self.assertEqual(msgs[0]["subject"], "Hội thảo Trí tuệ Nhân tạo 2026")
                     self.assertEqual(msgs[0]["status"], "created")
+
+                # 7. Discover hides ended events (past event_end_datetime), while Dashboard keeps past subscriptions
+                past_eid = test_db.insert_record(
+                    "events",
+                    {
+                        "title": "Sự kiện Đã Kết Thúc Tháng Trước",
+                        "description": "Đã qua ngày kết thúc",
+                        "event_start_datetime": "2026-10-01T08:00:00+07:00",
+                        "event_end_datetime": "2026-10-01T11:00:00+07:00",
+                        "category": 1,
+                        "min_credit": 4,
+                    },
+                    raise_on_error=True,
+                )
+                upcoming_eid = test_db.insert_record(
+                    "events",
+                    {
+                        "title": "Sự kiện Sắp Tới 2027",
+                        "description": "Vẫn đang mở",
+                        "event_start_datetime": "2027-05-10T08:00:00+07:00",
+                        "event_end_datetime": "2027-05-10T11:00:00+07:00",
+                        "category": 3,
+                        "min_credit": 5,
+                    },
+                    raise_on_error=True,
+                )
+                # Subscribe user to the past event so we confirm history is preserved
+                client.post(
+                    "/api/client/subscriptions",
+                    json={"event_id": int(past_eid), "status": "done", "gain": 0.5},
+                )
+
+                class _DummyRecSvc:
+                    def run_recommendation(self, req, calendar_token=None):
+                        return {"ranked_events": [], "selected_events": []}
+
+                with patch("src.backend.client_controller.get_prototype_service", return_value=_DummyRecSvc()):
+                    disc_res = client.post(
+                        "/api/client/discover",
+                        json={"reference_now": "2026-12-01T23:00:00+07:00"},
+                    )
+                    self.assertEqual(disc_res.status_code, 200)
+                    disc_ids = {int(e["event_id"]) for e in disc_res.json()["events"]}
+                    self.assertIn(int(upcoming_eid), disc_ids)
+                    self.assertNotIn(int(past_eid), disc_ids)
+
+                dash_res = client.get("/api/client/dashboard")
+                self.assertEqual(dash_res.status_code, 200)
+                sub_ids = {int(s["event_id"]) for s in dash_res.json()["subscriptions"]}
+                self.assertIn(int(past_eid), sub_ids)
         finally:
             if old_admin is None:
                 os.environ.pop("ADMIN_TOKEN", None)

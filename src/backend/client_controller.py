@@ -124,6 +124,24 @@ def _parse_iso_utc7(val: Any) -> Optional[datetime]:
         return None
 
 
+def _is_event_ended(ev_row: Dict[str, Any], now_dt: datetime) -> bool:
+    """Return True if an event is already past its end datetime (or past its start-day/deadline fallback when end is omitted)."""
+    ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
+    if ev_end is not None:
+        return ev_end < now_dt
+
+    ev_start = _parse_iso_utc7(ev_row.get("event_start_datetime"))
+    reg_end = _parse_iso_utc7(ev_row.get("reg_end_datetime"))
+    fallback_candidates: List[datetime] = []
+    if ev_start is not None:
+        fallback_candidates.append(ev_start.replace(hour=23, minute=59, second=59, microsecond=999999))
+    if reg_end is not None:
+        fallback_candidates.append(reg_end)
+    if fallback_candidates:
+        return max(fallback_candidates) < now_dt
+    return False
+
+
 def _safe_segment(val: str) -> str:
     return re.sub(r"[^a-zA-Z0-9._-]", "_", (val or "").strip()) or "item"
 
@@ -331,12 +349,25 @@ def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, 
         table="event_subscription",
     )
 
+    events_by_id: Dict[int, Dict[str, Any]] = {}
+    if subs_raw:
+        sub_eids = sorted({int(s["event_id"]) for s in subs_raw})
+        placeholders = ", ".join("?" for _ in sub_eids)
+        events_by_id = {
+            int(r["event_id"]): r
+            for r in db.fetch_all(
+                f"SELECT * FROM events WHERE event_id IN ({placeholders});",
+                tuple(sub_eids),
+                table="events",
+            )
+        }
+
     subscriptions: List[Dict[str, Any]] = []
     missing_evidence_count = 0
 
     for s in subs_raw:
         eid = int(s["event_id"])
-        ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (eid,), table="events")
+        ev_row = events_by_id.get(eid)
         if not ev_row:
             continue
         ev_client = _format_event_for_client(ev_row, calc=calc, sub_row=s, now_dt=now)
@@ -470,33 +501,42 @@ async def api_discover_events(
         mmr_cfg.setdefault("top_n", 24)
         req["mmr"] = mmr_cfg
 
+        ref_now = _parse_iso_utc7(req.get("reference_now")) or now
+        include_ended = bool(req.get("include_ended", False))
+        rows = db.fetch_all(
+            "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
+            table="events",
+        )
+        visible_rows = rows if include_ended else [r for r in rows if not _is_event_ended(r, ref_now)]
+
         rec_out: Dict[str, Any] = {}
         rec_by_db_id: Dict[int, Dict[str, Any]] = {}
-        try:
-            svc = get_prototype_service()
-            rec_out = svc.run_recommendation(req, calendar_token=calendar_token)
-            mmr_ranks: Dict[str, int] = {
-                str(ev["event_id"]): idx
-                for idx, ev in enumerate(rec_out.get("selected_events") or [], start=1)
-            }
-            selected_by_id: Dict[str, Dict[str, Any]] = {
-                str(ev["event_id"]): ev
-                for ev in (rec_out.get("selected_events") or [])
-            }
-            for item in rec_out.get("ranked_events") or []:
-                eid_str = str(item.get("event_id") or "")
-                if eid_str.startswith("db_") and eid_str[3:].isdigit():
-                    db_id = int(eid_str[3:])
-                    enriched = dict(item)
-                    enriched["is_mmr_selected"] = eid_str in mmr_ranks
-                    enriched["mmr_rank"] = mmr_ranks.get(eid_str)
-                    sel_item = selected_by_id.get(eid_str)
-                    if sel_item and "explanation" in sel_item:
-                        enriched["explanation"] = sel_item.get("explanation")
-                    rec_by_db_id[db_id] = enriched
-        except Exception:
-            rec_out = {}
-            rec_by_db_id = {}
+        if visible_rows:
+            try:
+                svc = get_prototype_service()
+                rec_out = svc.run_recommendation(req, calendar_token=calendar_token)
+                mmr_ranks: Dict[str, int] = {
+                    str(ev["event_id"]): idx
+                    for idx, ev in enumerate(rec_out.get("selected_events") or [], start=1)
+                }
+                selected_by_id: Dict[str, Dict[str, Any]] = {
+                    str(ev["event_id"]): ev
+                    for ev in (rec_out.get("selected_events") or [])
+                }
+                for item in rec_out.get("ranked_events") or []:
+                    eid_str = str(item.get("event_id") or "")
+                    if eid_str.startswith("db_") and eid_str[3:].isdigit():
+                        db_id = int(eid_str[3:])
+                        enriched = dict(item)
+                        enriched["is_mmr_selected"] = eid_str in mmr_ranks
+                        enriched["mmr_rank"] = mmr_ranks.get(eid_str)
+                        sel_item = selected_by_id.get(eid_str)
+                        if sel_item and "explanation" in sel_item:
+                            enriched["explanation"] = sel_item.get("explanation")
+                        rec_by_db_id[db_id] = enriched
+            except Exception:
+                rec_out = {}
+                rec_by_db_id = {}
 
         subs_map = {
             int(s["event_id"]): s
@@ -506,25 +546,43 @@ async def api_discover_events(
                 table="event_subscription",
             )
         }
-        rows = db.fetch_all(
-            "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
-            table="events",
-        )
 
-        # Fallback gain calculation when an event was filtered out of P5 (e.g. past test date)
+        # Preload user credits & rubric caps once so fallback `gain_calc` does zero extra DB queries
         u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        u_credits_cached: Optional[List[int]] = None
+        max_caps_cached = list(DEFAULT_MAX_CREDIT)
+        if u_row is not None:
+            raw_uc = decode_json_list(u_row.get("credits"), [0, 0, 0, 0, 0])
+            u_credits_cached = [int(raw_uc[i]) if i < len(raw_uc) else 0 for i in range(5)]
+            if u_row.get("school_id") is not None:
+                r_row = db.fetch_one(
+                    "SELECT max_credit FROM rubric WHERE school_id = ?;",
+                    (int(u_row["school_id"]),),
+                    table="rubric",
+                )
+                if r_row and r_row.get("max_credit"):
+                    dec_mc = decode_json_list(r_row["max_credit"], list(DEFAULT_MAX_CREDIT))
+                    max_caps_cached = [int(dec_mc[i]) if i < len(dec_mc) else DEFAULT_MAX_CREDIT[i] for i in range(5)]
+
         events_out: List[Dict[str, Any]] = []
-        for r in rows:
+        for r in visible_rows:
             eid = int(r["event_id"])
             item = _format_event_for_client(
                 r,
                 calc=calc,
                 rec_info=rec_by_db_id.get(eid),
                 sub_row=subs_map.get(eid),
-                now_dt=now,
+                now_dt=ref_now,
             )
-            if item["gain"] is None and u_row is not None:
-                item["gain"] = round(calc.gain_calc(r, u_row), 4)
+            if item["gain"] is None and u_credits_cached is not None:
+                item["gain"] = round(
+                    calc.gain_calc(
+                        r,
+                        user_credits=u_credits_cached,
+                        max_credit=max_caps_cached,
+                    ),
+                    4,
+                )
             events_out.append(item)
 
         return {
@@ -629,11 +687,14 @@ async def api_subscribe_event(
             initial_status = str(body["status"])
 
         role = normalize_role(body.get("role") or (existing.get("role") if existing else "participant"))
-        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
-        calc = CreditCalculator(db=db)
         gain_val = _clamp01(body.get("gain"))
-        if gain_val is None and u_row is not None:
-            gain_val = round(calc.gain_calc(ev, u_row), 6)
+        if gain_val is None and existing and existing.get("gain") is not None:
+            gain_val = _clamp01(existing.get("gain"))
+        if gain_val is None:
+            u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+            if u_row is not None:
+                calc = CreditCalculator(db=db)
+                gain_val = round(calc.gain_calc(ev, u_row), 6)
 
         record = {
             "user_id": user.user_id,

@@ -65,6 +65,7 @@ const state = {
   settingsMode: 'profile',
   discoverLoadedAt: 0,
   discoverLoading: null,
+  pendingSubEventIds: new Set(),
   toastTimer: null,
 };
 
@@ -455,6 +456,9 @@ function applyDashboardPayload(payload, fromCache = false) {
       ...ev,
       subscription: subByEventId.get(Number(ev.event_id)) || null,
     }));
+    if (!fromCache) {
+      cacheWrite(CACHE_DISCOVER_KEY, state.allEvents);
+    }
     applyDiscoverFiltersAndRender(false);
   }
 }
@@ -650,8 +654,27 @@ function renderOverviewTab(summary) {
    Tab 2: KHÁM PHÁ (`POST /api/client/discover`, Filters & Pagination)
    -------------------------------------------------------------------------- */
 
+function isClientEventEnded(ev) {
+  const nowMs = Date.now();
+  const endDt = parseIsoDate(ev?.event_end_datetime);
+  if (endDt) return endDt.getTime() < nowMs;
+
+  const startDt = parseIsoDate(ev?.event_start_datetime);
+  const regEndDt = parseIsoDate(ev?.reg_end_datetime);
+  const candidates = [];
+  if (startDt) {
+    const endOfStartDay = new Date(startDt.getTime());
+    endOfStartDay.setHours(23, 59, 59, 999);
+    candidates.push(endOfStartDay.getTime());
+  }
+  if (regEndDt) candidates.push(regEndDt.getTime());
+  if (candidates.length) return Math.max(...candidates) < nowMs;
+  return false;
+}
+
 function applyDiscoverEvents(events) {
-  state.allEvents = Array.isArray(events) ? events : [];
+  const list = Array.isArray(events) ? events : [];
+  state.allEvents = list.filter((e) => !isClientEventEnded(e));
 
   // Smart initial fallback: if sample DB only has archived/past-date events, relax `openOnly` once so feed isn't blank
   if (!state.autoRelaxedOpenFilter && state.openOnly && state.allEvents.length > 0) {
@@ -1355,21 +1378,95 @@ function stepDetailImage(delta) {
   renderDetailImageStage();
 }
 
+function applyOptimisticSubscription(eventId, nextSub) {
+  const eid = Number(eventId);
+  const prevEvents = state.allEvents;
+  const prevDashSubs = state.dashboard?.subscriptions ? state.dashboard.subscriptions.slice() : null;
+  const { ev, subEntry } = findEventAndSubscription(eid);
+
+  state.allEvents = state.allEvents.map((item) =>
+    Number(item.event_id) === eid
+      ? {
+          ...item,
+          subscription: nextSub
+            ? {
+                status: nextSub.status,
+                role: nextSub.role || 'participant',
+                credit: nextSub.credit ?? subEntry?.credit ?? null,
+                evidence_count: subEntry?.evidence_count || 0,
+              }
+            : null,
+        }
+      : item
+  );
+
+  if (state.dashboard && Array.isArray(state.dashboard.subscriptions)) {
+    if (!nextSub) {
+      state.dashboard.subscriptions = state.dashboard.subscriptions.filter((s) => Number(s.event_id) !== eid);
+    } else if (subEntry) {
+      state.dashboard.subscriptions = state.dashboard.subscriptions.map((s) =>
+        Number(s.event_id) === eid ? { ...s, ...nextSub } : s
+      );
+    } else if (ev) {
+      state.dashboard.subscriptions = [
+        {
+          event_id: eid,
+          status: nextSub.status,
+          role: nextSub.role || 'participant',
+          credit: null,
+          display_points: Number(ev.min_credit || 0),
+          evidence_files: [],
+          evidence_count: 0,
+          event: ev,
+        },
+        ...state.dashboard.subscriptions,
+      ];
+    }
+  }
+
+  applyDiscoverFiltersAndRender(false);
+  renderHistoryTab();
+  const detailEl = document.getElementById('detailModal');
+  if (detailEl && !detailEl.hidden && state.activeDetailEventId === eid && nextSub) {
+    openEventDetailModal(eid);
+  }
+
+  return function rollbackOptimistic() {
+    state.allEvents = prevEvents;
+    if (state.dashboard && prevDashSubs) {
+      state.dashboard.subscriptions = prevDashSubs;
+    }
+    applyDiscoverFiltersAndRender(false);
+    renderHistoryTab();
+    if (detailEl && !detailEl.hidden && state.activeDetailEventId === eid) {
+      openEventDetailModal(eid);
+    }
+  };
+}
+
 async function onClickRegisterLink(domEvent, eventId) {
   if (domEvent) domEvent.stopPropagation();
   const eid = Number(eventId);
+  if (state.pendingSubEventIds.has(eid)) return;
   const { ev, subEntry } = findEventAndSubscription(eid);
   if (!ev) return;
+
+  if (subEntry && subEntry.status !== 'interested') return;
+
+  state.pendingSubEventIds.add(eid);
+  const rollback = applyOptimisticSubscription(eid, {
+    status: 'registered',
+    role: subEntry?.role || 'participant',
+  });
+
   try {
     if (subEntry) {
-      if (subEntry.status === 'interested') {
-        const res = await apiJson(`/api/client/subscriptions/${eid}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ status: 'registered' }),
-        });
-        applyDashboardPayload(res.dashboard);
-        showToast('Đã cập nhật trạng thái: Đã đăng ký.');
-      }
+      const res = await apiJson(`/api/client/subscriptions/${eid}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status: 'registered' }),
+      });
+      applyDashboardPayload(res.dashboard);
+      showToast('Đã cập nhật trạng thái: Đã đăng ký.');
       return;
     }
     const res = await apiJson('/api/client/subscriptions', {
@@ -1387,19 +1484,36 @@ async function onClickRegisterLink(domEvent, eventId) {
     applyDashboardPayload(res.dashboard);
     showToast('Đã ghi nhận đăng ký tham gia hoạt động!');
   } catch (err) {
+    rollback();
     showToast(err.message);
+  } finally {
+    state.pendingSubEventIds.delete(eid);
   }
 }
 
 async function quickSubscribeEvent(domEvent, eventId) {
   if (domEvent) domEvent.stopPropagation();
   const eid = Number(eventId);
+  if (state.pendingSubEventIds.has(eid)) return;
   const { ev, subEntry } = findEventAndSubscription(eid);
   if (!ev) return;
   if (subEntry) {
     openEventDetailModal(eid);
     return;
   }
+
+  const optimisticStatus = ev.registration_url ? 'interested' : 'registered';
+  state.pendingSubEventIds.add(eid);
+  const rollback = applyOptimisticSubscription(eid, {
+    status: optimisticStatus,
+    role: 'participant',
+  });
+  showToast(
+    ev.registration_url
+      ? 'Đã lưu vào Quan tâm! Nhấn "Đăng ký ↗" để điền biểu mẫu.'
+      : 'Đã đăng ký tham gia hoạt động!'
+  );
+
   try {
     const res = await apiJson('/api/client/subscriptions', {
       method: 'POST',
@@ -1413,13 +1527,11 @@ async function quickSubscribeEvent(domEvent, eventId) {
       }),
     });
     applyDashboardPayload(res.dashboard);
-    if (res.registration_url) {
-      showToast('Đã lưu vào Quan tâm! Nhấn "Đăng ký ↗" để điền biểu mẫu.');
-    } else {
-      showToast('Đã đăng ký tham gia hoạt động!');
-    }
   } catch (err) {
+    rollback();
     showToast(err.message);
+  } finally {
+    state.pendingSubEventIds.delete(eid);
   }
 }
 
@@ -1562,8 +1674,8 @@ function openEventDetailModal(eventId) {
 }
 
 async function onDetailPrimaryAction() {
-  const eid = state.activeDetailEventId;
-  if (!eid) return;
+  const eid = Number(state.activeDetailEventId);
+  if (!eid || state.pendingSubEventIds.has(eid)) return;
   const { ev, subEntry } = findEventAndSubscription(eid);
   if (!ev) return;
 
@@ -1579,8 +1691,16 @@ async function onDetailPrimaryAction() {
   }
 
   const role = document.getElementById('detailRoleSelect')?.value || 'participant';
-  const btn = document.getElementById('detailPrimaryBtn');
-  if (btn) btn.disabled = true;
+  if (ev.registration_url) {
+    window.open(ev.registration_url, '_blank', 'noopener,noreferrer');
+  }
+  state.pendingSubEventIds.add(eid);
+  const rollback = applyOptimisticSubscription(eid, { status: 'registered', role });
+  showToast(
+    ev.registration_url
+      ? 'Đã ghi nhận đăng ký tham gia và mở biểu mẫu đăng ký!'
+      : 'Đã đăng ký tham gia hoạt động!'
+  );
 
   try {
     const res = await apiJson('/api/client/subscriptions', {
@@ -1596,34 +1716,40 @@ async function onDetailPrimaryAction() {
       }),
     });
     applyDashboardPayload(res.dashboard);
-    if (res.registration_url) {
-      window.open(res.registration_url, '_blank', 'noopener,noreferrer');
-      showToast('Đã ghi nhận đăng ký tham gia và mở biểu mẫu đăng ký!');
-    } else {
-      showToast('Đã đăng ký tham gia hoạt động!');
+    if (!document.getElementById('detailModal').hidden && state.activeDetailEventId === eid) {
+      openEventDetailModal(eid);
     }
-    openEventDetailModal(eid);
   } catch (err) {
+    rollback();
     showToast(err.message);
   } finally {
-    if (btn) btn.disabled = false;
+    state.pendingSubEventIds.delete(eid);
   }
 }
 
 async function updateSubscriptionLifecycle(eventId, status, explicitRole = null) {
-  const role = explicitRole || document.getElementById('detailRoleSelect')?.value || null;
+  const eid = Number(eventId);
+  if (state.pendingSubEventIds.has(eid)) return;
+  const { subEntry } = findEventAndSubscription(eid);
+  const role = explicitRole || document.getElementById('detailRoleSelect')?.value || subEntry?.role || 'participant';
   const body = {};
   if (status) body.status = status;
   if (role) body.role = role;
 
+  state.pendingSubEventIds.add(eid);
+  const rollback = applyOptimisticSubscription(eid, {
+    status: status || subEntry?.status || 'interested',
+    role,
+  });
+
   try {
-    const res = await apiJson(`/api/client/subscriptions/${Number(eventId)}`, {
+    const res = await apiJson(`/api/client/subscriptions/${eid}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     });
     applyDashboardPayload(res.dashboard);
-    if (!document.getElementById('detailModal').hidden && state.activeDetailEventId === Number(eventId)) {
-      openEventDetailModal(eventId);
+    if (!document.getElementById('detailModal').hidden && state.activeDetailEventId === eid) {
+      openEventDetailModal(eid);
     }
     if (status === 'done') {
       showToast('Đã xác nhận hoàn thành và cập nhật Điểm rèn luyện!');
@@ -1631,20 +1757,31 @@ async function updateSubscriptionLifecycle(eventId, status, explicitRole = null)
       showToast('Đã cập nhật trạng thái hoạt động.');
     }
   } catch (err) {
+    rollback();
     showToast(err.message);
+  } finally {
+    state.pendingSubEventIds.delete(eid);
   }
 }
 
 async function removeSubscription(eventId) {
+  const eid = Number(eventId);
+  if (state.pendingSubEventIds.has(eid)) return;
+  state.pendingSubEventIds.add(eid);
+  closeModal('detailModal');
+  const rollback = applyOptimisticSubscription(eid, null);
+
   try {
-    const res = await apiJson(`/api/client/subscriptions/${Number(eventId)}`, {
+    const res = await apiJson(`/api/client/subscriptions/${eid}`, {
       method: 'DELETE',
     });
     applyDashboardPayload(res.dashboard);
-    closeModal('detailModal');
     showToast('Đã xóa hoạt động khỏi lịch sử cá nhân.');
   } catch (err) {
+    rollback();
     showToast(err.message);
+  } finally {
+    state.pendingSubEventIds.delete(eid);
   }
 }
 

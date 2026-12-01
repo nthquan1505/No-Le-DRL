@@ -1258,6 +1258,17 @@ class CreditCalculator(CreditCalculatorProtocol):
             return dict(self._classification_override[numeric_eid])
         if not self._is_default_production_db() or self._cls_repo is None:
             return None
+        if hasattr(self._cls_repo, "get_cached_classification"):
+            cached_rec = self._cls_repo.get_cached_classification(numeric_eid)
+            if not cached_rec:
+                return None
+            cls_obj = cached_rec.get("classification")
+            if not isinstance(cls_obj, Mapping):
+                return None
+            if event_title and cached_rec.get("title"):
+                if normalize_vi(str(event_title)) != normalize_vi(str(cached_rec.get("title"))):
+                    return None
+            return dict(cls_obj)
         rec = self._cls_repo.get_event_record(numeric_eid)
         if rec is None or not rec.classification:
             return None
@@ -1313,10 +1324,11 @@ class CreditCalculator(CreditCalculatorProtocol):
         if isinstance(event_or_id, Mapping):
             ev = dict(event_or_id)
             num_eid = self._parse_numeric_id(ev.get("event_id") or ev.get("post_id"))
-            if "classification" not in ev and num_eid is not None:
+            if "classification" not in ev and not ev.get("_cls_checked") and num_eid is not None:
                 cls_found = self._lookup_stored_classification(num_eid, ev.get("title"))
                 if cls_found:
                     ev["classification"] = cls_found
+                ev["_cls_checked"] = True
             return ev
 
         num_id = self._parse_numeric_id(event_or_id)

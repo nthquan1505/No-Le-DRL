@@ -192,6 +192,17 @@ class DefaultEventRepository:
         self._cls_by_key = by_key
         self._cache_mtime = mtime
 
+    def get_cached_classification(self, event_id: Union[str, int]) -> Optional[Dict[str, Any]]:
+        """Return cached record from `classification_events.json` without querying SQLite/PostgreSQL."""
+        self._ensure_classification_cache()
+        key = str(event_id).strip()
+        rec = self._cls_by_key.get(key)
+        if rec is None:
+            num_id = _extract_numeric_event_id(key)
+            if num_id is not None:
+                rec = self._cls_by_key.get(str(num_id)) or self._cls_by_key.get(f"db_{num_id}")
+        return dict(rec) if isinstance(rec, Mapping) else None
+
     def _query_db_readonly(
         self,
         numeric_event_id: Optional[int],
