@@ -1,14 +1,14 @@
 # Regex, Grounding & DB Sanity Evaluation Report
 
-- **Generated at:** `2026-11-30T19:36:49+07:00`
-- **Runtime:** `5.1 ms` (0 LLM / network calls)
-- **Score:** **45 PASS / 0 FAIL** (45 checks)
+- **Generated at:** `2026-12-01T12:38:01+07:00`
+- **Runtime:** `6.1 ms` (0 LLM / network calls)
+- **Score:** **49 PASS / 0 FAIL** (49 checks)
 
 ## Summary by Suite
 
 | Suite | Passed | Failed | Total |
 | :--- | ---: | ---: | ---: |
-| `1_prefilter` | 13 | 0 | 13 |
+| `1_prefilter` | 17 | 0 | 17 |
 | `2_geocoder` | 12 | 0 | 12 |
 | `3_heuristics` | 10 | 0 | 10 |
 | `4_deduplicator` | 3 | 0 | 3 |
@@ -18,7 +18,7 @@
 
 All sanity checks passed.
 
-## Read-Only `drl_database.db` Audit (116 events)
+## Read-Only `drl_database.db` Audit (117 events)
 
 | Anomaly | Count | Sample Event IDs |
 | :--- | ---: | :--- |

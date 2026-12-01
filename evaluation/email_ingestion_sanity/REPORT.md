@@ -1,8 +1,8 @@
 # Email Ingestion Regex & Privacy Sanity Report
 
-- **Generated at:** `2026-11-30T19:36:15+07:00`
+- **Generated at:** `2026-12-01T12:38:01+07:00`
 - **Fixtures:** `fixtures.json`
-- **Runtime:** `7.8 ms` (0 OAuth / network / LLM calls)
+- **Runtime:** `6.1 ms` (0 OAuth / network / LLM calls)
 - **Score:** **41 PASS / 0 FAIL** (41 checks)
 
 ## Summary by Suite

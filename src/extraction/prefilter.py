@@ -129,7 +129,9 @@ SCHOLARSHIP_DOSSIER_RE = re.compile(
 )
 
 LIVE_SESSION_CUE_RE = re.compile(
-    r"(?:\bhoi\s+thao\b|\bseminar\b|\bwebinar\b|\btalkshow\b|\btoa\s+dam\b|\bbuoi\s+gioi\s+thieu\b|\blivestream\b|\bworkshop\b)",
+    r"(?:\bhoi\s+thao\b|\bseminar\b|\bwebinar\b|\btalkshow\b|\btoa\s+dam\b"
+    r"|\bbuoi\s+gioi\s+thieu\b|\blivestream\b|\bworkshop\b"
+    r"|\b(?:buoi|khoa|lop|exclusive)\s+training\b|\btap\s+huan\b|\bthi\s+thu\b|\bngay\s+hoi\b)",
     re.IGNORECASE,
 )
 
@@ -144,6 +146,15 @@ CORPORATE_JOB_AD_RE = re.compile(
 
 COMPANION_FAQ_ALBUM_RE = re.compile(
     r"(?:\bgiai\s+dap\s+tron\s+ven\s+trong\s+tung\s+buc\s+anh\b|\bbo\s+cau\s+hoi\s+thuong\s+gap\b)",
+    re.IGNORECASE,
+)
+
+ADMIN_SURVEY_OR_BOOTH_RE = re.compile(
+    r"(?:"
+    r"\b(?:dot\s+)?khao\s+sat\s*,?\s*(?:gop\s+y\s+va\s+hien\s+ke|nguyen\s+vong\s+ket\s+nap\s+dang)\b"
+    r"|\bdong\s+gop\s+y\s+kien\s*[-–]\s*hien\s+ke\b"
+    r"|\bgian\s+hang\s+gay\s+quy\b"
+    r")",
     re.IGNORECASE,
 )
 
@@ -279,6 +290,13 @@ def reason_about_post(content: str, subject: str = "") -> PreFilterDecision:
         return PreFilterDecision(
             is_candidate=False,
             reason=f"disqualified:companion_faq_post ({m_faq.group(0)})",
+        )
+
+    m_survey_or_booth = ADMIN_SURVEY_OR_BOOTH_RE.search(ascii_text)
+    if m_survey_or_booth and not has_active_cta:
+        return PreFilterDecision(
+            is_candidate=False,
+            reason=f"disqualified:admin_survey_or_fundraising_booth ({m_survey_or_booth.group(0)})",
         )
 
     m_recap = RECAP_OR_CONGRATS_RE.search(ascii_text)

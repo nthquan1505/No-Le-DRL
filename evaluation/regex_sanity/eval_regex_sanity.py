@@ -145,6 +145,32 @@ def run_prefilter_suite() -> List[CheckCaseResult]:
             "Ban tổ chức thông báo sinh viên kiểm tra thông tin tham gia và điểm danh bổ sung cho Workshop đã diễn ra.",
             False,
         ),
+        (
+            "edge_exclusive_training_with_management_trainee",
+            "SEE THE BIGGER PICTURE – EXCLUSIVE TRAINING",
+            "MT Mentoring 2026 mang đến buổi training đặc biệt dành cho Management Trainee tại Phòng I.71, 227 Nguyễn Văn Cừ. "
+            "Link đăng ký: https://global.cake.me/mtm26-training",
+            True,
+        ),
+        (
+            "edge_mock_toeic_with_scholarship_prize",
+            "[THI THỬ TOEIC] THI THỬ, TRẢI NGHIỆM THẬT",
+            "Chương trình Thi thử TOEIC tại Hội trường I mang lại bảng điểm chi tiết và cơ hội nhận học bổng tiếng Anh. "
+            "Đăng ký tại https://tinyurl.com/TOEICT6",
+            True,
+        ),
+        (
+            "trap_institutional_feedback_survey",
+            "ĐÓNG GÓP Ý KIẾN - HIẾN KẾ XÂY DỰNG NHÀ TRƯỜNG NĂM HỌC 2026 - 2027",
+            "Đợt khảo sát, góp ý và hiến kế từ người học qua hệ thống hienkegopy.hcmus.edu.vn từ ngày 09/11 đến 30/11/2026.",
+            False,
+        ),
+        (
+            "trap_fundraising_snack_booth",
+            "GIAN HÀNG GÂY QUỸ CHO HOẠT ĐỘNG TÌNH NGUYỆN",
+            "Ghé gian hàng gây quỹ thưởng thức soda 15k, trà tắc 20k tại sân trường để ủng hộ hoạt động thiện nguyện.",
+            False,
+        ),
     ]
 
     results: List[CheckCaseResult] = []
@@ -482,7 +508,9 @@ def run_db_audit_suite(db_path: Path) -> Tuple[List[CheckCaseResult], Dict[str, 
         invalid_vocab: List[int] = []
         reg_end_gt_ev_start: List[int] = []
 
-        ai_real_re = re.compile(r"\b(?:AI|artificial intelligence|trí tuệ nhân tạo|machine learning|deep learning|llm|genai)\b")
+        ai_real_re = re.compile(
+            r"\bAI\b|(?i:\b(?:artificial intelligence|trí tuệ nhân tạo|machine learning|deep learning|llm|genai)\b)"
+        )
 
         for r in rows:
             eid = int(r["event_id"])

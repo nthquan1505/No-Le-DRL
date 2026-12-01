@@ -1,8 +1,8 @@
 # Database False-Positive Audit Report (`drl_database.db`)
 
-- **Generated at:** `2026-12-01T12:16:27+07:00`
+- **Generated at:** `2026-12-01T12:37:54+07:00`
 - **Database (read-only):** `drl_database.db` (117 events)
-- **Runtime:** `70.32 ms` (0 LLM / network calls)
+- **Runtime:** `70.23 ms` (0 LLM / network calls)
 - **Scope Caveat:** `drl_database.db` only contains previously accepted event summaries (no raw posts and no rejected negatives). This audit measures **potential false positives / precision drift** inside the DB, **not Recall**.
 
 ## Summary Metrics
@@ -10,15 +10,15 @@
 | Check Mode | Passed (`is_candidate=True`) | Flagged / Rejected (`is_candidate=False`) | Pass Rate |
 | :--- | ---: | ---: | ---: |
 | **Strict (`title` + `description` only)** | 72 | 45 | 61.5% |
-| **Enriched (`title` + `description` + stored date/location/reg URL)** | 114 | 3 | 97.4% |
+| **Enriched (`title` + `description` + stored date/location/reg URL)** | 116 | 1 | 99.1% |
 
 ## Breakdown by Audit Bucket
 
 | Bucket | Count | Share | Meaning |
 | :--- | ---: | ---: | :--- |
 | `pass_both` | 72 | 61.5% | Passes updated pre-filter on both summary text and metadata |
-| `rescued_by_stored_metadata` | 42 | 35.9% | Short DB summary lacked CTA/date, but passes once stored reg URL / date / location is included |
-| `weak_signal_both` | 2 | 1.7% | Weak/insufficient event signals even with stored metadata — review manually |
+| `rescued_by_stored_metadata` | 44 | 37.6% | Short DB summary lacked CTA/date, but passes once stored reg URL / date / location is included |
+| `weak_signal_both` | 0 | 0.0% | Weak/insufficient event signals even with stored metadata — review manually |
 | `fp_suspect_with_reg_url` | 0 | 0.0% | Triggered a non-event rule on summary text, overridden only because a stored reg URL existed |
 | `strong_fp_suspect` | 1 | 0.9% | Disqualified by an explicit non-event rule (honor-roll, recap, admin notice, behind-the-scenes, pure job ad) even with stored metadata |
 
@@ -26,10 +26,8 @@
 
 | Pre-filter Reason | Count |
 | :--- | ---: |
-| `disqualified:insufficient_event_signals` | 42 |
-| `disqualified:corporate_job_posting` | 1 |
+| `disqualified:insufficient_event_signals` | 44 |
 | `disqualified:recap_or_congrats` | 1 |
-| `disqualified:scholarship_dossier_without_live_session` | 1 |
 
 ## Strong False-Positive Suspects (`strong_fp_suspect`) (1)
 
@@ -41,14 +39,11 @@
 
 None.
 
-## Weak-Signal Rows Even With Stored Metadata (`weak_signal_both`) (2)
+## Weak-Signal Rows Even With Stored Metadata (`weak_signal_both`) (0)
 
-| Event ID | Title | Strict Reason | Enriched Reason | Reg URL | Event Date | Source |
-| ---: | :--- | :--- | :--- | :---: | :---: | :--- |
-| `38` | SEE THE BIGGER PICTURE – SYSTEMS THINKING & STAKEHOLDER MANAGEMENT | `disqualified:corporate_job_posting` | `disqualified:corporate_job_posting` | Yes | Yes | facebook (doanhoihcmus) \| organizer: MT Mentoring 2026 phối hợp cùng Liên Chi hội Khoa Công nghệ Sinh học |
-| `83` | [THI THỬ TOEIC] THI THỬ, TRẢI NGHIỆM THẬT | `disqualified:scholarship_dossier_without_live_session` | `disqualified:scholarship_dossier_without_live_session` | Yes | Yes | facebook (doankhoa.lienchihoi.hoahoc.khtn) \| organizer: Chi hội 25HOHTN và Chi hội 25HOH1 |
+None.
 
-## Rescued by Stored Metadata (`rescued_by_stored_metadata`) (42)
+## Rescued by Stored Metadata (`rescued_by_stored_metadata`) (44)
 
 | Event ID | Title | Strict Reason | Enriched Reason | Reg URL | Event Date | Source |
 | ---: | :--- | :--- | :--- | :---: | :---: | :--- |
@@ -63,6 +58,7 @@ None.
 | `33` | Nghiên cứu Khoa học trong Kỷ nguyên AI: Đạo đức, Bản quyền, Dữ liệu và Sở hữu trí tuệ | `disqualified:insufficient_event_signals (count=0)` | `qualified:moderate_keywords_with_schedule_or_link (count=2)` | No | Yes | facebook (doanhoihcmus) \| organizer: Ban Tổ chức |
 | `35` | Lớp Lý luận chính trị năm 2026 | `disqualified:insufficient_event_signals (count=1)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (doanhoihcmus) \| organizer: Đoàn trường Đại học Khoa học tự nhiên, ĐHQG-HCM |
 | `36` | Lớp Phương pháp Nghiên cứu Khoa học 2026 | `disqualified:insufficient_event_signals (count=2)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (doankhoa.lienchihoi.hoahoc.khtn) \| organizer: Đoàn khoa Hóa học |
+| `38` | SEE THE BIGGER PICTURE – SYSTEMS THINKING & STAKEHOLDER MANAGEMENT | `disqualified:insufficient_event_signals (count=2)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (doanhoihcmus) \| organizer: MT Mentoring 2026 phối hợp cùng Liên Chi hội Khoa Công nghệ Sinh học |
 | `42` | Hành trình đồng hành với sinh viên trong học tập - Chuyên đề 05 & 06 | `disqualified:insufficient_event_signals (count=1)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (doanhoihcmus) \| organizer: Đoàn thanh niên - Hội Sinh viên Trường Đại học Khoa học tự nhiên, ĐHQG-HCM |
 | `43` | Đăng ký lịch khám sức khỏe định kỳ cho sinh viên đợt 1 năm 2026 | `disqualified:insufficient_event_signals (count=2)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (osa.hcmus) \| organizer: Trường ĐH KHTN, ĐHQG-HCM |
 | `46` | Hội nghị Khoa học lần thứ XV - Tiểu ban Công nghệ Thông tin và Truyền thông (ICT) | `disqualified:insufficient_event_signals (count=1)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | email (Email Inbox) \| organizer: Tiểu ban Công nghệ thông tin và Truyền thông - Trường Đại học Khoa học tự nhiên, ĐHQG-HCM |
@@ -77,6 +73,7 @@ None.
 | `71` | Đăng ký tham quan Công ty TNHH Netcompany Việt Nam | `disqualified:insufficient_event_signals (count=2)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (tuoitre.uit) \| organizer: Công ty TNHH Netcompany Việt Nam |
 | `75` | Hành trình Bản lĩnh – Hạt giống Xanh lần thứ II, năm 2026 | `disqualified:insufficient_event_signals (count=1)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (Tuổi trẻ Trường Đại học Khoa học tự nhiên) |
 | `76` | Hoạt động kỹ năng số “Công dân số thông thái – Lướt mạng an toàn” | `disqualified:insufficient_event_signals (count=2)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (Đoàn khoa x Liên chi Hội Khoa Vật lý - Vật lý Kỹ thuật, ĐH KHTN TP.HCM) \| organizer: Đoàn khoa x Liên chi Hội Khoa Vật lý - Vật lý Kỹ thuật, ĐH KHTN TP.HCM và CLB Sinh viên 5 Tốt HCMUS |
+| `83` | [THI THỬ TOEIC] THI THỬ, TRẢI NGHIỆM THẬT | `disqualified:insufficient_event_signals (count=2)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (doankhoa.lienchihoi.hoahoc.khtn) \| organizer: Chi hội 25HOHTN và Chi hội 25HOH1 |
 | `84` | LẬP ĐỘI CHƠI TEAMBUILDING CÙNG NHÀ HỘI HÓA | `disqualified:insufficient_event_signals (count=2)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (doankhoa.lienchihoi.hoahoc.khtn) \| organizer: Liên chi Hội Hóa học |
 | `89` | Challenge “Unveiling the Secrets of the Americas” | `disqualified:insufficient_event_signals (count=2)` | `qualified:strong_event_signal (link dang ky)` | Yes | No | facebook (Đoàn khoa x Liên chi Hội Khoa Vật lý - Vật lý Kỹ thuật, ĐH KHTN TP.HCM) |
 | `91` | [36H KHÁC BIỆT MÙA 5 - NĂM 2026] | `disqualified:insufficient_event_signals (count=2)` | `qualified:strong_event_signal (link dang ky)` | Yes | Yes | facebook (doankhoa.lienchihoi.khoasinhhoc.dhkhtn) \| organizer: Liên chi Hội Khoa Sinh học - Công nghệ Sinh học |

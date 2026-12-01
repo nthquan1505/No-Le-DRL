@@ -47,7 +47,7 @@ from src.extraction.pipeline import ExtractionPipeline  # noqa: E402
 from src.extraction.prefilter import reason_about_post  # noqa: E402
 
 AI_REAL_RE = re.compile(
-    r"\b(?:AI|artificial intelligence|trí tuệ nhân tạo|machine learning|deep learning|llm|genai)\b"
+    r"\bAI\b|(?i:\b(?:artificial intelligence|trí tuệ nhân tạo|machine learning|deep learning|llm|genai)\b)"
 )
 VI_DIACRITIC_RE = re.compile(r"[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]", re.I)
 RUBRIC_LEAK_RE = re.compile(r"\b(?:mục\s+[1-6]|điều\s+\d+|tiêu\s+chí\s+[1-6](?:\.\d+)?|c[1-5]\b)", re.I)
