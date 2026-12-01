@@ -50,6 +50,39 @@ class BehaviorSignal:
     event_vector: Optional[List[float]] = None
     score_components: Optional[Dict[str, float]] = None
     dismiss_reason: Optional[str] = None
+    event_title: Optional[str] = None
+
+
+@dataclass
+class AttributionEntry:
+    """Accumulated 4-dim weight attribution for one behavior source bucket."""
+
+    acc: List[float] = field(default_factory=lambda: [0.0, 0.0, 0.0, 0.0])  # [gain, interest, fit, urgency]
+    count: int = 0
+    last_example_event_id: Optional[str] = None
+    last_example_title: Optional[str] = None
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "acc": [float(x) for x in self.acc],
+            "count": int(self.count),
+            "last_example_event_id": self.last_example_event_id,
+            "last_example_title": self.last_example_title,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "AttributionEntry":
+        raw_acc = data.get("acc")
+        if raw_acc is None or len(raw_acc) != 4:
+            acc = [0.0, 0.0, 0.0, 0.0]
+        else:
+            acc = [float(x) for x in raw_acc]
+        return cls(
+            acc=acc,
+            count=int(data.get("count", 0)),
+            last_example_event_id=data.get("last_example_event_id"),
+            last_example_title=data.get("last_example_title"),
+        )
 
 
 @dataclass
@@ -65,6 +98,9 @@ class UserProfileState:
     declared_weights: ScoringWeights = field(default_factory=ScoringWeights)
     behavior_count: int = 0
     weight_update_count: int = 0
+    weight_attribution: Dict[str, AttributionEntry] = field(default_factory=dict)
+    free_text: Optional[str] = None
+    u_free_text: Optional[List[float]] = None
 
     def to_dict(self) -> Dict[str, Any]:
         p = self.profile
@@ -93,6 +129,12 @@ class UserProfileState:
             "declared_weights": self.declared_weights.to_dict(),
             "behavior_count": int(self.behavior_count),
             "weight_update_count": int(self.weight_update_count),
+            "weight_attribution": {
+                str(bucket): entry.to_dict()
+                for bucket, entry in self.weight_attribution.items()
+            },
+            "free_text": self.free_text,
+            "u_free_text": list(self.u_free_text) if self.u_free_text is not None else None,
         }
 
     @classmethod
@@ -127,6 +169,18 @@ class UserProfileState:
             w3_fit=float(dw_raw.get("w3_fit", 0.20)),
             w4_urgency=float(dw_raw.get("w4_urgency", 0.15)),
         )
+        raw_attr = data.get("weight_attribution") or {}
+        weight_attribution = {
+            str(bucket): AttributionEntry.from_dict(entry_data)
+            for bucket, entry_data in raw_attr.items()
+            if isinstance(entry_data, dict)
+        }
+        raw_free_text = data.get("free_text")
+        free_text = str(raw_free_text) if raw_free_text is not None else None
+        raw_u_free_text = data.get("u_free_text")
+        u_free_text = (
+            [float(x) for x in raw_u_free_text] if raw_u_free_text is not None else None
+        )
         return cls(
             profile=profile,
             home_campus=data.get("home_campus"),
@@ -139,6 +193,9 @@ class UserProfileState:
             declared_weights=declared_weights,
             behavior_count=int(data.get("behavior_count", 0)),
             weight_update_count=int(data.get("weight_update_count", 0)),
+            weight_attribution=weight_attribution,
+            free_text=free_text,
+            u_free_text=u_free_text,
         )
 
 
@@ -256,11 +313,11 @@ class UserProfileManager:
         )
         return weight_preset, weights
 
-    def _encode_cold_start_vector(
+    def _encode_cold_start_vectors(
         self,
         chip_ids: Sequence[str],
         free_text: Optional[str],
-    ) -> Optional[List[float]]:
+    ) -> Tuple[Optional[List[float]], Optional[List[float]]]:
         unique_chips = list(dict.fromkeys(str(c).strip() for c in chip_ids if str(c).strip()))
         for cid in unique_chips:
             if cid not in self._chips:
@@ -270,7 +327,7 @@ class UserProfileManager:
 
         clean_free = (free_text or "").strip()
         if not unique_chips and not clean_free:
-            return None
+            return None, None
 
         embedder = self._get_embedder()
         vectors_to_avg: List[List[float]] = []
@@ -285,15 +342,25 @@ class UserProfileManager:
         for cid in unique_chips:
             vectors_to_avg.append(self._chip_vec_cache[cid])
 
+        u_free_text: Optional[List[float]] = None
         if clean_free:
-            vectors_to_avg.append(l2_normalize(embedder.encode_query(clean_free)))
+            u_free_text = l2_normalize(embedder.encode_query(clean_free))
+            vectors_to_avg.append(u_free_text)
 
         dim = len(vectors_to_avg[0])
         summed = [0.0] * dim
         for vec in vectors_to_avg:
             for i in range(dim):
                 summed[i] += vec[i]
-        return l2_normalize(summed)
+        return l2_normalize(summed), (list(u_free_text) if u_free_text is not None else None)
+
+    def _encode_cold_start_vector(
+        self,
+        chip_ids: Sequence[str],
+        free_text: Optional[str],
+    ) -> Optional[List[float]]:
+        u_declared, _ = self._encode_cold_start_vectors(chip_ids, free_text)
+        return u_declared
 
     def _blend_user_vector(
         self,
@@ -331,15 +398,15 @@ class UserProfileManager:
         action: str,
         score_components: Optional[Dict[str, float]],
         dismiss_reason: Optional[str],
-    ) -> Tuple[ScoringWeights, bool]:
+    ) -> Tuple[ScoringWeights, bool, Dict[str, List[float]]]:
         adapt_cfg = self._profile_cfg.get("weight_adaptation") or {}
         if not bool(adapt_cfg.get("enabled", True)):
-            return current_weights, False
+            return current_weights, False, {}
 
         boosts_map = adapt_cfg.get("dismiss_reason_boosts") or {}
         reason_boosts = boosts_map.get(dismiss_reason) if (action == "dismiss" and dismiss_reason) else None
         if score_components is None and not reason_boosts:
-            return current_weights, False
+            return current_weights, False, {}
 
         lo = float(adapt_cfg.get("min_weight", 0.05))
         hi = float(adapt_cfg.get("max_weight", 0.70))
@@ -350,17 +417,30 @@ class UserProfileManager:
         w_curr = _weights_to_list(current_weights)
         w_decl = _weights_to_list(declared_weights)
         w_new = list(w_curr)
+        source_deltas: Dict[str, List[float]] = {}
 
         if score_components is not None and lr != 0.0:
             comps = self._extract_component_vector(score_components)
             mean_c = sum(comps) / 4.0
+            delta_learn = [lr * (comps[i] - mean_c) for i in range(4)]
             for i in range(4):
-                w_new[i] += lr * (comps[i] - mean_c)
+                w_new[i] += delta_learn[i]
+            scaled_learn = [(1.0 - pull) * x for x in delta_learn]
+            if max(abs(x) for x in scaled_learn) > 1e-12:
+                source_deltas[f"learn:{action}"] = scaled_learn
 
         if isinstance(reason_boosts, dict):
+            delta_boost = [0.0, 0.0, 0.0, 0.0]
             for i, key in enumerate(WEIGHT_KEYS):
                 if key in reason_boosts:
-                    w_new[i] += float(reason_boosts[key])
+                    val = float(reason_boosts[key])
+                    delta_boost[i] = val
+                    w_new[i] += val
+            mean_boost = sum(delta_boost) / 4.0
+            delta_boost_centered = [x - mean_boost for x in delta_boost]
+            scaled_boost = [(1.0 - pull) * x for x in delta_boost_centered]
+            if max(abs(x) for x in scaled_boost) > 1e-12:
+                source_deltas[f"dismiss:{dismiss_reason}"] = scaled_boost
 
         for i in range(4):
             w_new[i] = (1.0 - pull) * w_new[i] + pull * w_decl[i]
@@ -370,7 +450,7 @@ class UserProfileManager:
         rep = validate_scoring_weights(updated)
         if not rep.is_valid:
             raise ValueError(f"Weight adaptation violated invariants: {[i.message for i in rep.errors]}")
-        return updated, True
+        return updated, True, source_deltas
 
     def create_cold_start_profile(self, onboarding: OnboardingInput) -> UserProfileState:
         if not onboarding.user_id or not str(onboarding.user_id).strip():
@@ -381,7 +461,8 @@ class UserProfileManager:
             onboarding.custom_weights,
         )
         chip_tags = list(dict.fromkeys(str(c).strip() for c in onboarding.interest_chips if str(c).strip()))
-        u_declared = self._encode_cold_start_vector(chip_tags, onboarding.free_text)
+        clean_free = (onboarding.free_text or "").strip() or None
+        u_declared, u_free_text = self._encode_cold_start_vectors(chip_tags, clean_free)
 
         profile = UserProfile(
             user_id=str(onboarding.user_id).strip(),
@@ -406,6 +487,9 @@ class UserProfileManager:
             declared_weights=init_weights,
             behavior_count=0,
             weight_update_count=0,
+            weight_attribution={},
+            free_text=clean_free,
+            u_free_text=u_free_text,
         )
 
     def record_behavior(
@@ -452,8 +536,8 @@ class UserProfileManager:
 
             p.user_vec = self._blend_user_vector(state.u_declared, state.u_learned)
 
-        # 3. Behavior-driven adaptation of w1..w4
-        updated_weights, weights_changed = self._adapt_weights(
+        # 3. Behavior-driven adaptation of w1..w4 + exact weight attribution
+        updated_weights, weights_changed, source_deltas = self._adapt_weights(
             current_weights=p.weights,
             declared_weights=state.declared_weights,
             action=action,
@@ -463,6 +547,44 @@ class UserProfileManager:
         p.weights = updated_weights
         state.behavior_count += 1
         if weights_changed:
+            adapt_cfg = self._profile_cfg.get("weight_adaptation") or {}
+            pull = max(0.0, min(1.0, float(adapt_cfg.get("declared_anchor_pull", 0.10))))
+            decay = 1.0 - pull
+            for entry in state.weight_attribution.values():
+                entry.acc = [x * decay for x in entry.acc]
+
+            clean_title = (
+                str(signal.event_title).strip()
+                if signal.event_title is not None and str(signal.event_title).strip()
+                else None
+            )
+            for bucket, d_vec in source_deltas.items():
+                entry = state.weight_attribution.get(bucket)
+                if entry is None:
+                    entry = AttributionEntry()
+                    state.weight_attribution[bucket] = entry
+                for i in range(4):
+                    entry.acc[i] += d_vec[i]
+                entry.count += 1
+                entry.last_example_event_id = eid
+                if clean_title is not None:
+                    entry.last_example_title = clean_title
+
+            w_after = _weights_to_list(updated_weights)
+            w_decl = _weights_to_list(state.declared_weights)
+            acc_sum = [0.0, 0.0, 0.0, 0.0]
+            for entry in state.weight_attribution.values():
+                for i in range(4):
+                    acc_sum[i] += entry.acc[i]
+            residual = [(w_after[i] - w_decl[i]) - acc_sum[i] for i in range(4)]
+            if max(abs(x) for x in residual) > 1e-12:
+                adj = state.weight_attribution.get("adjust")
+                if adj is None:
+                    adj = AttributionEntry()
+                    state.weight_attribution["adjust"] = adj
+                for i in range(4):
+                    adj.acc[i] += residual[i]
+
             state.weight_update_count += 1
 
         return state
@@ -474,11 +596,23 @@ class UserProfileManager:
         *,
         update_declared: bool = True,
     ) -> UserProfileState:
+        w_old = _weights_to_list(state.profile.weights)
         normalized = _normalize_weights_strict(weights)
         state.profile.weights = normalized
         if update_declared:
             state.declared_weights = normalized
             state.weight_preset = "custom"
+            state.weight_attribution.clear()
+        else:
+            w_new = _weights_to_list(normalized)
+            diff = [w_new[i] - w_old[i] for i in range(4)]
+            override = state.weight_attribution.get("manual_override")
+            if override is None:
+                override = AttributionEntry()
+                state.weight_attribution["manual_override"] = override
+            for i in range(4):
+                override.acc[i] += diff[i]
+            override.count += 1
         return state
 
     def reset_learned_behavior(self, state: UserProfileState) -> UserProfileState:
@@ -494,6 +628,7 @@ class UserProfileManager:
         )
         state.profile.saved_event_ids.clear()
         state.profile.hidden_event_ids.clear()
+        state.weight_attribution.clear()
         state.behavior_count = 0
         state.weight_update_count = 0
         return state

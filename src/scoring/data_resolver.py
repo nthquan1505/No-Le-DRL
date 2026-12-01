@@ -9,6 +9,7 @@ IMPORTANT:
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -134,20 +135,31 @@ class InMemoryEventRepository:
         )
 
 
+_POSTGRES_URL_PREFIXES = (
+    "postgresql://",
+    "postgres://",
+    "postgresql+psycopg://",
+    "postgresql+psycopg2://",
+)
+
+
 class DefaultEventRepository:
-    """Read-only repository backed by `outputs/classification_events.json` and `drl_database.db`."""
+    """Read-only repository backed by `outputs/classification_events.json` and `drl_database.db` / PostgreSQL."""
 
     def __init__(
         self,
         *,
         classification_json_path: Optional[Path] = None,
         db_path: Optional[Path] = None,
+        db: Optional[Any] = None,
     ) -> None:
         self.classification_json_path = (
             Path(classification_json_path)
             if classification_json_path is not None
             else DEFAULT_CLASSIFICATION_JSON
         )
+        self.db = db
+        self._explicit_db_path = db_path is not None
         if db_path is not None:
             self.db_path = Path(db_path)
         elif DEFAULT_DB_PATH.is_file():
@@ -186,7 +198,46 @@ class DefaultEventRepository:
         *,
         user_id: Optional[str] = None,
     ) -> tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
-        if numeric_event_id is None or not self.db_path.is_file():
+        if numeric_event_id is None:
+            return None, None
+
+        active_db = self.db
+        if active_db is None and not self._explicit_db_path:
+            env_url = os.environ.get("DRL_DATABASE_URL", "").strip().lower()
+            if env_url.startswith(_POSTGRES_URL_PREFIXES):
+                from database.drl_db_manager import get_drl_db
+
+                active_db = get_drl_db()
+
+        if active_db is not None:
+            try:
+                ev_row = active_db.fetch_one(
+                    "SELECT * FROM events WHERE event_id = ?;",
+                    params=(int(numeric_event_id),),
+                    table="events",
+                    fallback=None,
+                )
+                event_dict: Optional[Dict[str, Any]] = None
+                if ev_row is not None:
+                    event_dict = {k: _decode_json_field(v) for k, v in dict(ev_row).items()}
+                    if "category" in event_dict:
+                        event_dict["db_category"] = event_dict["category"]
+
+                part_dict: Optional[Dict[str, Any]] = None
+                if user_id is not None:
+                    sub_row = active_db.fetch_one(
+                        "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+                        params=(str(user_id), int(numeric_event_id)),
+                        table="event_subscription",
+                        fallback=None,
+                    )
+                    if sub_row is not None:
+                        part_dict = dict(sub_row)
+                return event_dict, part_dict
+            except Exception:
+                return None, None
+
+        if not self.db_path.is_file():
             return None, None
 
         uri = f"file:{self.db_path.as_posix()}?mode=ro"

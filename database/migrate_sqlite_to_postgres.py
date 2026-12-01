@@ -43,6 +43,11 @@ MIGRATION_ORDER: Tuple[str, ...] = (
     "notifications",
 )
 
+OPTIONAL_TABLES: Tuple[str, ...] = (
+    "rec_user_profile",
+    "rec_behavior_log",
+)
+
 
 def migrate_sqlite_to_postgres(
     sqlite_path: Path,
@@ -65,6 +70,21 @@ def migrate_sqlite_to_postgres(
             raise_on_error=True,
         )
         source_rows[table] = rows
+
+    for table in OPTIONAL_TABLES:
+        exists_row = src_db.fetch_one(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?;",
+            params=(table,),
+        )
+        if exists_row:
+            pk_order = ", ".join(TABLE_PRIMARY_KEYS[table])
+            source_rows[table] = src_db.fetch_all(
+                f"SELECT * FROM {table} ORDER BY {pk_order} ASC;",
+                table=table,
+                raise_on_error=True,
+            )
+        else:
+            source_rows[table] = []
 
     src_db.close_connection()
     DRLDatabaseManager.reset_instance()
@@ -90,7 +110,7 @@ def migrate_sqlite_to_postgres(
     target_counts: Dict[str, int] = {}
 
     try:
-        for table in MIGRATION_ORDER:
+        for table in (*MIGRATION_ORDER, *OPTIONAL_TABLES):
             rows = source_rows[table]
             count = 0
             for row in rows:
@@ -100,7 +120,7 @@ def migrate_sqlite_to_postgres(
 
         dst_db.sync_identity_sequences()
 
-        for table in MIGRATION_ORDER:
+        for table in (*MIGRATION_ORDER, *OPTIONAL_TABLES):
             target_counts[table] = int(
                 dst_db.fetch_scalar(f"SELECT COUNT(*) FROM {table};", fallback=0, raise_on_error=True)
             )

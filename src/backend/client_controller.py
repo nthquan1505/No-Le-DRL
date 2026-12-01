@@ -39,6 +39,7 @@ from database import (
 )
 from database.drl_db_manager import UTC7_TIMEZONE
 from src.backend.recommendation_controller import get_prototype_service
+from src.backend.runtime import manager
 from src.credit_calculation.credit_calculator import (
     DEFAULT_MAX_CREDIT,
     CreditCalculator,
@@ -282,6 +283,7 @@ def _format_event_for_client(
         "interested": comps.get("interest"),
         "urgency": comps.get("urgency"),
         "reasoning_headline": ((rec_info or {}).get("reasoning") or {}).get("headline"),
+        "explanation": rec_info.get("explanation") if rec_info else None,
         "subscription": (
             {
                 "status": sub_row.get("status"),
@@ -437,10 +439,19 @@ async def api_get_client_dashboard(user: User = Depends(require_current_user)):
 
 @router.post("/api/client/discover")
 async def api_discover_events(
+    request: Request,
     payload: Dict[str, Any] = Body(default_factory=dict),
     user: User = Depends(require_current_user),
 ):
     """Return active `events` enriched with live `SCH(U) + CRD(U) + RCM(U) (MMR)` scores for `Khám phá`."""
+    calendar_token = None
+    try:
+        from src.backend.google_web import credential
+
+        calendar_token = credential(request)
+    except Exception:
+        calendar_token = None
+
     def _run_discover() -> Dict[str, Any]:
         db = get_drl_db()
         now = datetime.now(UTC7_TIMEZONE)
@@ -457,13 +468,18 @@ async def api_discover_events(
         mmr_cfg.setdefault("top_n", 24)
         req["mmr"] = mmr_cfg
 
+        rec_out: Dict[str, Any] = {}
         rec_by_db_id: Dict[int, Dict[str, Any]] = {}
         try:
             svc = get_prototype_service()
-            rec_out = svc.run_recommendation(req)
+            rec_out = svc.run_recommendation(req, calendar_token=calendar_token)
             mmr_ranks: Dict[str, int] = {
                 str(ev["event_id"]): idx
                 for idx, ev in enumerate(rec_out.get("selected_events") or [], start=1)
+            }
+            selected_by_id: Dict[str, Dict[str, Any]] = {
+                str(ev["event_id"]): ev
+                for ev in (rec_out.get("selected_events") or [])
             }
             for item in rec_out.get("ranked_events") or []:
                 eid_str = str(item.get("event_id") or "")
@@ -472,8 +488,12 @@ async def api_discover_events(
                     enriched = dict(item)
                     enriched["is_mmr_selected"] = eid_str in mmr_ranks
                     enriched["mmr_rank"] = mmr_ranks.get(eid_str)
+                    sel_item = selected_by_id.get(eid_str)
+                    if sel_item and "explanation" in sel_item:
+                        enriched["explanation"] = sel_item.get("explanation")
                     rec_by_db_id[db_id] = enriched
         except Exception:
+            rec_out = {}
             rec_by_db_id = {}
 
         subs_map = {
@@ -508,6 +528,9 @@ async def api_discover_events(
         return {
             "count": len(events_out),
             "events": events_out,
+            "explanation_banner": (rec_out.get("explanation") or {}).get("banner") if rec_out else None,
+            "why_not_summary": rec_out.get("why_not_summary") if rec_out else None,
+            "calendar_status": (rec_out.get("demo_module4_state") or {}).get("calendar_status") if rec_out else None,
         }
 
     return await asyncio.to_thread(_run_discover)
@@ -951,5 +974,8 @@ async def api_client_forward_email(
         message_id=message_id,
         sender=sender,
     )
+    await manager.broadcast_to_all({"event": "inbox_updated", "result": result, "refresh_tree": True})
+    if result.get("is_updated") and result.get("event"):
+        await manager.broadcast_event_updated(result["event"], result.get("changes"))
     return {"ok": True, "result": result}
 

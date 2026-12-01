@@ -1029,7 +1029,12 @@ class CreditCalculator(CreditCalculatorProtocol):
         self._classification_override = dict(classification_by_event_id) if classification_by_event_id else None
         self._cls_repo: Optional[DefaultEventRepository] = DefaultEventRepository(
             classification_json_path=classification_json_path,
-            db_path=self._db_path or PROJECT_ROOT / "drl_database.db",
+            db=self._db,
+            db_path=(
+                self._db_path
+                if self._db_path is not None
+                else (None if self._db is not None else PROJECT_ROOT / "drl_database.db")
+            ),
         )
         # Baseline compliance defaults matching regulation 1.1(+15), 2.1(+15), 3.7(+10), 4.1(+10)
         self._baseline_items: Dict[str, Tuple[str, float]] = {
@@ -1234,6 +1239,8 @@ class CreditCalculator(CreditCalculatorProtocol):
 
     def _is_default_production_db(self) -> bool:
         try:
+            if getattr(self.db, "is_postgres", False):
+                return True
             resolved = Path(self.db.db_path).resolve()
             prod = (PROJECT_ROOT / "drl_database.db").resolve()
             return resolved == prod

@@ -201,7 +201,10 @@ class ScheduleEngine:
         if not value:
             return None
         try:
-            dt = datetime.fromisoformat(value.strip())
+            normalized = value.strip()
+            if normalized.endswith(("Z", "z")):
+                normalized = normalized[:-1] + "+00:00"
+            dt = datetime.fromisoformat(normalized)
             return dt.astimezone(self._tz) if dt.tzinfo else dt.replace(tzinfo=self._tz)
         except ValueError:
             return None
