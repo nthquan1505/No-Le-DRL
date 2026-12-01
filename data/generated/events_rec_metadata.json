@@ -1,6 +1,6 @@
 {
   "schema_version": "events-rec-embeddings-v1",
-  "source_fingerprint": "6ca58e06daa04322766a96b05a72bd27c937a13f91252e9cd4a8004c16d8fcca",
+  "source_fingerprint": "d7827326363d56e2755a63f447af250da503f6cca6cecaf01ade9870cf445835",
   "fields": [
     "title",
     "description",
@@ -11,8 +11,8 @@
   "embedding_dimension": 384,
   "dtype": "float32",
   "normalization": "l2",
-  "embedded_events_count": 116,
-  "generation_timestamp_utc": "2026-11-30T09:48:37+00:00",
+  "embedded_events_count": 118,
+  "generation_timestamp_utc": "2026-11-30T12:36:14+00:00",
   "records": [
     {
       "embedding_row": 0,
@@ -189,7 +189,6 @@
       "event_title": "Build On Stellar — From Zero To Your First Web3 App",
       "topic": [
         "lập trình",
-        "AI",
         "hướng nghiệp",
         "kỹ năng",
         "khoa học",
@@ -199,7 +198,7 @@
         "workshop",
         "cuộc thi"
       ],
-      "embedding_text": "passage: Build On Stellar — From Zero To Your First Web3 App. Chủ đề: lập trình, AI, hướng nghiệp, kỹ năng, khoa học, cộng đồng. Hình thức: workshop, cuộc thi. Workshop 'Build On Stellar' hướng dẫn sinh viên tìm hiểu về Blockchain, Web3, hệ sinh thái Stellar và Soroban smart contract qua phần thực hành hands-on trực tiếp deploy dApp. Người tham gia có cơ hội nhận quà cho các dự án nổi bật và được ghi nhận điểm rèn luyện."
+      "embedding_text": "passage: Build On Stellar — From Zero To Your First Web3 App. Chủ đề: lập trình, hướng nghiệp, kỹ năng, khoa học, cộng đồng. Hình thức: workshop, cuộc thi. Workshop 'Build On Stellar' hướng dẫn sinh viên tìm hiểu về Blockchain, Web3, hệ sinh thái Stellar và Soroban smart contract qua phần thực hành hands-on trực tiếp deploy dApp. Người tham gia có cơ hội nhận quà cho các dự án nổi bật và được ghi nhận điểm rèn luyện."
     },
     {
       "embedding_row": 11,
@@ -741,14 +740,13 @@
       "topic": [
         "khoa học",
         "lập trình",
-        "AI",
         "học thuật",
         "cộng đồng"
       ],
       "format": [
         "hội nghị"
       ],
-      "embedding_text": "passage: Hội nghị Khoa học lần thứ XV - Tiểu ban Công nghệ Thông tin và Truyền thông (ICT). Chủ đề: khoa học, lập trình, AI, học thuật, cộng đồng. Hình thức: hội nghị. Sự kiện định kỳ là dịp để các nhà khoa học, giảng viên và sinh viên gặp gỡ, trình bày và trao đổi những kết quả nghiên cứu mới nhất. Sinh viên tham gia tiểu ban ICT sẽ có cơ hội tiếp cận các báo cáo khoa học chuyên ngành và trao đổi học thuật trực tiếp."
+      "embedding_text": "passage: Hội nghị Khoa học lần thứ XV - Tiểu ban Công nghệ Thông tin và Truyền thông (ICT). Chủ đề: khoa học, lập trình, học thuật, cộng đồng. Hình thức: hội nghị. Sự kiện định kỳ là dịp để các nhà khoa học, giảng viên và sinh viên gặp gỡ, trình bày và trao đổi những kết quả nghiên cứu mới nhất. Sinh viên tham gia tiểu ban ICT sẽ có cơ hội tiếp cận các báo cáo khoa học chuyên ngành và trao đổi học thuật trực tiếp."
     },
     {
       "embedding_row": 46,
@@ -774,14 +772,13 @@
         "học thuật",
         "hướng nghiệp",
         "hội nhập",
-        "AI",
         "cộng đồng"
       ],
       "format": [
         "seminar",
         "tọa đàm"
       ],
-      "embedding_text": "passage: Buổi giới thiệu về các chương trình PhD và hoạt động nghiên cứu của Nanyang Technological University (NTU), Singapore. Chủ đề: học thuật, hướng nghiệp, hội nhập, AI, cộng đồng. Hình thức: seminar, tọa đàm. Sinh viên và học viên tham gia buổi giới thiệu về các chương trình đào tạo sau đại học và hoạt động nghiên cứu của Nanyang Technological University (NTU), Singapore. Sự kiện cung cấp cơ hội trao đổi học thuật, tìm hiểu học bổng, hợp tác quốc tế và phỏng vấn trực tiếp chương trình tiến sĩ với đoàn Giáo sư NTU. Người tham gia cần đăng ký qua đường dẫn trực tuyến."
+      "embedding_text": "passage: Buổi giới thiệu về các chương trình PhD và hoạt động nghiên cứu của Nanyang Technological University (NTU), Singapore. Chủ đề: học thuật, hướng nghiệp, hội nhập, cộng đồng. Hình thức: seminar, tọa đàm. Sinh viên và học viên tham gia buổi giới thiệu về các chương trình đào tạo sau đại học và hoạt động nghiên cứu của Nanyang Technological University (NTU), Singapore. Sự kiện cung cấp cơ hội trao đổi học thuật, tìm hiểu học bổng, hợp tác quốc tế và phỏng vấn trực tiếp chương trình tiến sĩ với đoàn Giáo sư NTU. Người tham gia cần đăng ký qua đường dẫn trực tuyến."
     },
     {
       "embedding_row": 48,
@@ -790,13 +787,12 @@
       "topic": [
         "học thuật",
         "lập trình",
-        "AI",
         "cộng đồng"
       ],
       "format": [
         "workshop"
       ],
-      "embedding_text": "passage: Mini-course “Introduction to Multiagent Learning”. Chủ đề: học thuật, lập trình, AI, cộng đồng. Hình thức: workshop. Sinh viên tham gia khóa học ngắn hạn về lý thuyết và phương pháp trong học máy đa tác nhân do GS. Trần Thanh Long giảng dạy. Khóa học bao gồm lý thuyết trò chơi, cơ chế học tập cốt lõi, reinforcement learning và các cơ hội trong kỷ nguyên LLM agents. Người tham gia có thể chọn hình thức học trực tiếp hoặc trực tuyến."
+      "embedding_text": "passage: Mini-course “Introduction to Multiagent Learning”. Chủ đề: học thuật, lập trình, cộng đồng. Hình thức: workshop. Sinh viên tham gia khóa học ngắn hạn về lý thuyết và phương pháp trong học máy đa tác nhân do GS. Trần Thanh Long giảng dạy. Khóa học bao gồm lý thuyết trò chơi, cơ chế học tập cốt lõi, reinforcement learning và các cơ hội trong kỷ nguyên LLM agents. Người tham gia có thể chọn hình thức học trực tiếp hoặc trực tuyến."
     },
     {
       "embedding_row": 49,
@@ -854,15 +850,14 @@
       "event_id": "db_53",
       "event_title": "Chương trình Họp mặt kỷ niệm Ngày Nhà giáo Việt Nam 20/11",
       "topic": [
-        "cộng đồng",
-        "AI"
+        "cộng đồng"
       ],
       "format": [
         "ngày hội",
         "tọa đàm",
         "cuộc thi"
       ],
-      "embedding_text": "passage: Chương trình Họp mặt kỷ niệm Ngày Nhà giáo Việt Nam 20/11. Chủ đề: cộng đồng, AI. Hình thức: ngày hội, tọa đàm, cuộc thi. Chương trình họp mặt kỷ niệm ngày 20/11 tại Trường Đại học Bách khoa là dịp để các thế hệ người dạy và người học gặp gỡ, bày tỏ lòng tri ân sâu sắc và tôn vinh truyền thống tôn sư trọng đạo. Người tham gia có thể tham gia không gian chụp hình, các hoạt động tri ân trực tuyến và chuỗi sự kiện tại các khoa."
+      "embedding_text": "passage: Chương trình Họp mặt kỷ niệm Ngày Nhà giáo Việt Nam 20/11. Chủ đề: cộng đồng. Hình thức: ngày hội, tọa đàm, cuộc thi. Chương trình họp mặt kỷ niệm ngày 20/11 tại Trường Đại học Bách khoa là dịp để các thế hệ người dạy và người học gặp gỡ, bày tỏ lòng tri ân sâu sắc và tôn vinh truyền thống tôn sư trọng đạo. Người tham gia có thể tham gia không gian chụp hình, các hoạt động tri ân trực tuyến và chuỗi sự kiện tại các khoa."
     },
     {
       "embedding_row": 53,
@@ -912,14 +907,13 @@
       "topic": [
         "kỹ năng",
         "cộng đồng",
-        "AI",
         "khoa học"
       ],
       "format": [
         "tuyển cộng tác viên",
         "workshop"
       ],
-      "embedding_text": "passage: Ứng Tuyển Thành Viên Thường Trực Câu Lạc Bộ Sách Năm Học 2026 - 2027. Chủ đề: kỹ năng, cộng đồng, AI, khoa học. Hình thức: tuyển cộng tác viên, workshop. Câu lạc bộ Sách Trường Đại học Khoa học Tự nhiên chính thức mở đơn tuyển dụng thành viên thường trực cho năm học 2026 - 2027. Thành viên tham gia sẽ có cơ hội bứt phá giới hạn bản thân, tham gia tổ chức các sự kiện book talk, workshop, và lan tỏa văn hóa đọc đến cộng đồng."
+      "embedding_text": "passage: Ứng Tuyển Thành Viên Thường Trực Câu Lạc Bộ Sách Năm Học 2026 - 2027. Chủ đề: kỹ năng, cộng đồng, khoa học. Hình thức: tuyển cộng tác viên, workshop. Câu lạc bộ Sách Trường Đại học Khoa học Tự nhiên chính thức mở đơn tuyển dụng thành viên thường trực cho năm học 2026 - 2027. Thành viên tham gia sẽ có cơ hội bứt phá giới hạn bản thân, tham gia tổ chức các sự kiện book talk, workshop, và lan tỏa văn hóa đọc đến cộng đồng."
     },
     {
       "embedding_row": 57,
@@ -1091,11 +1085,10 @@
       ],
       "format": [
         "ngày hội",
-        "ngoại khóa",
         "tọa đàm",
         "đồng đội"
       ],
-      "embedding_text": "passage: [Hội trại Truyền thống khoa Khoa học Máy tính - CS2 - Connecting Our Hearts] - VÙNG LỘNG GIÓ. Chủ đề: cộng đồng, kỹ năng, khoa học. Hình thức: ngày hội, ngoại khóa, tọa đàm, đồng đội. Hội trại truyền thống khoa Khoa học Máy tính (CS2) với chủ đề 'Vùng Lộng Gió' là sân chơi thiết thực giúp tân sinh viên giao lưu, rèn luyện kỹ năng và gắn kết tình cảm tập thể qua các thử thách sôi nổi. Trại sinh sẽ được trải nghiệm 2 ngày 1 đêm đáng nhớ, giao lưu với giảng viên và anh chị khóa trên cùng nhiều hoạt động tập thể đặc sắc."
+      "embedding_text": "passage: [Hội trại Truyền thống khoa Khoa học Máy tính - CS2 - Connecting Our Hearts] - VÙNG LỘNG GIÓ. Chủ đề: cộng đồng, kỹ năng, khoa học. Hình thức: ngày hội, tọa đàm, đồng đội. Hội trại truyền thống khoa Khoa học Máy tính (CS2) với chủ đề 'Vùng Lộng Gió' là sân chơi thiết thực giúp tân sinh viên giao lưu, rèn luyện kỹ năng và gắn kết tình cảm tập thể qua các thử thách sôi nổi. Trại sinh sẽ được trải nghiệm 2 ngày 1 đêm đáng nhớ, giao lưu với giảng viên và anh chị khóa trên cùng nhiều hoạt động tập thể đặc sắc."
     },
     {
       "embedding_row": 68,
@@ -1173,7 +1166,6 @@
         "hướng nghiệp",
         "kỹ năng",
         "hội nhập",
-        "AI",
         "học thuật",
         "khoa học"
       ],
@@ -1182,7 +1174,7 @@
         "seminar",
         "cuộc thi"
       ],
-      "embedding_text": "passage: Chương trình Talk show - “Trò chuyện cùng sinh viên” Học kì 1 năm học 2026 - 2027: Kỹ năng hội nhập và phương pháp học tập đại học hiệu quả. Chủ đề: hướng nghiệp, kỹ năng, hội nhập, AI, học thuật, khoa học. Hình thức: talkshow, seminar, cuộc thi. Chương trình talk show thuộc Tuần lễ 'Vươn cánh bồ câu trắng - Đồng hành cùng sinh viên' nhằm giúp các bạn tân sinh viên nhanh chóng làm quen với môi trường đại học, trang bị kỹ năng hội nhập và phương pháp học tập hiệu quả. Tham gia chương trình, sinh viên có cơ hội lắng nghe chia sẻ từ các diễn giả khách mời và nhận giấy chứng nhận hoàn thành khi đáp ứng đủ điều kiện."
+      "embedding_text": "passage: Chương trình Talk show - “Trò chuyện cùng sinh viên” Học kì 1 năm học 2026 - 2027: Kỹ năng hội nhập và phương pháp học tập đại học hiệu quả. Chủ đề: hướng nghiệp, kỹ năng, hội nhập, học thuật, khoa học. Hình thức: talkshow, seminar, cuộc thi. Chương trình talk show thuộc Tuần lễ 'Vươn cánh bồ câu trắng - Đồng hành cùng sinh viên' nhằm giúp các bạn tân sinh viên nhanh chóng làm quen với môi trường đại học, trang bị kỹ năng hội nhập và phương pháp học tập hiệu quả. Tham gia chương trình, sinh viên có cơ hội lắng nghe chia sẻ từ các diễn giả khách mời và nhận giấy chứng nhận hoàn thành khi đáp ứng đủ điều kiện."
     },
     {
       "embedding_row": 73,
@@ -1220,7 +1212,6 @@
       "event_title": "Hoạt động kỹ năng số “Công dân số thông thái – Lướt mạng an toàn”",
       "topic": [
         "lập trình",
-        "AI",
         "kỹ năng",
         "khoa học",
         "hội nhập",
@@ -1230,7 +1221,7 @@
         "cá nhân",
         "cuộc thi"
       ],
-      "embedding_text": "passage: Hoạt động kỹ năng số “Công dân số thông thái – Lướt mạng an toàn”. Chủ đề: lập trình, AI, kỹ năng, khoa học, hội nhập, cộng đồng. Hình thức: cá nhân, cuộc thi. Hoạt động kỹ năng số 'Công dân số thông thái – Lướt mạng an toàn' trang bị cho sinh viên kiến thức nhận diện rủi ro và bảo mật trên không gian mạng. Tham gia hoạt động trực tuyến này, sinh viên có cơ hội nhận giấy chứng nhận kỹ năng số để hoàn thiện hồ sơ xét danh hiệu 'Sinh viên 5 Tốt'."
+      "embedding_text": "passage: Hoạt động kỹ năng số “Công dân số thông thái – Lướt mạng an toàn”. Chủ đề: lập trình, kỹ năng, khoa học, hội nhập, cộng đồng. Hình thức: cá nhân, cuộc thi. Hoạt động kỹ năng số 'Công dân số thông thái – Lướt mạng an toàn' trang bị cho sinh viên kiến thức nhận diện rủi ro và bảo mật trên không gian mạng. Tham gia hoạt động trực tuyến này, sinh viên có cơ hội nhận giấy chứng nhận kỹ năng số để hoàn thiện hồ sơ xét danh hiệu 'Sinh viên 5 Tốt'."
     },
     {
       "embedding_row": 76,
@@ -1397,7 +1388,6 @@
       "topic": [
         "học thuật",
         "cộng đồng",
-        "AI",
         "khoa học"
       ],
       "format": [
@@ -1405,7 +1395,7 @@
         "đồng đội",
         "tọa đàm"
       ],
-      "embedding_text": "passage: LỐC XANH LẦN THỨ XVIII CHÍNH THỨC KHỞI ĐỘNG – BỨT PHÁ CÙNG NHỮNG Ý TƯỞNG XANH!. Chủ đề: học thuật, cộng đồng, AI, khoa học. Hình thức: cuộc thi, đồng đội, tọa đàm. Cuộc thi học thuật Lốc Xanh lần thứ XVIII do Khoa Môi trường tổ chức là sân chơi để học sinh, sinh viên thử thách kiến thức và lan tỏa ý tưởng bảo vệ môi trường. Các đội thi sẽ trải qua vòng loại, bán kết và chung kết với cơ hội giao lưu, khẳng định bản lĩnh sống xanh và nhận giải thưởng hấp dẫn."
+      "embedding_text": "passage: LỐC XANH LẦN THỨ XVIII CHÍNH THỨC KHỞI ĐỘNG – BỨT PHÁ CÙNG NHỮNG Ý TƯỞNG XANH!. Chủ đề: học thuật, cộng đồng, khoa học. Hình thức: cuộc thi, đồng đội, tọa đàm. Cuộc thi học thuật Lốc Xanh lần thứ XVIII do Khoa Môi trường tổ chức là sân chơi để học sinh, sinh viên thử thách kiến thức và lan tỏa ý tưởng bảo vệ môi trường. Các đội thi sẽ trải qua vòng loại, bán kết và chung kết với cơ hội giao lưu, khẳng định bản lĩnh sống xanh và nhận giải thưởng hấp dẫn."
     },
     {
       "embedding_row": 87,
@@ -1444,7 +1434,6 @@
       "topic": [
         "kỹ năng",
         "pháp luật",
-        "AI",
         "khoa học",
         "cộng đồng"
       ],
@@ -1452,7 +1441,7 @@
         "cuộc thi",
         "tình nguyện"
       ],
-      "embedding_text": "passage: Cuộc thi trắc nghiệm trực tuyến kiến thức Phòng cháy, chữa cháy và Cứu nạn, cứu hộ - GIẶC LỬA MÙA III. Chủ đề: kỹ năng, pháp luật, AI, khoa học, cộng đồng. Hình thức: cuộc thi, tình nguyện. Cuộc thi trực tuyến 'Giặc Lửa' Mùa III năm 2026 do Chi Đoàn 24SHH2 tổ chức nhằm nâng cao kiến thức pháp luật và kỹ năng thực chiến về phòng cháy chữa cháy, cứu nạn cứu hộ cho sinh viên. Người tham gia vừa được cập nhật cẩm nang sinh tồn, được công nhận tiêu chí tham gia hoạt động vừa có cơ hội nhận phần quà tiền mặt hoặc hiện vật hấp dẫn."
+      "embedding_text": "passage: Cuộc thi trắc nghiệm trực tuyến kiến thức Phòng cháy, chữa cháy và Cứu nạn, cứu hộ - GIẶC LỬA MÙA III. Chủ đề: kỹ năng, pháp luật, khoa học, cộng đồng. Hình thức: cuộc thi, tình nguyện. Cuộc thi trực tuyến 'Giặc Lửa' Mùa III năm 2026 do Chi Đoàn 24SHH2 tổ chức nhằm nâng cao kiến thức pháp luật và kỹ năng thực chiến về phòng cháy chữa cháy, cứu nạn cứu hộ cho sinh viên. Người tham gia vừa được cập nhật cẩm nang sinh tồn, được công nhận tiêu chí tham gia hoạt động vừa có cơ hội nhận phần quà tiền mặt hoặc hiện vật hấp dẫn."
     },
     {
       "embedding_row": 90,
@@ -1514,7 +1503,6 @@
         "học thuật",
         "hướng nghiệp",
         "lập trình",
-        "AI",
         "hội nhập",
         "cộng đồng"
       ],
@@ -1523,7 +1511,7 @@
         "seminar",
         "cuộc thi"
       ],
-      "embedding_text": "passage: WEBINAR: INSIDE THE IQC - INTERNATIONAL QUANT CHAMPIONSHIP 2026. Chủ đề: học thuật, hướng nghiệp, lập trình, AI, hội nhập, cộng đồng. Hình thức: workshop, seminar, cuộc thi. Buổi webinar định hướng về cuộc thi International Quant Championship 2026 giúp người tham gia nắm bắt bức tranh toàn cảnh về tài chính định lượng, cách tiếp cận nền tảng math và data. Tham gia sự kiện, sinh viên sẽ được tìm hiểu kiến thức chuyên ngành, giao lưu với chuyên gia từ WorldQuant và được ghi nhận hoạt động rèn luyện."
+      "embedding_text": "passage: WEBINAR: INSIDE THE IQC - INTERNATIONAL QUANT CHAMPIONSHIP 2026. Chủ đề: học thuật, hướng nghiệp, lập trình, hội nhập, cộng đồng. Hình thức: workshop, seminar, cuộc thi. Buổi webinar định hướng về cuộc thi International Quant Championship 2026 giúp người tham gia nắm bắt bức tranh toàn cảnh về tài chính định lượng, cách tiếp cận nền tảng math và data. Tham gia sự kiện, sinh viên sẽ được tìm hiểu kiến thức chuyên ngành, giao lưu với chuyên gia từ WorldQuant và được ghi nhận hoạt động rèn luyện."
     },
     {
       "embedding_row": 94,
@@ -1545,7 +1533,6 @@
       "topic": [
         "khoa học",
         "lập trình",
-        "AI",
         "cộng đồng",
         "hướng nghiệp",
         "hội nhập",
@@ -1555,7 +1542,7 @@
         "seminar",
         "tọa đàm"
       ],
-      "embedding_text": "passage: HỘI THẢO “ĐỊNH HƯỚNG PHÁT TRIỂN CÔNG NGHỆ LƯỢNG TỬ TẠI THÀNH PHỐ HỒ CHÍ MINH”. Chủ đề: khoa học, lập trình, AI, cộng đồng, hướng nghiệp, hội nhập, chính trị - xã hội. Hình thức: seminar, tọa đàm. Hội thảo cung cấp cho sinh viên cái nhìn tổng quan về tiềm năng, xu hướng phát triển và ứng dụng của công nghệ lượng tử qua những chia sẻ từ các chuyên gia, nhà khoa học và nhà quản lý. Người tham gia có cơ hội tiếp cận công nghệ mới và được ghi nhận hoạt động theo quy định của Nhà trường."
+      "embedding_text": "passage: HỘI THẢO “ĐỊNH HƯỚNG PHÁT TRIỂN CÔNG NGHỆ LƯỢNG TỬ TẠI THÀNH PHỐ HỒ CHÍ MINH”. Chủ đề: khoa học, lập trình, cộng đồng, hướng nghiệp, hội nhập, chính trị - xã hội. Hình thức: seminar, tọa đàm. Hội thảo cung cấp cho sinh viên cái nhìn tổng quan về tiềm năng, xu hướng phát triển và ứng dụng của công nghệ lượng tử qua những chia sẻ từ các chuyên gia, nhà khoa học và nhà quản lý. Người tham gia có cơ hội tiếp cận công nghệ mới và được ghi nhận hoạt động theo quy định của Nhà trường."
     },
     {
       "embedding_row": 96,
@@ -1575,13 +1562,12 @@
       "event_id": "db_98",
       "event_title": "DU KIỀU MỘNG NGUYỆT – KHÁM PHÁ TIẾNG LÒNG TRĂM NĂM",
       "topic": [
-        "văn hóa",
         "cộng đồng"
       ],
       "format": [
         "ngày hội"
       ],
-      "embedding_text": "passage: DU KIỀU MỘNG NGUYỆT – KHÁM PHÁ TIẾNG LÒNG TRĂM NĂM. Chủ đề: văn hóa, cộng đồng. Hình thức: ngày hội. Sự kiện văn hóa mang đến trải nghiệm bói Kiều độc đáo dựa trên các vần thơ của Truyện Kiều, giúp người tham gia tìm hiểu nét đẹp văn hóa dân gian, thư giãn và khám phá những thông điệp ý nghĩa."
+      "embedding_text": "passage: DU KIỀU MỘNG NGUYỆT – KHÁM PHÁ TIẾNG LÒNG TRĂM NĂM. Chủ đề: cộng đồng. Hình thức: ngày hội. Sự kiện văn hóa mang đến trải nghiệm bói Kiều độc đáo dựa trên các vần thơ của Truyện Kiều, giúp người tham gia tìm hiểu nét đẹp văn hóa dân gian, thư giãn và khám phá những thông điệp ý nghĩa."
     },
     {
       "embedding_row": 98,
@@ -1602,7 +1588,6 @@
       "event_id": "db_100",
       "event_title": "GIAN HÀNG VĂN HÓA – KHÁM PHÁ NÉT ĐẸP TRUYỀN THỐNG, THỬ THÁCH TÀI NĂNG!",
       "topic": [
-        "văn hóa",
         "kỹ năng",
         "khoa học",
         "cộng đồng"
@@ -1610,7 +1595,7 @@
       "format": [
         "ngày hội"
       ],
-      "embedding_text": "passage: GIAN HÀNG VĂN HÓA – KHÁM PHÁ NÉT ĐẸP TRUYỀN THỐNG, THỬ THÁCH TÀI NĂNG!. Chủ đề: văn hóa, kỹ năng, khoa học, cộng đồng. Hình thức: ngày hội. Chương trình mang đến không gian trải nghiệm văn hóa truyền thống với các trò chơi thú vị như Mảnh ghép văn hóa, Tung banh – khéo đũa và Ma trận trí tuệ nhằm rèn luyện sự khéo léo, trí nhớ và tư duy logic. Người tham gia hoàn thành thử thách sẽ được ghi nhận tham gia hoạt động."
+      "embedding_text": "passage: GIAN HÀNG VĂN HÓA – KHÁM PHÁ NÉT ĐẸP TRUYỀN THỐNG, THỬ THÁCH TÀI NĂNG!. Chủ đề: kỹ năng, khoa học, cộng đồng. Hình thức: ngày hội. Chương trình mang đến không gian trải nghiệm văn hóa truyền thống với các trò chơi thú vị như Mảnh ghép văn hóa, Tung banh – khéo đũa và Ma trận trí tuệ nhằm rèn luyện sự khéo léo, trí nhớ và tư duy logic. Người tham gia hoàn thành thử thách sẽ được ghi nhận tham gia hoạt động."
     },
     {
       "embedding_row": 100,
@@ -1718,7 +1703,6 @@
       "event_id": "db_108",
       "event_title": "Không gian trưng bày, giới thiệu và trải nghiệm trang phục dân tộc và trang phục truyền thống",
       "topic": [
-        "văn hóa",
         "hội nhập",
         "cộng đồng"
       ],
@@ -1726,7 +1710,7 @@
         "ngày hội",
         "triển lãm"
       ],
-      "embedding_text": "passage: Không gian trưng bày, giới thiệu và trải nghiệm trang phục dân tộc và trang phục truyền thống. Chủ đề: văn hóa, hội nhập, cộng đồng. Hình thức: ngày hội, triển lãm. Không gian trưng bày và trải nghiệm trang phục dân tộc mang đến cơ hội chiêm ngưỡng và tìm hiểu nét đẹp văn hóa của 54 dân tộc Việt Nam. Sinh viên tham gia sẽ được trực tiếp mặc thử trang phục truyền thống, chụp ảnh lưu niệm và tìm hiểu sâu hơn về văn hóa các vùng miền. Đặc biệt, 100 bạn sinh viên check-in đầu tiên sẽ nhận ngay 01 vé xem phim hấp dẫn."
+      "embedding_text": "passage: Không gian trưng bày, giới thiệu và trải nghiệm trang phục dân tộc và trang phục truyền thống. Chủ đề: hội nhập, cộng đồng. Hình thức: ngày hội, triển lãm. Không gian trưng bày và trải nghiệm trang phục dân tộc mang đến cơ hội chiêm ngưỡng và tìm hiểu nét đẹp văn hóa của 54 dân tộc Việt Nam. Sinh viên tham gia sẽ được trực tiếp mặc thử trang phục truyền thống, chụp ảnh lưu niệm và tìm hiểu sâu hơn về văn hóa các vùng miền. Đặc biệt, 100 bạn sinh viên check-in đầu tiên sẽ nhận ngay 01 vé xem phim hấp dẫn."
     },
     {
       "embedding_row": 108,
@@ -1735,8 +1719,6 @@
       "topic": [
         "khoa học",
         "lập trình",
-        "AI",
-        "văn hóa",
         "cộng đồng"
       ],
       "format": [
@@ -1744,14 +1726,13 @@
         "tọa đàm",
         "ngày hội"
       ],
-      "embedding_text": "passage: Không gian VR Art “Di sản số” và Workshop “Từ di sản truyền thống đến nghệ thuật số”. Chủ đề: khoa học, lập trình, AI, văn hóa, cộng đồng. Hình thức: workshop, tọa đàm, ngày hội. Không gian trải nghiệm VR Art kết hợp công nghệ thực tế ảo mang đến góc nhìn mới mẻ về việc số hóa các di sản truyền thống dưới sự hướng dẫn của Nghệ sĩ VR Minh Hằng. Tại workshop, người tham gia sẽ học tư duy thẩm mỹ và trực tiếp biến các giá trị văn hóa thành tác phẩm nghệ thuật số qua công nghệ VR. Đây là cơ hội vừa học tập tư duy sáng tạo vừa lưu giữ trải nghiệm độc đáo."
+      "embedding_text": "passage: Không gian VR Art “Di sản số” và Workshop “Từ di sản truyền thống đến nghệ thuật số”. Chủ đề: khoa học, lập trình, cộng đồng. Hình thức: workshop, tọa đàm, ngày hội. Không gian trải nghiệm VR Art kết hợp công nghệ thực tế ảo mang đến góc nhìn mới mẻ về việc số hóa các di sản truyền thống dưới sự hướng dẫn của Nghệ sĩ VR Minh Hằng. Tại workshop, người tham gia sẽ học tư duy thẩm mỹ và trực tiếp biến các giá trị văn hóa thành tác phẩm nghệ thuật số qua công nghệ VR. Đây là cơ hội vừa học tập tư duy sáng tạo vừa lưu giữ trải nghiệm độc đáo."
     },
     {
       "embedding_row": 109,
       "event_id": "db_110",
       "event_title": "SERIES “BẢN ĐỒ VĂN HÓA” - SỐ [12]: CÀ MAU",
       "topic": [
-        "văn hóa",
         "cộng đồng"
       ],
       "format": [
@@ -1759,7 +1740,7 @@
         "ngày hội",
         "tham quan"
       ],
-      "embedding_text": "passage: SERIES “BẢN ĐỒ VĂN HÓA” - SỐ [12]: CÀ MAU. Chủ đề: văn hóa, cộng đồng. Hình thức: tọa đàm, ngày hội, tham quan. Thử thách trực tuyến 'Bản đồ Văn hóa' số 12 đưa người tham gia khám phá những nét đẹp lịch sử, văn hóa, ẩm thực và danh thắng của tỉnh Cà Mau. Sinh viên tương tác bằng cách chia sẻ hiểu biết, thả cảm xúc và bình luận kèm tag bạn bè dưới bài viết, sau đó điền thông tin vào biểu mẫu để ghi nhận minh chứng. Người tham gia hoàn thành đủ số lượng bài viết theo quy định sẽ nhận được Giấy chứng nhận từ Nhà Văn hóa Sinh viên TP. Hồ Chí Minh."
+      "embedding_text": "passage: SERIES “BẢN ĐỒ VĂN HÓA” - SỐ [12]: CÀ MAU. Chủ đề: cộng đồng. Hình thức: tọa đàm, ngày hội, tham quan. Thử thách trực tuyến 'Bản đồ Văn hóa' số 12 đưa người tham gia khám phá những nét đẹp lịch sử, văn hóa, ẩm thực và danh thắng của tỉnh Cà Mau. Sinh viên tương tác bằng cách chia sẻ hiểu biết, thả cảm xúc và bình luận kèm tag bạn bè dưới bài viết, sau đó điền thông tin vào biểu mẫu để ghi nhận minh chứng. Người tham gia hoàn thành đủ số lượng bài viết theo quy định sẽ nhận được Giấy chứng nhận từ Nhà Văn hóa Sinh viên TP. Hồ Chí Minh."
     },
     {
       "embedding_row": 110,
@@ -1845,6 +1826,26 @@
         "tọa đàm"
       ],
       "embedding_text": "passage: WORKSHOP “VĂN HÓA CỦA NGƯỜI TRẺ TRONG BỐI CẢNH SỐ – TỪ CÁCH NGHĨ ĐẾN CÁCH SỐNG”. Chủ đề: kỹ năng, cộng đồng, hội nhập. Hình thức: workshop, tọa đàm. Buổi workshop tạo cơ hội cho các bạn sinh viên thảo luận về mối liên hệ giữa văn hóa, nhân cách và giá trị sống trong thời đại số. Chương trình giúp nâng cao nhận thức về văn hóa ứng xử văn minh trên không gian mạng và trong đời sống thực tế, đồng thời định hình trách nhiệm của người trẻ. Người tham gia sẽ được cấp giấy chứng nhận và có cơ hội nhận những phần quà hấp dẫn."
+    },
+    {
+      "embedding_row": 116,
+      "event_id": "db_117",
+      "event_title": "Re: V/v mời sinh viên đăng ký tham gia Buổi giới thiệu Học bổng Thạc Sỹ Fulbright toàn phần tại Hoa Kỳ năm học 2027 - 2028, đợt 2 năm 2026",
+      "topic": [],
+      "format": [
+        "seminar"
+      ],
+      "embedding_text": "passage: Re: V/v mời sinh viên đăng ký tham gia Buổi giới thiệu Học bổng Thạc Sỹ Fulbright toàn phần tại Hoa Kỳ năm học 2027 - 2028, đợt 2 năm 2026. Hình thức: seminar. Cô xin thông tin lại tên seminar lần này là* \"**Buổi giới thiệu Học bổng. Thạc Sỹ Fulbright toàn phần tại Hoa Kỳ năm học 2028 - 2029\" *nhé! Về thông tin thời gian và địa điểm không thay"
+    },
+    {
+      "embedding_row": 117,
+      "event_id": "db_118",
+      "event_title": "V/v mời đăng kí tham gia Seminar \"How do classifiers interact? Exact attribution for plurality-voting ensembles\" - Ngày 26/11/2026",
+      "topic": [],
+      "format": [
+        "seminar"
+      ],
+      "embedding_text": "passage: V/v mời đăng kí tham gia Seminar \"How do classifiers interact? Exact attribution for plurality-voting ensembles\" - Ngày 26/11/2026. Hình thức: seminar. FIT.HCMUS thân mời các bạn tham gia Seminar \"How do classifiers interact? Exact attribution for plurality-voting ensembles\" do GS. Ilie Sarpe – a. researcher working on the foundations of algorithmic data analysis –"
     }
   ]
 }
