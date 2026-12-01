@@ -1,0 +1,279 @@
+# =============================================================================
+# HCMUS DRL Recommendation — P8 EXPLAIN v3.1 Vietnamese Templates (Layer 1)
+# =============================================================================
+# Rules enforced by `src/recommendation/explain_templates.py`:
+#   1. 100% coverage of REQUIRED_CODES (BANNER.*, SEL_*, MATCH_PRIORITY.*,
+#      STRENGTH.*, secondary.*, TRADEOFF.*, WARN_*, and all 8 P5 whynot codes).
+#   2. Every variant under the same code has the exact same {placeholder} set.
+#   3. ZERO hardcoded digits (0-9) anywhere in template strings.
+#   4. Rendered output with SAMPLE_FACTS <= 240 characters.
+#   5. Optional `combos` (empty by default per D-P8-4a).
+
+version: "3.1.0"
+
+labels:
+  components:
+    gain: "điểm ĐRL"
+    interest: "sở thích"
+    fit: "sự thuận tiện"
+    urgency: "độ gấp"
+  dismiss_reasons:
+    too_far: "đường đi xa"
+    inconvenient_time: "khung giờ bất tiện"
+    too_busy: "đang bận"
+    low_points: "ít điểm"
+    not_interested: "không hợp sở thích"
+    deadline_too_close: "sát hạn"
+  actions:
+    click: "xem"
+    save: "lưu"
+    joined: "tham gia"
+    dismiss: "ẩn"
+
+connectors:
+  behavior_suffix: " (theo thói quen gần đây của bạn)"
+  secondary_prefix: "Cộng thêm: "
+  secondary_sep: "; "
+
+clauses:
+  # ---------------------------------------------------------------------------
+  # Tier 1: Profile Banner (BANNER.*)
+  # ---------------------------------------------------------------------------
+  BANNER.PRIORITY_2:
+    - "Đang ưu tiên {comp_a} ({pct_a}%) và {comp_b} ({pct_b}%)."
+  BANNER.PRIORITY_1:
+    - "Đang ưu tiên mạnh {comp_a} ({pct_a}%)."
+  BANNER.DECLARED:
+    - "Theo lựa chọn ban đầu của bạn: {preset_label}."
+  BANNER.SHIFT_UP.DISMISS:
+    - "Mức {component} tăng từ {from_pct}% lên {to_pct}% vì bạn đã ẩn {n} hoạt động do {dismiss_reason_label}."
+  BANNER.SHIFT_DOWN.DISMISS:
+    - "Mức {component} giảm từ {from_pct}% xuống {to_pct}% sau khi bạn ẩn {n} hoạt động do {dismiss_reason_label}."
+  BANNER.SHIFT_UP.LEARN:
+    - "Mức {component} tăng từ {from_pct}% lên {to_pct}% vì các hoạt động bạn đã {action_label} (vd: “{example_title}”) thường mạnh về tiêu chí này."
+  BANNER.SHIFT_UP.LEARN_NO_TITLE:
+    - "Mức {component} tăng từ {from_pct}% lên {to_pct}% vì các hoạt động bạn đã {action_label} thường mạnh về tiêu chí này."
+  BANNER.SHIFT_DOWN.LEARN:
+    - "Mức {component} giảm từ {from_pct}% xuống {to_pct}% do các hoạt động bạn đã {action_label} gần đây thiên về tiêu chí khác."
+  BANNER.SHIFT_UP.GENERIC:
+    - "Mức {component} tăng từ {from_pct}% lên {to_pct}% dựa trên lịch sử tương tác của bạn."
+  BANNER.SHIFT_DOWN.GENERIC:
+    - "Mức {component} giảm từ {from_pct}% xuống {to_pct}% dựa trên lịch sử tương tác của bạn."
+
+  # ---------------------------------------------------------------------------
+  # Tier 2: Selection Slots (SEL_*)
+  # ---------------------------------------------------------------------------
+  SEL_MANDATORY:
+    - "Hoạt động bắt buộc ({criterion_name}) — nếu không tham gia sẽ bị trừ {penalty_pts} điểm ĐRL."
+    - "Hoạt động bắt buộc theo mục {criterion_name} — bỏ lỡ sẽ bị trừ {penalty_pts} điểm ĐRL."
+  SEL_EXPLORATION.UNSEEN_GROUP:
+    - "Gợi ý khám phá: thuộc nhóm {group_id} chưa có trong danh sách."
+    - "Gợi ý mở rộng: bổ sung hoạt động thuộc nhóm {group_id} chưa xuất hiện trong danh sách."
+  SEL_EXPLORATION.NOVEL_TOPIC:
+    - "Gợi ý khám phá: mở rộng sang chủ đề mới để danh sách đỡ trùng lặp."
+    - "Gợi ý mở rộng: đa dạng hóa chủ đề cho danh sách hoạt động của bạn."
+
+  # ---------------------------------------------------------------------------
+  # Tier 2: Primary — High Priority Match (MATCH_PRIORITY.*)
+  # ---------------------------------------------------------------------------
+  MATCH_PRIORITY.GAIN.FILL_SHORTFALL:
+    - "Cộng {points} điểm vào nhóm {group_id} bạn còn thiếu {gap} điểm, khớp với ưu tiên điểm ĐRL của bạn{behavior_suffix}."
+    - "Bổ sung {points} điểm cho nhóm {group_id} đang thiếu {gap} điểm, đúng với ưu tiên điểm ĐRL của bạn{behavior_suffix}."
+  MATCH_PRIORITY.GAIN.POINTS:
+    - "Cộng {points} điểm ĐRL ({group_id}), khớp với ưu tiên điểm ĐRL của bạn{behavior_suffix}."
+    - "Giúp tích lũy {points} điểm ĐRL ở nhóm {group_id}, đúng với ưu tiên điểm ĐRL của bạn{behavior_suffix}."
+
+  MATCH_PRIORITY.INTEREST.MATCH_CHIP:
+    - "Khớp chủ đề bạn quan tâm ({chip_label}), đúng với ưu tiên sở thích của bạn{behavior_suffix}."
+    - "Sát với chủ đề {chip_label} bạn đã chọn, khớp ưu tiên sở thích của bạn{behavior_suffix}."
+  MATCH_PRIORITY.INTEREST.MATCH_LEARNED:
+    - "Phù hợp với những hoạt động bạn hay tương tác gần đây, khớp với ưu tiên sở thích của bạn{behavior_suffix}."
+    - "Gần với nhóm hoạt động bạn quan tâm gần đây, đúng ưu tiên sở thích của bạn{behavior_suffix}."
+  MATCH_PRIORITY.INTEREST.MATCH_TEXT:
+    - "Khớp với mô tả sở thích bạn đã nhập, đúng với ưu tiên sở thích của bạn{behavior_suffix}."
+    - "Sát với nội dung sở thích bạn đã ghi chú, khớp ưu tiên sở thích của bạn{behavior_suffix}."
+  MATCH_PRIORITY.INTEREST.MATCH_SIMILAR_EVENT:
+    - "Gần với hoạt động bạn đã {similar_action} (“{similar_title}”), khớp với ưu tiên sở thích của bạn{behavior_suffix}."
+    - "Tương đồng với hoạt động “{similar_title}” bạn đã {similar_action}, đúng ưu tiên sở thích của bạn{behavior_suffix}."
+  MATCH_PRIORITY.INTEREST.MATCH_PROFILE:
+    - "Nội dung gần với hồ sơ sở thích của bạn, khớp với ưu tiên sở thích{behavior_suffix}."
+    - "Phù hợp với hồ sơ sở thích hiện tại, khớp ưu tiên sở thích của bạn{behavior_suffix}."
+
+  MATCH_PRIORITY.FIT.ONLINE:
+    - "Tổ chức trực tuyến, không cần di chuyển, khớp với ưu tiên thuận tiện của bạn{behavior_suffix}."
+    - "Tham gia trực tuyến linh hoạt, đúng với ưu tiên thuận tiện của bạn{behavior_suffix}."
+  MATCH_PRIORITY.FIT.NEARBY:
+    - "Di chuyển ngắn (khoảng {travel} phút) và không trùng lịch, khớp với ưu tiên thuận tiện của bạn{behavior_suffix}."
+    - "Gần cơ sở (khoảng {travel} phút đi lại) và trống lịch, đúng với ưu tiên thuận tiện của bạn{behavior_suffix}."
+  MATCH_PRIORITY.FIT.FREE_TIME:
+    - "Nằm đúng khung giờ rảnh và không trùng lịch, khớp với ưu tiên thuận tiện của bạn{behavior_suffix}."
+    - "Trùng khớp khung giờ rảnh của bạn và không vướng lịch, đúng ưu tiên thuận tiện{behavior_suffix}."
+  MATCH_PRIORITY.FIT.CONVENIENT:
+    - "Không trùng lịch học và phù hợp thời gian biểu, khớp với ưu tiên thuận tiện của bạn{behavior_suffix}."
+    - "Dễ sắp xếp theo thời khóa biểu hiện tại, khớp với ưu tiên thuận tiện của bạn{behavior_suffix}."
+
+  MATCH_PRIORITY.URGENCY.VERY_SOON:
+    - "Sắp hết hạn (còn {days} ngày, tới {deadline_date}), khớp với ưu tiên độ gấp của bạn{behavior_suffix}."
+    - "Cần đăng ký sớm (còn {days} ngày, hạn {deadline_date}), đúng với ưu tiên độ gấp của bạn{behavior_suffix}."
+  MATCH_PRIORITY.URGENCY.UPCOMING:
+    - "Đang mở đăng ký (còn {days} ngày), khớp với ưu tiên độ gấp của bạn{behavior_suffix}."
+    - "Còn {days} ngày để đăng ký, phù hợp với ưu tiên độ gấp của bạn{behavior_suffix}."
+
+  # ---------------------------------------------------------------------------
+  # Tier 2: Primary — Notable Strength when weight < high_priority_min_weight (STRENGTH.*)
+  # ---------------------------------------------------------------------------
+  STRENGTH.GAIN.FILL_SHORTFALL:
+    - "Cộng {points} điểm vào nhóm {group_id} bạn đang còn thiếu {gap} điểm."
+    - "Bổ sung {points} điểm cho nhóm {group_id} hiện còn thiếu {gap} điểm."
+  STRENGTH.GAIN.POINTS:
+    - "Cộng {points} điểm ĐRL thuộc nhóm {group_id}."
+    - "Tích lũy {points} điểm ĐRL cho nhóm {group_id}."
+
+  STRENGTH.INTEREST.MATCH_CHIP:
+    - "Khớp với chủ đề bạn quan tâm ({chip_label})."
+    - "Sát với chủ đề {chip_label} bạn đã chọn."
+  STRENGTH.INTEREST.MATCH_LEARNED:
+    - "Phù hợp với những hoạt động bạn hay tương tác gần đây."
+    - "Gần với nhóm hoạt động bạn quan tâm gần đây."
+  STRENGTH.INTEREST.MATCH_TEXT:
+    - "Khớp với mô tả sở thích bạn đã nhập."
+    - "Sát với nội dung sở thích bạn đã ghi chú."
+  STRENGTH.INTEREST.MATCH_SIMILAR_EVENT:
+    - "Gần với hoạt động bạn đã {similar_action} (“{similar_title}”)."
+    - "Tương đồng với hoạt động “{similar_title}” bạn đã {similar_action}."
+  STRENGTH.INTEREST.MATCH_PROFILE:
+    - "Nội dung gần với hồ sơ sở thích của bạn."
+    - "Phù hợp với hồ sơ sở thích hiện tại của bạn."
+
+  STRENGTH.FIT.ONLINE:
+    - "Tổ chức trực tuyến, không mất thời gian di chuyển."
+    - "Tham gia trực tuyến, thuận tiện sắp xếp lịch."
+  STRENGTH.FIT.NEARBY:
+    - "Không trùng lịch học và chỉ mất khoảng {travel} phút di chuyển."
+    - "Trống lịch học và di chuyển ngắn (khoảng {travel} phút)."
+  STRENGTH.FIT.FREE_TIME:
+    - "Nằm trọn trong khung giờ rảnh bạn đã chọn."
+    - "Diễn ra đúng khung giờ rảnh của bạn."
+  STRENGTH.FIT.CONVENIENT:
+    - "Không trùng lịch học của bạn."
+    - "Phù hợp với thời gian biểu hiện tại của bạn."
+
+  STRENGTH.URGENCY.VERY_SOON:
+    - "Sắp đóng đăng ký trong {days} ngày tới ({deadline_date})."
+    - "Sắp hết hạn đăng ký (còn {days} ngày, tới {deadline_date})."
+  STRENGTH.URGENCY.UPCOMING:
+    - "Hạn đăng ký còn {days} ngày."
+    - "Đang mở đăng ký, còn {days} ngày."
+
+  # ---------------------------------------------------------------------------
+  # Tier 2: Tradeoff (TRADEOFF.*)
+  # ---------------------------------------------------------------------------
+  TRADEOFF.GAIN.LOW_POINTS:
+    - "Đổi lại, mức cộng {points} điểm hơi thấp so với ưu tiên điểm ĐRL của bạn."
+    - "Tuy vậy, mức cộng {points} điểm chưa thật cao so với ưu tiên điểm ĐRL của bạn."
+  TRADEOFF.INTEREST.OFF_TOPIC:
+    - "Đổi lại, chủ đề này không thật sát nhóm sở thích bạn ưu tiên."
+    - "Tuy vậy, nội dung hơi lệch khỏi chủ đề sở thích bạn ưu tiên."
+  TRADEOFF.FIT.EXAM_WEEK:
+    - "Đổi lại, hoạt động diễn ra đúng tuần thi dù bạn đang ưu tiên sự thuận tiện."
+    - "Tuy vậy, lịch diễn ra rơi vào tuần thi dù bạn đang ưu tiên sự thuận tiện."
+  TRADEOFF.FIT.LONG_TRAVEL:
+    - "Đổi lại, cần khoảng {travel} phút di chuyển."
+    - "Tuy vậy, thời gian di chuyển hơi xa (khoảng {travel} phút)."
+  TRADEOFF.FIT.TIGHT_SLACK:
+    - "Đổi lại, giờ diễn ra khá sát tiết học (chỉ trống {slack} phút)."
+    - "Tuy vậy, lịch hơi sát giờ học (khoảng trống chỉ {slack} phút)."
+  TRADEOFF.FIT.OUTSIDE_PREF:
+    - "Đổi lại, khung giờ nằm ngoài khoảng giờ rảnh bạn ưu tiên."
+    - "Tuy vậy, thời gian diễn ra ngoài khung giờ bạn thích."
+  TRADEOFF.FIT.GENERAL:
+    - "Đổi lại, mức độ thuận tiện lịch trình chưa thật lý tưởng."
+    - "Tuy vậy, việc sắp xếp lịch trình chưa thật sự thoải mái."
+  TRADEOFF.URGENCY.FAR_DEADLINE:
+    - "Đổi lại, thời hạn còn xa ({days} ngày) trong khi bạn đang ưu tiên việc gấp."
+    - "Tuy vậy, hạn đăng ký còn xa ({days} ngày) so với ưu tiên việc gấp của bạn."
+
+  # ---------------------------------------------------------------------------
+  # Tier 3: Warnings (WARN_*)
+  # ---------------------------------------------------------------------------
+  WARN_MANDATORY_PENALTY:
+    - "Bắt buộc: vắng mặt bị trừ {penalty_pts} điểm ĐRL."
+  WARN_DEADLINE_SOON:
+    - "Hạn gần: còn {days} ngày ({deadline_date})."
+  WARN_GROUP_CAP_REACHED:
+    - "Nhóm {group_id} đã chạm trần điểm."
+  WARN_GROUP_CAP_NEAR:
+    - "Nhóm {group_id} chỉ còn {cap_left} điểm là chạm trần."
+  WARN_EXAM_WEEK:
+    - "Diễn ra trong tuần thi."
+  WARN_POINTS_ESTIMATED:
+    - "Điểm ĐRL ước tính bảo thủ theo quy chế."
+  WARN_TIGHT_SLACK:
+    - "Sát giờ học (trống {slack} phút)."
+  WARN_LONG_TRAVEL:
+    - "Di chuyển xa (~{travel} phút)."
+  WARN_MISSING_DEADLINE:
+    - "Chưa có hạn đăng ký cụ thể."
+
+# -----------------------------------------------------------------------------
+# Tier 2: Secondary clause fragments (secondary.*)
+# -----------------------------------------------------------------------------
+secondary:
+  GAIN.FILL_SHORTFALL:
+    - "{points} điểm cho nhóm {group_id} đang thiếu"
+  GAIN.POINTS:
+    - "cộng thêm {points} điểm ĐRL"
+  INTEREST.MATCH_CHIP:
+    - "hợp sở thích {chip_label}"
+  INTEREST.MATCH_LEARNED:
+    - "gần với các hoạt động bạn hay tương tác"
+  INTEREST.MATCH_TEXT:
+    - "khớp mô tả sở thích bạn nhập"
+  INTEREST.MATCH_SIMILAR_EVENT:
+    - "gần với hoạt động “{similar_title}” bạn đã {similar_action}"
+  INTEREST.MATCH_PROFILE:
+    - "hợp hồ sơ sở thích"
+  FIT.ONLINE:
+    - "tổ chức trực tuyến"
+  FIT.NEARBY:
+    - "di chuyển ngắn ({travel} phút)"
+  FIT.FREE_TIME:
+    - "đúng khung giờ rảnh"
+  FIT.CONVENIENT:
+    - "không trùng lịch"
+  URGENCY.VERY_SOON:
+    - "chỉ còn {days} ngày đến hạn"
+  URGENCY.UPCOMING:
+    - "hạn còn {days} ngày"
+
+# -----------------------------------------------------------------------------
+# P5 Hard Filter "Why not?" diagnostics (all 8 P5 DropReason codes)
+# -----------------------------------------------------------------------------
+whynot:
+  already_participated:
+    label: "Bạn đã tham gia hoạt động này"
+    suggestion: "Chọn hoạt động khác chưa tham gia để tích lũy thêm điểm ĐRL."
+  hidden_by_user:
+    label: "Bạn đã ẩn hoạt động này"
+    suggestion: "Đặt lại danh sách đã ẩn nếu bạn muốn xem lại hoạt động này."
+  expired:
+    label: "Đã hết hạn đăng ký hoặc đã diễn ra"
+    suggestion: "Cập nhật mốc thời gian tham chiếu hoặc xem các hoạt động đang mở đăng ký."
+  audience_mismatch:
+    label: "Không đúng đối tượng tham gia"
+    suggestion: "Kiểm tra lại thông tin khoa và khóa học trong hồ sơ của bạn."
+  schedule_conflict:
+    label: "Trùng lịch học hoặc lịch thi"
+    suggestion: "Kiểm tra lại thời khóa biểu hoặc chọn hoạt động ở khung giờ khác."
+  over_budget:
+    label: "Vượt mức ngân sách cho phép"
+    suggestion: "Tăng giới hạn ngân sách hoặc ưu tiên các hoạt động miễn phí."
+  too_far:
+    label: "Quá giới hạn di chuyển"
+    suggestion: "Chọn hoạt động trực tuyến, cùng cơ sở hoặc tăng mức di chuyển tối đa."
+  no_credit_gain:
+    label: "Không còn điểm ĐRL cộng thêm"
+    suggestion: "Nhóm tiêu chí đã đạt trần điểm hoặc hoạt động không thuộc diện cộng điểm."
+
+# Optional Layer 2 combos (empty by default per D-P8-4a)
+combos: {}

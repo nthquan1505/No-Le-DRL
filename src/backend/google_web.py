@@ -1,4 +1,6 @@
 """Google Web OAuth for a single backend process. Credentials stay in session memory."""
+from __future__ import annotations
+
 import asyncio
 import hashlib
 import json
@@ -14,7 +16,7 @@ from urllib.parse import urlencode
 import requests
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
-from database import get_user_by_id, init_db
+from database import get_user_by_id, get_user_by_username, init_db
 from src.extraction.inbox_service import sync_gmail_via_access_token
 from src.model.session_model import USER_SESSION_COOKIE, get_current_user_optional, start_user_session
 from src.schedule.calendar import CalendarReadError, read_all_calendars
@@ -72,6 +74,18 @@ def credential(request):
     return {"access_token": access}
 
 
+def _pick_unique_google_username(base_name: str, uid: str) -> str:
+    """Return a unique display username derived from the Google account name."""
+    candidate = " ".join((base_name or "").split()).strip()
+    if not candidate:
+        return uid
+    existing = get_user_by_username(candidate)
+    if existing is None or existing.user_id == uid:
+        return candidate
+    suffix = uid.replace("google_", "")[:6]
+    return f"{candidate} ({suffix})"
+
+
 @router.get("/auth/google")
 def begin(request: Request, connect: bool = False, gmail: bool = False):
     client = config()
@@ -83,7 +97,7 @@ def begin(request: Request, connect: bool = False, gmail: bool = False):
         if entry[0] <= time.time():
             pending.pop(key, None)
     pending[state] = (time.time()+600, redirect, request.cookies.get(USER_SESSION_COOKIE) if connect else None)
-    requested_scopes = ["openid", *SCOPES]
+    requested_scopes = ["openid", "profile", "email", *SCOPES]
     if gmail:
         requested_scopes.append(GMAIL_SCOPE)
     response = RedirectResponse("https://accounts.google.com/o/oauth2/v2/auth?" + urlencode({
@@ -114,17 +128,37 @@ def google_callback(request: Request, state: str = "", code: str = ""):
         result.raise_for_status()
         data = result.json()
         access = data["access_token"]
-        response = RedirectResponse("/client", status_code=303)
+        response = RedirectResponse("/client/dashboard", status_code=303)
         if not session:
             identity = requests.get("https://openidconnect.googleapis.com/v1/userinfo",
                                     headers={"Authorization": "Bearer " + access}, timeout=12)
             identity.raise_for_status()
-            uid = "google_" + hashlib.sha256(identity.json()["sub"].encode()).hexdigest()
+            info = identity.json()
+            uid = "google_" + hashlib.sha256(info["sub"].encode()).hexdigest()
+            email = (info.get("email") or "").strip() or None
+            base_name = (info.get("name") or info.get("given_name") or "").strip()
+            if not base_name and email:
+                base_name = email.split("@", 1)[0].strip()
+            chosen_username = _pick_unique_google_username(base_name, uid)
+
             user = get_user_by_id(uid)
+            db = init_db()
             if not user:
-                db = init_db()
-                db.insert_record("users", {"user_id": uid, "username": uid, "password": "oauth-only",
-                                 "start_year": time.localtime().tm_year}, raise_on_error=False)
+                record = {
+                    "user_id": uid,
+                    "username": chosen_username,
+                    "password": "oauth-only",
+                    "start_year": time.localtime().tm_year,
+                }
+                if email:
+                    record["email"] = email
+                db.insert_record("users", record, raise_on_error=False)
+                user = get_user_by_id(uid)
+            elif user.username == user.user_id and chosen_username != user.username:
+                updates = {"username": chosen_username}
+                if email and not getattr(user, "email", None):
+                    updates["email"] = email
+                db.update_records("users", updates, {"user_id": uid}, raise_on_error=False)
                 user = get_user_by_id(uid)
             if not user:
                 raise HTTPException(409, "Cannot create Google profile")

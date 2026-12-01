@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set
 
 from database import DRLDatabaseManager, get_drl_db
+from src.notification import notify_events_changed
 from src.signals import (
     ExtractionCompletedSignal,
     SIGNAL_EXTRACTION_COMPLETED,
@@ -224,6 +225,30 @@ class ExtractionPipeline:
 
         self._save_seen_hashes()
         summary.results = [results_by_index[i] for i in range(len(items))]
+
+        # Dispatch batch notifications via NTF once for all updated/cancelled events
+        changed_event_ids: List[int] = []
+        changed_fields_by_event: Dict[int, List[str]] = {}
+        for r in summary.results:
+            if r.action in ("updated", "cancelled") and r.event_id is not None:
+                eid = int(r.event_id)
+                changed_event_ids.append(eid)
+                if r.action == "updated" and r.changed_fields:
+                    merged = changed_fields_by_event.setdefault(eid, [])
+                    for f in r.changed_fields:
+                        if f not in merged:
+                            merged.append(f)
+
+        if changed_event_ids:
+            notif_counts = notify_events_changed(
+                changed_event_ids,
+                db=self.db,
+                changed_fields_by_event=changed_fields_by_event,
+            )
+            for r in summary.results:
+                if r.action in ("updated", "cancelled") and r.event_id is not None:
+                    r.notifications_created = int(notif_counts.get(int(r.event_id), 0))
+
         self._emit_completion_signal(summary)
         return summary
 

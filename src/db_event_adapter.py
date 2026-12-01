@@ -388,10 +388,20 @@ def write_classification_category_to_db(
     *,
     db: Optional[DRLDatabaseManager] = None,
     db_path: Optional[Union[str, Path]] = None,
+    clear_if_none: bool = False,
 ) -> bool:
     """Write predicted major rubric category (1..5) back to `events.category` per SYSTEM_ARCHITECTURE."""
     if not predicted_group_id:
-        return False
+        if not clear_if_none:
+            return False
+        manager = db if db is not None else get_drl_db(db_path=db_path)
+        updated = manager.update_records(
+            "events",
+            {"category": None},
+            {"event_id": int(event_id)},
+            fallback=0,
+        )
+        return updated > 0
     cat_int = GROUP_ID_TO_DB_CATEGORY.get(str(predicted_group_id).strip().upper())
     if cat_int is None:
         return False

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import json
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -91,6 +93,23 @@ class ScheduleTests(unittest.TestCase):
 
 
 class RoutingTests(unittest.TestCase):
+    def test_vietmap_then_nominatim_for_calendar_address(self):
+        env = {"VIETMAP_API_KEY": "test", "MODULE4_NOMINATIM_URL": "http://nominatim.internal"}
+        with patch.dict("os.environ", env, clear=True):
+            for responses, expected_provider in (
+                ([ [{"ref_id": "place"}], {"lat": 10.7, "lng": 106.7}], "maps.vietmap.vn/api/place"),
+                ([OSError("unavailable"), [{"lat": 10.7, "lon": 106.7}]], "nominatim.internal"),
+                ([[], [{"lat": 10.7, "lon": 106.7}]], "nominatim.internal"),
+            ):
+                with self.subTest(provider=expected_provider), patch.object(
+                    CarRouting, "_request_json", side_effect=responses
+                ) as request:
+                    router = CarRouting.from_environment()
+                    self.assertEqual(router._coordinates("Phòng khám Q3"), (106.7, 10.7))
+                    self.assertIn("maps.vietmap.vn", request.call_args_list[0].args[0])
+                    last = request.call_args.args[0]
+                    self.assertIn(expected_provider, getattr(last, "full_url", last))
+
     def test_public_osrm_default_and_override(self):
         with patch.dict("os.environ", {}, clear=True):
             router = CarRouting.from_environment()
@@ -111,30 +130,12 @@ class RoutingTests(unittest.TestCase):
                 router = CarRouting(osrm_url="https://osrm.invalid", request_json=lambda _: payload)
                 self.assertIsNone(router.estimate("cs1_nvc", "cs2_lt"))
 
-    def test_osrm_precedes_google_and_budget_is_shared(self):
-        requests = []
-        osrm_available = False
-
-        def request_json(request):
-            requests.append(request.full_url)
-            if "googleapis" in request.full_url:
-                self.assertEqual(json.loads(request.data)["travelMode"], "DRIVE")
-                return {"routes": [{"duration": "3300s"}]}
-            if not osrm_available:
-                return {"code": "NoRoute"}
-            return {"code": "Ok", "routes": [{"duration": 2399.5}]}
-
-        with TemporaryDirectory() as directory:
-            settings = dict(
-                google_key="test-key", daily_google_limit=1, quota_db=Path(directory) / "quota.db",
-                osrm_url="https://osrm.invalid", geocode=lambda _: (106.7, 10.8), request_json=request_json,
-            )
-            self.assertEqual(CarRouting(**settings)("clinic", "cs2_lt"), 55)
-            self.assertIsNone(CarRouting(**settings)("clinic", "cs2_lt"))
-            osrm_available = True
-            self.assertEqual(CarRouting(**settings)("clinic", "cs2_lt"), 40)
-        self.assertEqual(sum("googleapis" in request for request in requests), 1)
-        self.assertIn("/route/v1/driving/", requests[0])
+    def test_missing_coordinates_skip_osrm(self):
+        router = CarRouting(
+            osrm_url="https://osrm.invalid", geocode=lambda _: None,
+            request_json=lambda _: self.fail("OSRM requires coordinates at both ends"),
+        )
+        self.assertIsNone(router.estimate("unknown clinic", "cs2_lt"))
 
     def test_catalog_aliases_bypass_geocoding(self):
         def unexpected(_):

@@ -7,16 +7,26 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import numpy as np
+
+from configs.model_config import PROJECT_ROOT
 from database import DRLDatabaseManager
+from src.embedder import BaseEmbedder
+from src.recommendation.pipeline import (
+    load_recommendation_candidate_pool_from_db,
+    run_recommendation_demo,
+)
 from src.credit_calculation.credit_calculator import (
     CreditCalculator,
     CreditEstimate,
+    complete_and_score_subscription,
     credit_calc,
     estimate_event_credit,
     finalize_completed_subscriptions,
     gain_calc,
     gain_calc_with_details,
     normalize_role,
+    normalize_role_strict,
     update_missing_min_credits,
 )
 
@@ -427,6 +437,235 @@ class TestDatabaseWorkflows(unittest.TestCase):
         self.assertEqual(finalized_again, [])
         user_after_2 = self.db.fetch_one("SELECT * FROM users WHERE user_id = 'u_01';", table="users")
         self.assertEqual(user_after_2["credits"], [25, 15, 10, 25, 0])
+
+
+class _FastStubEmbedder(BaseEmbedder):
+    """Lightweight deterministic 384-d embedder for offline DB Recommendation tests."""
+
+    def __init__(self, dim: int = 384) -> None:
+        self._dim = dim
+
+    @property
+    def dimension(self) -> int:
+        return self._dim
+
+    def encode_query(self, text: str) -> list[float]:
+        vec = np.zeros(self._dim, dtype=np.float32)
+        idx = abs(hash(text or "q")) % self._dim
+        vec[idx] = 1.0
+        return vec.tolist()
+
+    def encode_passage(self, text: str) -> list[float]:
+        return self.encode_query(text)
+
+    def encode_queries(self, texts) -> np.ndarray:
+        return np.asarray([self.encode_query(t) for t in texts], dtype=np.float32)
+
+    def encode_passages(self, texts) -> np.ndarray:
+        return np.asarray([self.encode_passage(t) for t in texts], dtype=np.float32)
+
+
+class TestRecommendationAndScoringRuleIntegration(unittest.TestCase):
+    """Verify full Workflow 1 -> 2 -> 3 connecting `CreditCalculator` and Recommendation."""
+
+    def setUp(self) -> None:
+        DRLDatabaseManager.reset_instance()
+        self._tmp_dir = Path(tempfile.mkdtemp(prefix="drl_rec_m6_test_"))
+        self.db_path = self._tmp_dir / "workflow.db"
+        self.db = DRLDatabaseManager(db_path=self.db_path)
+        if not self.db.fetch_one("SELECT school_id FROM rubric WHERE school_id = 1;", table="rubric"):
+            self.db.insert_record(
+                "rubric",
+                {
+                    "school_id": 1,
+                    "school_name": "HCMUS",
+                    "max_credit": [30, 20, 25, 25, 30],
+                },
+                raise_on_error=True,
+            )
+        else:
+            self.db.execute_write(
+                "UPDATE rubric SET school_name = ?, max_credit = ? WHERE school_id = 1;",
+                ("HCMUS", "[30, 20, 25, 25, 30]"),
+                table="rubric",
+            )
+        self.db.insert_record(
+            "users",
+            {
+                "user_id": "u_wf_01",
+                "school_id": 1,
+                "credits": [15, 10, 5, 5, 0],
+                "preferred_topics": ["AI", "Hackathon"],
+                "preferred_formats": ["offline"],
+            },
+            raise_on_error=True,
+        )
+        self.sample_embs = np.load(
+            PROJECT_ROOT / "data" / "processed" / "cls_index" / "sample_embeddings.npy"
+        )
+        self.embedder = _FastStubEmbedder()
+
+    def tearDown(self) -> None:
+        DRLDatabaseManager.reset_instance()
+        shutil.rmtree(self._tmp_dir, ignore_errors=True)
+
+    def test_drl2025_rules_and_swapped_gain_calc_args(self) -> None:
+        canon, state = normalize_role_strict("spectator")
+        self.assertEqual(canon, "")
+        self.assertEqual(state, "UNKNOWN")
+
+        cls_map = {1: {"status": "PREDICTED", "predicted_criterion_ref": "1.6"}}
+        self.db.insert_record(
+            "events",
+            {
+                "title": "Cuộc thi lập trình HCMUS Hackathon",
+                "description": "Cuộc thi học thuật AI.",
+                "is_online": False,
+                "is_cancelled": False,
+                "event_start_datetime": "2026-10-15T08:00:00+07:00",
+                "event_end_datetime": "2026-10-15T17:00:00+07:00",
+                "reg_end_datetime": "2026-10-12T23:59:00+07:00",
+                "location": "227 Nguyễn Văn Cừ, Q5, TP.HCM",
+                "category": 1,
+            },
+            raise_on_error=True,
+        )
+        calc = CreditCalculator(db=self.db, classification_by_event_id=cls_map)
+        unknown_est = calc.estimate_event_credit(1, role="spectator")
+        self.assertEqual(unknown_est.expected_points, 0.0)
+        self.assertEqual(unknown_est.capped_by, "unknown_role")
+
+        # Swapped positional signature: gain_calc(user_id, event_id)
+        updated = calc.update_missing_min_credits()
+        self.assertEqual(updated, 1)
+        g_swapped = calc.gain_calc("u_wf_01", 1)
+        g_direct, details = calc.gain_calc_with_details(1, "u_wf_01")
+        self.assertAlmostEqual(g_swapped, g_direct, places=6)
+        self.assertEqual(details["db_min_credit"], 5)
+        self.assertEqual(details["engine"], "src.credit_calculation.credit_calculator.CreditCalculator")
+
+    def test_end_to_end_classify_min_credit_recommend_gain_and_role_completion(self) -> None:
+        # 1. Insert active classified event with NULL min_credit (Workflow Step 1)
+        ev_id = self.db.insert_record(
+            "events",
+            {
+                "title": "Cuộc thi An toàn thông tin cấp Trường",
+                "description": "Sân chơi học thuật an toàn thông tin cho sinh viên HCMUS.",
+                "topic": ["AI", "Security"],
+                "format": ["offline", "competition"],
+                "sources": "Khoa CNTT",
+                "is_online": False,
+                "is_cancelled": False,
+                "event_start_datetime": "2026-10-20T08:00:00+07:00",
+                "event_end_datetime": "2026-10-20T17:00:00+07:00",
+                "reg_end_datetime": "2026-10-18T23:59:00+07:00",
+                "location": "227 Nguyễn Văn Cừ, Q5, TP.HCM",
+                "category": 1,
+                "min_credit": None,
+            },
+            raise_on_error=True,
+        )
+        cls_map = {
+            ev_id: {
+                "status": "PREDICTED",
+                "predicted_group_id": "C1",
+                "predicted_criterion_ref": "1.6",
+            }
+        }
+        calc = CreditCalculator(db=self.db, classification_by_event_id=cls_map)
+        updated_cnt = calc.update_missing_min_credits()
+        self.assertEqual(updated_cnt, 1)
+
+        ev_row = self.db.fetch_one("SELECT min_credit FROM events WHERE event_id = ?;", (ev_id,), table="events")
+        self.assertEqual(ev_row["min_credit"], 5)
+
+        # 2. Load Recommendation pool & run WITHOUT passing credit_provider (must default to CreditCalculator)
+        pool = load_recommendation_candidate_pool_from_db(
+            db=self.db,
+            embedder=self.embedder,
+            classification_by_event_id=cls_map,
+            reuse_existing_embeddings=False,
+        )
+        self.assertEqual(len(pool), 1)
+        self.assertEqual(pool[0].event.metadata.get("db_min_credit"), 5)
+
+        rec_out = run_recommendation_demo(
+            {
+                "user_id": "u_wf_01",
+                "current_by_group": {"C1": 15.0, "C2": 10.0, "C3": 5.0, "C4": 5.0, "C5": 0.0},
+                "target_total": 85.0,
+                "target_by_group": {"C1": 30.0, "C2": 20.0, "C3": 25.0, "C4": 25.0, "C5": 0.0},
+                "reference_now": "2026-10-01T08:00:00+07:00",
+                "include_mandatory_demo": False,
+                "strict_max_travel": False,
+            },
+            candidates=pool,
+            sample_embeddings=self.sample_embs,
+            embedder=self.embedder,
+            db_path=self.db_path,
+        )
+        self.assertEqual(rec_out["module6_provider"], "CreditCalculator")
+        self.assertEqual(len(rec_out["ranked_events"]), 1)
+        top = rec_out["ranked_events"][0]
+
+        expected_gain, expected_details = calc.gain_calc_with_details(
+            pool[0].credit_estimate if hasattr(pool[0], "credit_estimate") else ev_id,
+            "u_wf_01",
+            user_credits=[15.0, 10.0, 5.0, 5.0, 0.0],
+            max_credit=[30.0, 20.0, 25.0, 25.0, 30.0],
+            target_credits=[30.0, 20.0, 25.0, 25.0, 0.0],
+            db_min_credit=5,
+        )
+        self.assertEqual(top["gain_details"].get("engine"), "src.credit_calculation.credit_calculator.CreditCalculator")
+        self.assertEqual(top["gain_details"].get("db_min_credit"), 5)
+        self.assertAlmostEqual(top["components"]["gain"], expected_gain, places=6)
+
+        # Verify DB `min_credit` actually drives Recommendation Gain (change DB -> Gain updates)
+        self.db.update_records("events", {"min_credit": 2}, {"event_id": ev_id})
+        pool2 = load_recommendation_candidate_pool_from_db(
+            db=self.db,
+            embedder=self.embedder,
+            classification_by_event_id=cls_map,
+            reuse_existing_embeddings=False,
+        )
+        rec_out2 = run_recommendation_demo(
+            {
+                "user_id": "u_wf_01",
+                "current_by_group": {"C1": 15.0, "C2": 10.0, "C3": 5.0, "C4": 5.0, "C5": 0.0},
+                "target_total": 85.0,
+                "target_by_group": {"C1": 30.0, "C2": 20.0, "C3": 25.0, "C4": 25.0, "C5": 0.0},
+                "reference_now": "2026-10-01T08:00:00+07:00",
+                "include_mandatory_demo": False,
+                "strict_max_travel": False,
+            },
+            candidates=pool2,
+            sample_embeddings=self.sample_embs,
+            embedder=self.embedder,
+            db_path=self.db_path,
+        )
+        top2 = rec_out2["ranked_events"][0]
+        self.assertEqual(top2["credit_estimate"]["effective_points"], 2.0)
+        self.assertEqual(top2["gain_details"]["db_min_credit"], 2)
+        self.assertLess(top2["components"]["gain"], top["components"]["gain"])
+
+        # 3. Student completes event as participant (real_credit = 5) then updates role to host (real_credit = 10)
+        self.db.insert_record(
+            "event_subscription",
+            {"user_id": "u_wf_01", "event_id": ev_id, "role": "participant", "status": "registered"},
+            raise_on_error=True,
+        )
+        res_part = calc.complete_and_score_subscription("u_wf_01", ev_id, role="participant")
+        self.assertEqual(res_part["real_credit"], 5)
+        self.assertEqual(res_part["delta_applied"], 5)
+        self.assertEqual(res_part["updated_credits"], [20, 10, 5, 5, 0])
+        self.assertEqual(res_part["updated_total_score"], 40)
+
+        # Updating role to actual 'host' adds delta (+5), NOT double-counting initial +5
+        res_host = calc.complete_and_score_subscription("u_wf_01", ev_id, role="host")
+        self.assertEqual(res_host["real_credit"], 10)
+        self.assertEqual(res_host["delta_applied"], 5)
+        self.assertEqual(res_host["updated_credits"], [25, 10, 5, 5, 0])
+        self.assertEqual(res_host["updated_total_score"], 45)
 
 
 if __name__ == "__main__":

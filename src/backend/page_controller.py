@@ -27,8 +27,18 @@ def serve_login_page():
 
 
 @router.get("/client")
+def serve_client_root(request: Request):
+    """Redirect `/client` to the default `/client/dashboard` page."""
+    if get_current_user_optional(request) is None:
+        return RedirectResponse(url="/login", status_code=302)
+    return RedirectResponse(url="/client/dashboard", status_code=302)
+
+
+@router.get("/client/dashboard")
+@router.get("/client/feeds")
+@router.get("/client/progress")
 def serve_client_page(request: Request):
-    """Render the Rèn luyện Student Dashboard (requires an active user session)."""
+    """Render the Rèn luyện Student Dashboard, Feeds, or Progress page (requires active user session)."""
     if get_current_user_optional(request) is None:
         return RedirectResponse(url="/login", status_code=302)
     return render_view("client.html")

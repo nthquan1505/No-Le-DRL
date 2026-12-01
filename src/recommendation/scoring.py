@@ -22,14 +22,19 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
+from src.credit_calculation.interface import CreditCalculatorProtocol
 from src.recommendation.config import load_recommendation_config
 from src.schedule import FitAssessment as Module4FitAssessment, ScheduleEngine
 from src.recommendation.demo_module4 import DemoFitAssessment, DemoScheduleProvider
-from src.recommendation.demo_module6 import DemoCreditProvider, MandatoryPenaltyInfo
 from src.recommendation.demo_profile import DemoUserProfile
 from src.recommendation.filter import EligibleCandidate, parse_reference_now
 from src.recommendation.schedule_adapter import FitAssessment, ScheduleProvider
-from src.schemas import CreditEstimate, GroupShortfall, ScoredEvent, ScoringWeights
+from src.schemas import CreditEstimate, EventNormalized, GroupShortfall, ScoredEvent, ScoringWeights
+from src.credit_calculation.credit_calculator import (
+    CreditCalculator,
+    CreditEstimate as CalculatorCreditEstimate,
+    MandatoryPenaltyInfo,
+)
 
 DEFAULT_TZ = timezone(timedelta(hours=7))
 
@@ -52,6 +57,81 @@ class InterestCalibrationRange:
         }
 
 
+SCORE_TRACE_CRITERIA: Tuple[str, ...] = ("gain", "interest", "fit", "urgency")
+_CRITERION_WEIGHT_KEY: Dict[str, str] = {
+    "gain": "w1_gain",
+    "interest": "w2_interest",
+    "fit": "w3_fit",
+    "urgency": "w4_urgency",
+}
+
+
+@dataclass
+class ScoreTrace:
+    """Normalized P6 scoring trace consumed by P8 EXPLAIN v3.1 (pool-aware levels & C4 evidence)."""
+
+    raw: Dict[str, float]
+    weights: Dict[str, float]
+    contrib: Dict[str, float]
+    share: Dict[str, float]
+    prio_rank: Dict[str, int]
+    is_high_priority: Dict[str, bool]
+    level: Dict[str, str]
+    pct: Dict[str, Optional[float]]
+    is_missing_default: Dict[str, bool]
+    evidence: Dict[str, Dict[str, Any]]
+
+    def to_dict(self) -> Dict[str, Any]:
+        ev_copy: Dict[str, Dict[str, Any]] = {}
+        for section, payload in self.evidence.items():
+            if section == "interest" and isinstance(payload, dict):
+                sc_raw = payload.get("source_cosines") or {}
+                ev_copy[section] = {
+                    **payload,
+                    "cos_raw": (
+                        round(float(payload["cos_raw"]), 6)
+                        if payload.get("cos_raw") is not None
+                        else None
+                    ),
+                    "source_cosines": {
+                        k: (round(float(v), 6) if v is not None else None)
+                        for k, v in sc_raw.items()
+                    },
+                    "similar_event_cos": (
+                        round(float(payload["similar_event_cos"]), 6)
+                        if payload.get("similar_event_cos") is not None
+                        else None
+                    ),
+                }
+            elif section == "urgency" and isinstance(payload, dict):
+                ev_copy[section] = {
+                    **payload,
+                    "days_to_deadline": (
+                        round(float(payload["days_to_deadline"]), 3)
+                        if payload.get("days_to_deadline") is not None
+                        else None
+                    ),
+                }
+            else:
+                ev_copy[section] = dict(payload)
+
+        return {
+            "raw": {k: round(float(v), 6) for k, v in self.raw.items()},
+            "weights": {k: round(float(v), 6) for k, v in self.weights.items()},
+            "contrib": {k: round(float(v), 6) for k, v in self.contrib.items()},
+            "share": {k: round(float(v), 6) for k, v in self.share.items()},
+            "prio_rank": {k: int(v) for k, v in self.prio_rank.items()},
+            "is_high_priority": {k: bool(v) for k, v in self.is_high_priority.items()},
+            "level": {k: str(v) for k, v in self.level.items()},
+            "pct": {
+                k: (round(float(v), 6) if v is not None else None)
+                for k, v in self.pct.items()
+            },
+            "is_missing_default": {k: bool(v) for k, v in self.is_missing_default.items()},
+            "evidence": ev_copy,
+        }
+
+
 @dataclass
 class ScoredCandidate:
     """Rich scored candidate produced by P6 (wraps `ScoredEvent` with full explainability details)."""
@@ -64,6 +144,7 @@ class ScoredCandidate:
     gain_details: Dict[str, Any] = field(default_factory=dict)
     penalty_details: Dict[str, Any] = field(default_factory=dict)
     reasoning: Dict[str, Any] = field(default_factory=dict)
+    score_trace: Optional[ScoreTrace] = None
 
     def to_dict(self) -> Dict[str, Any]:
         ev = self.candidate.event
@@ -86,7 +167,7 @@ class ScoredCandidate:
                 "sub_scores": dict(getattr(self.fit_assessment, "sub_scores", None) or {}),
                 "reasons": list(self.fit_assessment.reasons),
             }
-        return {
+        result: Dict[str, Any] = {
             "event_id": ev.event_id,
             "title": ev.title,
             "description": ev.description,
@@ -139,6 +220,9 @@ class ScoredCandidate:
             "penalty_details": dict(self.penalty_details),
             "reasoning": dict(self.reasoning),
         }
+        if self.score_trace is not None:
+            result["score_trace"] = self.score_trace.to_dict()
+        return result
 
 
 def compute_interest_calibration_range(
@@ -204,6 +288,459 @@ def scale_interest_clipped_minmax(
     return round(max(0.0, min(1.0, scaled)), 6)
 
 
+def _cosine_similarity(
+    vec_a: Optional[Sequence[float]],
+    vec_b: Optional[Sequence[float]],
+) -> Optional[float]:
+    """Compute cosine similarity between two non-zero vectors, returning None if invalid."""
+    if vec_a is None or vec_b is None:
+        return None
+    a = np.asarray(vec_a, dtype=np.float32)
+    b = np.asarray(vec_b, dtype=np.float32)
+    if a.ndim != 1 or b.ndim != 1 or a.shape[0] == 0 or a.shape[0] != b.shape[0]:
+        return None
+    a_n = float(np.linalg.norm(a))
+    b_n = float(np.linalg.norm(b))
+    if a_n <= 1e-12 or b_n <= 1e-12:
+        return None
+    return float(np.dot(a, b) / (a_n * b_n))
+
+
+def _truncate_title(title: str, max_chars: int = 60) -> str:
+    """Truncate event title to at most `max_chars` characters, appending `'…'` when truncated."""
+    cleaned = str(title or "").strip()
+    if max_chars <= 0:
+        return ""
+    if len(cleaned) <= max_chars:
+        return cleaned
+    if max_chars == 1:
+        return "…"
+    return cleaned[: max_chars - 1].rstrip() + "…"
+
+
+def _resolve_event_lookup(
+    event_lookup: Optional[Any],
+    scored_candidates: Sequence[ScoredCandidate],
+) -> Dict[str, Tuple[str, Optional[Sequence[float]]]]:
+    """Normalize `event_lookup` into `event_id -> (title, event_vec)` mapping."""
+    resolved: Dict[str, Tuple[str, Optional[Sequence[float]]]] = {}
+    for sc in scored_candidates:
+        ev = sc.candidate.event
+        resolved[str(ev.event_id)] = (str(ev.title or ""), sc.candidate.event_vec)
+
+    if event_lookup is None:
+        return resolved
+
+    if isinstance(event_lookup, dict):
+        for raw_eid, entry in event_lookup.items():
+            eid = str(raw_eid)
+            if isinstance(entry, dict):
+                title = str(entry.get("title") or "")
+                vec = entry.get("event_vec") if entry.get("event_vec") is not None else entry.get("vec")
+                resolved[eid] = (title, vec)
+            elif isinstance(entry, tuple) and len(entry) == 2:
+                resolved[eid] = (str(entry[0] or ""), entry[1])
+            elif hasattr(entry, "candidate") and hasattr(entry.candidate, "event"):
+                resolved[eid] = (str(entry.candidate.event.title or ""), entry.candidate.event_vec)
+            elif hasattr(entry, "event"):
+                resolved[eid] = (str(entry.event.title or ""), getattr(entry, "event_vec", None))
+    else:
+        for entry in event_lookup:
+            if hasattr(entry, "candidate") and hasattr(entry.candidate, "event"):
+                ev = entry.candidate.event
+                resolved[str(ev.event_id)] = (str(ev.title or ""), entry.candidate.event_vec)
+            elif hasattr(entry, "event"):
+                ev = entry.event
+                resolved[str(ev.event_id)] = (str(ev.title or ""), getattr(entry, "event_vec", None))
+
+    return resolved
+
+
+def build_score_traces(
+    scored_candidates: Sequence[ScoredCandidate],
+    *,
+    profile: Optional[DemoUserProfile] = None,
+    shortfall: Optional[GroupShortfall] = None,
+    cal_range: Optional[InterestCalibrationRange] = None,
+    config: Optional[Dict[str, Any]] = None,
+    explain_config: Optional[Dict[str, Any]] = None,
+    interest_chips_config: Optional[Dict[str, Any]] = None,
+    chip_vec_cache: Optional[Dict[str, Sequence[float]]] = None,
+    u_learned: Optional[Sequence[float]] = None,
+    u_free_text: Optional[Sequence[float]] = None,
+    saved_event_ids: Optional[Sequence[str]] = None,
+    participated_event_ids: Optional[Sequence[str]] = None,
+    event_lookup: Optional[Any] = None,
+) -> List[ScoreTrace]:
+    """Build pool-aware `ScoreTrace` objects (P8 EXPLAIN v3.1 §3.1–§3.3) and attach to each candidate.
+
+    Attaches `sc.score_trace = trace` on every item in `scored_candidates` and returns the
+    aligned `List[ScoreTrace]`. Does NOT modify any P6 scores or `reasoning`.
+    """
+    if not scored_candidates:
+        return []
+
+    if explain_config is not None:
+        exp_cfg = dict(explain_config)
+    elif config is not None:
+        exp_cfg = dict(config.get("explain") or {})
+    else:
+        exp_cfg = {}
+
+    if interest_chips_config is not None:
+        chips_cfg = dict(interest_chips_config)
+    elif config is not None:
+        chips_cfg = dict(config.get("interest_chips") or {})
+    else:
+        try:
+            chips_cfg = dict(load_recommendation_config().get("interest_chips") or {})
+        except Exception:
+            chips_cfg = {}
+
+    high_prio_min = float(exp_cfg.get("high_priority_min_weight", 0.25))
+
+    lvl_cfg = exp_cfg.get("level") or {}
+    min_pool_size = int(lvl_cfg.get("min_pool_size", 5))
+    min_span = float(lvl_cfg.get("min_span", 0.05))
+    high_pct = float(lvl_cfg.get("high_pct", 0.67))
+    low_pct = float(lvl_cfg.get("low_pct", 0.33))
+    abs_high = float(lvl_cfg.get("abs_high", 0.70))
+    abs_low = float(lvl_cfg.get("abs_low", 0.30))
+    floor_low = float(lvl_cfg.get("floor_low", 0.05))
+
+    int_detail_cfg = exp_cfg.get("interest_detail") or {}
+    min_source_scaled = float(int_detail_cfg.get("min_source_scaled", 0.35))
+    min_similar_event_cos = float(int_detail_cfg.get("min_similar_event_cos", 0.80))
+    similar_title_max_chars = int(int_detail_cfg.get("similar_title_max_chars", 60))
+
+    effective_cal_range = (
+        cal_range
+        if cal_range is not None
+        else InterestCalibrationRange(c_min=0.72, c_max=0.90, mode="fixed_fallback", sample_count=0)
+    )
+
+    user_chips: List[str] = (
+        [str(c).strip() for c in (profile.interest_chips or []) if str(c).strip()]
+        if profile is not None
+        else []
+    )
+    resolved_saved: List[str] = (
+        [str(eid) for eid in saved_event_ids if str(eid).strip()]
+        if saved_event_ids is not None
+        else [str(eid) for eid in (getattr(profile, "saved_event_ids", None) or []) if str(eid).strip()]
+    )
+    resolved_joined: List[str] = (
+        [str(eid) for eid in participated_event_ids if str(eid).strip()]
+        if participated_event_ids is not None
+        else [str(eid) for eid in (getattr(profile, "participated_event_ids", None) or []) if str(eid).strip()]
+    )
+    # Build past action lookup (prefer "joined" if an event_id appears in both)
+    past_actions: Dict[str, str] = {}
+    for eid in resolved_saved:
+        past_actions[eid] = "save"
+    for eid in resolved_joined:
+        past_actions[eid] = "joined"
+
+    resolved_lookup = _resolve_event_lookup(event_lookup, scored_candidates) if past_actions else {}
+    remaining_cap_by_group = (
+        dict(shortfall.remaining_cap_by_group) if shortfall is not None else {}
+    )
+
+    # Step 1: Precompute missing flags and valid score pools per criterion across all eligible candidates
+    missing_flags_per_cand: List[Dict[str, bool]] = []
+    valid_pools: Dict[str, List[float]] = {k: [] for k in SCORE_TRACE_CRITERIA}
+    user_vec_missing = profile is not None and profile.user_vec is None
+
+    for sc in scored_candidates:
+        se = sc.scored_event
+        flags = {
+            "gain": False,
+            "interest": bool(user_vec_missing or sc.interest_cos_raw is None),
+            "fit": False,
+            "urgency": sc.days_to_deadline is None,
+        }
+        missing_flags_per_cand.append(flags)
+        raw_vals = {
+            "gain": float(se.gain),
+            "interest": float(se.interest),
+            "fit": float(se.fit),
+            "urgency": float(se.urgency),
+        }
+        for k in SCORE_TRACE_CRITERIA:
+            if not flags[k]:
+                valid_pools[k].append(raw_vals[k])
+
+    pool_stats: Dict[str, Tuple[int, float]] = {}
+    for k in SCORE_TRACE_CRITERIA:
+        vals = valid_pools[k]
+        if vals:
+            pool_stats[k] = (len(vals), max(vals) - min(vals))
+        else:
+            pool_stats[k] = (0, 0.0)
+
+    # Step 2: Build each candidate's ScoreTrace
+    traces: List[ScoreTrace] = []
+    for sc, flags in zip(scored_candidates, missing_flags_per_cand):
+        se = sc.scored_event
+        cand = sc.candidate
+        ev = cand.event
+        ce = cand.credit_estimate
+        mi = cand.mandatory_info
+        fit_res = sc.fit_assessment
+        w = se.weights
+
+        raw = {
+            "gain": float(se.gain),
+            "interest": float(se.interest),
+            "fit": float(se.fit),
+            "urgency": float(se.urgency),
+            "penalty": float(se.penalty),
+        }
+        weights_dict = {
+            "w1_gain": float(w.w1_gain),
+            "w2_interest": float(w.w2_interest),
+            "w3_fit": float(w.w3_fit),
+            "w4_urgency": float(w.w4_urgency),
+        }
+        weight_by_crit = {
+            k: weights_dict[_CRITERION_WEIGHT_KEY[k]] for k in SCORE_TRACE_CRITERIA
+        }
+        contrib = {
+            k: float(weight_by_crit[k] * raw[k]) for k in SCORE_TRACE_CRITERIA
+        }
+        denom = sum(contrib.values())
+        if denom <= 1e-12:
+            share = {k: 0.0 for k in SCORE_TRACE_CRITERIA}
+        else:
+            share = {k: float(contrib[k] / denom) for k in SCORE_TRACE_CRITERIA}
+
+        # Priority rank 1..4 descending by weight; tie-break: gain > interest > fit > urgency
+        ordered_crits = sorted(
+            SCORE_TRACE_CRITERIA,
+            key=lambda k: (-weight_by_crit[k], SCORE_TRACE_CRITERIA.index(k)),
+        )
+        prio_rank = {k: rank for rank, k in enumerate(ordered_crits, start=1)}
+        is_high_priority = {
+            k: bool(weight_by_crit[k] >= high_prio_min) for k in SCORE_TRACE_CRITERIA
+        }
+
+        # Percentile & level per criterion (§3.2)
+        level: Dict[str, str] = {}
+        pct: Dict[str, Optional[float]] = {}
+        for k in SCORE_TRACE_CRITERIA:
+            if flags[k]:
+                level[k] = "na"
+                pct[k] = None
+                continue
+
+            s_i = raw[k]
+            vals = valid_pools[k]
+            n_valid, span = pool_stats[k]
+            n_less = sum(1 for v in vals if v < s_i - 1e-12)
+            n_equal = sum(1 for v in vals if abs(v - s_i) <= 1e-12)
+            pct_val = float((n_less + 0.5 * n_equal) / n_valid)
+            pct[k] = pct_val
+
+            if s_i <= floor_low:
+                level[k] = "low"
+            elif n_valid < min_pool_size or span < min_span:
+                if s_i >= abs_high:
+                    level[k] = "high"
+                elif s_i <= abs_low:
+                    level[k] = "low"
+                else:
+                    level[k] = "mid"
+            else:
+                if pct_val >= high_pct:
+                    level[k] = "high"
+                elif pct_val <= low_pct:
+                    level[k] = "low"
+                else:
+                    level[k] = "mid"
+
+        # Evidence: gain (§3.3)
+        criterion_name = str(cand.classification.get("predicted_criterion_name") or "")
+        rem_cap_val = remaining_cap_by_group.get(ce.group_id or "")
+        gain_evidence: Dict[str, Any] = {
+            "effective_points": float(ce.effective_points),
+            "expected_points": float(ce.expected_points),
+            "rubric_item_id": ce.rubric_item_id,
+            "group_id": ce.group_id,
+            "criterion_name": criterion_name,
+            "credit_source": ce.source,
+            "capped_by": ce.capped_by,
+            "group_gap_points": float(sc.gain_details.get("group_gap_points", 0.0)),
+            "remaining_cap_group": float(rem_cap_val) if rem_cap_val is not None else None,
+        }
+
+        # Evidence: interest — C4 multi-source attribution (§3.3)
+        ev_vec = cand.event_vec
+        best_chip_cos: Optional[float] = None
+        best_chip_id: Optional[str] = None
+        best_chip_label: Optional[str] = None
+        learned_cos: Optional[float] = None
+        free_text_cos: Optional[float] = None
+        interest_source = "profile"
+
+        similar_event_id: Optional[str] = None
+        similar_title: Optional[str] = None
+        similar_action: Optional[str] = None
+        similar_event_cos: Optional[float] = None
+
+        if ev_vec is not None:
+            if chip_vec_cache and user_chips:
+                for cid in user_chips:
+                    c_vec = chip_vec_cache.get(cid)
+                    if c_vec is None:
+                        continue
+                    c_cos = _cosine_similarity(ev_vec, c_vec)
+                    if c_cos is None:
+                        continue
+                    if best_chip_cos is None or c_cos > best_chip_cos + 1e-12:
+                        best_chip_cos = c_cos
+                        best_chip_id = cid
+
+            if best_chip_cos is not None and best_chip_id is not None:
+                chip_scaled = scale_interest_clipped_minmax(best_chip_cos, effective_cal_range)
+                if chip_scaled < min_source_scaled:
+                    best_chip_id = None
+                    best_chip_label = None
+                else:
+                    best_chip_label = str(
+                        (chips_cfg.get(best_chip_id) or {}).get("label", best_chip_id)
+                    )
+
+            if u_learned is not None:
+                learned_cos = _cosine_similarity(ev_vec, u_learned)
+
+            if u_free_text is not None:
+                free_text_cos = _cosine_similarity(ev_vec, u_free_text)
+
+            # Pick interest_source among sources passing min_source_scaled; tie-break chip > learned > free_text
+            best_src_cos: Optional[float] = None
+            for src_name, src_cos in (
+                ("chip", best_chip_cos),
+                ("learned", learned_cos),
+                ("free_text", free_text_cos),
+            ):
+                if src_cos is None:
+                    continue
+                if scale_interest_clipped_minmax(src_cos, effective_cal_range) < min_source_scaled:
+                    continue
+                if best_src_cos is None or src_cos > best_src_cos + 1e-12:
+                    best_src_cos = src_cos
+                    interest_source = src_name
+
+            # Scan saved_event_ids U participated_event_ids for closest past event (skip self)
+            if past_actions:
+                best_past_cos: Optional[float] = None
+                best_past_id: Optional[str] = None
+                best_past_action: Optional[str] = None
+                best_past_title: str = ""
+                for past_id, action in past_actions.items():
+                    if past_id == ev.event_id:
+                        continue
+                    lookup_item = resolved_lookup.get(past_id)
+                    if lookup_item is None:
+                        continue
+                    past_title, past_vec = lookup_item
+                    p_cos = _cosine_similarity(ev_vec, past_vec)
+                    if p_cos is None:
+                        continue
+                    is_better = False
+                    if best_past_cos is None or p_cos > best_past_cos + 1e-12:
+                        is_better = True
+                    elif abs(p_cos - best_past_cos) <= 1e-12:
+                        # Prefer "joined" over "save" on tie
+                        if action == "joined" and best_past_action != "joined":
+                            is_better = True
+                    if is_better:
+                        best_past_cos = p_cos
+                        best_past_id = past_id
+                        best_past_action = action
+                        best_past_title = past_title
+
+                if (
+                    best_past_cos is not None
+                    and best_past_id is not None
+                    and best_past_cos >= min_similar_event_cos
+                ):
+                    similar_event_id = best_past_id
+                    similar_action = best_past_action
+                    similar_event_cos = best_past_cos
+                    similar_title = _truncate_title(best_past_title, similar_title_max_chars) or None
+
+        interest_evidence: Dict[str, Any] = {
+            "cos_raw": sc.interest_cos_raw,
+            "interest_source": interest_source,
+            "source_cosines": {
+                "chip": best_chip_cos,
+                "learned": learned_cos,
+                "free_text": free_text_cos,
+            },
+            "best_chip_id": best_chip_id,
+            "best_chip_label": best_chip_label,
+            "similar_event_id": similar_event_id,
+            "similar_title": similar_title,
+            "similar_action": similar_action,
+            "similar_event_cos": similar_event_cos,
+        }
+
+        # Evidence: fit (§3.3)
+        sub_scores = fit_res.sub_scores if isinstance(fit_res, DemoFitAssessment) else {}
+        nearest_slack = fit_res.nearest_slack_min if isinstance(fit_res, DemoFitAssessment) else None
+        online_mode = (
+            ev.online_mode
+            if ev.online_mode is not None
+            else ("online" if ev.is_online is True else ("offline" if ev.is_online is False else None))
+        )
+        fit_evidence: Dict[str, Any] = {
+            "online_mode": online_mode,
+            "estimated_travel_min": fit_res.estimated_travel_min,
+            "nearest_slack_min": nearest_slack,
+            "in_exam_week": bool(fit_res.in_exam_week),
+            "f_pref": sub_scores.get("f_pref"),
+            "location": ev.location or "",
+        }
+
+        # Evidence: urgency (§3.3)
+        eff_dl = cand.effective_deadline
+        urgency_evidence: Dict[str, Any] = {
+            "days_to_deadline": sc.days_to_deadline,
+            "deadline_date": eff_dl.strftime("%d/%m/%Y") if eff_dl is not None else None,
+        }
+
+        # Evidence: mandatory (§3.3)
+        mandatory_evidence: Dict[str, Any] = {
+            "is_mandatory": bool(mi.is_mandatory),
+            "penalty_if_missed": mi.penalty_if_missed,
+            "reason": mi.reason,
+        }
+
+        trace = ScoreTrace(
+            raw=raw,
+            weights=weights_dict,
+            contrib=contrib,
+            share=share,
+            prio_rank=prio_rank,
+            is_high_priority=is_high_priority,
+            level=level,
+            pct=pct,
+            is_missing_default=dict(flags),
+            evidence={
+                "gain": gain_evidence,
+                "interest": interest_evidence,
+                "fit": fit_evidence,
+                "urgency": urgency_evidence,
+                "mandatory": mandatory_evidence,
+            },
+        )
+        sc.score_trace = trace
+        traces.append(trace)
+
+    return traces
+
+
 class MultiCriteriaScorer:
     """P6 Multi-Criteria Event Scorer (`w1·Gain + w2·Interest + w3·Fit + w4·Urgency + Penalty`)."""
 
@@ -211,60 +748,112 @@ class MultiCriteriaScorer:
         cfg = config if config is not None else load_recommendation_config()
         self._scoring_cfg: Dict[str, Any] = dict(cfg.get("scoring") or {})
         self._interest_chips_cfg: Dict[str, Any] = dict(cfg.get("interest_chips") or {})
+        self._explain_cfg: Dict[str, Any] = dict(cfg.get("explain") or {})
         sched_cfg = cfg.get("schedule") or {}
         tz_hours = int(sched_cfg.get("default_timezone_offset_hours", 7))
         self._default_tz = timezone(timedelta(hours=tz_hours))
+        self._default_credit_calc: Optional[CreditCalculator] = None
+
+    def _get_credit_calculator(
+        self,
+        credit_provider: Optional[CreditCalculatorProtocol] = None,
+    ) -> CreditCalculator:
+        """Return active Module 6 `CreditCalculator` instance (using injected provider when compatible)."""
+        if isinstance(credit_provider, CreditCalculator) or (
+            credit_provider is not None and hasattr(credit_provider, "gain_calc_with_details")
+        ):
+            return credit_provider  # type: ignore[return-value]
+        if self._default_credit_calc is None:
+            self._default_credit_calc = CreditCalculator()
+        return self._default_credit_calc
 
     def compute_gain(
         self,
-        credit: CreditEstimate,
+        credit: Union[CreditEstimate, CalculatorCreditEstimate],
         shortfall: GroupShortfall,
         group_caps: Dict[str, float],
+        *,
+        credit_provider: Optional[CreditCalculatorProtocol] = None,
+        user_id: Optional[str] = None,
+        event: Optional[EventNormalized] = None,
     ) -> Tuple[float, Dict[str, Any]]:
-        """Compute normalized Gain in [0, 1] purely from Module 6 outputs."""
+        """Compute normalized Gain in [0, 1] by delegating to `CreditCalculator.gain_calc_with_details`."""
         gain_cfg = self._scoring_cfg.get("gain") or {}
         p_ref = max(1e-6, float(gain_cfg.get("p_ref", 10.0)))
         gap_floor = max(0.0, min(1.0, float(gain_cfg.get("gap_floor", 0.5))))
         fallback_min_w = max(0.0, min(1.0, float(gain_cfg.get("fallback_min_weight", 0.7))))
         src_rel_map = gain_cfg.get("source_reliability") or {}
 
-        if (not credit.is_credit_eligible) or credit.effective_points <= 0.0:
-            return 0.0, {
-                "p_use": 0.0,
-                "g_pts": 0.0,
-                "gap_ratio": 0.0,
-                "m_gap": 0.0,
-                "r_src": 0.0,
-                "reason": "no_positive_credit_points",
-            }
+        calc = self._get_credit_calculator(credit_provider)
+        default_caps = calc.group_caps
+        m_creds: List[float] = [
+            max(1.0, float(group_caps.get(grp, default_caps[grp])))
+            for grp in ("C1", "C2", "C3", "C4", "C5")
+        ]
 
-        if credit.source == "rule_fallback":
-            conservative = fallback_min_w * credit.min_points + (1.0 - fallback_min_w) * credit.expected_points
-            p_use = min(credit.effective_points, conservative)
+        # Reconstruct 5-slot user/target vectors from `GroupShortfall` while preserving
+        # `credit.effective_points` already capped against `UserLedger` in P5.
+        cur_map = shortfall.current_by_group or {}
+        rem_map = shortfall.remaining_cap_by_group or {}
+        gap_map = shortfall.target_gap_by_group or {}
+        has_cur = bool(cur_map) or bool(rem_map)
+
+        if has_cur:
+            u_creds_raw: List[float] = []
+            for idx, grp in enumerate(("C1", "C2", "C3", "C4", "C5")):
+                m_c = m_creds[idx]
+                if grp in cur_map:
+                    cur_c = max(0.0, float(cur_map[grp]))
+                elif grp in rem_map:
+                    cur_c = max(0.0, m_c - max(0.0, float(rem_map[grp])))
+                else:
+                    cur_c = 0.0
+                u_creds_raw.append(cur_c)
+            cur_total = sum(min(m_creds[i], u_creds_raw[i]) for i in range(5))
+            rem_total = float(calc.total_max) - cur_total
+            # Guard against negative ledger penalties or partial synthetic fixtures where sum(u_creds)
+            # leaves less headroom than `credit.effective_points` already approved by P5.
+            if (
+                credit.is_credit_eligible
+                and credit.effective_points > 0
+                and rem_total + 1e-6 < float(credit.effective_points)
+            ):
+                u_creds = [0.0, 0.0, 0.0, 0.0, 0.0]
+                t_creds = [
+                    min(m_creds[i], max(0.0, float(gap_map.get(f"C{i + 1}", 0.0))))
+                    for i in range(5)
+                ]
+            else:
+                u_creds = u_creds_raw
+                t_creds = [
+                    min(m_creds[i], u_creds[i] + max(0.0, float(gap_map.get(f"C{i + 1}", 0.0))))
+                    for i in range(5)
+                ]
         else:
-            p_use = credit.effective_points
+            u_creds = [0.0, 0.0, 0.0, 0.0, 0.0]
+            t_creds = [
+                min(m_creds[i], max(0.0, float(gap_map.get(f"C{i + 1}", 0.0))))
+                for i in range(5)
+            ]
 
-        g_pts = min(1.0, max(0.0, p_use / p_ref))
+        raw_db_min: Optional[int] = None
+        if event is not None and isinstance(event.metadata, dict):
+            mc_val = event.metadata.get("db_min_credit")
+            if isinstance(mc_val, (int, float)) and not isinstance(mc_val, bool):
+                raw_db_min = int(mc_val)
 
-        grp = credit.group_id or ""
-        grp_cap = max(1.0, float(group_caps.get(grp, 25.0)))
-        grp_gap = max(0.0, float(shortfall.target_gap_by_group.get(grp, 0.0)))
-        gap_ratio = max(0.0, min(1.0, grp_gap / grp_cap))
-        m_gap = gap_floor + (1.0 - gap_floor) * gap_ratio
-
-        default_rel = {"explicit": 1.00, "rule": 0.90, "rule_fallback": 0.80}
-        r_src = float(src_rel_map.get(credit.source, default_rel.get(credit.source, 0.90)))
-
-        gain = round(max(0.0, min(1.0, g_pts * m_gap * r_src)), 6)
-        return gain, {
-            "p_use": round(p_use, 4),
-            "g_pts": round(g_pts, 6),
-            "group_gap_points": round(grp_gap, 4),
-            "group_cap": round(grp_cap, 4),
-            "gap_ratio": round(gap_ratio, 6),
-            "m_gap": round(m_gap, 6),
-            "r_src": round(r_src, 6),
-        }
+        return calc.gain_calc_with_details(
+            credit,
+            user_id,
+            user_credits=u_creds,
+            max_credit=m_creds,
+            target_credits=t_creds,
+            p_ref=p_ref,
+            gap_floor=gap_floor,
+            fallback_min_weight=fallback_min_w,
+            source_reliability=src_rel_map,
+            db_min_credit=raw_db_min,
+        )
 
     def compute_interest(
         self,
@@ -395,8 +984,10 @@ class MultiCriteriaScorer:
                 if gap_pts > 0
                 else f"nhóm {grp} đã đủ mục tiêu (nhưng chưa chạm trần {grp_cap:g}đ nên vẫn cộng được)"
             )
+            db_mc = gain_details.get("db_min_credit")
+            min_note = f", min_credit={db_mc}" if db_mc is not None else ""
             gain_reason = (
-                f"Cộng dự kiến +{ce.effective_points:g}đ vào mục {ref} ({grp}{cap_note}); "
+                f"Cộng dự kiến +{ce.effective_points:g}đ vào mục {ref} ({grp}{cap_note}{min_note}); "
                 f"{gap_note}; nguồn {ce.source} (×{r_src:.2f})."
             )
             gain_verdict = self._level_tag(scored_event.gain)
@@ -601,11 +1192,17 @@ class MultiCriteriaScorer:
         *,
         profile: DemoUserProfile,
         schedule_provider: ScheduleProvider,
-        credit_provider: DemoCreditProvider,
+        credit_provider: CreditCalculatorProtocol,
         shortfall: GroupShortfall,
         sample_embeddings: Optional[np.ndarray],
         reference_now: Optional[datetime] = None,
         interest_mode_override: Optional[str] = None,
+        chip_vec_cache: Optional[Dict[str, Sequence[float]]] = None,
+        u_learned: Optional[Sequence[float]] = None,
+        u_free_text: Optional[Sequence[float]] = None,
+        saved_event_ids: Optional[Sequence[str]] = None,
+        participated_event_ids: Optional[Sequence[str]] = None,
+        event_lookup: Optional[Any] = None,
     ) -> Tuple[List[ScoredCandidate], InterestCalibrationRange]:
         ref_now = (
             parse_reference_now(reference_now, self._default_tz)
@@ -628,7 +1225,14 @@ class MultiCriteriaScorer:
         scored_list: List[ScoredCandidate] = []
 
         for cand in eligible_candidates:
-            gain, gain_details = self.compute_gain(cand.credit_estimate, shortfall, group_caps)
+            gain, gain_details = self.compute_gain(
+                cand.credit_estimate,
+                shortfall,
+                group_caps,
+                credit_provider=credit_provider,
+                user_id=profile.user_id,
+                event=cand.event,
+            )
             interest, cos_raw = self.compute_interest(profile.user_vec, cand.event_vec, cal_range)
 
             if cand.fit_assessment is not None:
@@ -703,5 +1307,19 @@ class MultiCriteriaScorer:
                 -x.scored_event.urgency,
                 x.scored_event.event_id,
             )
+        )
+        build_score_traces(
+            scored_list,
+            profile=profile,
+            shortfall=shortfall,
+            cal_range=cal_range,
+            explain_config=self._explain_cfg,
+            interest_chips_config=self._interest_chips_cfg,
+            chip_vec_cache=chip_vec_cache,
+            u_learned=u_learned,
+            u_free_text=u_free_text,
+            saved_event_ids=saved_event_ids,
+            participated_event_ids=participated_event_ids,
+            event_lookup=event_lookup,
         )
         return scored_list, cal_range

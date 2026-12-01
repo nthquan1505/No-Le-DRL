@@ -32,6 +32,9 @@ class RubricPrototypeMatch:
     similarity: float
 
     def to_dict(self) -> Dict[str, Any]:
+        clean_text = self.embedding_text
+        if clean_text.startswith("passage: "):
+            clean_text = clean_text[len("passage: ") :]
         return {
             "embedding_row": self.embedding_row,
             "prototype_id": self.prototype_id,
@@ -45,6 +48,7 @@ class RubricPrototypeMatch:
             "event_matchable": self.event_matchable,
             "is_positive_target": self.is_positive_target,
             "has_uncertain": self.has_uncertain,
+            "text": clean_text,
             "similarity": round(float(self.similarity), 6),
         }
 
@@ -146,13 +150,14 @@ class RubricRetriever:
         return str(grp.get("name", group_id))
 
     def get_relevant_open_questions(self, criterion_ref: str) -> List[Dict[str, str]]:
-        """Extract open_questions from rubric.yaml referencing this criterion_ref."""
+        """Extract open_questions from rubric.yaml / rubric_v2.yaml referencing this criterion_ref."""
         ref = str(criterion_ref).strip()
         matched: List[Dict[str, str]] = []
         for q in self._open_questions:
+            affected = [str(a).strip() for a in (q.get("affected") or [])]
             topic = str(q.get("topic", ""))
             question = str(q.get("question", ""))
-            if ref in topic or ref in question:
+            if (ref in affected) or (ref in topic) or (ref in question):
                 matched.append(
                     {
                         "id": str(q.get("id", "")),

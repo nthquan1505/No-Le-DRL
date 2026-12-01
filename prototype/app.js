@@ -70,6 +70,19 @@ const state = {
   mmrLastResult: null,
   mmrSubTab: "selected", // "selected" (P7 MMR) | "ranked" (pre-MMR P6 comparison)
   mmrNeedsRefresh: true,
+  // Tab 5 (Benchmark 3x3 Read-Only) state
+  benchmarkRuns: [],
+  benchmarkSelectedRunId: null,
+  benchmarkDetail: null,
+  benchmarkSubTab: "matrix", // "matrix" | "criteria" | "errors" | "audit"
+  benchmarkCriteriaPartition: "test", // "test" | "dev"
+  benchmarkErrorFilter: "ALL",
+  benchmarkErrorSearch: "",
+  // Tab 5 (Weekly Schedule Planner P7) state
+  plannerLastResult: null,
+  plannerLastError: null,
+  plannerSubTab: "core", // "core" | "optional" | "excluded" | "dropped"
+  plannerNeedsRefresh: true,
 };
 
 function escapeHtml(value) {
@@ -172,8 +185,8 @@ function renderClassificationResult(res) {
 
   const pointsText =
     m6.min_points !== undefined &&
-    m6.max_points !== undefined &&
-    Number(m6.min_points) !== Number(m6.max_points)
+      m6.max_points !== undefined &&
+      Number(m6.min_points) !== Number(m6.max_points)
       ? `+${m6.expected_points}đ (${m6.min_points}–${m6.max_points}đ)`
       : `+${m6.expected_points ?? 0}đ`;
 
@@ -184,23 +197,28 @@ function renderClassificationResult(res) {
         ? `<span class="badge badge-orange">Xem trước theo ứng viên #1</span>`
         : `<span class="badge badge-muted">Chưa xác định mục</span>`;
 
+  const rMeta = res.rubric_meta || {};
+  const rubricPillHtml = rMeta.version
+    ? `<span class="badge badge-orange mono" title="${escapeHtml(rMeta.source || "")}">Rubric: ${escapeHtml(rMeta.version)} (${rMeta.total_prototypes ?? "?"} protos)</span>`
+    : "";
+
   return `
     <div class="card decision-card status-${escapeHtml(status)}">
       <div class="card-title-row">
         <div class="badge-row">
           <span class="badge ${statusBadgeClass(status)} mono">${escapeHtml(status)}</span>
           ${agreementBadge}
+          ${rubricPillHtml}
           <span class="badge badge-muted mono">provisional · chưa hiệu chỉnh</span>
         </div>
         <span class="mono text-muted" style="font-size:12px">${escapeHtml(res.elapsed_ms)} ms</span>
       </div>
       <div class="decision-headline">${headlineHtml}</div>
       <div class="decision-subline">${sublineHtml}</div>
-      ${
-        reasons.length
-          ? `<ul class="review-reasons-list">${reasons.map((r) => `<li><code class="mono">${escapeHtml(r)}</code></li>`).join("")}</ul>`
-          : ""
-      }
+      ${reasons.length
+      ? `<ul class="review-reasons-list">${reasons.map((r) => `<li><code class="mono">${escapeHtml(r)}</code></li>`).join("")}</ul>`
+      : ""
+    }
     </div>
 
     <div class="card">
@@ -228,11 +246,10 @@ function renderClassificationResult(res) {
         </div>
       </div>
       ${res.rubric_item_name ? `<p class="helper-text" style="margin-top:10px">${escapeHtml(res.rubric_item_name)}</p>` : ""}
-      ${
-        m6.warning_flags && m6.warning_flags.length
-          ? `<div class="badge-row" style="margin-top:10px">${m6.warning_flags.map((f) => `<span class="badge badge-muted mono">${escapeHtml(f)}</span>`).join("")}</div>`
-          : ""
-      }
+      ${m6.warning_flags && m6.warning_flags.length
+      ? `<div class="badge-row" style="margin-top:10px">${m6.warning_flags.map((f) => `<span class="badge badge-muted mono">${escapeHtml(f)}</span>`).join("")}</div>`
+      : ""
+    }
     </div>
 
     <details class="tech-details">
@@ -252,21 +269,20 @@ function renderClassificationResult(res) {
             <span class="badge badge-teal mono">Sample → ${escapeHtml((db.vector_routing_used && db.vector_routing_used.sample_stage1) || params.sample_branch_vector || "title_description")}</span>
             <span class="badge badge-orange mono">Rubric → ${escapeHtml((db.vector_routing_used && db.vector_routing_used.rubric_stage1) || params.rubric_branch_vector || "title_description")}</span>
           </div>
-          ${
-            res.profile_query_texts
-              ? ["title", "title_description", "title_description_format"]
-                  .map((pname) => {
-                    const sProf = (db.vector_routing_used && db.vector_routing_used.sample_stage1) || params.sample_branch_vector || "title_description";
-                    const rProf = (db.vector_routing_used && db.vector_routing_used.rubric_stage1) || params.rubric_branch_vector || "title_description";
-                    const tags = [];
-                    if (sProf === pname) tags.push("Sample");
-                    if (rProf === pname) tags.push("Rubric");
-                    const activeTag = tags.length ? ` [${tags.join(" + ")}]` : "";
-                    return `<div class="query-preview mono" style="margin-top:4px"><strong>${escapeHtml(pname)}${escapeHtml(activeTag)}:</strong> ${escapeHtml(res.profile_query_texts[pname] || "")}</div>`;
-                  })
-                  .join("")
-              : `<div class="query-preview mono">${escapeHtml(res.formatted_query_text)}</div>`
-          }
+          ${res.profile_query_texts
+      ? ["title", "title_description", "title_description_format"]
+        .map((pname) => {
+          const sProf = (db.vector_routing_used && db.vector_routing_used.sample_stage1) || params.sample_branch_vector || "title_description";
+          const rProf = (db.vector_routing_used && db.vector_routing_used.rubric_stage1) || params.rubric_branch_vector || "title_description";
+          const tags = [];
+          if (sProf === pname) tags.push("Sample");
+          if (rProf === pname) tags.push("Rubric");
+          const activeTag = tags.length ? ` [${tags.join(" + ")}]` : "";
+          return `<div class="query-preview mono" style="margin-top:4px"><strong>${escapeHtml(pname)}${escapeHtml(activeTag)}:</strong> ${escapeHtml(res.profile_query_texts[pname] || "")}</div>`;
+        })
+        .join("")
+      : `<div class="query-preview mono">${escapeHtml(res.formatted_query_text)}</div>`
+    }
         </div>
 
         <div class="tech-section">
@@ -286,8 +302,8 @@ function renderClassificationResult(res) {
             </thead>
             <tbody>
               ${s1Fused
-                .map(
-                  (g) => `
+      .map(
+        (g) => `
                     <tr class="${g.selected_for_stage2 ? "selected-row" : ""}">
                       <td><strong class="mono">${escapeHtml(g.group_id)}</strong> · ${escapeHtml(GROUP_NAMES[g.group_id] || "")}</td>
                       <td class="mono">${fmtOptNum(g.sample_raw_score, 3)} / ${fmtOptNum(g.sample_norm_score, 3)}</td>
@@ -296,8 +312,8 @@ function renderClassificationResult(res) {
                       <td>${g.selected_for_stage2 ? '<span class="badge badge-teal">Chọn</span>' : '<span class="text-muted">—</span>'}</td>
                     </tr>
                   `
-                )
-                .join("")}
+      )
+      .join("")}
             </tbody>
           </table>
         </div>
@@ -320,21 +336,25 @@ function renderClassificationResult(res) {
             </thead>
             <tbody>
               ${s2Fused
-                .slice(0, 8)
-                .map((c) => {
-                  const sampleCell =
-                    c.sample_evidence_status === "no_reference_samples"
-                      ? `<span class="badge badge-muted mono">no_samples</span>`
-                      : c.sample_evidence_status === "not_in_top_k"
-                        ? `<span class="text-muted mono">not_in_topK</span>`
-                        : `<span class="mono">${fmtOptNum(c.sample_raw_score, 3)}</span>`;
-                  const verBadge =
-                    c.evidence_verification_status === "verified_from_school_list"
-                      ? `<span class="badge badge-teal mono">verified</span>`
-                      : c.evidence_verification_status === "verified_partial"
-                        ? `<span class="badge badge-orange mono">partial</span>`
-                        : `<span class="badge badge-orange mono">draft_only</span>`;
-                  return `
+      .slice(0, 8)
+      .map((c) => {
+        const sampleCell =
+          c.sample_evidence_status === "no_reference_samples"
+            ? `<span class="badge badge-muted mono">no_samples</span>`
+            : c.sample_evidence_status === "not_in_top_k"
+              ? `<span class="text-muted mono">not_in_topK</span>`
+              : `<span class="mono">${fmtOptNum(c.sample_raw_score, 3)}</span>`;
+        const verBadge =
+          c.evidence_verification_status === "official_definition"
+            ? `<span class="badge badge-teal mono">official_v2</span>`
+            : c.evidence_verification_status === "verified_from_school_list"
+              ? `<span class="badge badge-teal mono">verified</span>`
+              : c.evidence_verification_status === "verified_partial"
+                ? `<span class="badge badge-orange mono">partial</span>`
+                : c.evidence_verification_status === "draft_only"
+                  ? `<span class="badge badge-orange mono">draft_only</span>`
+                  : `<span class="badge badge-muted mono">def_only</span>`;
+        return `
                     <tr class="${c.rank === 1 ? "selected-row" : ""}">
                       <td class="mono">#${c.rank}</td>
                       <td>
@@ -348,8 +368,8 @@ function renderClassificationResult(res) {
                       <td>${verBadge}</td>
                     </tr>
                   `;
-                })
-                .join("")}
+      })
+      .join("")}
             </tbody>
           </table>
         </div>
@@ -359,11 +379,10 @@ function renderClassificationResult(res) {
           <div class="evidence-grid">
             <div class="evidence-col">
               <div class="card-subtitle">Top Sample Neighbors (${sampleNbs.length})</div>
-              ${
-                sampleNbs.length
-                  ? sampleNbs
-                      .map(
-                        (nb) => `
+              ${sampleNbs.length
+      ? sampleNbs
+        .map(
+          (nb) => `
                           <div class="evidence-item">
                             <div class="card-title-row">
                               <span class="mono"><strong>${escapeHtml(nb.criterion_ref)}</strong> · ${escapeHtml(nb.sample_id)}</span>
@@ -372,47 +391,45 @@ function renderClassificationResult(res) {
                             <div>${escapeHtml(nb.event_title)}</div>
                           </div>
                         `
-                      )
-                      .join("")
-                  : `<p class="helper-text">Không có mẫu tương đồng trong Top-k nhóm.</p>`
-              }
+        )
+        .join("")
+      : `<p class="helper-text">Không có mẫu tương đồng trong Top-k nhóm.</p>`
+    }
             </div>
             <div class="evidence-col">
               <div class="card-subtitle">Top Rubric Prototypes (${rubricProtos.length})</div>
-              ${
-                rubricProtos.length
-                  ? rubricProtos
-                      .map(
-                        (p) => `
+              ${rubricProtos.length
+      ? rubricProtos
+        .map(
+          (p) => `
                           <div class="evidence-item">
                             <div class="card-title-row">
                               <span class="mono"><strong>${escapeHtml(p.criterion_ref)}</strong> · ${escapeHtml(p.prototype_type)}</span>
                               <span class="mono text-teal"><strong>${fmtOptNum(p.similarity, 4)}</strong></span>
                             </div>
-                            <div class="text-muted mono" style="font-size:11px">${escapeHtml(p.prototype_id)} · ${escapeHtml(p.anchor_status || "-")}</div>
+                            ${p.text ? `<div style="margin-top:2px">${escapeHtml(p.text)}</div>` : ""}
+                            <div class="text-muted mono" style="font-size:11px;margin-top:2px">${escapeHtml(p.prototype_id)} · ${escapeHtml(p.anchor_status || "-")}</div>
                           </div>
                         `
-                      )
-                      .join("")
-                  : `<p class="helper-text">Không có prototype phù hợp.</p>`
-              }
+        )
+        .join("")
+      : `<p class="helper-text">Không có prototype phù hợp.</p>`
+    }
             </div>
           </div>
-          ${
-            rubricCtx
-              ? `
+          ${rubricCtx
+      ? `
                 <div class="rubric-context-box">
                   <div><strong>Ngữ cảnh Rubric (${escapeHtml(rubricCtx.criterion_ref)} · ${escapeHtml(rubricCtx.criterion_key)}):</strong> <span class="badge badge-muted mono">${escapeHtml(rubricCtx.anchors_status || "-")}</span></div>
                   ${rubricCtx.scope_note ? `<div style="margin-top:4px">${escapeHtml(rubricCtx.scope_note)}</div>` : ""}
-                  ${
-                    rubricCtx.open_questions && rubricCtx.open_questions.length
-                      ? `<div style="margin-top:6px;font-size:12px;color:#9A3412"><strong>Open questions:</strong> ${rubricCtx.open_questions.map((q) => `${escapeHtml(q.id)} (${escapeHtml(q.topic)})`).join(" · ")}</div>`
-                      : ""
-                  }
+                  ${rubricCtx.open_questions && rubricCtx.open_questions.length
+        ? `<div style="margin-top:6px;font-size:12px;color:#9A3412"><strong>Open questions:</strong> ${rubricCtx.open_questions.map((q) => `${escapeHtml(q.id)} (${escapeHtml(q.topic)})`).join(" · ")}</div>`
+        : ""
+      }
                 </div>
               `
-              : ""
-          }
+      : ""
+    }
         </div>
       </div>
     </details>
@@ -607,6 +624,33 @@ async function selectBatchEvent(postId) {
 
 const WEEKDAY_LABELS = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
 
+const DISMISS_REASON_OPTIONS = [
+  { code: "too_far", label: "Đường đi xa" },
+  { code: "inconvenient_time", label: "Khung giờ bất tiện" },
+  { code: "too_busy", label: "Đang bận" },
+  { code: "low_points", label: "Ít điểm ĐRL" },
+  { code: "not_interested", label: "Không hợp sở thích" },
+  { code: "deadline_too_close", label: "Sát hạn đăng ký" },
+  { code: "", label: "Không nêu lý do" },
+];
+
+const WEIGHT_DISPLAY_META = [
+  { key: "w1_gain", label: "Điểm ĐRL" },
+  { key: "w2_interest", label: "Sở thích" },
+  { key: "w3_fit", label: "Thuận tiện" },
+  { key: "w4_urgency", label: "Độ gấp" },
+];
+
+function getCurrentRecUserId() {
+  return (
+    (state.mmrLastResult &&
+      state.mmrLastResult.profile_learning &&
+      state.mmrLastResult.profile_learning.user_id) ||
+    state.recActivePersonaId ||
+    "demo_sv_01"
+  );
+}
+
 function fmtHour(h) {
   const mins = Math.round(Number(h) * 60);
   const hh = String(Math.floor(mins / 60)).padStart(2, "0");
@@ -672,13 +716,13 @@ function renderRecUserActionState() {
     </div>
     <div class="badge-row" style="margin-top:6px">
       ${state.recParticipatedIds
-        .map(
-          (id) => `<span class="badge badge-teal mono">Đã tham gia: ${escapeHtml(id)}</span>`
-        )
-        .join("")}
+      .map(
+        (id) => `<span class="badge badge-teal mono">Đã tham gia: ${escapeHtml(id)}</span>`
+      )
+      .join("")}
       ${state.recHiddenIds
-        .map((id) => `<span class="badge badge-orange mono">Đã ẩn: ${escapeHtml(id)}</span>`)
-        .join("")}
+      .map((id) => `<span class="badge badge-orange mono">Đã ẩn: ${escapeHtml(id)}</span>`)
+      .join("")}
     </div>
   `;
 }
@@ -849,7 +893,8 @@ function buildRecPayloadFromForm({ includeMmr = false } = {}) {
     data_source: "database",
     use_db_user: isDbUser,
     persona_id: !isDbUser && activePersona ? activePersona.id : undefined,
-    user_id: state.recActivePersonaId || "U001",
+    user_id: state.recActivePersonaId || (isDbUser ? "U001" : "demo_sv_01"),
+    use_learned_profile: weightPreset !== "custom",
     cohort: $("#recCohort").value.trim() || null,
     interest_chips: chips,
     free_text: $("#recFreeText").value.trim(),
@@ -886,19 +931,155 @@ function buildRecPayloadFromForm({ includeMmr = false } = {}) {
     interest_calibration_mode: $("#recInterestMode").value,
     mmr: includeMmr
       ? {
-          enabled: true,
-          top_n: Math.max(1, Number($("#recMmrTopN")?.value || 5)),
-          lambda_param: Number($("#recMmrLambda")?.value ?? 0.7),
-          alpha_semantic: Number($("#recMmrAlpha")?.value ?? 0.7),
-          cosine_rescale_mode: $("#recMmrCosineMode") ? $("#recMmrCosineMode").value : "pool_minmax",
-          enable_exploration_slot: $("#recMmrExplore") ? $("#recMmrExplore").checked : true,
-          pin_mandatory: $("#recMmrPinMandatory") ? $("#recMmrPinMandatory").checked : true,
-        }
+        enabled: true,
+        top_n: Math.max(1, Number($("#recMmrTopN")?.value || 5)),
+        lambda_param: Number($("#recMmrLambda")?.value ?? 0.7),
+        alpha_semantic: Number($("#recMmrAlpha")?.value ?? 0.7),
+        cosine_rescale_mode: $("#recMmrCosineMode") ? $("#recMmrCosineMode").value : "pool_minmax",
+        enable_exploration_slot: $("#recMmrExplore") ? $("#recMmrExplore").checked : true,
+        pin_mandatory: $("#recMmrPinMandatory") ? $("#recMmrPinMandatory").checked : true,
+      }
       : {
-          enabled: false,
-        },
+        enabled: false,
+      },
   };
   return payload;
+}
+
+function renderExplainBannerHtml(res) {
+  const banner = res && res.explanation && res.explanation.banner;
+  if (!banner) return "";
+
+  const pl = res.profile_learning || {};
+  const currW = pl.current_weights || (res.profile_used && res.profile_used.weights) || {};
+  const declW = pl.declared_weights || currW;
+  const behaviorCount = Number(pl.behavior_count || 0);
+
+  const pillsHtml = WEIGHT_DISPLAY_META.map((item) => {
+    const currVal = Number(currW[item.key] ?? 0);
+    const declVal = Number(declW[item.key] ?? currVal);
+    const currPct = Math.round(currVal * 100);
+    const declPct = Math.round(declVal * 100);
+    const diff = currVal - declVal;
+    let deltaHtml = "";
+    if (Math.abs(diff) >= 0.01) {
+      const arrow = diff > 0 ? "↑" : "↓";
+      const cls = diff > 0 ? "up" : "down";
+      deltaHtml = `<span class="explain-weight-delta ${cls} mono">(từ ${declPct}% ${arrow})</span>`;
+    }
+    return `
+      <div class="explain-weight-pill">
+        <span class="explain-weight-name">${escapeHtml(item.label)}</span>
+        <strong class="mono">${currPct}%</strong>
+        ${deltaHtml}
+      </div>
+    `;
+  }).join("");
+
+  const resetBtnHtml = banner.show_reset_button
+    ? `<button type="button" class="btn btn-ghost btn-sm" data-reset-profile="1">Về lại mức ưu tiên ban đầu</button>`
+    : "";
+
+  const statusBadge =
+    behaviorCount > 0
+      ? `<span class="badge badge-teal mono">Đã học ${behaviorCount} tương tác</span>`
+      : `<span class="badge badge-muted mono">Mặc định theo preset</span>`;
+
+  return `
+    <div class="card explain-banner-card">
+      <div class="explain-banner-head">
+        <div class="badge-row">
+          <span class="badge badge-teal mono">P8 · Hồ sơ ưu tiên hiện tại</span>
+          ${statusBadge}
+        </div>
+        ${resetBtnHtml}
+      </div>
+      <div class="explain-banner-text">${escapeHtml(banner.text || "")}</div>
+      <div class="explain-weight-strip">${pillsHtml}</div>
+    </div>
+  `;
+}
+
+function renderEventExplanationHtml(ev) {
+  const expl = ev && ev.explanation;
+  if (!expl || !expl.primary) return "";
+
+  const primaryCode = String(expl.primary.code || "");
+  const isMand = primaryCode === "SEL_MANDATORY";
+  const isExplore = primaryCode.startsWith("SEL_EXPLORATION");
+  const secondary = Array.isArray(expl.secondary) ? expl.secondary : [];
+  const tradeoff = expl.tradeoff || null;
+  const warnings = Array.isArray(expl.warnings) ? expl.warnings : [];
+  const reasonCodes = Array.isArray(expl.reason_codes) ? expl.reason_codes : [];
+
+  const summaryBadges = [];
+  if (isMand) {
+    summaryBadges.push(`<span class="badge badge-danger">Bắt buộc</span>`);
+  } else if (isExplore) {
+    summaryBadges.push(`<span class="badge badge-purple">Khám phá</span>`);
+  }
+  if (warnings.length > 0) {
+    const hasHigh = warnings.some((w) => w.severity === "high");
+    summaryBadges.push(
+      `<span class="badge ${hasHigh ? "badge-danger" : "badge-orange"}">${warnings.length} lưu ý</span>`
+    );
+  }
+
+  const primaryCls = isMand
+    ? "explain-primary mandatory-explain"
+    : isExplore
+      ? "explain-primary exploration-explain"
+      : "explain-primary";
+
+  const secondaryHtml = secondary.length
+    ? `
+      <div class="explain-sec-row">
+        <span class="explain-sec-label">Cộng thêm:</span>
+        ${secondary.map((s) => `<span class="explain-sec-chip">${escapeHtml(s.text)}</span>`).join("")}
+      </div>
+    `
+    : "";
+
+  const tradeoffHtml =
+    tradeoff && tradeoff.text
+      ? `<div class="explain-tradeoff">${escapeHtml(tradeoff.text)}</div>`
+      : "";
+
+  const warningsHtml = warnings.length
+    ? `
+      <div class="explain-warn-row">
+        ${warnings
+      .map(
+        (w) =>
+          `<span class="explain-warn-chip warn-${escapeHtml(w.severity || "low")}">${escapeHtml(w.text)}</span>`
+      )
+      .join("")}
+      </div>
+    `
+    : "";
+
+  const codesHtml = reasonCodes.length
+    ? `<div class="explain-codes mono">${escapeHtml(reasonCodes.join(" · "))}</div>`
+    : "";
+
+  return `
+    <details class="explain-disclosure">
+      <summary class="explain-toggle">
+        <span class="explain-toggle-left">
+          <span class="explain-caret" aria-hidden="true">▸</span>
+          <span>Vì sao gợi ý?</span>
+        </span>
+        <span class="badge-row">${summaryBadges.join("")}</span>
+      </summary>
+      <div class="explain-body">
+        <div class="${primaryCls}">${escapeHtml(expl.primary.text || "")}</div>
+        ${secondaryHtml}
+        ${tradeoffHtml}
+        ${warningsHtml}
+        ${codesHtml}
+      </div>
+    </details>
+  `;
 }
 
 function renderRecEventCard(ev, { cal, isMmrView }) {
@@ -1014,6 +1195,39 @@ function renderRecEventCard(ev, { cal, isMmrView }) {
     .filter(Boolean)
     .join(" ");
 
+  const explainDisclosureHtml = isMmrView ? renderEventExplanationHtml(ev) : "";
+
+  const actionButtonsHtml = isMmrView
+    ? `
+        <div class="badge-row rec-behavior-actions" style="margin-top:4px">
+          <button type="button" class="btn btn-ghost btn-sm" data-rec-action="save" data-event-id="${escapeHtml(ev.event_id)}">Lưu</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-rec-action="joined" data-event-id="${escapeHtml(ev.event_id)}">Đã tham gia</button>
+          <details class="dismiss-menu">
+            <summary class="btn btn-ghost btn-sm">Ẩn ▾</summary>
+            <div class="dismiss-menu-list" role="menu">
+              ${DISMISS_REASON_OPTIONS.map(
+      (opt) => `
+                  <button
+                    type="button"
+                    class="dismiss-option-btn"
+                    role="menuitem"
+                    data-rec-action="dismiss"
+                    data-event-id="${escapeHtml(ev.event_id)}"
+                    data-dismiss-reason="${escapeHtml(opt.code)}"
+                  >${escapeHtml(opt.label)}</button>
+                `
+    ).join("")}
+            </div>
+          </details>
+        </div>
+      `
+    : `
+        <div class="badge-row" style="margin-top:4px">
+          <button type="button" class="btn btn-ghost btn-sm" data-rec-join="${escapeHtml(ev.event_id)}">Đã tham gia</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-rec-hide="${escapeHtml(ev.event_id)}">Ẩn</button>
+        </div>
+      `;
+
   return `
     <div class="${cardClasses}">
       <div class="rec-card-top">
@@ -1041,13 +1255,14 @@ function renderRecEventCard(ev, { cal, isMmrView }) {
         </div>
       </div>
 
+      ${explainDisclosureHtml}
+
       ${mmrTraceHtml}
 
-      ${
-        reasoning.headline
-          ? `<div class="rec-reasoning-headline ${ev.is_mandatory ? "mandatory-headline" : ""}">${escapeHtml(reasoning.headline)}</div>`
-          : ""
-      }
+      ${!isMmrView && reasoning.headline
+      ? `<div class="rec-reasoning-headline ${ev.is_mandatory ? "mandatory-headline" : ""}">${escapeHtml(reasoning.headline)}</div>`
+      : ""
+    }
 
       <div class="score-bar-track" title="Đóng góp theo trọng số: Gain / Interest / Fit / Urgency / Penalty">
         <div class="seg-gain" style="width:${pct(wc.gain)}%"></div>
@@ -1081,37 +1296,31 @@ function renderRecEventCard(ev, { cal, isMmrView }) {
       </div>
 
       <div class="rec-card-actions">
-        <details style="flex:1 1 100%" ${ev.rank === 1 ? "open" : ""}>
+        <details style="flex:1 1 100%" ${!isMmrView && ev.rank === 1 ? "open" : ""}>
           <summary class="helper-text" style="cursor:pointer;font-weight:600">Chi tiết tính toán &amp; Giải thích tiêu chí (Reasoning · Kiểm chứng trọng số)</summary>
           <div class="reasoning-panel">
             ${reasoningRowsHtml}
-            ${
-              reasoning.formula_check
-                ? `<div class="formula-audit-bar mono"><strong>Kiểm chứng tổng:</strong> ${escapeHtml(reasoning.formula_check)}</div>`
-                : ""
-            }
+            ${reasoning.formula_check
+      ? `<div class="formula-audit-bar mono"><strong>Kiểm chứng tổng:</strong> ${escapeHtml(reasoning.formula_check)}</div>`
+      : ""
+    }
             <div class="raw-params-strip mono">
-              <span><strong>M6:</strong> P_eff=${ce.effective_points}, P_use=${gd.p_use ?? 0}, m_gap=${fmtOptNum(gd.m_gap, 3)}, src=${escapeHtml(ce.source)}</span>
+              <span><strong>M6 (${escapeHtml(gd.engine ? "CreditCalculator" : "M6")}):</strong> P_eff=${ce.effective_points}, P_use=${gd.p_use ?? 0}${gd.db_min_credit !== undefined && gd.db_min_credit !== null ? `, min_credit=${gd.db_min_credit}` : ""}, m_gap=${fmtOptNum(gd.m_gap, 3)}, src=${escapeHtml(ce.source)}</span>
               <span><strong>E5:</strong> cos=${fmtOptNum(ev.interest_cos_raw, 4)} trong [${fmtOptNum(cal.c_min, 3)}, ${fmtOptNum(cal.c_max, 3)}]</span>
               <span><strong>M4:</strong> f_tr=${fmtOptNum(sub.f_travel, 2)}, f_sl=${fmtOptNum(sub.f_slack, 2)}, f_pr=${fmtOptNum(sub.f_pref, 2)}, f_ex=${fmtOptNum(sub.f_exam, 2)}</span>
-              ${
-                st && st.most_similar_selected_id
-                  ? `<span><strong>P7 Sim:</strong> max_red=${fmtOptNum(st.max_redundancy, 3)} vs ${escapeHtml(st.most_similar_selected_id)} (cos=${fmtOptNum(st.raw_cosine_with_most_similar, 3)}, sem=${fmtOptNum(st.semantic_sim_with_most_similar, 3)}, rub=${fmtOptNum(st.rubric_sim_with_most_similar, 2)})</span>`
-                  : ""
-              }
+              ${st && st.most_similar_selected_id
+      ? `<span><strong>P7 Sim:</strong> max_red=${fmtOptNum(st.max_redundancy, 3)} vs ${escapeHtml(st.most_similar_selected_id)} (cos=${fmtOptNum(st.raw_cosine_with_most_similar, 3)}, sem=${fmtOptNum(st.semantic_sim_with_most_similar, 3)}, rub=${fmtOptNum(st.rubric_sim_with_most_similar, 2)})</span>`
+      : ""
+    }
               <span><strong>Địa điểm:</strong> ${escapeHtml(ev.location || "Chưa rõ")}</span>
-              ${
-                ev.rec_embedding_text
-                  ? `<span style="flex:1 1 100%;word-break:break-word"><strong>4-Field Event Text:</strong> ${escapeHtml(ev.rec_embedding_text)}</span>`
-                  : ""
-              }
+              ${ev.rec_embedding_text
+      ? `<span style="flex:1 1 100%;word-break:break-word"><strong>4-Field Event Text:</strong> ${escapeHtml(ev.rec_embedding_text)}</span>`
+      : ""
+    }
             </div>
           </div>
         </details>
-        <div class="badge-row" style="margin-top:4px">
-          <button type="button" class="btn btn-ghost btn-sm" data-rec-join="${escapeHtml(ev.event_id)}">Đã tham gia</button>
-          <button type="button" class="btn btn-ghost btn-sm" data-rec-hide="${escapeHtml(ev.event_id)}">Ẩn</button>
-        </div>
+        ${actionButtonsHtml}
       </div>
     </div>
   `;
@@ -1127,14 +1336,15 @@ function renderMmrProfileSummary() {
   }
   const sum = res.pipeline_summary || {};
   const w = (res.profile_used && res.profile_used.weights) || {};
-  const m6 = res.demo_module6_state || {};
+  const m6 = res.module6_state || res.demo_module6_state || {};
+  const m6Name = res.module6_provider || m6.provider || "CreditCalculator";
   box.innerHTML = `
     <div class="badge-row" style="margin-bottom:6px">
       <span class="badge badge-teal mono">drl_database.db · ${sum.eligible_after_p5 ?? 0} ứng viên P6</span>
       <span class="badge badge-muted mono">Mốc: ${fmtShortDateTime(sum.reference_now)}</span>
     </div>
     <div class="mono" style="font-size:11.5px">
-      ĐRL (Demo M6): <strong>${m6.current_total ?? 0}/${m6.target_total ?? 85}đ</strong> ·
+      ĐRL (${escapeHtml(m6Name)}): <strong>${m6.current_total ?? 0}/${m6.target_total ?? 85}đ</strong> ·
       w=(${fmtOptNum(w.w1_gain, 2)}, ${fmtOptNum(w.w2_interest, 2)}, ${fmtOptNum(w.w3_fit, 2)}, ${fmtOptNum(w.w4_urgency, 2)})
     </div>
   `;
@@ -1150,7 +1360,9 @@ function renderRecommendationResults() {
 
   const sum = res.pipeline_summary || {};
   const cal = res.interest_calibration || {};
-  const m6 = res.demo_module6_state || {};
+  const m6 = res.module6_state || res.demo_module6_state || {};
+  const m6Name = res.module6_provider || m6.provider || "CreditCalculator";
+  const m6RuleVer = res.module6_rule_version || m6.rule_version || "drl2025-mvp-v1";
   const ranked = res.ranked_events || [];
   const dropped = res.dropped_events || [];
   const reasonCounts = sum.drop_reason_counts || {};
@@ -1159,16 +1371,17 @@ function renderRecommendationResults() {
   const kpiHtml = `
     <div class="card">
       <div class="card-title-row">
-        <h2 class="card-title">Danh sách Scoring P6 · Chưa áp dụng MMR (P4 → Demo M4/M6 → P5 → P6)</h2>
+        <h2 class="card-title">Danh sách Scoring P6 · Chưa áp dụng MMR (P4 → M4 / CreditCalculator M6 → P5 → P6)</h2>
         <div class="badge-row">
           <span class="mono text-muted" style="font-size:12px">${escapeHtml(res.elapsed_ms)} ms · mốc ${fmtShortDateTime(sum.reference_now)}</span>
           <button type="button" class="btn btn-primary btn-sm" data-open-mmr="1">Mở Bộ chọn MMR (P7) →</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-open-planner="1">Lập kế hoạch tuần (P7) →</button>
         </div>
       </div>
       <div class="badge-row" style="margin-top:8px">
         <span class="badge badge-teal mono">Nguồn: drl_database.db (${sum.total_batch_events ?? 0} sự kiện)</span>
         <span class="badge badge-muted mono">Event vec (${escapeHtml((cal.event_embedding_prefix || "passage: ").trim())}): ${escapeHtml(embFields)}</span>
-        <span class="badge badge-muted mono">Module 6: DemoCreditProvider</span>
+        <span class="badge badge-muted mono">Module 6: ${escapeHtml(m6Name)} (${escapeHtml(m6RuleVer)})</span>
       </div>
       <div class="rec-kpi-grid" style="margin-top:12px">
         <div class="kpi-box">
@@ -1187,7 +1400,7 @@ function renderRecommendationResults() {
           <div class="helper-text" style="font-size:11px">${cal.sample_count} sample · ${escapeHtml(cal.mode)}</div>
         </div>
         <div class="kpi-box">
-          <div class="kpi-label">ĐRL hiện tại (Demo M6)</div>
+          <div class="kpi-label">ĐRL hiện tại (${escapeHtml(m6Name)})</div>
           <div class="kpi-val mono">${m6.current_total ?? 0} / ${m6.target_total ?? 85}đ</div>
           <div class="helper-text" style="font-size:11px">Dư C1:${m6.remaining_cap_by_group?.C1 ?? 0} · C3:${m6.remaining_cap_by_group?.C3 ?? 0} · C4:${m6.remaining_cap_by_group?.C4 ?? 0}</div>
         </div>
@@ -1225,8 +1438,8 @@ function renderRecommendationResults() {
       state.recDropReasonFilter === "ALL"
         ? dropped
         : dropped.filter((d) =>
-            (d.reasons || []).some((r) => r.code === state.recDropReasonFilter)
-          );
+          (d.reasons || []).some((r) => r.code === state.recDropReasonFilter)
+        );
 
     const pillsHtml = `
       <div class="card" style="padding:12px 16px">
@@ -1235,22 +1448,22 @@ function renderRecommendationResults() {
             Tất cả (${dropped.length})
           </button>
           ${reasonKeys
-            .map(
-              (code) => `
+        .map(
+          (code) => `
                 <button type="button" class="filter-pill mono ${state.recDropReasonFilter === code ? "active" : ""}" data-drop-filter="${escapeHtml(code)}">
                   ${escapeHtml(code)} (${reasonCounts[code]})
                 </button>
               `
-            )
-            .join("")}
+        )
+        .join("")}
         </div>
       </div>
     `;
 
     const listHtml = filteredDrops.length
       ? filteredDrops
-          .map(
-            (d) => `
+        .map(
+          (d) => `
               <div class="dropped-card">
                 <div class="card-title-row">
                   <div>
@@ -1259,22 +1472,30 @@ function renderRecommendationResults() {
                   </div>
                   <div class="badge-row">
                     ${(d.reasons || [])
-                      .map((r) => `<span class="badge badge-danger mono">${escapeHtml(r.code)}</span>`)
-                      .join("")}
+              .map((r) => `<span class="badge badge-danger mono">${escapeHtml(r.code)}</span>`)
+              .join("")}
                   </div>
                 </div>
-                ${
-                  d.description
-                    ? `<p class="dropped-event-desc">${escapeHtml(d.description)}</p>`
-                    : ""
-                }
+                ${d.description
+              ? `<p class="dropped-event-desc">${escapeHtml(d.description)}</p>`
+              : ""
+            }
                 <ul class="drop-reason-list">
                   ${(d.reasons || []).map((r) => `<li>${escapeHtml(r.message)}</li>`).join("")}
                 </ul>
+                ${Array.isArray(d.why_not) && d.why_not.length
+              ? `<div class="whynot-suggestions">${d.why_not
+                .map(
+                  (w) =>
+                    `<div class="whynot-suggestion"><strong>${escapeHtml(w.label)}:</strong> ${escapeHtml(w.suggestion)}</div>`
+                )
+                .join("")}</div>`
+              : ""
+            }
               </div>
             `
-          )
-          .join("")
+        )
+        .join("")
       : `<div class="card empty-state">Không có sự kiện bị lọc khớp mã lý do này.</div>`;
 
     bodyHtml = pillsHtml + listHtml;
@@ -1282,6 +1503,7 @@ function renderRecommendationResults() {
 
   pane.innerHTML = kpiHtml + bodyHtml;
   renderMmrProfileSummary();
+  renderPlannerProfileSummary();
 }
 
 function renderMmrResults() {
@@ -1368,19 +1590,19 @@ function renderMmrResults() {
             </thead>
             <tbody>
               ${Array.from({ length: compareRowsCount }, (_, i) => {
-                const rawEv = ranked[i];
-                const mmrEv = selected[i];
-                const st = mmrEv.selection_trace || {};
-                const changed = rawEv.event_id !== mmrEv.event_id;
-                const isExp = st.slot_type === "exploration";
-                const rowClass = isExp ? "explore-row" : changed ? "changed-row" : "";
-                const shiftTxt =
-                  Number(st.rank_delta || 0) > 0
-                    ? `↑+${st.rank_delta}`
-                    : Number(st.rank_delta || 0) < 0
-                      ? `↓${st.rank_delta}`
-                      : "=";
-                return `
+        const rawEv = ranked[i];
+        const mmrEv = selected[i];
+        const st = mmrEv.selection_trace || {};
+        const changed = rawEv.event_id !== mmrEv.event_id;
+        const isExp = st.slot_type === "exploration";
+        const rowClass = isExp ? "explore-row" : changed ? "changed-row" : "";
+        const shiftTxt =
+          Number(st.rank_delta || 0) > 0
+            ? `↑+${st.rank_delta}`
+            : Number(st.rank_delta || 0) < 0
+              ? `↓${st.rank_delta}`
+              : "=";
+        return `
                   <tr class="${rowClass}">
                     <td class="mono"><strong>#${i + 1}</strong></td>
                     <td>
@@ -1395,7 +1617,7 @@ function renderMmrResults() {
                     </td>
                   </tr>
                 `;
-              }).join("")}
+      }).join("")}
             </tbody>
           </table>
         </details>
@@ -1425,13 +1647,643 @@ function renderMmrResults() {
   `;
 
   const isMmrView = state.mmrSubTab === "selected";
+  const bannerHtml = isMmrView ? renderExplainBannerHtml(res) : "";
   const list = isMmrView ? selected : ranked;
   const bodyHtml = list.length
     ? list.map((ev) => renderRecEventCard(ev, { cal, isMmrView })).join("")
     : `<div class="card empty-state">Không có sự kiện đủ điều kiện P5 để chọn lọc MMR. Hãy điều chỉnh ràng buộc ở Tab 3 (Scoring).</div>`;
 
-  pane.innerHTML = headerHtml + bodyHtml;
+  pane.innerHTML = headerHtml + bannerHtml + bodyHtml;
   renderMmrProfileSummary();
+}
+
+/* =========================================================================
+   TAB 5: P7 WEEKLY SCHEDULE PLANNER (3-STAGE CP-SAT / GREEDY FALLBACK)
+   ========================================================================= */
+
+const PLANNER_TIER_META = {
+  mandatory: { label: "Bắt buộc (6.4)", badgeClass: "badge-danger", cardClass: "tier-mandatory" },
+  pinned: { label: "Đã xác nhận (DB)", badgeClass: "badge-purple", cardClass: "tier-pinned" },
+  core: { label: "Core Plan", badgeClass: "badge-teal", cardClass: "tier-core" },
+  optional: { label: "Optional (+)", badgeClass: "badge-orange", cardClass: "tier-optional" },
+};
+
+const PLANNER_TRACK_LABELS = {
+  fixed_schedule: "Lịch cố định (7×3)",
+  online_flexible: "Online linh hoạt",
+  long_campaign: "Chiến dịch ≥ 3 ngày",
+};
+
+const PLANNER_WARNING_TEXT = {
+  target_capped_by_remaining_total:
+    "Mục tiêu tuần vượt trần 100đ quy chế nên đã tự kẹp về R_total.",
+  missing_exact_time: "Thiếu giờ cụ thể (00:00), tạm gán buổi Sáng.",
+  long_campaign_unblocked: "Chiến dịch ≥ 3 ngày không khóa cứng toàn bộ buổi.",
+  early_morning_mapped: "Diễn ra trước 07:00, quy về buổi Sáng.",
+  lunch_gap_mapped: "Nằm trong khe nghỉ trưa (11:30–13:30), quy về buổi gần nhất.",
+  online_no_fixed_time: "Online không cố định giờ, tách ra khu vực linh hoạt.",
+};
+
+function fmtVnd(amount, feeUnknown = false) {
+  const val = Number(amount || 0);
+  if (feeUnknown) return "Chưa rõ phí";
+  if (val <= 0) return "Miễn phí (0đ)";
+  return `${val.toLocaleString("vi-VN")}đ`;
+}
+
+function fmtGridDateHeader(isoDay) {
+  const parts = String(isoDay || "").split("-");
+  if (parts.length !== 3) return isoDay;
+  const d = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2])));
+  const dowMap = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+  const dow = dowMap[d.getUTCDay()] || "";
+  return { dow, dateLabel: `${parts[2]}/${parts[1]}` };
+}
+
+function updatePlannerSummaryBadge() {
+  const badge = $("#plannerSummaryBadge");
+  if (!badge) return;
+  const solverVal = $("#plannerSolverBackend") ? $("#plannerSolverBackend").value : "cpsat";
+  const modeVal = $("#plannerMode") ? $("#plannerMode").value : "balanced";
+  const kVal = $("#plannerMaxK") ? $("#plannerMaxK").value || "4" : "4";
+  const kOptVal = $("#plannerMaxOptK") ? $("#plannerMaxOptK").value || "2" : "2";
+  const solverLbl = solverVal === "greedy" ? "Greedy" : "CP-SAT";
+  badge.textContent = `${solverLbl} · ${modeVal} · K=${kVal} (+${kOptVal})`;
+}
+
+function applyPlannerDefaultsToForm(defaults) {
+  const d = defaults || (state.recBootstrap && state.recBootstrap.planner_defaults) || {};
+  if ($("#plannerWeekStart")) $("#plannerWeekStart").value = "2026-11-16";
+  if ($("#plannerWeeklyTarget")) $("#plannerWeeklyTarget").value = "";
+  if ($("#plannerMode")) $("#plannerMode").value = d.default_mode || "balanced";
+  if ($("#plannerMaxK")) $("#plannerMaxK").value = d.default_max_events_k ?? 4;
+  if ($("#plannerMaxOptK")) $("#plannerMaxOptK").value = d.default_k_opt ?? 2;
+  if ($("#plannerMaxBudget")) $("#plannerMaxBudget").value = "";
+  if ($("#plannerHurdleTheta")) {
+    $("#plannerHurdleTheta").value =
+      d.optional_hurdle_theta !== undefined ? Number(d.optional_hurdle_theta).toFixed(2) : "0.60";
+  }
+  const hasOrtools =
+    state.recBootstrap && state.recBootstrap.planner_has_ortools !== undefined
+      ? Boolean(state.recBootstrap.planner_has_ortools)
+      : true;
+  if ($("#plannerSolverBackend")) {
+    $("#plannerSolverBackend").value =
+      d.prefer_cpsat === false || !hasOrtools ? "greedy" : "cpsat";
+  }
+  const ortBadge = $("#plannerOrtStatusBadge");
+  if (ortBadge) {
+    ortBadge.textContent = hasOrtools ? "OR-Tools ✓" : "Fallback only";
+    ortBadge.className = `badge ${hasOrtools ? "badge-teal" : "badge-orange"} mono`;
+  }
+  updatePlannerSummaryBadge();
+}
+
+function renderPlannerProfileSummary() {
+  const box = $("#plannerProfileSummary");
+  if (!box) return;
+  const res = state.plannerLastResult || state.recLastResult || state.mmrLastResult;
+  const userId = state.recActivePersonaId || "demo_sv_01";
+  const refDate = ($("#recRefNow") && $("#recRefNow").value) || "2026-10-01";
+  const homeCampus = ($("#recHomeCampus") && $("#recHomeCampus").value) || "cs1_nvc";
+  const p5BudgetRaw = ($("#recMaxBudget") && $("#recMaxBudget").value.trim()) || "";
+  const p5BudgetTxt = p5BudgetRaw === "" ? "Không giới hạn" : `${Number(p5BudgetRaw).toLocaleString("vi-VN")}đ`;
+  const cPts =
+    Number($("#recPtsC1")?.value || 0) +
+    Number($("#recPtsC2")?.value || 0) +
+    Number($("#recPtsC3")?.value || 0) +
+    Number($("#recPtsC4")?.value || 0) +
+    Number($("#recPtsC5")?.value || 0);
+  const tgtTotal = Number($("#recTargetTotal")?.value || 85);
+
+  if (!res) {
+    box.innerHTML = `
+      <div class="badge-row" style="margin-bottom:5px">
+        <span class="badge badge-teal mono">user: ${escapeHtml(userId)}</span>
+        <span class="badge badge-muted mono">Mốc ref_now: ${escapeHtml(refDate)}</span>
+      </div>
+      <div class="mono" style="font-size:11.5px">
+        ĐRL (M6): <strong>${cPts}/${tgtTotal}đ</strong> · Cơ sở: <strong>${escapeHtml(homeCampus)}</strong> · Lọc lẻ P5: <strong>${escapeHtml(p5BudgetTxt)}</strong>
+      </div>
+    `;
+    return;
+  }
+
+  const sum = res.pipeline_summary || {};
+  const m6 = res.demo_module6_state || {};
+  const confirmedCount = Array.isArray(sum.confirmed_event_ids) ? sum.confirmed_event_ids.length : 0;
+  box.innerHTML = `
+    <div class="badge-row" style="margin-bottom:5px">
+      <span class="badge badge-teal mono">user: ${escapeHtml(userId)}</span>
+      <span class="badge badge-muted mono">Đạt P5: ${sum.eligible_after_p5 ?? 0} SK</span>
+      <span class="badge badge-muted mono">Mốc: ${fmtShortDateTime(sum.reference_now || `${refDate}T08:00:00+07:00`)}</span>
+      ${confirmedCount > 0
+      ? `<span class="badge badge-purple mono">DB xác nhận (C): ${confirmedCount}</span>`
+      : ""
+    }
+    </div>
+    <div class="mono" style="font-size:11.5px">
+      ĐRL (Demo M6): <strong>${m6.current_total ?? cPts}/${m6.target_total ?? tgtTotal}đ</strong> ·
+      Cơ sở: <strong>${escapeHtml(homeCampus)}</strong> ·
+      Lọc lẻ P5: <strong>${escapeHtml(p5BudgetTxt)}</strong>
+    </div>
+  `;
+}
+
+function buildPlannerPayloadFromForm() {
+  const payload = buildRecPayloadFromForm({ includeMmr: false });
+  delete payload.mmr;
+  const weekStart = $("#plannerWeekStart") ? $("#plannerWeekStart").value.trim() : "";
+  const wtRaw = $("#plannerWeeklyTarget") ? $("#plannerWeeklyTarget").value.trim() : "";
+  const maxKRaw = $("#plannerMaxK") ? $("#plannerMaxK").value.trim() : "4";
+  const maxOptKRaw = $("#plannerMaxOptK") ? $("#plannerMaxOptK").value.trim() : "2";
+  const budgetRaw = $("#plannerMaxBudget") ? $("#plannerMaxBudget").value.trim() : "";
+  const solverVal = $("#plannerSolverBackend") ? $("#plannerSolverBackend").value : "cpsat";
+  const thetaRaw = $("#plannerHurdleTheta") ? $("#plannerHurdleTheta").value.trim() : "0.60";
+
+  payload.planner = {
+    week_start: weekStart || null,
+    weekly_target: wtRaw === "" ? null : Number(wtRaw),
+    mode: $("#plannerMode") ? $("#plannerMode").value : "balanced",
+    max_events_k: maxKRaw === "" ? 4 : Number(maxKRaw),
+    max_optional_k: maxOptKRaw === "" ? 2 : Number(maxOptKRaw),
+    max_budget_vnd: budgetRaw === "" ? null : Number(budgetRaw),
+    prefer_cpsat: solverVal !== "greedy",
+    optional_hurdle_theta: thetaRaw === "" ? 0.6 : Number(thetaRaw),
+  };
+  return payload;
+}
+
+async function runPlannerQuery() {
+  const btn = $("#btnPlannerRun");
+  if (btn) btn.disabled = true;
+  try {
+    const payload = buildPlannerPayloadFromForm();
+    const res = await fetch("/api/recommendation/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      state.plannerLastError = {
+        status: res.status,
+        error: data.error || `HTTP ${res.status}`,
+        violations: Array.isArray(data.violations) ? data.violations : [],
+      };
+      renderPlannerResults();
+      showToast(`Planner lỗi: ${state.plannerLastError.error}`);
+      return;
+    }
+    state.plannerLastError = null;
+    state.plannerLastResult = data;
+    state.plannerNeedsRefresh = false;
+    renderPlannerResults();
+  } catch (err) {
+    state.plannerLastError = {
+      status: 0,
+      error: err.message,
+      violations: [],
+    };
+    renderPlannerResults();
+    showToast(`Lỗi chạy Planner: ${err.message}`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderPlannerEventCard(item, { isOptional = false } = {}) {
+  const tierMeta = PLANNER_TIER_META[item.tier] || PLANNER_TIER_META.core;
+  const trackLabel = PLANNER_TRACK_LABELS[item.display_track] || item.display_track || "Lịch cố định";
+  const sessionsTxt =
+    Array.isArray(item.session_labels) && item.session_labels.length
+      ? item.session_labels.join(" · ")
+      : item.is_online_flexible
+        ? "Linh hoạt trong tuần (không khóa buổi)"
+        : "Không khóa buổi";
+
+  const warnPills = (item.warnings || [])
+    .map((w) => {
+      const txt = PLANNER_WARNING_TEXT[w] || w;
+      return `<span class="badge badge-orange mono" title="${escapeHtml(txt)}">${escapeHtml(w)}</span>`;
+    })
+    .join("");
+
+  return `
+    <div class="rec-card planner-event-card ${tierMeta.cardClass}">
+      <div class="rec-card-top">
+        <div>
+          <div class="badge-row" style="margin-bottom:5px">
+            <span class="badge ${tierMeta.badgeClass} mono">${escapeHtml(tierMeta.label)}</span>
+            <span class="badge badge-teal mono">${escapeHtml(item.rubric_item_id || "?")} · ${escapeHtml(item.parent_group_id || "?")}</span>
+            <span class="badge badge-muted mono">${escapeHtml(trackLabel)}</span>
+            ${item.online_mode === "online"
+      ? `<span class="badge badge-teal mono">Online</span>`
+      : ""
+    }
+          </div>
+          <h3 class="card-subtitle" style="font-size:14.5px">${escapeHtml(item.title)}</h3>
+          <div class="rec-meta-line" style="margin-top:4px">
+            <span class="mono">ID: ${escapeHtml(item.event_id)}</span>
+            <span>📅 ${escapeHtml(sessionsTxt)}</span>
+            <span>⏱ ${item.duration_min ?? 0}p · 🚶 ${item.estimated_travel_min ?? 0}p</span>
+            <span>💰 ${escapeHtml(fmtVnd(item.fee_vnd, item.fee_unknown))}</span>
+          </div>
+        </div>
+        <div class="rec-score-box">
+          <div class="rec-score-total mono">+${fmtOptNum(item.marginal_effective_points, 2)}đ</div>
+          <div class="helper-text mono" style="font-size:11px">p_i = ${fmtOptNum(item.expected_points, 2)}đ</div>
+        </div>
+      </div>
+
+      <div class="planner-item-metrics mono">
+        <span>Int: <strong>${fmtOptNum(item.interest, 3)}</strong></span>
+        <span>Fit: <strong>${fmtOptNum(item.fit, 3)}</strong></span>
+        <span>Urg: <strong>${fmtOptNum(item.urgency, 3)}</strong></span>
+        <span>cost: <strong>${fmtOptNum(item.mode_cost, 3)}</strong></span>
+        ${isOptional && item.optional_net_utility !== null && item.optional_net_utility !== undefined
+      ? `<span>net_opt: <strong class="text-teal">${Number(item.optional_net_utility) >= 0 ? "+" : ""}${fmtOptNum(item.optional_net_utility, 3)}</strong></span>`
+      : ""
+    }
+      </div>
+      ${warnPills ? `<div class="badge-row">${warnPills}</div>` : ""}
+    </div>
+  `;
+}
+
+function renderPlannerResults() {
+  const pane = $("#plannerResultPane");
+  if (!pane) return;
+
+  const errorBannerHtml = state.plannerLastError
+    ? `
+      <div class="card planner-error-box">
+        <div class="card-title-row">
+          <h2 class="card-title" style="color:#991B1B">Lỗi kiểm tra đầu vào (HTTP ${escapeHtml(state.plannerLastError.status || 400)})</h2>
+          <span class="badge badge-danger mono">PlannerValidationError</span>
+        </div>
+        <div style="margin-top:6px;font-weight:600;color:#7F1D1D">${escapeHtml(state.plannerLastError.error)}</div>
+        ${state.plannerLastError.violations.length
+      ? `<ul class="drop-reason-list" style="margin-top:8px">
+                ${state.plannerLastError.violations
+        .map(
+          (v) =>
+            `<li><code class="mono">${escapeHtml(v.code || "violation")}</code>: ${escapeHtml(v.message || JSON.stringify(v))}</li>`
+        )
+        .join("")}
+               </ul>`
+      : ""
+    }
+      </div>
+    `
+    : "";
+
+  const res = state.plannerLastResult;
+  if (!res || !res.planner_result) {
+    pane.innerHTML =
+      errorBannerHtml ||
+      `<div class="card empty-state">Bấm <strong>Chạy Lập kế hoạch tuần (P7)</strong> để xem kế hoạch tuần và lưới 7×3.</div>`;
+    renderPlannerProfileSummary();
+    return;
+  }
+
+  const pr = res.planner_result;
+  const sum = res.pipeline_summary || {};
+  const m6 = res.demo_module6_state || {};
+  const ca = pr.constraints_applied || {};
+  const mc = pr.metrics_core || {};
+  const mt = pr.metrics_total || {};
+  const si = pr.solver_info || {};
+  const coreEvents = pr.core_events || [];
+  const optionalEvents = pr.optional_events || [];
+  const flexibleEvents = pr.flexible_events || [];
+  const excludedEvents = pr.excluded_from_week || [];
+  const droppedEvents = res.dropped_events || [];
+
+  const statusMeta =
+    pr.status === "optimal"
+      ? { text: "Đạt mục tiêu (optimal)", cls: "badge-teal" }
+      : pr.status === "partial_target"
+        ? { text: "Chưa đủ mục tiêu (partial_target)", cls: "badge-orange" }
+        : { text: "Không có sự kiện trong tuần (empty_pool)", cls: "badge-muted" };
+
+  const backendLabel = si.backend === "cp_sat" ? "CP-SAT (OR-Tools)" : `Fallback (${si.backend || "greedy"})`;
+  const budgetCapTxt =
+    ca.max_budget_vnd !== null && ca.max_budget_vnd !== undefined
+      ? fmtVnd(ca.max_budget_vnd, false)
+      : "Không giới hạn";
+
+  const remCaps = ca.remaining_cap_by_group || {};
+  const groupCaps = m6.group_caps || { C1: 30, C2: 20, C3: 25, C4: 25, C5: 30 };
+  const gainedTotalByGroup = mt.points_gained_by_group || {};
+  const projTotalByGroup = mt.projected_by_group || {};
+
+  const groupStripHtml = ["C1", "C2", "C3", "C4", "C5"]
+    .map((grp) => {
+      const gained = Number(gainedTotalByGroup[grp] || 0);
+      const proj = Number(projTotalByGroup[grp] || 0);
+      const cap = Number(groupCaps[grp] || 25);
+      const rem = Number(remCaps[grp] ?? Math.max(0, cap - proj));
+      return `
+        <div class="planner-group-pill">
+          <div class="mono" style="font-weight:700;color:var(--color-fg-teal)">${grp}</div>
+          <div class="mono" style="font-size:12px"><strong>${fmtOptNum(proj, 1)}</strong> / ${fmtOptNum(cap, 0)}</div>
+          <div class="mono text-muted" style="font-size:11px">+${fmtOptNum(gained, 1)}đ (dư ${fmtOptNum(rem, 1)})</div>
+        </div>
+      `;
+    })
+    .join("");
+
+  const globalWarningsHtml =
+    Array.isArray(pr.warnings) && pr.warnings.length
+      ? `
+        <div class="planner-warning-strip">
+          ${pr.warnings
+        .map(
+          (w) =>
+            `<span class="badge badge-orange mono" title="${escapeHtml(PLANNER_WARNING_TEXT[w] || w)}">⚠ ${escapeHtml(PLANNER_WARNING_TEXT[w] || w)}</span>`
+        )
+        .join("")}
+        </div>
+      `
+      : "";
+
+  const kpiCardHtml = `
+    <div class="card">
+      <div class="card-title-row">
+        <div>
+          <h2 class="card-title">Kế hoạch tuần ${escapeHtml(pr.week_start)} → ${escapeHtml(pr.week_end)}</h2>
+          <div class="helper-text mono" style="font-size:11.5px">
+            mode: <strong>${escapeHtml(pr.mode)}</strong> · target_source: ${escapeHtml(pr.target_source)} ·
+            trong tuần: ${si.candidate_count ?? sum.in_week_candidates ?? 0}/${sum.eligible_after_p5 ?? 0} SK đạt P5
+          </div>
+        </div>
+        <div class="badge-row">
+          <span class="badge ${statusMeta.cls} mono">${escapeHtml(statusMeta.text)}</span>
+          <span class="badge ${si.backend === "cp_sat" ? "badge-teal" : "badge-orange"} mono">
+            ${escapeHtml(backendLabel)} · ${fmtOptNum(si.solve_ms, 2)} ms
+          </span>
+        </div>
+      </div>
+
+      <div class="badge-row" style="margin-top:8px">
+        <span class="badge badge-muted mono">Step1: ${escapeHtml(si.status_step1 || "—")} (G*=${fmtOptNum(pr.max_achievable_points, 2)})</span>
+        <span class="badge badge-muted mono">Step2: ${escapeHtml(si.status_step2 || "—")}</span>
+        <span class="badge badge-muted mono">Step3: ${escapeHtml(si.status_step3 || "—")}</span>
+        ${pr.target_capped_by_total
+      ? `<span class="badge badge-orange mono">Target kẹp trần 100: ${fmtOptNum(pr.raw_target_points, 1)} → ${fmtOptNum(pr.target_points, 1)}</span>`
+      : ""
+    }
+      </div>
+
+      <div class="planner-kpi-grid" style="margin-top:12px">
+        <div class="kpi-box">
+          <div class="kpi-label">Điểm Core Plan</div>
+          <div class="kpi-val mono text-teal">+${fmtOptNum(mc.total_points_gained, 2)} <span class="text-muted" style="font-size:12px">/ ${fmtOptNum(pr.target_points, 1)}đ</span></div>
+          <div class="helper-text mono" style="font-size:11px">
+            Dự kiến: ${fmtOptNum(mc.projected_total_score, 1)}/100đ · G*=${fmtOptNum(pr.max_achievable_points, 1)}
+          </div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Tổng (Core + Optional)</div>
+          <div class="kpi-val mono text-teal">+${fmtOptNum(mt.total_points_gained, 2)}đ</div>
+          <div class="helper-text mono" style="font-size:11px">
+            Dự kiến: ${fmtOptNum(mt.projected_total_score, 1)}/100đ ${pr.shortfall_points > 0 ? `· Thiếu ${fmtOptNum(pr.shortfall_points, 1)}đ` : ""}
+          </div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Số hoạt động (K / +K_opt)</div>
+          <div class="kpi-val mono">${mc.event_count ?? 0} <span class="text-muted" style="font-size:12px">+ ${optionalEvents.length} opt</span></div>
+          <div class="helper-text mono" style="font-size:11px">
+            K=${ca.max_events_k ?? 4}, K_opt=${ca.max_optional_k ?? 2} · Online: ${mt.online_count ?? 0} · Linh hoạt: ${flexibleEvents.length}
+          </div>
+        </div>
+        <div class="kpi-box">
+          <div class="kpi-label">Chi phí &amp; Thời gian tuần</div>
+          <div class="kpi-val mono" style="font-size:14px">${escapeHtml(fmtVnd(mt.total_fee_vnd, false))}</div>
+          <div class="helper-text mono" style="font-size:11px">
+            Trần B: ${escapeHtml(budgetCapTxt)} · ${mt.total_duration_min ?? 0}p (+${mt.total_travel_min ?? 0}p đi)
+          </div>
+        </div>
+      </div>
+
+      <div class="planner-group-strip" style="margin-top:10px">${groupStripHtml}</div>
+      ${globalWarningsHtml}
+    </div>
+  `;
+
+  // Lookup event objects for grid cells
+  const itemLookup = new Map();
+  [...coreEvents, ...optionalEvents].forEach((it) => {
+    itemLookup.set(String(it.event_id), it);
+  });
+
+  const gridDays = Object.keys(pr.session_grid || {}).sort();
+  const slotDefs = [
+    { key: "morning", label: "Sáng", time: "07:00–11:30" },
+    { key: "afternoon", label: "Chiều", time: "13:30–17:30" },
+    { key: "evening", label: "Tối", time: "sau 17:30" },
+  ];
+
+  const gridCardHtml = gridDays.length
+    ? `
+      <div class="card">
+        <div class="card-title-row" style="margin-bottom:10px">
+          <div>
+            <h3 class="card-title" style="font-size:15px">Lưới lịch cố định 7 ngày × 3 buổi (<code class="mono">session_grid</code>)</h3>
+            <div class="helper-text">Chỉ chứa hoạt động có thời gian cố định (<code>fixed_schedule</code>). Không trùng buổi giữa Core và Optional.</div>
+          </div>
+          <div class="badge-row">
+            <span class="badge badge-danger mono">6.4 Bắt buộc</span>
+            <span class="badge badge-purple mono">Đã xác nhận</span>
+            <span class="badge badge-teal mono">Core</span>
+            <span class="badge badge-orange mono">Optional (nét đứt)</span>
+          </div>
+        </div>
+        <div class="planner-grid-wrap">
+          <table class="planner-grid-table">
+            <thead>
+              <tr>
+                <th class="planner-slot-col">Buổi</th>
+                ${gridDays
+      .map((day) => {
+        const hdr = fmtGridDateHeader(day);
+        return `<th><div>${escapeHtml(hdr.dow)}</div><div class="mono text-muted" style="font-size:11px">${escapeHtml(hdr.dateLabel)}</div></th>`;
+      })
+      .join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${slotDefs
+      .map((slot) => {
+        const cells = gridDays
+          .map((day) => {
+            const cell = pr.session_grid?.[day]?.[slot.key] || null;
+            if (!cell) {
+              return `<td class="planner-grid-empty">—</td>`;
+            }
+            const item = itemLookup.get(String(cell.event_id));
+            const tier = cell.tier || (item && item.tier) || "core";
+            const tierMeta = PLANNER_TIER_META[tier] || PLANNER_TIER_META.core;
+            const title = item ? item.title : cell.event_id;
+            const pts = item ? `+${fmtOptNum(item.marginal_effective_points, 1)}đ` : "";
+            const grp = item ? item.parent_group_id || "" : "";
+            const isOnline = item && item.online_mode === "online";
+            return `
+                        <td>
+                          <div class="planner-cell-card ${tierMeta.cardClass}" title="${escapeHtml(title)}">
+                            <div class="planner-cell-top mono">
+                              <span>${escapeHtml(grp || "?")} ${escapeHtml(pts)}</span>
+                              ${isOnline ? `<span class="badge badge-teal" style="padding:0 5px;font-size:10px">Online</span>` : ""}
+                            </div>
+                            <div class="planner-cell-title">${escapeHtml(title)}</div>
+                            <div class="planner-cell-foot mono">${escapeHtml(cell.event_id)} · ${escapeHtml(tier)}</div>
+                          </div>
+                        </td>
+                      `;
+          })
+          .join("");
+        return `
+                    <tr>
+                      <th class="planner-slot-col">
+                        <div>${escapeHtml(slot.label)}</div>
+                        <div class="mono text-muted" style="font-size:10.5px">${escapeHtml(slot.time)}</div>
+                      </th>
+                      ${cells}
+                    </tr>
+                  `;
+      })
+      .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `
+    : "";
+
+  const flexibleHtml = `
+    <div class="card">
+      <div class="card-title-row" style="margin-bottom:8px">
+        <div>
+          <h3 class="card-title" style="font-size:15px">Hoạt động linh hoạt trong tuần (<code class="mono">flexible_events</code> · ${flexibleEvents.length})</h3>
+          <div class="helper-text">Tách khỏi lưới 7×3 (<code>a_ij = 0 ∀ j</code>): gồm Online không cố định giờ &amp; Chiến dịch ≥ 3 ngày; vẫn tính vào <code>K</code>, <code>B</code> và trần điểm.</div>
+        </div>
+      </div>
+      ${flexibleEvents.length
+      ? `<div class="planner-flex-grid">
+              ${flexibleEvents
+        .map((it) => {
+          const tMeta = PLANNER_TIER_META[it.tier] || PLANNER_TIER_META.core;
+          const trackLbl = PLANNER_TRACK_LABELS[it.display_track] || it.display_track;
+          return `
+                    <div class="planner-flex-card ${tMeta.cardClass}">
+                      <div class="badge-row" style="margin-bottom:5px">
+                        <span class="badge ${tMeta.badgeClass} mono">${escapeHtml(tMeta.label)}</span>
+                        <span class="badge badge-muted mono">${escapeHtml(trackLbl)}</span>
+                        <span class="badge badge-teal mono">${escapeHtml(it.parent_group_id || "?")} +${fmtOptNum(it.marginal_effective_points, 1)}đ</span>
+                      </div>
+                      <div style="font-weight:700;font-size:13.5px">${escapeHtml(it.title)}</div>
+                      <div class="rec-meta-line mono" style="margin-top:4px">
+                        <span>${escapeHtml(it.event_id)}</span>
+                        <span>${fmtShortDateTime(it.start_datetime)} → ${fmtShortDateTime(it.end_datetime)}</span>
+                        <span>${escapeHtml(fmtVnd(it.fee_vnd, it.fee_unknown))}</span>
+                      </div>
+                      ${it.warnings && it.warnings.length
+              ? `<div class="badge-row" style="margin-top:5px">${it.warnings
+                .map((w) => `<span class="badge badge-orange mono">${escapeHtml(w)}</span>`)
+                .join("")}</div>`
+              : ""
+            }
+                    </div>
+                  `;
+        })
+        .join("")}
+            </div>`
+      : `<div class="helper-text">Không có sự kiện online linh hoạt hoặc chiến dịch ≥ 3 ngày nào được chọn trong tuần này.</div>`
+    }
+    </div>
+  `;
+
+  const subTabsHtml = `
+    <div class="card" style="padding:12px 16px">
+      <div class="rec-subtabs">
+        <div class="status-filter-pills">
+          <button type="button" class="filter-pill ${state.plannerSubTab === "core" ? "active" : ""}" data-planner-subtab="core">
+            Core Plan (${coreEvents.length})
+          </button>
+          <button type="button" class="filter-pill ${state.plannerSubTab === "optional" ? "active" : ""}" data-planner-subtab="optional">
+            Optional (${optionalEvents.length})
+          </button>
+          <button type="button" class="filter-pill ${state.plannerSubTab === "excluded" ? "active" : ""}" data-planner-subtab="excluded">
+            Ngoài khung tuần (${excludedEvents.length})
+          </button>
+          <button type="button" class="filter-pill ${state.plannerSubTab === "dropped" ? "active" : ""}" data-planner-subtab="dropped">
+            Bị lọc P5 (${droppedEvents.length})
+          </button>
+        </div>
+        <button type="button" class="btn btn-ghost btn-sm" data-planner-back-scoring="1">← Chỉnh ở Tab 3</button>
+      </div>
+    </div>
+  `;
+
+  let detailHtml = "";
+  if (state.plannerSubTab === "core") {
+    detailHtml = coreEvents.length
+      ? coreEvents.map((it) => renderPlannerEventCard(it, { isOptional: false })).join("")
+      : `<div class="card empty-state">Không có sự kiện nào trong Core Plan.</div>`;
+  } else if (state.plannerSubTab === "optional") {
+    detailHtml = optionalEvents.length
+      ? optionalEvents.map((it) => renderPlannerEventCard(it, { isOptional: true })).join("")
+      : `<div class="card empty-state">${pr.is_target_feasible
+        ? "Không có sự kiện Optional nào vượt ngưỡng hurdle θ = 0.60 (hoặc đã kín lịch / hết ngân sách)."
+        : "Nhánh partial_target dừng sau Core Plan nên không gợi ý Optional."
+      }</div>`;
+  } else if (state.plannerSubTab === "excluded") {
+    detailHtml = excludedEvents.length
+      ? excludedEvents
+        .map(
+          (ex) => `
+              <div class="dropped-card">
+                <div class="card-title-row">
+                  <strong>${escapeHtml(ex.title || ex.event_id)}</strong>
+                  <span class="badge badge-muted mono">${escapeHtml(ex.reason_code || "excluded")}</span>
+                </div>
+                <div class="rec-meta-line mono">
+                  <span>ID: ${escapeHtml(ex.event_id)}</span>
+                  <span>${escapeHtml(ex.detail || "")}</span>
+                </div>
+              </div>
+            `
+        )
+        .join("")
+      : `<div class="card empty-state">Tất cả sự kiện đạt P5 đều nằm trong khung tuần này.</div>`;
+  } else {
+    detailHtml = droppedEvents.length
+      ? droppedEvents
+        .map(
+          (d) => `
+              <div class="dropped-card">
+                <div class="card-title-row">
+                  <strong>${escapeHtml(d.title || d.event_id)}</strong>
+                  <span class="badge badge-danger mono">${escapeHtml((d.reasons || []).map((r) => r.code).join(", "))}</span>
+                </div>
+                <div class="rec-meta-line mono">
+                  <span>${escapeHtml(d.event_id)}</span>
+                  <span>Start: ${fmtShortDateTime(d.start_datetime)}</span>
+                  <span>Phí: ${escapeHtml(fmtVnd(d.fee_vnd, d.fee_vnd === null || d.fee_vnd === undefined))}</span>
+                </div>
+                <ul class="drop-reason-list">
+                  ${(d.reasons || []).map((r) => `<li>${escapeHtml(r.message)}</li>`).join("")}
+                </ul>
+              </div>
+            `
+        )
+        .join("")
+      : `<div class="card empty-state">Không có sự kiện nào bị loại ở P5.</div>`;
+  }
+
+  pane.innerHTML = errorBannerHtml + kpiCardHtml + gridCardHtml + flexibleHtml + subTabsHtml + detailHtml;
+  renderPlannerProfileSummary();
 }
 
 async function runRecommendationQuery() {
@@ -1442,6 +2294,7 @@ async function runRecommendationQuery() {
     const res = await apiPost("/api/recommendation/run", payload);
     state.recLastResult = res;
     state.mmrNeedsRefresh = true;
+    state.plannerNeedsRefresh = true;
     renderRecommendationResults();
   } catch (err) {
     showToast(`Lỗi chạy Scoring: ${err.message}`);
@@ -1540,6 +2393,546 @@ function initRecommendationControls(recBoot) {
 
   applyRecPersona(recBoot.default_user_id || "balanced_cs1");
   applyMmrDefaultsToForm(recBoot.mmr_defaults);
+  applyPlannerDefaultsToForm(recBoot.planner_defaults);
+  renderPlannerProfileSummary();
+}
+
+/* =========================================================================
+   TAB 5: BENCHMARK 3x3 DASHBOARD (READ-ONLY)
+   ========================================================================= */
+
+function fmtPct(val, digits = 2) {
+  if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
+  return `${(Number(val) * 100).toFixed(digits)}%`;
+}
+
+function benchStatusBadgeClass(st) {
+  if (st === "VALID_ISOLATED_BENCHMARK" || st === "PASS") return "badge-teal";
+  if (st === "NEEDS_REVIEW") return "badge-orange";
+  if (st === "CRITICAL_INTEGRITY_FAILURE" || st === "INVALID_BENCHMARK" || st === "FAIL") return "badge-danger";
+  return "badge-muted";
+}
+
+async function loadBenchmarkTab(runId = null) {
+  const pane = $("#benchContentPane");
+  if (pane && !state.benchmarkDetail) {
+    pane.innerHTML = `<div class="card empty-state">Đang tải dữ liệu Benchmark 3×3...</div>`;
+  }
+  try {
+    const url = runId ? `/api/benchmark/run?run_id=${encodeURIComponent(runId)}` : "/api/benchmark/run";
+    const data = await apiGet(url);
+    state.benchmarkRuns = data.available_runs || [];
+    state.benchmarkSelectedRunId = data.run_id || null;
+    state.benchmarkDetail = data;
+
+    const sel = $("#benchRunSelect");
+    if (sel) {
+      if (!state.benchmarkRuns.length) {
+        sel.innerHTML = `<option value="">Chưa có benchmark run nào</option>`;
+      } else {
+        sel.innerHTML = state.benchmarkRuns
+          .map(
+            (r) =>
+              `<option value="${escapeHtml(r.run_id)}" ${r.run_id === state.benchmarkSelectedRunId ? "selected" : ""}>${escapeHtml(r.run_id)} · ${escapeHtml(r.selected_config_id || "?")} · ${escapeHtml(r.final_status || "?")}</option>`
+          )
+          .join("");
+      }
+    }
+    renderBenchmarkTab();
+  } catch (err) {
+    if (pane) {
+      pane.innerHTML = `<div class="card empty-state">Không tải được dữ liệu Benchmark 3×3: ${escapeHtml(err.message)}</div>`;
+    }
+  }
+}
+
+function renderConfusionMatrixHtml(cm, title) {
+  if (!cm || !cm.rows || !cm.rows.length) {
+    return `<p class="helper-text">Chưa có ma trận nhầm lẫn cho mục này.</p>`;
+  }
+  return `
+    <div style="margin-top:12px">
+      <h3 class="card-subtitle">${escapeHtml(title)}</h3>
+      <div class="cm-wrap">
+        <table class="cm-table">
+          <thead>
+            <tr>
+              <th>Gold \\ Pred</th>
+              ${cm.cols.map((c) => `<th>${escapeHtml(c === "__ABSTAIN__" ? "ABSTAIN" : c)}</th>`).join("")}
+            </tr>
+          </thead>
+          <tbody>
+            ${cm.rows
+      .map((rLabel, ri) => {
+        const rowVals = cm.values[ri] || [];
+        return `
+                  <tr>
+                    <th>${escapeHtml(rLabel)}</th>
+                    ${cm.cols
+            .map((cLabel, ci) => {
+              const v = Number(rowVals[ci] ?? 0);
+              let cls = "";
+              if (v > 0) {
+                if (cLabel === rLabel) cls = "cm-diag";
+                else if (cLabel === "__ABSTAIN__") cls = "cm-abstain";
+                else cls = "cm-offdiag";
+              }
+              return `<td class="${cls}">${v || ""}</td>`;
+            })
+            .join("")}
+                  </tr>
+                `;
+      })
+      .join("")}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+}
+
+function renderBenchmarkTab() {
+  const pane = $("#benchContentPane");
+  const badgesEl = $("#benchStatusBadges");
+  const d = state.benchmarkDetail;
+  if (!pane) return;
+
+  if (!d || d.empty) {
+    if (badgesEl) badgesEl.innerHTML = "";
+    pane.innerHTML = `<div class="card empty-state">Chưa tìm thấy run nào trong <code>outputs/benchmark_3x3_v2/runs/</code>.</div>`;
+    return;
+  }
+
+  const selCfg = d.selected_configuration || {};
+  const integrity = d.integrity_after || {};
+  const splitLock = d.split_lock || {};
+  const manifest = d.run_manifest || {};
+  const testLog = d.locked_test_access || {};
+  const devList = d.dev_metrics || [];
+  const testRow = d.test_metrics || {};
+  const selId = selCfg.config_id || testRow.config_id || "E11";
+  const devSelRow = devList.find((r) => r.config_id === selId) || devList[0] || {};
+  const pCounts = splitLock.partition_counts || {};
+  const famCounts = splitLock.partition_family_counts || {};
+
+  if (badgesEl) {
+    badgesEl.innerHTML = `
+      <span class="badge ${benchStatusBadgeClass(d.final_status)} mono">Final: ${escapeHtml(d.final_status)}</span>
+      <span class="badge ${benchStatusBadgeClass(integrity.status)} mono">Integrity: ${escapeHtml(integrity.status || "?")} (${integrity.matched_files ?? "?"}/${integrity.total_checked_files ?? "?"})</span>
+      <span class="badge ${d.leakage_passed ? "badge-teal" : "badge-danger"} mono">Leakage: ${d.leakage_passed ? "PASS" : "FAIL"}</span>
+      <span class="badge badge-teal mono">Selected (Dev-only): ${escapeHtml(selId)} (${escapeHtml(selCfg.sample_variant || "V1")}/${escapeHtml(selCfg.rubric_variant || "V1")})</span>
+      <span class="badge badge-muted mono">Locked Test: ${escapeHtml(testLog.status || "NOT_RUN")}</span>
+    `;
+  }
+
+  // Transparent warning banners
+  const alerts = [];
+  if (integrity.status && integrity.status !== "PASS") {
+    const misNames = (integrity.mismatches || []).map((m) => `${m.path} (${m.reason})`).join(", ");
+    const gitNames = (integrity.unexpected_git_changes || []).join(", ");
+    alerts.push(`
+      <div class="bench-alert bench-alert-danger">
+        <strong>CRITICAL_INTEGRITY_FAILURE (${integrity.matched_files}/${integrity.total_checked_files} tệp khớp baseline):</strong>
+        ${misNames ? `Tệp sai khác: <code class="mono">${escapeHtml(misNames)}</code>.` : ""}
+        ${gitNames ? `<div class="mono" style="font-size:11.5px;margin-top:4px">Git deltas: ${escapeHtml(gitNames)}</div>` : ""}
+      </div>
+    `);
+  }
+  if (d.all_variants_identical) {
+    alerts.push(`
+      <div class="bench-alert bench-alert-warn">
+        <strong>Lưu ý dữ liệu hiện tại (V1 == V2 == V3):</strong> Bộ mẫu <code>activities_sample.csv</code> hiện chỉ có trường tiêu đề (<code>description = 0%</code>, <code>format = 0%</code>), nên cả 9 cấu hình Dev (<code>E11..E33</code>) cho kết quả giống hệt nhau. Quy tắc parsimony trên Dev đã chọn <code>${escapeHtml(selId)}</code>. Khung đánh giá sẽ tự tách biệt V1/V2/V3 khi cung cấp CSV có mô tả và hình thức.
+      </div>
+    `);
+  }
+
+  // Split + KPI strip
+  const summaryHtml = `
+    <div class="card">
+      <div class="card-title-row">
+        <h2 class="card-title">Tổng quan Split &amp; Hiệu năng (${escapeHtml(selId)} · Locked Test vs Dev)</h2>
+        <span class="mono text-muted" style="font-size:12px">
+          Seed=${escapeHtml(splitLock.random_seed ?? 42)} · Cohort=${escapeHtml(splitLock.total_primary_records ?? 0)} (+${escapeHtml(d.cohort_excluded_count ?? 0)} loại) · Families=${escapeHtml(splitLock.total_event_families ?? 0)}
+        </span>
+      </div>
+      <div class="badge-row" style="margin-top:8px">
+        <span class="badge badge-teal mono">Train: ${escapeHtml(pCounts.train ?? 0)} rec / ${escapeHtml(famCounts.train ?? 0)} fam</span>
+        <span class="badge badge-orange mono">Dev: ${escapeHtml(pCounts.dev ?? 0)} rec / ${escapeHtml(famCounts.dev ?? 0)} fam</span>
+        <span class="badge badge-purple mono">Locked Test: ${escapeHtml(pCounts.test ?? 0)} rec / ${escapeHtml(famCounts.test ?? 0)} fam</span>
+        <span class="badge badge-muted mono">Model: ${escapeHtml((manifest.model_info || {}).model_name || "e5-small")}</span>
+      </div>
+
+      <div class="bench-kpi-grid" style="margin-top:12px">
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Selective Precision (Test)</div>
+          <div class="kpi-val mono text-teal">${fmtPct(testRow.selective_precision)}</div>
+          <div class="helper-text mono">Dev: ${fmtPct(devSelRow.selective_precision)} · (${testRow.correct_auto_count ?? 0}/${testRow.predicted_count ?? 0})</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Auto Coverage (Test)</div>
+          <div class="kpi-val mono">${fmtPct(testRow.auto_coverage)}</div>
+          <div class="helper-text mono">Dev: ${fmtPct(devSelRow.auto_coverage)} · NEEDS_REVIEW: ${fmtPct(testRow.needs_review_rate)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Correct / Wrong Auto Rate</div>
+          <div class="kpi-val mono">${fmtPct(testRow.correct_auto_rate)} / <span style="color:var(--color-danger)">${fmtPct(testRow.wrong_auto_rate)}</span></div>
+          <div class="helper-text mono">Dev: ${fmtPct(devSelRow.correct_auto_rate)} / ${fmtPct(devSelRow.wrong_auto_rate)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Macro F1 E2E (gồm abstain)</div>
+          <div class="kpi-val mono">${fmtOptNum(testRow.macro_f1_end_to_end, 4)}</div>
+          <div class="helper-text mono">Dev: ${fmtOptNum(devSelRow.macro_f1_end_to_end, 4)} · Micro: ${fmtOptNum(testRow.micro_f1_end_to_end, 4)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Stage 1 Top-2 Group Recall</div>
+          <div class="kpi-val mono text-teal">${fmtPct(testRow.stage1_fused_top2_group_recall)}</div>
+          <div class="helper-text mono">Dev: ${fmtPct(devSelRow.stage1_fused_top2_group_recall)} · Top-1: ${fmtPct(testRow.stage1_fused_top1_group_acc)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Stage 2 Top-1 Candidate Acc</div>
+          <div class="kpi-val mono">${fmtPct(testRow.top1_candidate_accuracy)}</div>
+          <div class="helper-text mono">Dev: ${fmtPct(devSelRow.top1_candidate_accuracy)} · Recall@5: ${fmtPct(testRow.stage2_fused_top5_recall)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Sample vs Rubric Top-1</div>
+          <div class="kpi-val mono">${fmtPct(testRow.stage2_sample_top1_acc)} vs ${fmtPct(testRow.stage2_rubric_top1_acc)}</div>
+          <div class="helper-text mono">Branch Disagreement: ${fmtPct(testRow.branch_disagreement_rate)}</div>
+        </div>
+        <div class="bench-kpi-card">
+          <div class="kpi-label">Group Acc (Selective / E2E)</div>
+          <div class="kpi-val mono">${fmtPct(testRow.group_accuracy_selective)} / ${fmtPct(testRow.group_accuracy_end_to_end)}</div>
+          <div class="helper-text mono">Negative samples: 0 (NO_MATCH=N/A)</div>
+        </div>
+      </div>
+
+      <div class="bench-subtabs" style="margin-top:14px">
+        <div class="status-filter-pills">
+          <button type="button" class="filter-pill ${state.benchmarkSubTab === "matrix" ? "active" : ""}" data-bench-subtab="matrix">Ma trận Dev 3×3 &amp; Locked Test</button>
+          <button type="button" class="filter-pill ${state.benchmarkSubTab === "criteria" ? "active" : ""}" data-bench-subtab="criteria">Theo Tiêu chí &amp; Confusion Matrix</button>
+          <button type="button" class="filter-pill ${state.benchmarkSubTab === "errors" ? "active" : ""}" data-bench-subtab="errors">Phân tích lỗi Test (${(d.error_analysis || {}).total_error_and_abstained ?? 0})</button>
+          <button type="button" class="filter-pill ${state.benchmarkSubTab === "audit" ? "active" : ""}" data-bench-subtab="audit">Toàn vẹn &amp; Báo cáo Audit</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Sub-tab body
+  let bodyHtml = "";
+
+  if (state.benchmarkSubTab === "matrix") {
+    const devByPair = {};
+    devList.forEach((r) => {
+      devByPair[`${r.sample_variant}|${r.rubric_variant}`] = r;
+    });
+    const variants = ["V1", "V2", "V3"];
+    const varLabels = { V1: "V1: Title", V2: "V2: Title+Desc", V3: "V3: Title+Desc+Fmt" };
+
+    bodyHtml = `
+      <div class="card">
+        <h2 class="card-title">Lưới 3×3 trên tập Dev (136 sự kiện)</h2>
+        <p class="helper-text">Hàng = Vector truy vấn Nhánh Sample · Cột = Vector truy vấn Nhánh Rubric. Viền xanh là cấu hình được chọn từ Dev (<code>${escapeHtml(selId)}</code>).</p>
+        <div class="cm-wrap">
+          <table class="bench-matrix-3x3">
+            <thead>
+              <tr>
+                <th>Sample \\ Rubric</th>
+                ${variants.map((rv) => `<th>R-${escapeHtml(varLabels[rv])}</th>`).join("")}
+              </tr>
+            </thead>
+            <tbody>
+              ${variants
+        .map(
+          (sv) => `
+                  <tr>
+                    <th>S-${escapeHtml(varLabels[sv])}</th>
+                    ${variants
+              .map((rv) => {
+                const cell = devByPair[`${sv}|${rv}`];
+                if (!cell) return `<td class="bench-matrix-cell">—</td>`;
+                const isSel = cell.config_id === selId;
+                return `
+                          <td class="bench-matrix-cell ${isSel ? "selected" : ""}">
+                            <div class="bench-cell-head">
+                              <strong class="mono">${escapeHtml(cell.config_id)}</strong>
+                              ${isSel ? `<span class="badge badge-teal mono">SELECTED</span>` : ""}
+                            </div>
+                            <div class="bench-cell-metrics mono">
+                              Sel Prec: <strong>${fmtPct(cell.selective_precision, 1)}</strong><br/>
+                              Auto Cov: ${fmtPct(cell.auto_coverage, 1)} (${cell.predicted_count}/${cell.total_records})<br/>
+                              Corr / Wrong: ${fmtPct(cell.correct_auto_rate, 1)} / ${fmtPct(cell.wrong_auto_rate, 1)}<br/>
+                              Macro F1: ${fmtOptNum(cell.macro_f1_end_to_end, 4)}
+                            </div>
+                          </td>
+                        `;
+              })
+              .join("")}
+                  </tr>
+                `
+        )
+        .join("")}
+            </tbody>
+          </table>
+        </div>
+
+        <h3 class="card-subtitle" style="margin-top:16px">Bảng chi tiết 9 cấu hình Dev</h3>
+        <div class="cm-wrap">
+          <table class="dual-table">
+            <thead>
+              <tr>
+                <th>Config</th>
+                <th>Sample</th>
+                <th>Rubric</th>
+                <th>PREDICTED</th>
+                <th>Selective Prec.</th>
+                <th>Auto Coverage</th>
+                <th>Correct Auto</th>
+                <th>Wrong Auto</th>
+                <th>Macro F1 (E2E)</th>
+                <th>Stage1 Top-2</th>
+                <th>Top-1 Cand Acc</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${devList
+        .map(
+          (r) => `
+                  <tr class="${r.config_id === selId ? "selected-row" : ""}">
+                    <td class="mono"><strong>${escapeHtml(r.config_id)}</strong></td>
+                    <td class="mono">S-${escapeHtml(r.sample_variant)}</td>
+                    <td class="mono">R-${escapeHtml(r.rubric_variant)}</td>
+                    <td class="mono">${r.predicted_count}/${r.total_records}</td>
+                    <td class="mono"><strong>${fmtPct(r.selective_precision)}</strong></td>
+                    <td class="mono">${fmtPct(r.auto_coverage)}</td>
+                    <td class="mono">${fmtPct(r.correct_auto_rate)}</td>
+                    <td class="mono">${fmtPct(r.wrong_auto_rate)}</td>
+                    <td class="mono">${fmtOptNum(r.macro_f1_end_to_end, 4)}</td>
+                    <td class="mono">${fmtPct(r.stage1_fused_top2_group_recall)}</td>
+                    <td class="mono">${fmtPct(r.top1_candidate_accuracy)}</td>
+                  </tr>
+                `
+        )
+        .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  } else if (state.benchmarkSubTab === "criteria") {
+    const isTestPart = state.benchmarkCriteriaPartition === "test";
+    const rows = isTestPart ? d.per_criterion_test || [] : d.per_criterion_dev_selected || [];
+    bodyHtml = `
+      <div class="card">
+        <div class="card-title-row">
+          <h2 class="card-title">Hiệu năng theo Tiêu chí (${isTestPart ? "Locked Test" : "Dev"} · ${escapeHtml(selId)})</h2>
+          <div class="status-filter-pills">
+            <button type="button" class="filter-pill ${isTestPart ? "active" : ""}" data-bench-crit-part="test">Locked Test (${(d.per_criterion_test || []).length})</button>
+            <button type="button" class="filter-pill ${!isTestPart ? "active" : ""}" data-bench-crit-part="dev">Dev (${escapeHtml(selId)})</button>
+          </div>
+        </div>
+        <div class="cm-wrap" style="margin-top:10px">
+          <table class="dual-table">
+            <thead>
+              <tr>
+                <th>Mã mục</th>
+                <th>Support</th>
+                <th>Predicted</th>
+                <th>Correct Auto</th>
+                <th>Wrong Auto</th>
+                <th>NEEDS_REVIEW</th>
+                <th>Auto Coverage</th>
+                <th>Selective Prec.</th>
+                <th>E2E F1</th>
+                <th>Top-1 Cand Recall</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows
+        .map(
+          (r) => `
+                  <tr>
+                    <td class="mono"><strong>${escapeHtml(r.criterion_ref)}</strong></td>
+                    <td class="mono">${r.support ?? 0}</td>
+                    <td class="mono">${r.predicted_count ?? 0}</td>
+                    <td class="mono text-teal"><strong>${r.correct_auto_count ?? 0}</strong></td>
+                    <td class="mono" style="color:${Number(r.wrong_auto_count) > 0 ? "var(--color-danger)" : "inherit"}">${r.wrong_auto_count ?? 0}</td>
+                    <td class="mono">${r.needs_review_count ?? 0}</td>
+                    <td class="mono">${fmtPct(r.auto_coverage, 1)}</td>
+                    <td class="mono">${r.selective_precision !== null && r.selective_precision !== undefined ? fmtPct(r.selective_precision, 1) : "—"}</td>
+                    <td class="mono">${fmtOptNum(r.f1_e2e, 4)}</td>
+                    <td class="mono">${fmtPct(r.top1_candidate_recall, 1)}</td>
+                  </tr>
+                `
+        )
+        .join("")}
+            </tbody>
+          </table>
+        </div>
+        ${renderConfusionMatrixHtml(d.confusion_matrix_test_group, `Ma trận nhầm lẫn cấp Nhóm (Locked Test · ${selId})`)}
+        ${renderConfusionMatrixHtml(d.confusion_matrix_test_criterion, `Ma trận nhầm lẫn cấp Tiêu chí (Locked Test · ${selId})`)}
+      </div>
+    `;
+  } else if (state.benchmarkSubTab === "errors") {
+    const ea = d.error_analysis || {};
+    const totalEa = Math.max(1, Number(ea.total_error_and_abstained || 0));
+    const catCounts = ea.category_counts || {};
+    const stageCounts = ea.failure_stage_counts || {};
+    const confs = ea.top_wrong_auto_confusions || [];
+    const searchLow = (state.benchmarkErrorSearch || "").trim().toLowerCase();
+    const cases = (ea.cases || []).filter((c) => {
+      if (state.benchmarkErrorFilter !== "ALL" && c.error_category !== state.benchmarkErrorFilter) return false;
+      if (searchLow) {
+        const hay = `${c.record_id} ${c.title} ${c.gold_criterion_ref} ${c.predicted_criterion_ref || ""} ${c.top_candidate_criterion_ref || ""}`.toLowerCase();
+        if (!hay.includes(searchLow)) return false;
+      }
+      return true;
+    });
+
+    bodyHtml = `
+      <div class="card">
+        <div class="card-title-row">
+          <h2 class="card-title">Phân tích Lỗi &amp; Abstention (Locked Test · ${escapeHtml(selId)})</h2>
+          <span class="mono text-muted" style="font-size:12px">Wrong Auto: ${ea.wrong_auto_count ?? 0} · Tổng chưa đúng tự động: ${ea.total_error_and_abstained ?? 0}</span>
+        </div>
+
+        <div class="split-layout" style="margin-top:12px;grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div>
+            <h3 class="card-subtitle">Phân bố Loại lỗi &amp; Nguồn gây lỗi</h3>
+            ${Object.entries(catCounts)
+        .map(
+          ([k, v]) => `
+                <div class="bench-bar-row">
+                  <span class="mono" style="width:220px">${escapeHtml(k)}</span>
+                  <div class="bench-bar-track"><div class="bench-bar-fill" style="width:${((v / totalEa) * 100).toFixed(1)}%"></div></div>
+                  <span class="mono" style="width:65px;text-align:right">${v} (${((v / totalEa) * 100).toFixed(1)}%)</span>
+                </div>
+              `
+        )
+        .join("")}
+            <hr style="border:none;border-top:1px solid #E2E8F0;margin:10px 0"/>
+            ${Object.entries(stageCounts)
+        .map(
+          ([k, v]) => `
+                <div class="bench-bar-row">
+                  <span class="mono" style="width:220px">${escapeHtml(k)}</span>
+                  <div class="bench-bar-track"><div class="bench-bar-fill" style="width:${((v / totalEa) * 100).toFixed(1)}%;background:var(--color-accent)"></div></div>
+                  <span class="mono" style="width:65px;text-align:right">${v} (${((v / totalEa) * 100).toFixed(1)}%)</span>
+                </div>
+              `
+        )
+        .join("")}
+          </div>
+
+          <div>
+            <h3 class="card-subtitle">Top cặp nhầm lẫn tự động (Gold → Predicted)</h3>
+            ${confs.length
+        ? `<table class="dual-table" style="margin-top:8px">
+                    <thead><tr><th>Gold</th><th>Predicted</th><th>Số lần</th></tr></thead>
+                    <tbody>
+                      ${confs.map((p) => `<tr><td class="mono"><strong>${escapeHtml(p.gold)}</strong></td><td class="mono">${escapeHtml(p.predicted)}</td><td class="mono">${p.count}</td></tr>`).join("")}
+                    </tbody>
+                  </table>`
+        : `<p class="helper-text" style="margin-top:8px">Không có dự đoán tự động sai nào.</p>`
+      }
+          </div>
+        </div>
+
+        <div class="events-toolbar-actions" style="margin-top:16px">
+          <div class="status-filter-pills">
+            <button type="button" class="filter-pill ${state.benchmarkErrorFilter === "ALL" ? "active" : ""}" data-bench-err-filter="ALL">Tất cả (${(ea.cases || []).length})</button>
+            <button type="button" class="filter-pill ${state.benchmarkErrorFilter === "WRONG_AUTO_PREDICTION" ? "active" : ""}" data-bench-err-filter="WRONG_AUTO_PREDICTION">WRONG_AUTO (${ea.wrong_auto_count ?? 0})</button>
+            <button type="button" class="filter-pill ${state.benchmarkErrorFilter === "ABSTAIN_NEEDS_REVIEW" ? "active" : ""}" data-bench-err-filter="ABSTAIN_NEEDS_REVIEW">NEEDS_REVIEW (${catCounts.ABSTAIN_NEEDS_REVIEW ?? 0})</button>
+          </div>
+          <input id="benchErrorSearch" type="search" class="input-text search-input" value="${escapeHtml(state.benchmarkErrorSearch)}" placeholder="Tìm theo tên sự kiện, mã mục..." />
+        </div>
+
+        <div class="cm-wrap" style="margin-top:10px">
+          <table class="dual-table">
+            <thead>
+              <tr>
+                <th>Sự kiện</th>
+                <th>Gold</th>
+                <th>Status / Pred</th>
+                <th>Top-1 (S / R)</th>
+                <th>Giai đoạn lỗi &amp; Lý do</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${cases
+        .slice(0, 80)
+        .map(
+          (c) => `
+                  <tr>
+                    <td>
+                      <div><strong>${escapeHtml(c.title)}</strong></div>
+                      <div class="mono text-muted" style="font-size:11px">${escapeHtml(c.record_id)}</div>
+                    </td>
+                    <td class="mono"><strong>${escapeHtml(c.gold_criterion_ref)}</strong> (${escapeHtml(c.gold_group_ref)})</td>
+                    <td>
+                      <span class="badge ${statusBadgeClass(c.status)} mono">${escapeHtml(c.status)}</span>
+                      <div class="mono" style="margin-top:3px;font-size:11.5px">
+                        ${c.predicted_criterion_ref ? `Pred: <strong>${escapeHtml(c.predicted_criterion_ref)}</strong>` : `Top1: <strong>${escapeHtml(c.top_candidate_criterion_ref || "—")}</strong>`}
+                      </div>
+                    </td>
+                    <td class="mono" style="font-size:11.5px">S: ${escapeHtml(c.stage2_sample_top1 || "—")}<br/>R: ${escapeHtml(c.stage2_rubric_top1 || "—")}</td>
+                    <td style="font-size:11.5px">
+                      <div class="mono"><strong>${escapeHtml(c.failure_stage)}</strong></div>
+                      <div class="text-muted">${(c.review_reasons || []).map((r) => escapeHtml(r)).join("; ")}</div>
+                    </td>
+                  </tr>
+                `
+        )
+        .join("")}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    `;
+  } else {
+    const docs = d.markdown_docs || {};
+    const docList = [
+      ["benchmark_report.md (Báo cáo tổng hợp)", docs.benchmark_report, true],
+      ["configuration_selection.md (Chọn cấu hình trên Dev)", docs.configuration_selection, false],
+      ["leakage_audit.md (Kiểm tra rò rỉ chéo phân hoạch)", docs.leakage_audit, false],
+      ["split_summary.md (Thống kê chia Train/Dev/Test)", docs.split_summary, false],
+      ["query_representation_audit.md (Kiểm tra V1/V2/V3)", docs.query_audit, false],
+      ["pipeline_reuse_inventory.md (Kiểm kê tái sử dụng pipeline)", docs.pipeline_reuse_inventory, false],
+    ];
+
+    bodyHtml = `
+      <div class="card">
+        <h2 class="card-title">Toàn vẹn Hệ thống, Provenance &amp; Báo cáo Audit</h2>
+        <div class="kpi-strip" style="margin-top:10px">
+          <div class="kpi-box">
+            <div class="kpi-label">Git Commit / Branch</div>
+            <div class="kpi-val mono" style="font-size:12.5px">${escapeHtml((manifest.git_commit || "").slice(0, 12))} (${escapeHtml(manifest.git_branch || "?")})</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">Tệp bảo vệ khớp hash</div>
+            <div class="kpi-val mono">${escapeHtml(integrity.matched_files ?? "?")} / ${escapeHtml(integrity.total_checked_files ?? "?")}</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">Sample CSV SHA-256</div>
+            <div class="kpi-val mono" style="font-size:11.5px">${escapeHtml(((manifest.input_hashes || {}).sample_dataset || "").slice(0, 16))}…</div>
+          </div>
+        </div>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:10px">
+          ${docList
+        .filter(([, txt]) => Boolean(txt))
+        .map(
+          ([title, txt, isOpen]) => `
+              <details class="collapsible-box" ${isOpen ? "open" : ""}>
+                <summary class="collapsible-summary"><span>${escapeHtml(title)}</span></summary>
+                <div class="collapsible-body"><pre class="bench-md-pre">${escapeHtml(txt)}</pre></div>
+              </details>
+            `
+        )
+        .join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  pane.innerHTML = alerts.join("") + summaryHtml + bodyHtml;
 }
 
 /* =========================================================================
@@ -1553,6 +2946,13 @@ function setupListeners() {
       switchTab(target);
       if (target === "mmr" && (state.mmrNeedsRefresh || !state.mmrLastResult)) {
         await runMmrQuery();
+      } else if (target === "benchmark" && !state.benchmarkDetail) {
+        await loadBenchmarkTab();
+      } else if (target === "planner") {
+        renderPlannerProfileSummary();
+        if (state.plannerNeedsRefresh || !state.plannerLastResult) {
+          await runPlannerQuery();
+        }
       }
     });
   });
@@ -1802,6 +3202,12 @@ function setupListeners() {
       await runMmrQuery();
       return;
     }
+    if (e.target.closest("button[data-open-planner]")) {
+      switchTab("planner");
+      renderPlannerProfileSummary();
+      await runPlannerQuery();
+      return;
+    }
     const subBtn = e.target.closest("button[data-rec-subtab]");
     if (subBtn) {
       state.recSubTab = subBtn.dataset.recSubtab;
@@ -1845,6 +3251,68 @@ function setupListeners() {
         renderMmrResults();
         return;
       }
+      if (e.target.closest("button[data-reset-profile]")) {
+        const userId = getCurrentRecUserId();
+        try {
+          await apiPost("/api/recommendation/profile/reset", { user_id: userId });
+          state.recHiddenIds = [];
+          renderRecUserActionState();
+          await runMmrQuery();
+          showToast("Đã đưa mức ưu tiên về lựa chọn ban đầu");
+        } catch (err) {
+          showToast(`Lỗi đặt lại ưu tiên: ${err.message}`);
+        }
+        return;
+      }
+      const actionBtn = e.target.closest("button[data-rec-action]");
+      if (actionBtn) {
+        const eid = actionBtn.dataset.eventId;
+        const action = actionBtn.dataset.recAction;
+        const dismissReason = actionBtn.dataset.dismissReason || null;
+        const menu = actionBtn.closest("details.dismiss-menu");
+        if (menu) menu.open = false;
+
+        const mmrRes = state.mmrLastResult || {};
+        const pool = [...(mmrRes.selected_events || []), ...(mmrRes.ranked_events || [])];
+        const ev = pool.find((item) => String(item.event_id) === String(eid));
+        const userId = getCurrentRecUserId();
+
+        try {
+          const bRes = await apiPost("/api/recommendation/behavior", {
+            user_id: userId,
+            event_id: eid,
+            action,
+            dismiss_reason: action === "dismiss" ? dismissReason : null,
+            score_components: ev ? ev.components : null,
+            event_title: ev ? ev.title : null,
+          });
+          await runMmrQuery();
+          if (action === "save") {
+            showToast(
+              bRes.weights_changed
+                ? `Đã lưu ${eid} · Đã cập nhật trọng số ưu tiên`
+                : `Đã lưu ${eid}`
+            );
+          } else if (action === "joined") {
+            showToast(
+              bRes.weights_changed
+                ? `Đã đánh dấu tham gia ${eid} · Đã cập nhật trọng số & loại khỏi MMR`
+                : `Đã đánh dấu tham gia ${eid} → đã loại khỏi MMR`
+            );
+          } else {
+            const reasonObj = DISMISS_REASON_OPTIONS.find((x) => x.code === (dismissReason || ""));
+            const reasonTxt = reasonObj ? reasonObj.label : "Không nêu lý do";
+            showToast(
+              bRes.weights_changed
+                ? `Đã ẩn ${eid} (${reasonTxt}) · Trọng số ưu tiên đã cập nhật`
+                : `Đã ẩn ${eid} (${reasonTxt}) → đã cập nhật MMR`
+            );
+          }
+        } catch (err) {
+          showToast(`Lỗi ghi nhận hành vi: ${err.message}`);
+        }
+        return;
+      }
       const joinBtn = e.target.closest("button[data-rec-join]");
       if (joinBtn) {
         const eid = joinBtn.dataset.recJoin;
@@ -1864,6 +3332,107 @@ function setupListeners() {
       }
     });
   }
+
+  // --- Tab 5: Benchmark 3x3 Listeners ---
+  if ($("#benchRunSelect")) {
+    $("#benchRunSelect").addEventListener("change", async (e) => {
+      await loadBenchmarkTab(e.target.value);
+    });
+  }
+  if ($("#btnBenchRefresh")) {
+    $("#btnBenchRefresh").addEventListener("click", async () => {
+      await loadBenchmarkTab(state.benchmarkSelectedRunId);
+      showToast("Đã tải lại kết quả Benchmark 3×3");
+    });
+  }
+  if ($("#benchContentPane")) {
+    $("#benchContentPane").addEventListener("click", (e) => {
+      const subBtn = e.target.closest("button[data-bench-subtab]");
+      if (subBtn) {
+        state.benchmarkSubTab = subBtn.dataset.benchSubtab;
+        renderBenchmarkTab();
+        return;
+      }
+      const partBtn = e.target.closest("button[data-bench-crit-part]");
+      if (partBtn) {
+        state.benchmarkCriteriaPartition = partBtn.dataset.benchCritPart;
+        renderBenchmarkTab();
+        return;
+      }
+      const errBtn = e.target.closest("button[data-bench-err-filter]");
+      if (errBtn) {
+        state.benchmarkErrorFilter = errBtn.dataset.benchErrFilter;
+        renderBenchmarkTab();
+      }
+    });
+    $("#benchContentPane").addEventListener("input", (e) => {
+      if (e.target && e.target.id === "benchErrorSearch") {
+        state.benchmarkErrorSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        renderBenchmarkTab();
+        const freshInput = $("#benchErrorSearch");
+        if (freshInput) {
+          freshInput.focus();
+          if (pos !== null) freshInput.setSelectionRange(pos, pos);
+        }
+      }
+    });
+  }
+
+  // --- Tab 5: Weekly Schedule Planner (P7) Listeners ---
+  ["#plannerMode", "#plannerMaxK", "#plannerMaxOptK", "#plannerSolverBackend"].forEach((sel) => {
+    const el = $(sel);
+    if (el) {
+      el.addEventListener("input", updatePlannerSummaryBadge);
+      el.addEventListener("change", updatePlannerSummaryBadge);
+    }
+  });
+
+  if ($("#plannerWeekPresets")) {
+    $("#plannerWeekPresets").addEventListener("click", async (e) => {
+      const btn = e.target.closest("button[data-week-start]");
+      if (!btn) return;
+      if ($("#plannerWeekStart")) {
+        $("#plannerWeekStart").value = btn.dataset.weekStart || "";
+      }
+      await runPlannerQuery();
+    });
+  }
+
+  if ($("#plannerForm")) {
+    $("#plannerForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await runPlannerQuery();
+    });
+  }
+
+  if ($("#btnPlannerReset")) {
+    $("#btnPlannerReset").addEventListener("click", async () => {
+      applyPlannerDefaultsToForm();
+      await runPlannerQuery();
+      showToast("Đã đặt lại tham số Planner mặc định");
+    });
+  }
+
+  if ($("#btnPlannerBackToScoring")) {
+    $("#btnPlannerBackToScoring").addEventListener("click", () => {
+      switchTab("recommend");
+    });
+  }
+
+  if ($("#plannerResultPane")) {
+    $("#plannerResultPane").addEventListener("click", (e) => {
+      if (e.target.closest("button[data-planner-back-scoring]")) {
+        switchTab("recommend");
+        return;
+      }
+      const subBtn = e.target.closest("button[data-planner-subtab]");
+      if (subBtn) {
+        state.plannerSubTab = subBtn.dataset.plannerSubtab;
+        renderPlannerResults();
+      }
+    });
+  }
 }
 
 async function init() {
@@ -1879,6 +3448,12 @@ async function init() {
   const st = data.embedder_status;
   if (st) {
     $("#modelStatusPill").textContent = `${st.active_model} · ${st.dimension}d`;
+  }
+  const rPill = $("#rubricStatusPill");
+  if (rPill && state.dualBranchSummary) {
+    const sm = state.dualBranchSummary;
+    rPill.textContent = `Rubric: ${sm.rubric_version || "v1"} (${sm.rubric_total_prototypes ?? "?"} protos)`;
+    rPill.title = sm.rubric_source || "";
   }
 
   syncDefaultParams();

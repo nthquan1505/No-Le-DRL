@@ -12,6 +12,36 @@ const LOCAL_ICS_KEY = 'nole_drl_ics_text';
 const LOCAL_ICS_NAME_KEY = 'nole_drl_ics_filename';
 const DISCOVER_PAGE_SIZE = 6;
 
+/* Client-side data cache (stale-while-revalidate, survives full page loads in this tab) */
+const CACHE_DASH_KEY = 'nole_drl_cache_dashboard';
+const CACHE_DISCOVER_KEY = 'nole_drl_cache_discover';
+const DASH_FRESH_MS = 60 * 1000; // dashboard: refetch in background if older than 1 min
+const DISCOVER_FRESH_MS = 5 * 60 * 1000; // discover feed: refetch if older than 5 min
+
+function cacheRead(key) {
+  try {
+    const raw = sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function cacheWrite(key, data) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), data }));
+  } catch (_) {
+    /* quota exceeded or storage disabled: caching is best-effort */
+  }
+}
+
+function clearClientCache() {
+  try {
+    sessionStorage.removeItem(CACHE_DASH_KEY);
+    sessionStorage.removeItem(CACHE_DISCOVER_KEY);
+  } catch (_) {}
+}
+
 const state = {
   activeTab: 'overview',
   dashboard: null,
@@ -20,12 +50,14 @@ const state = {
   discoverPage: 1,
   openOnly: true,
   autoRelaxedOpenFilter: false,
-  openAccordions: new Set([1]),
+  openAccordions: new Set([1, 2, 3, 4, 5]),
   activeDetailEventId: null,
   activeDetailImages: [],
   activeDetailImageIdx: 0,
   activeEvidenceEventId: null,
   settingsMode: 'profile',
+  discoverLoadedAt: 0,
+  discoverLoading: null,
   toastTimer: null,
 };
 
@@ -44,6 +76,7 @@ async function apiJson(url, options = {}) {
     },
   });
   if (res.status === 401) {
+    clearClientCache();
     window.location.href = '/login';
     throw new Error('Phiên đăng nhập đã hết hạn.');
   }
@@ -148,6 +181,8 @@ function statusLabelVN(status) {
       return 'Đã đăng ký';
     case 'interested':
       return 'Quan tâm';
+    case 'missed':
+      return 'Đã bỏ lỡ';
     default:
       return 'Chưa đăng ký';
   }
@@ -187,7 +222,20 @@ function eventIconSvg(kind) {
    Navigation, Popovers & Modals
    -------------------------------------------------------------------------- */
 
-function switchTab(tabName) {
+const CLIENT_TAB_PATHS = {
+  overview: '/client/dashboard',
+  discover: '/client/feeds',
+  history: '/client/progress',
+};
+
+function _resolveClientTabFromPath(pathname = window.location.pathname) {
+  const path = String(pathname || '').replace(/\/+$/, '');
+  if (path === '/client/feeds') return 'discover';
+  if (path === '/client/progress') return 'history';
+  return 'overview';
+}
+
+function _applyActiveTabUi(tabName) {
   state.activeTab = tabName;
   const tabs = ['overview', 'discover', 'history'];
   tabs.forEach((t) => {
@@ -197,10 +245,28 @@ function switchTab(tabName) {
   document.getElementById('navTabOverview')?.classList.toggle('active', tabName === 'overview');
   document.getElementById('navTabDiscover')?.classList.toggle('active', tabName === 'discover');
   document.getElementById('navTabHistory')?.classList.toggle('active', tabName === 'history');
-
-  closePopovers();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
+
+function switchTab(tabName, opts = {}) {
+  const targetPath = CLIENT_TAB_PATHS[tabName] || '/client/dashboard';
+  const currentPath = String(window.location.pathname || '').replace(/\/+$/, '');
+  // In-page navigation: no reload, already-fetched state is reused.
+  if (currentPath !== targetPath && !opts.fromPopstate) {
+    window.history.pushState({ tab: tabName }, '', targetPath);
+  }
+  _applyActiveTabUi(tabName);
+  closePopovers();
+  if (tabName === 'discover') {
+    ensureDiscoverLoaded(); // fetches only if never loaded or older than DISCOVER_FRESH_MS
+  } else if (tabName === 'history') {
+    renderHistoryTab();
+  }
+  if (!opts.fromPopstate) window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+window.addEventListener('popstate', () => {
+  switchTab(_resolveClientTabFromPath(), { fromPopstate: true });
+});
 
 function closePopovers() {
   const np = document.getElementById('notifPopover');
@@ -335,9 +401,10 @@ function renderHorseshoeGauge(categories) {
    Render Dashboard (`Navbar`, `PRG`, `Tổng quan`, `Lịch sử & minh chứng`)
    -------------------------------------------------------------------------- */
 
-function applyDashboardPayload(payload) {
+function applyDashboardPayload(payload, fromCache = false) {
   if (!payload) return;
   state.dashboard = payload;
+  if (!fromCache) cacheWrite(CACHE_DASH_KEY, payload);
 
   const { user, summary, notifications, prg_prompts: prgPrompts } = payload;
 
@@ -576,36 +643,59 @@ function renderOverviewTab(summary) {
    Tab 2: KHÁM PHÁ (`POST /api/client/discover`, Filters & Pagination)
    -------------------------------------------------------------------------- */
 
+function applyDiscoverEvents(events) {
+  state.allEvents = Array.isArray(events) ? events : [];
+
+  // Smart initial fallback: if sample DB only has archived/past-date events, relax `openOnly` once so feed isn't blank
+  if (!state.autoRelaxedOpenFilter && state.openOnly && state.allEvents.length > 0) {
+    const hasAnyOpen = state.allEvents.some((e) => Boolean(e.is_open));
+    if (!hasAnyOpen) {
+      state.openOnly = false;
+      state.autoRelaxedOpenFilter = true;
+      document.getElementById('openOnlyPill')?.classList.remove('active');
+    }
+  }
+
+  applyDiscoverFiltersAndRender(true);
+}
+
+/** Fetch (or re-fetch) the discover feed from the server and refresh the cache. */
 async function loadDiscoverEvents() {
+  if (state.discoverLoading) return state.discoverLoading;
   const icsText = localStorage.getItem(LOCAL_ICS_KEY) || '';
   const payload = {};
   if (icsText.trim()) {
     payload.schedule = { ics_text: icsText };
   }
-  try {
-    const res = await apiJson('/api/client/discover', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    state.allEvents = Array.isArray(res.events) ? res.events : [];
-
-    // Smart initial fallback: if sample DB only has archived/past-date events, relax `openOnly` once so feed isn't blank
-    if (!state.autoRelaxedOpenFilter && state.openOnly && state.allEvents.length > 0) {
-      const hasAnyOpen = state.allEvents.some((e) => Boolean(e.is_open));
-      if (!hasAnyOpen) {
-        state.openOnly = false;
-        state.autoRelaxedOpenFilter = true;
-        document.getElementById('openOnlyPill')?.classList.remove('active');
+  state.discoverLoading = (async () => {
+    try {
+      const res = await apiJson('/api/client/discover', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      const events = Array.isArray(res.events) ? res.events : [];
+      state.discoverLoadedAt = Date.now();
+      cacheWrite(CACHE_DISCOVER_KEY, events);
+      applyDiscoverEvents(events);
+    } catch (err) {
+      if (!state.allEvents.length) {
+        const feed = document.getElementById('discoverFeedList');
+        if (feed) {
+          feed.innerHTML = `<div class="card empty-box">Không thể tải danh sách hoạt động: ${escapeHtml(err.message)}</div>`;
+        }
       }
+    } finally {
+      state.discoverLoading = null;
     }
+  })();
+  return state.discoverLoading;
+}
 
-    applyDiscoverFiltersAndRender(true);
-  } catch (err) {
-    const feed = document.getElementById('discoverFeedList');
-    if (feed) {
-      feed.innerHTML = `<div class="card empty-box">Không thể tải danh sách hoạt động: ${escapeHtml(err.message)}</div>`;
-    }
-  }
+/** Load the discover feed only when it is missing or stale; otherwise reuse in-memory data. */
+async function ensureDiscoverLoaded(force = false) {
+  const age = Date.now() - state.discoverLoadedAt;
+  if (!force && state.allEvents.length > 0 && age < DISCOVER_FRESH_MS) return;
+  await loadDiscoverEvents();
 }
 
 function getSelectedCategories() {
@@ -1501,7 +1591,7 @@ async function onDetailPrimaryAction() {
     applyDashboardPayload(res.dashboard);
     if (res.registration_url) {
       window.open(res.registration_url, '_blank', 'noopener,noreferrer');
-      showToast('Đã lưu vào mục Quan tâm và mở biểu mẫu đăng ký.');
+      showToast('Đã ghi nhận đăng ký tham gia và mở biểu mẫu đăng ký!');
     } else {
       showToast('Đã đăng ký tham gia hoạt động!');
     }
@@ -1732,6 +1822,8 @@ function openSettingsModal(mode = 'profile') {
 
   if (!isEmail && state.dashboard?.user) {
     const u = state.dashboard.user;
+    const uInp = document.getElementById('setUsernameInput');
+    if (uInp) uInp.value = u.username || '';
     document.getElementById('setCoordInput').value = u.default_coordinate || '';
     document.getElementById('setTopicsInput').value = (u.preferred_topics || []).join(', ');
     document.getElementById('setFormatsInput').value = (u.preferred_formats || []).join(', ');
@@ -1791,9 +1883,16 @@ async function submitSettingsModal() {
       document.getElementById('fwdSubjectInput').value = '';
       document.getElementById('fwdBodyInput').value = '';
       closeModal('settingsModal');
-      await loadDiscoverEvents();
+      if (state.activeTab === 'discover') {
+        await loadDiscoverEvents();
+      }
       showToast('Đã gửi email và cập nhật danh sách hoạt động!');
     } else {
+      const usernameEl = document.getElementById('setUsernameInput');
+      const username = usernameEl ? usernameEl.value.trim() : '';
+      if (!username) {
+        throw new Error('Vui lòng nhập tên người dùng.');
+      }
       const default_coordinate = document.getElementById('setCoordInput').value.trim();
       const preferred_topics = document
         .getElementById('setTopicsInput')
@@ -1808,12 +1907,14 @@ async function submitSettingsModal() {
 
       const dash = await apiJson('/api/client/profile', {
         method: 'PATCH',
-        body: JSON.stringify({ default_coordinate, preferred_topics, preferred_formats }),
+        body: JSON.stringify({ username, default_coordinate, preferred_topics, preferred_formats }),
       });
       applyDashboardPayload(dash);
       closeModal('settingsModal');
-      await loadDiscoverEvents();
-      showToast('Đã cập nhật hồ sơ cá nhân & tính toán lại độ phù hợp.');
+      if (state.activeTab === 'discover') {
+        await loadDiscoverEvents();
+      }
+      showToast('Đã cập nhật hồ sơ cá nhân.');
     }
   } catch (err) {
     if (msg) msg.textContent = err.message;
@@ -2002,6 +2103,7 @@ async function syncOutlookEvents() {
 }
 
 async function logoutStudent() {
+  clearClientCache();
   try {
     await apiJson('/api/auth/logout', { method: 'POST' });
   } catch (_) {}
@@ -2013,11 +2115,29 @@ async function logoutStudent() {
    -------------------------------------------------------------------------- */
 
 async function bootstrapClientApp() {
+  const initialTab = _resolveClientTabFromPath();
+  _applyActiveTabUi(initialTab);
   wireEvidenceDropzone();
+
+  // 1) Paint instantly from the tab-session cache (if any) ...
+  const cachedDash = cacheRead(CACHE_DASH_KEY);
+  const cachedDiscover = cacheRead(CACHE_DISCOVER_KEY);
+  if (cachedDash && cachedDash.data) applyDashboardPayload(cachedDash.data, true);
+  if (cachedDiscover && Array.isArray(cachedDiscover.data) && cachedDiscover.data.length) {
+    state.discoverLoadedAt = cachedDiscover.at || 0;
+    applyDiscoverEvents(cachedDiscover.data);
+  }
+
+  // 2) ... and only refetch what is stale.
   try {
-    const dash = await apiJson('/api/client/dashboard', { method: 'GET' });
-    applyDashboardPayload(dash);
-    await loadDiscoverEvents();
+    const dashFresh = cachedDash && Date.now() - (cachedDash.at || 0) < DASH_FRESH_MS;
+    if (!dashFresh) {
+      const dash = await apiJson('/api/client/dashboard', { method: 'GET' });
+      applyDashboardPayload(dash);
+    }
+    if (initialTab === 'discover') {
+      await ensureDiscoverLoaded();
+    }
   } catch (err) {
     showToast(err.message || 'Không thể tải dữ liệu bảng điều khiển.');
   }

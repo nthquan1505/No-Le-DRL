@@ -116,3 +116,7 @@ client_secret*.json
 
 *.db-shm
 *.db-wal
+/drl_database.db
+!data/drl_database.seed.db
+
+/local-routing-demo/

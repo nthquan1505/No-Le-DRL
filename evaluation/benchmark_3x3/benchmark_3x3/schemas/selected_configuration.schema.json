@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "SelectedConfiguration",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "run_id",
+    "config_id",
+    "sample_variant",
+    "rubric_variant",
+    "sample_profile",
+    "rubric_profile",
+    "selection_source",
+    "selected_at_utc",
+    "rationale",
+    "dev_metrics_snapshot",
+    "selection_sha256"
+  ]
+}

@@ -194,6 +194,15 @@
       font-weight: 500;
       text-align: center;
     }
+    .google-btn {
+      display: flex; align-items: center; justify-content: center; gap: 10px;
+      width: 100%; padding: 12px 18px; border-radius: 10px;
+      border: 1.5px solid var(--border-strong); background: #fff; color: var(--text);
+      font-weight: 700; font-size: 14.5px; text-decoration: none; transition: background .15s;
+    }
+    .google-btn:hover { background: #f5faf7; }
+    .profile-box { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+    .tabs { grid-template-columns: 1fr 1fr; }
   </style>
 </head>
 <body>
@@ -234,35 +243,56 @@
 
     <!-- Role / Mode Tabs -->
     <div class="tabs">
-      <button id="tabSignin" class="tab-btn active" onclick="switchMode('signin')">Đăng nhập</button>
-      <button id="tabSignup" class="tab-btn" onclick="switchMode('signup')">Đăng ký</button>
+      <button type="button" id="tabStudent" class="tab-btn active" onclick="switchMode('student')">Sinh viên</button>
+      <button type="button" id="tabAdmin" class="tab-btn" onclick="switchMode('admin')">Quản trị viên</button>
     </div>
 
-    <!-- Sign In / Sign Up Form -->
-    <div id="userForm">
+    <!-- Student: Google sign-in only (no manual password) -->
+    <div id="studentForm">
+      <a id="googleBtn" class="google-btn" href="/auth/google">
+        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+          <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.1C12.4 13.5 17.7 9.5 24 9.5z"/>
+          <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.6 5.9c4.5-4.1 7-10.2 7-17.6z"/>
+          <path fill="#FBBC05" d="M10.5 28.7a14.5 14.5 0 0 1 0-9.4l-7.9-6.1a24 24 0 0 0 0 21.6l7.9-6.1z"/>
+          <path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.6-5.9c-2.1 1.4-4.9 2.3-8.3 2.3-6.3 0-11.6-4-13.5-9.8l-7.9 6.1C6.5 42.6 14.6 48 24 48z"/>
+        </svg>
+        Đăng nhập bằng Google
+      </a>
+      <div class="sub" style="margin:12px 0 0; text-align:center;">Tài khoản được tạo tự động ở lần đăng nhập đầu tiên.</div>
+    </div>
+
+    <!-- Admin: password of user id = ADMIN -->
+    <div id="adminForm" style="display:none;">
       <div class="field">
-        <label for="username">Tên đăng nhập</label>
-        <input id="username" autocomplete="username" placeholder="Ví dụ: vttaan" onkeydown="if(event.key==='Enter') submitForm()" />
+        <label for="adminPassword">Mật khẩu quản trị (ADMIN_TOKEN)</label>
+        <input id="adminPassword" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu admin" onkeydown="if(event.key==='Enter') submitAdmin()" />
+      </div>
+      <button id="adminSubmitBtn" type="button" class="primary" onclick="submitAdmin()">Đăng nhập quản trị</button>
+    </div>
+
+    <!-- Profile editor (shown after Google sign-in) -->
+    <div id="profileBox" class="profile-box" style="display:none;">
+      <h3 style="margin:0 0 10px; font-size:15px;">Hồ sơ của bạn</h3>
+      <div class="field">
+        <label for="profUsername">Tên hiển thị</label>
+        <input id="profUsername" maxlength="64" />
       </div>
       <div class="field">
-        <label for="password">Mật khẩu</label>
-        <input id="password" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" onkeydown="if(event.key==='Enter') submitForm()" />
+        <label for="profStartYear">Năm nhập học</label>
+        <input id="profStartYear" type="number" min="2000" max="2100" />
       </div>
-      <div class="field" id="startYearField" style="display:none;">
-        <label for="startYear">Năm nhập học</label>
-        <input id="startYear" type="number" min="2000" max="2035" value="2025" onkeydown="if(event.key==='Enter') submitForm()" />
-      </div>
-      <a href="/auth/google">Đăng nhập bằng Google</a>
-      <button id="userSubmitBtn" class="primary" onclick="submitForm()">Đăng nhập</button>
+      <button id="profSaveBtn" type="button" class="primary" onclick="saveProfile()">Lưu thay đổi</button>
     </div>
 
     <div id="msg"></div>
   </div>
 
   <script>
-    let mode = 'signin';
+    let mode = 'student';
+    // Drop any cached student data so a different account never sees the previous user's data.
+    try { sessionStorage.removeItem('nole_drl_cache_dashboard'); sessionStorage.removeItem('nole_drl_cache_discover'); } catch (e) {}
     const params = new URLSearchParams(window.location.search);
-    if (params.get('tab') === 'signup' || params.get('tab') === 'register') mode = 'signup';
+    if (params.get('tab') === 'admin') mode = 'admin';
 
     function setMsg(text, isError = false) {
       const el = document.getElementById('msg');
@@ -287,13 +317,12 @@
       return data;
     }
 
-    function switchMode(nextMode) {
-      mode = nextMode === 'signup' ? 'signup' : 'signin';
-      document.getElementById('tabSignin').classList.toggle('active', mode === 'signin');
-      document.getElementById('tabSignup').classList.toggle('active', mode === 'signup');
-
-      document.getElementById('startYearField').style.display = mode === 'signup' ? 'block' : 'none';
-      document.getElementById('userSubmitBtn').textContent = mode === 'signup' ? 'Tạo tài khoản & Đăng nhập' : 'Đăng nhập';
+    function switchMode(next) {
+      mode = next === 'admin' ? 'admin' : 'student';
+      document.getElementById('tabStudent').classList.toggle('active', mode === 'student');
+      document.getElementById('tabAdmin').classList.toggle('active', mode === 'admin');
+      document.getElementById('studentForm').style.display = mode === 'student' ? 'block' : 'none';
+      document.getElementById('adminForm').style.display = mode === 'admin' ? 'block' : 'none';
       setMsg('');
     }
 
@@ -303,13 +332,18 @@
         const banner = document.getElementById('sessionBanner');
         const uRow = document.getElementById('userSessionRow');
         const aRow = document.getElementById('adminSessionRow');
+        const profileBox = document.getElementById('profileBox');
 
         const isAdminUser = Boolean(s.user && String(s.user.user_id || '').toUpperCase() === 'ADMIN');
         if (s.user_authenticated && s.user && !isAdminUser) {
           uRow.style.display = 'flex';
           document.getElementById('userSessionLabel').textContent = `${s.user.username} · K${String(s.user.start_year || 2025).slice(-2)}`;
+          profileBox.style.display = 'block';
+          document.getElementById('profUsername').value = s.user.username || '';
+          document.getElementById('profStartYear').value = s.user.start_year || new Date().getFullYear();
         } else {
           uRow.style.display = 'none';
+          profileBox.style.display = 'none';
         }
 
         aRow.style.display = (s.admin_authenticated || isAdminUser) ? 'flex' : 'none';
@@ -317,22 +351,36 @@
       } catch (e) {}
     }
 
-    async function submitForm() {
+    async function submitAdmin() {
       const nextUrl = params.get('next');
-      const username = document.getElementById('username').value.trim();
-      const password = document.getElementById('password').value;
-      const start_year = parseInt(document.getElementById('startYear').value || '2025', 10) || 2025;
-      if (!username || !password) return setMsg('Vui lòng nhập tên đăng nhập và mật khẩu.', true);
-
-      const btn = document.getElementById('userSubmitBtn');
+      const password = document.getElementById('adminPassword').value;
+      if (!password) return setMsg('Vui lòng nhập mật khẩu quản trị.', true);
+      const btn = document.getElementById('adminSubmitBtn');
       btn.disabled = true;
-      setMsg(mode === 'signup' ? 'Đang khởi tạo tài khoản...' : 'Đang đăng nhập...');
+      setMsg('Đang đăng nhập quản trị...');
       try {
-        const endpoint = mode === 'signup' ? '/api/auth/register' : '/api/auth/login';
-        const payload = mode === 'signup' ? { username, password, start_year } : { username, password };
-        const res = await apiJson(endpoint, { method: 'POST', body: JSON.stringify(payload) });
-        const isAdmin = String(res.role || '').toUpperCase() === 'ADMIN' || String(res.user?.user_id || '').toUpperCase() === 'ADMIN';
-        window.location.href = nextUrl || (isAdmin ? '/admin' : '/client');
+        await apiJson('/api/admin/login', { method: 'POST', body: JSON.stringify({ token: password }) });
+        window.location.href = nextUrl || '/admin';
+      } catch (err) {
+        setMsg(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function saveProfile() {
+      const username = document.getElementById('profUsername').value.trim();
+      const start_year = parseInt(document.getElementById('profStartYear').value, 10);
+      if (!username) return setMsg('Tên hiển thị không được để trống.', true);
+      if (!Number.isInteger(start_year) || start_year < 2000 || start_year > 2100) {
+        return setMsg('Năm nhập học không hợp lệ.', true);
+      }
+      const btn = document.getElementById('profSaveBtn');
+      btn.disabled = true;
+      try {
+        await apiJson('/api/client/profile', { method: 'PATCH', body: JSON.stringify({ username, start_year }) });
+        setMsg('Đã lưu hồ sơ.');
+        await refreshSessionBanner();
       } catch (err) {
         setMsg(err.message, true);
       } finally {
