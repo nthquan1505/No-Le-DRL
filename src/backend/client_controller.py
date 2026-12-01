@@ -23,7 +23,7 @@ from pathlib import Path
 import re
 import shutil
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlparse
 import uuid
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
@@ -32,14 +32,16 @@ from fastapi.responses import FileResponse
 from config import FEEDS_DIR
 from database import (
     DRLDatabaseManager,
+    add_fanpage,
     decode_json_list,
     encode_json_list,
     get_drl_db,
+    normalize_fb_url,
     now_iso_utc7,
 )
 from database.drl_db_manager import UTC7_TIMEZONE
 from src.backend.recommendation_controller import get_prototype_service
-from src.backend.runtime import manager
+from src.backend.runtime import manager, trigger_unified_scrape
 from src.credit_calculation.credit_calculator import (
     DEFAULT_MAX_CREDIT,
     CreditCalculator,
@@ -961,7 +963,11 @@ async def api_client_forward_email(
     if not content:
         raise HTTPException(status_code=400, detail="Nội dung email không được để trống.")
     subject = str(body.get("subject") or "").strip() or None
-    sender = str(body.get("sender") or "").strip() or None
+    sender = (
+        str(body.get("sender") or "").strip()
+        or getattr(user, "email", None)
+        or str(user.username or user.user_id)
+    )
     message_id = str(body.get("message_id") or "").strip() or None
 
     from events import ingest_email_message
@@ -978,4 +984,141 @@ async def api_client_forward_email(
     if result.get("is_updated") and result.get("event"):
         await manager.broadcast_event_updated(result["event"], result.get("changes"))
     return {"ok": True, "result": result}
+
+
+_RESERVED_FB_NON_FANPAGE_SEGMENTS = frozenset(
+    {
+        "share",
+        "reel",
+        "reels",
+        "watch",
+        "photo",
+        "photo.php",
+        "photos",
+        "videos",
+        "events",
+        "groups",
+        "story.php",
+        "permalink.php",
+        "login",
+        "login.php",
+        "marketplace",
+        "gaming",
+        "recover",
+        "help",
+        "settings",
+        "messages",
+        "notifications",
+        "friends",
+        "bookmarks",
+    }
+)
+
+
+def _validate_submitted_facebook_fanpage_url(raw_url: str) -> str:
+    """Validate that `raw_url` points to a Facebook fanpage and return its canonical URL."""
+    candidate = str(raw_url or "").strip()
+    if not candidate:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập đường dẫn Fanpage Facebook.")
+
+    if not candidate.lower().startswith(("http://", "https://")):
+        low = candidate.lower()
+        if low.startswith(("facebook.com/", "www.facebook.com/", "m.facebook.com/", "web.facebook.com/", "fb.com/", "www.fb.com/")):
+            candidate = "https://" + candidate
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Vui lòng nhập đường dẫn Facebook hợp lệ (ví dụ: https://www.facebook.com/DoanHoiHCMUS).",
+            )
+
+    parsed = urlparse(candidate)
+    host = (parsed.netloc or "").lower().split(":", 1)[0]
+    is_fb_host = host in ("facebook.com", "fb.com") or host.endswith((".facebook.com", ".fb.com"))
+    if not is_fb_host:
+        raise HTTPException(
+            status_code=400,
+            detail="Chỉ chấp nhận đường dẫn thuộc tên miền facebook.com hoặc fb.com.",
+        )
+
+    path = parsed.path.strip("/")
+    if not path:
+        raise HTTPException(
+            status_code=400,
+            detail="Thiếu định danh trang Fanpage trong đường dẫn Facebook.",
+        )
+
+    if path.lower() == "profile.php":
+        pid = (parse_qs(parsed.query).get("id") or [""])[0].strip()
+        if not pid:
+            raise HTTPException(
+                status_code=400,
+                detail="Đường dẫn profile.php thiếu tham số id của Fanpage.",
+            )
+    else:
+        parts = [p for p in path.split("/") if p]
+        if not parts:
+            raise HTTPException(
+                status_code=400,
+                detail="Đường dẫn Fanpage Facebook không hợp lệ.",
+            )
+        if parts[0].lower() in _RESERVED_FB_NON_FANPAGE_SEGMENTS:
+            raise HTTPException(
+                status_code=400,
+                detail="Đường dẫn này là bài viết/sự kiện/nhóm lẻ, không phải trang chính của Fanpage Facebook.",
+            )
+
+    try:
+        canonical_url, _ = normalize_fb_url(candidate)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Đường dẫn Fanpage Facebook không hợp lệ: {exc}",
+        ) from exc
+    return canonical_url
+
+
+@router.post("/api/client/fanpages")
+async def api_client_submit_fanpage(
+    body: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Allow a student to submit a Facebook Fanpage URL to Admin `ING` (`fanpages` table)."""
+    canonical_url = _validate_submitted_facebook_fanpage_url(str(body.get("url") or ""))
+    raw_name = str(body.get("name") or "").strip() or None
+
+    try:
+        fp, created = await asyncio.to_thread(add_fanpage, canonical_url, raw_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    display_name = fp.name or fp.slug
+    if not created:
+        return {
+            "ok": True,
+            "created": False,
+            "already_exists": True,
+            "scrape_mode": "already_tracked",
+            "fanpage": fp.to_dict(),
+            "message": f'Fanpage "{display_name}" đã tồn tại trong danh sách theo dõi.',
+        }
+
+    scrape_res = await trigger_unified_scrape(fp.slug)
+    scrape_mode = scrape_res.get("mode", "queued_for_actions")
+    await manager.broadcast_to_all(
+        {
+            "event": "fanpage_submitted",
+            "message": f"[ING] Sinh viên {user.username or user.user_id} đóng góp Fanpage mới: {display_name} ({fp.url})",
+            "fanpage": fp.to_dict(),
+            "submitted_by": user.username or user.user_id,
+            "refresh_tree": True,
+        }
+    )
+    return {
+        "ok": True,
+        "created": True,
+        "already_exists": False,
+        "scrape_mode": scrape_mode,
+        "fanpage": fp.to_dict(),
+        "message": f'Đã thêm Fanpage "{display_name}" và gửi tới Admin (ING) để thu thập hoạt động!',
+    }
 

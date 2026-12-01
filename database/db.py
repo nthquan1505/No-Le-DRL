@@ -32,6 +32,7 @@ from .models import (
 )
 
 _POST_CACHE_LOCK = threading.RLock()
+_INBOX_LOG_LOCK = threading.RLock()
 _POST_CACHE_PATH: Path = FEEDS_DIR / "_scraped_posts_cache.json"
 _INBOX_LOG_PATH: Path = FEEDS_DIR / "inbox" / "messages.json"
 _FANPAGE_SUBS_PATH: Path = FEEDS_DIR / "_fanpage_subscriptions.json"
@@ -629,48 +630,57 @@ def get_subscribers_for_fanpage(fanpage_id: int) -> List[str]:
     return [cid for cid, fids in subs_map.items() if int(fanpage_id) in [int(x) for x in fids]]
 
 
-def append_inbox_message_log(msg: EmailMessage) -> None:
+def append_inbox_message_log(msg: EmailMessage, *, log_path: Optional[Path] = None) -> None:
     """Persist email inbox extraction log to `feeds/inbox/messages.json` (no extra SQLite DB)."""
-    existing: List[Dict[str, Any]] = []
-    if _INBOX_LOG_PATH.is_file():
+    target_path = log_path or _INBOX_LOG_PATH
+    with _INBOX_LOG_LOCK:
+        existing: List[Dict[str, Any]] = []
+        if target_path.is_file():
+            try:
+                doc = json.loads(target_path.read_text(encoding="utf-8"))
+                if isinstance(doc, dict) and isinstance(doc.get("messages"), list):
+                    existing = doc["messages"]
+            except Exception:
+                existing = []
+        entry = msg.to_dict()
+        entry["id"] = len(existing) + 1
+        filtered = [m for m in existing if m.get("message_id") != entry.get("message_id")]
+        merged = [entry, *filtered][:200]
         try:
-            doc = json.loads(_INBOX_LOG_PATH.read_text(encoding="utf-8"))
-            if isinstance(doc, dict) and isinstance(doc.get("messages"), list):
-                existing = doc["messages"]
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path.write_text(
+                json.dumps(
+                    {
+                        "folder": "inbox",
+                        "description": "Client email inbox entries and extraction outcomes",
+                        "updated_at": local_now_iso(),
+                        "count": len(merged),
+                        "messages": merged,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
         except Exception:
-            existing = []
-    entry = msg.to_dict()
-    entry["id"] = len(existing) + 1
-    filtered = [m for m in existing if m.get("message_id") != entry.get("message_id")]
-    merged = [entry, *filtered][:200]
-    try:
-        _INBOX_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        _INBOX_LOG_PATH.write_text(
-            json.dumps(
-                {
-                    "folder": "inbox",
-                    "description": "Client email inbox entries and extraction outcomes",
-                    "updated_at": local_now_iso(),
-                    "count": len(merged),
-                    "messages": merged,
-                },
-                ensure_ascii=False,
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-    except Exception:
-        pass
+            pass
 
 
-def get_inbox_messages(client_id: Optional[str] = None, limit: int = 50) -> List[EmailMessage]:
-    if not _INBOX_LOG_PATH.is_file():
-        return []
-    try:
-        doc = json.loads(_INBOX_LOG_PATH.read_text(encoding="utf-8"))
-        raw_list = doc.get("messages") if isinstance(doc, dict) else []
-    except Exception:
-        raw_list = []
+def get_inbox_messages(
+    client_id: Optional[str] = None,
+    limit: int = 50,
+    *,
+    log_path: Optional[Path] = None,
+) -> List[EmailMessage]:
+    target_path = log_path or _INBOX_LOG_PATH
+    with _INBOX_LOG_LOCK:
+        if not target_path.is_file():
+            return []
+        try:
+            doc = json.loads(target_path.read_text(encoding="utf-8"))
+            raw_list = doc.get("messages") if isinstance(doc, dict) else []
+        except Exception:
+            raw_list = []
     out: List[EmailMessage] = []
     for m in raw_list or []:
         if client_id and str(m.get("client_id") or "") != client_id.strip():

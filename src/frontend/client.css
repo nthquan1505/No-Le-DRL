@@ -821,6 +821,71 @@ button, input, select, textarea {
   background: #f2f8ff;
 }
 
+.fanpage-submit-card {
+  padding: 14px 18px;
+  margin-bottom: 18px;
+}
+
+.fanpage-submit-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.fanpage-submit-icon {
+  background: #eaf1fe;
+  color: #1877f2;
+}
+
+.fanpage-submit-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 420px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.fanpage-url-input {
+  flex: 1 1 240px;
+  min-width: 210px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.fanpage-name-input {
+  flex: 0 1 175px;
+  min-width: 145px;
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.fanpage-submit-status {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 12.8px;
+  font-weight: 600;
+}
+
+.fanpage-submit-status.status-new {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.fanpage-submit-status.status-exists {
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border: 1px solid #f2dfb8;
+}
+
+.fanpage-submit-status.status-error {
+  background: #fdeeed;
+  color: var(--danger);
+}
+
 .sidebar-layout {
   display: grid;
   grid-template-columns: 256px 1fr;

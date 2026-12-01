@@ -438,6 +438,46 @@ class TestInboxServiceAndEmailIngestionContract(unittest.TestCase):
         self.assertEqual(res2["unseen"], 0)
         self.assertEqual(res2["processed"], 0)
 
+    def test_inbox_log_persisted_for_admin_view(self) -> None:
+        from database import get_inbox_messages
+
+        inbox_log = self.tmp_dir / "messages.json"
+        ev_email = to_server_schema(
+            format_for_server(
+                source="gmail",
+                msg_id="m_admin_inbox_1",
+                from_str="Đoàn Trường <doanthanhnien@hcmus.edu.vn>",
+                subject="Ngày hội Tình nguyện Mùa Đông 2026",
+                date_str="2026-11-28T08:00:00+07:00",
+                body_text=(
+                    "Mời sinh viên đăng ký tham gia Ngày hội Tình nguyện Mùa Đông 2026.\n"
+                    "Thời gian: 07h30 ngày 12/12/2026\n"
+                    "Địa điểm: Cơ sở 227 Nguyễn Văn Cừ, Quận 5\n"
+                    "Link đăng ký: https://forms.gle/muadong2026"
+                ),
+                matched_keywords=["ngày hội", "link đăng ký"],
+            ),
+            client_id="stu_log_1",
+        )
+
+        out = ingest_email_batch_to_drl(
+            [ev_email],
+            caller_client_id="stu_log_1",
+            pipeline=self.pipeline,
+            seen_hashes_path=self.seen_hashes_path,
+            inbox_log_path=inbox_log,
+        )
+        self.assertEqual(out["created"], 1)
+        self.assertIsNotNone(out["results"][0]["inbox_message"])
+
+        logged = get_inbox_messages(log_path=inbox_log)
+        self.assertEqual(len(logged), 1)
+        self.assertEqual(logged[0].client_id, "stu_log_1")
+        self.assertEqual(logged[0].subject, "Ngày hội Tình nguyện Mùa Đông 2026")
+        self.assertEqual(logged[0].status, "created")
+        self.assertTrue(logged[0].is_event)
+        self.assertEqual(logged[0].event_id, out["results"][0]["event_id"])
+
 
 @unittest.skipUnless(HAS_FASTAPI, "FastAPI TestClient not installed in current Python environment")
 class TestFastAPIInboxRoutes(unittest.TestCase):
@@ -469,6 +509,136 @@ class TestFastAPIInboxRoutes(unittest.TestCase):
                 os.environ.pop("INGEST_API_KEY", None)
             else:
                 os.environ["INGEST_API_KEY"] = old_key
+
+    def test_client_fanpage_submission_to_ing_and_existing_detection(self) -> None:
+        from unittest.mock import AsyncMock, patch
+        from fastapi.testclient import TestClient
+        import server as fastapi_server
+        from src.model.session_model import USER_SESSION_COOKIE, create_session_token
+
+        DRLDatabaseManager.reset_instance()
+        tmp_dir = Path(tempfile.mkdtemp(prefix="drl_client_fp_test_"))
+        old_admin = os.environ.get("ADMIN_TOKEN")
+        os.environ["ADMIN_TOKEN"] = "test_admin_secret"
+        try:
+            test_db = DRLDatabaseManager(db_path=tmp_dir / "test_fp.db")
+            test_db.insert_record(
+                "users",
+                {
+                    "user_id": "stu_fp_1",
+                    "username": "student_fp",
+                    "password": "oauth-only",
+                    "start_year": 2025,
+                },
+                raise_on_error=True,
+            )
+            user_cookie = create_session_token(
+                {"role": "user", "user_id": "stu_fp_1", "username": "student_fp", "sid": "s1"}
+            )
+
+            with patch(
+                "src.backend.client_controller.trigger_unified_scrape",
+                new=AsyncMock(return_value={"status": "queued_for_actions", "mode": "queued_for_actions"}),
+            ) as mock_scrape:
+                client = TestClient(fastapi_server.app)
+                client.cookies.set(USER_SESSION_COOKIE, user_cookie)
+
+                # 1. Invalid non-Facebook URL -> 400
+                bad_res = client.post("/api/client/fanpages", json={"url": "https://example.com/notfb"})
+                self.assertEqual(bad_res.status_code, 400)
+
+                # 2. Reserved non-fanpage Facebook path (/groups/...) -> 400
+                grp_res = client.post(
+                    "/api/client/fanpages",
+                    json={"url": "https://www.facebook.com/groups/123456"},
+                )
+                self.assertEqual(grp_res.status_code, 400)
+
+                # 3. First submission -> created in `fanpages` + sent to ING
+                create_res = client.post(
+                    "/api/client/fanpages",
+                    json={"url": "https://www.facebook.com/DoanHoiHCMUS", "name": "Tuổi trẻ KHTN"},
+                )
+                self.assertEqual(create_res.status_code, 200)
+                body1 = create_res.json()
+                self.assertTrue(body1["created"])
+                self.assertFalse(body1["already_exists"])
+                self.assertEqual(body1["fanpage"]["url"], "https://www.facebook.com/DoanHoiHCMUS")
+                mock_scrape.assert_awaited_once_with("DoanHoiHCMUS")
+
+                # 4. Duplicate submission (even via m.facebook.com) -> notifies existing, no second scrape
+                dup_res = client.post(
+                    "/api/client/fanpages",
+                    json={"url": "https://m.facebook.com/DoanHoiHCMUS/"},
+                )
+                self.assertEqual(dup_res.status_code, 200)
+                body2 = dup_res.json()
+                self.assertFalse(body2["created"])
+                self.assertTrue(body2["already_exists"])
+                self.assertIn("đã tồn tại", body2["message"])
+                self.assertEqual(mock_scrape.await_count, 1)
+
+                # 5. Admin ING fanpages list sees the newly submitted fanpage
+                admin_fps = client.get(
+                    "/api/admin/fanpages",
+                    headers={"X-Admin-Token": "test_admin_secret"},
+                )
+                self.assertEqual(admin_fps.status_code, 200)
+                urls = [fp["url"] for fp in admin_fps.json()]
+                self.assertEqual(urls, ["https://www.facebook.com/DoanHoiHCMUS"])
+
+                # 6. Student forwards email via POST /api/client/inbox -> Admin sees it in GET /api/inbox
+                tmp_inbox_log = tmp_dir / "inbox" / "messages.json"
+                with (
+                    patch("database.db._INBOX_LOG_PATH", tmp_inbox_log),
+                    patch("events.extractor.sync_all_event_folders", return_value={}),
+                    patch(
+                        "events.extractor.get_extraction_pipeline",
+                        return_value=ExtractionPipeline(
+                            db=test_db,
+                            llm_extractor=DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key=""),
+                            geocoder=EventGeocoder(cache_path=None, enable_network_geocoding=False),
+                            enable_qr_scan=False,
+                            seen_hashes_path=tmp_dir / "ext_seen.json",
+                        ),
+                    ),
+                ):
+                    fwd_res = client.post(
+                        "/api/client/inbox",
+                        json={
+                            "subject": "Hội thảo Trí tuệ Nhân tạo 2026",
+                            "content": (
+                                "Mời sinh viên tham gia Hội thảo Trí tuệ Nhân tạo 2026.\n"
+                                "Thời gian: 09h00 ngày 15/12/2026\n"
+                                "Địa điểm: Hội trường I, 227 Nguyễn Văn Cừ\n"
+                                "Link đăng ký: https://forms.gle/aiht2026"
+                            ),
+                        },
+                    )
+                    self.assertEqual(fwd_res.status_code, 200)
+                    self.assertTrue(fwd_res.json()["ok"])
+                    self.assertEqual(fwd_res.json()["result"]["status"], "created")
+
+                    admin_inbox = client.get(
+                        "/api/inbox",
+                        headers={"X-Admin-Token": "test_admin_secret"},
+                    )
+                    self.assertEqual(admin_inbox.status_code, 200)
+                    msgs = admin_inbox.json()["messages"]
+                    self.assertEqual(len(msgs), 1)
+                    self.assertEqual(msgs[0]["client_id"], "stu_fp_1")
+                    self.assertEqual(msgs[0]["sender"], "student_fp")
+                    self.assertEqual(msgs[0]["subject"], "Hội thảo Trí tuệ Nhân tạo 2026")
+                    self.assertEqual(msgs[0]["status"], "created")
+        finally:
+            if old_admin is None:
+                os.environ.pop("ADMIN_TOKEN", None)
+            else:
+                os.environ["ADMIN_TOKEN"] = old_admin
+            if "test_db" in locals() and hasattr(test_db, "close"):
+                test_db.close()
+            DRLDatabaseManager.reset_instance()
+            shutil.rmtree(tmp_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":

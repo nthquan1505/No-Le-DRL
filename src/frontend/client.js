@@ -42,6 +42,13 @@ function clearClientCache() {
   } catch (_) {}
 }
 
+function invalidateDiscoverCache() {
+  state.discoverLoadedAt = 0;
+  try {
+    sessionStorage.removeItem(CACHE_DISCOVER_KEY);
+  } catch (_) {}
+}
+
 const state = {
   activeTab: 'overview',
   dashboard: null,
@@ -1876,17 +1883,30 @@ async function submitSettingsModal() {
       const content = document.getElementById('fwdBodyInput').value.trim();
       if (!content) throw new Error('Vui lòng nhập nội dung email hoạt động.');
       if (msg) msg.textContent = 'Đang trích xuất & phân loại sự kiện...';
-      await apiJson('/api/client/inbox', {
+      const res = await apiJson('/api/client/inbox', {
         method: 'POST',
         body: JSON.stringify({ subject, sender, content }),
       });
+      const outcome = res.result || {};
+      const action = String(outcome.status || '');
       document.getElementById('fwdSubjectInput').value = '';
       document.getElementById('fwdBodyInput').value = '';
       closeModal('settingsModal');
-      if (state.activeTab === 'discover') {
-        await loadDiscoverEvents();
+      if (action === 'created' || action === 'updated' || action === 'cancelled') {
+        invalidateDiscoverCache();
+        if (state.activeTab === 'discover') {
+          await loadDiscoverEvents();
+        }
+        showToast(
+          action === 'created'
+            ? 'Đã gửi email tới Admin (ING) và trích xuất sự kiện mới!'
+            : 'Đã gửi email và cập nhật thông tin sự kiện!'
+        );
+      } else if (outcome.is_duplicate || action === 'duplicate' || action === 'skipped_seen') {
+        showToast('Email này đã tồn tại trong hộp thư hệ thống.');
+      } else {
+        showToast('Đã chuyển email tới hộp thư Admin (nội dung không phải sự kiện ĐRL mới).');
       }
-      showToast('Đã gửi email và cập nhật danh sách hoạt động!');
     } else {
       const usernameEl = document.getElementById('setUsernameInput');
       const username = usernameEl ? usernameEl.value.trim() : '';
@@ -1948,8 +1968,12 @@ async function syncGmailEvents() {
     }
     const created = Number(data.created || 0);
     const updated = Number(data.updated || 0);
-    if (created + updated > 0) {
-      await loadDiscoverEvents();
+    const cancelled = Number(data.cancelled || 0);
+    if (created + updated + cancelled > 0) {
+      invalidateDiscoverCache();
+      if (state.activeTab === 'discover') {
+        await loadDiscoverEvents();
+      }
     }
     showToast(
       `Gmail: quét ${data.fetched || 0} thư, hợp lệ ${data.verified || 0}, mới ${created}, cập nhật ${updated}.`
@@ -2030,8 +2054,12 @@ async function runOutlookSyncRequest() {
   }
   const created = Number(data.created || 0);
   const updated = Number(data.updated || 0);
-  if (created + updated > 0) {
-    await loadDiscoverEvents();
+  const cancelled = Number(data.cancelled || 0);
+  if (created + updated + cancelled > 0) {
+    invalidateDiscoverCache();
+    if (state.activeTab === 'discover') {
+      await loadDiscoverEvents();
+    }
   }
   showToast(
     `Outlook: quét ${data.fetched || 0} thư, hợp lệ ${data.verified || 0}, mới ${created}, cập nhật ${updated}.`
@@ -2099,6 +2127,60 @@ async function syncOutlookEvents() {
     }
   } finally {
     setEmailSyncButtonsDisabled('outlook', false);
+  }
+}
+
+async function submitClientFanpage() {
+  const urlInput = document.getElementById('clientFanpageUrlInput');
+  const nameInput = document.getElementById('clientFanpageNameInput');
+  const btn = document.getElementById('clientFanpageSubmitBtn');
+  const statusEl = document.getElementById('clientFanpageStatusMsg');
+
+  const url = (urlInput?.value || '').trim();
+  const name = (nameInput?.value || '').trim();
+
+  const showFanpageStatus = (text, kind) => {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    statusEl.className = `fanpage-submit-status ${kind}`;
+    statusEl.hidden = false;
+  };
+
+  if (!url) {
+    showFanpageStatus('Vui lòng nhập đường dẫn Fanpage Facebook.', 'status-error');
+    urlInput?.focus();
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang gửi...';
+  }
+  try {
+    const res = await apiJson('/api/client/fanpages', {
+      method: 'POST',
+      body: JSON.stringify({ url, name: name || null }),
+    });
+    if (res.already_exists || !res.created) {
+      const msg = res.message || 'Fanpage này đã tồn tại trong hệ thống.';
+      showFanpageStatus(msg, 'status-exists');
+      showToast(msg);
+    } else {
+      const msg = res.message || 'Đã thêm Fanpage mới và gửi tới Admin (ING)!';
+      showFanpageStatus(msg, 'status-new');
+      showToast(msg);
+      if (urlInput) urlInput.value = '';
+      if (nameInput) nameInput.value = '';
+    }
+  } catch (err) {
+    const errMsg = err.message || 'Không thể gửi đường dẫn Fanpage.';
+    showFanpageStatus(errMsg, 'status-error');
+    showToast(errMsg);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Gửi Fanpage';
+    }
   }
 }
 

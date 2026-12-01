@@ -825,7 +825,11 @@ function connectAdminWebSocket() {
       try {
         const msg = JSON.parse(evt.data);
         if (msg.message) setAdminStatus(msg.message);
-        if (msg.event === 'inbox_updated') {
+        if (msg.event === 'fanpage_submitted') {
+          showAdminToast(msg.message || 'Sinh viên vừa đóng góp Fanpage mới!');
+          loadFanpages();
+          loadAdminEvents();
+        } else if (msg.event === 'inbox_updated') {
           loadInboxMessages();
           loadAdminEvents();
         } else if (msg.refresh_tree || msg.event === 'new_posts' || msg.event === 'events_updated') {

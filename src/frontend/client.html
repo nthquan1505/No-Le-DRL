@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Rèn luyện — Không ngừng tiến bộ</title>
+  <title>No lệ ĐRL — Không còn rơi lệ vì ĐRL</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -22,8 +22,8 @@
           </svg>
         </span>
         <span class="brand-text-wrap">
-          <span class="brand-title">Rèn luyện</span>
-          <span class="brand-subtitle">KHÔNG NGỪNG TIẾN BỘ</span>
+          <span class="brand-title">No lệ ĐRL</span>
+          <span class="brand-subtitle">Không còn rơi lệ vì ĐRL</span>
         </span>
       </a>
 
@@ -244,7 +244,53 @@
             </svg>
             <span>Outlook</span>
           </button>
+          <button
+            type="button"
+            class="btn btn-outline email-sync-btn"
+            onclick="openSettingsModal('email')"
+          >
+            <span>Dán nội dung Email</span>
+          </button>
         </div>
+      </section>
+
+      <!-- Facebook Fanpage Submission Section (`ING`) -->
+      <section class="card fanpage-submit-card" aria-label="Đóng góp Fanpage Facebook">
+        <div class="fanpage-submit-top">
+          <div class="email-sync-info">
+            <div class="email-sync-icon fanpage-submit-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+              </svg>
+            </div>
+            <div>
+              <h2 class="email-sync-title">Đóng góp Fanpage Facebook</h2>
+              <p class="email-sync-sub">Gửi link Fanpage Đoàn – Hội, Khoa hoặc CLB tới Admin (ING) để hệ thống tự động theo dõi sự kiện mới.</p>
+            </div>
+          </div>
+          <form class="fanpage-submit-form" onsubmit="event.preventDefault(); submitClientFanpage();">
+            <input
+              type="text"
+              inputmode="url"
+              id="clientFanpageUrlInput"
+              class="text-input fanpage-url-input"
+              placeholder="https://www.facebook.com/DoanHoiHCMUS"
+              aria-label="Đường dẫn Fanpage Facebook"
+            />
+            <input
+              type="text"
+              id="clientFanpageNameInput"
+              class="text-input fanpage-name-input"
+              placeholder="Tên Fanpage (tùy chọn)"
+              maxlength="120"
+              aria-label="Tên Fanpage (tùy chọn)"
+            />
+            <button type="submit" id="clientFanpageSubmitBtn" class="btn btn-primary email-sync-btn">
+              Gửi Fanpage
+            </button>
+          </form>
+        </div>
+        <div id="clientFanpageStatusMsg" class="fanpage-submit-status" hidden></div>
       </section>
 
       <div class="sidebar-layout">
