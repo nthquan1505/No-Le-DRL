@@ -680,6 +680,32 @@ class TestFastAPIInboxRoutes(unittest.TestCase):
                 self.assertEqual(dash_res.status_code, 200)
                 sub_ids = {int(s["event_id"]) for s in dash_res.json()["subscriptions"]}
                 self.assertIn(int(past_eid), sub_ids)
+
+                # 8. Admin can delete an unwanted post/event via DELETE /api/admin/events/{event_id}
+                unauth_del = client.delete(f"/api/admin/events/{int(upcoming_eid)}")
+                self.assertIn(unauth_del.status_code, (401, 403))
+
+                admin_del = client.delete(
+                    f"/api/admin/events/{int(upcoming_eid)}",
+                    headers={"X-Admin-Token": "test_admin_secret"},
+                )
+                self.assertEqual(admin_del.status_code, 200)
+                self.assertTrue(admin_del.json()["ok"])
+                self.assertEqual(int(admin_del.json()["deleted"]["event_id"]), int(upcoming_eid))
+
+                events_after_del = client.get(
+                    "/api/events",
+                    headers={"X-Admin-Token": "test_admin_secret"},
+                )
+                self.assertEqual(events_after_del.status_code, 200)
+                remaining_ids = {int(e["event_id"]) for e in events_after_del.json()["events"]}
+                self.assertNotIn(int(upcoming_eid), remaining_ids)
+
+                missing_del = client.delete(
+                    f"/api/admin/events/{int(upcoming_eid)}",
+                    headers={"X-Admin-Token": "test_admin_secret"},
+                )
+                self.assertEqual(missing_del.status_code, 404)
         finally:
             if old_admin is None:
                 os.environ.pop("ADMIN_TOKEN", None)

@@ -139,7 +139,7 @@ class DirectLLMExtractor:
         groq_api_key: Optional[str] = None,
         groq_model: Optional[str] = None,
         batch_size: Optional[int] = None,
-        timeout_seconds: float = 35.0,
+        timeout_seconds: float = 50.0,
         http_post: Optional[HttpPostCallable] = None,
     ) -> None:
         self.key_pool = key_pool if key_pool is not None else GeminiKeyPool()
@@ -266,12 +266,21 @@ class DirectLLMExtractor:
             parts = ((candidates[0].get("content") or {}).get("parts")) or []
             if not parts:
                 return None
-            raw_json = _strip_json_fences(str(parts[0].get("text") or ""))
-            parsed = json.loads(raw_json)
-            if isinstance(parsed, list):
-                return [x for x in parsed if isinstance(x, dict)]
-            if isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
-                return [x for x in parsed["items"] if isinstance(x, dict)]
+            ordered_parts = [p for p in parts if isinstance(p, dict) and not p.get("thought")] + [
+                p for p in reversed(parts) if isinstance(p, dict) and p.get("thought")
+            ]
+            for part in ordered_parts:
+                raw_json = _strip_json_fences(str(part.get("text") or ""))
+                if not raw_json:
+                    continue
+                try:
+                    parsed = json.loads(raw_json)
+                except Exception:
+                    continue
+                if isinstance(parsed, list):
+                    return [x for x in parsed if isinstance(x, dict)]
+                if isinstance(parsed, dict) and isinstance(parsed.get("items"), list):
+                    return [x for x in parsed["items"] if isinstance(x, dict)]
         except Exception:
             return None
         return None

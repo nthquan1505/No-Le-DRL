@@ -87,6 +87,32 @@ class TestPreFilter(unittest.TestCase):
         )
         self.assertFalse(reason_about_post(attendance_check).is_candidate)
 
+        pipe_recap = (
+            "CHEM-SPORT 2026 | RECAP LỄ KHAI MẠC HỘI THAO KHOA HÓA HỌC NĂM 2026 🎉\n"
+            "Sau bao ngày chờ đợi, Lễ khai mạc Hội thao Chem-sport 2026 đã cũng đã chính thức diễn ra vào sáng ngày 28/11."
+        )
+        self.assertFalse(reason_about_post(pipe_recap).is_candidate)
+
+        matchday_summary = (
+            "[CHEM - SPORT 2026] - TỔNG KẾT NGÀY THI ĐẤU VÒNG BẢNG 28/11 - GIẢI BÓNG ĐÁ THUỘC KHUÔN KHỔ HỘI THAO CHEM-SPORT 2026\n"
+            "Tiếp nối sức nóng từ ngày mở màn, ngày thi đấu vòng bảng của giải bóng đá đã diễn ra kịch tính."
+        )
+        self.assertFalse(reason_about_post(matchday_summary).is_candidate)
+
+        after_final_note = (
+            "LET IT SHINE 2026 ❄️ - AFTER THE FINAL NOTE\n"
+            "Winter Aria đã khép lại thành công tốt đẹp, đánh dấu cột mốc 10 năm đáng tự hào của Let IT Shine."
+        )
+        self.assertFalse(reason_about_post(after_final_note).is_candidate)
+
+        # Genuine registration for a closing & awards ceremony (active CTA + registration form) MUST still qualify
+        closing_ceremony_invite = (
+            "[MỞ ĐƠN ĐĂNG KÝ THAM DỰ LỄ TỔNG KẾT CHIẾN DỊCH XUÂN TÌNH NGUYỆN 2026]\n"
+            "Thời gian: 18h00 ngày 15/12/2026 tại Hội trường I.\n"
+            "Link đăng ký: https://forms.gle/closingCeremony2026"
+        )
+        self.assertTrue(reason_about_post(closing_ceremony_invite).is_candidate)
+
     def test_qualifies_events_scholarship_seminars_and_lifecycle_notices(self) -> None:
         workshop = "🔥 [WORKSHOP: VIẾT VÀ CHẤM ĐIỂM CV] Thời gian: 14h00 ngày 22/11/2026. Link đăng ký: https://forms.gle/abc"
         self.assertTrue(reason_about_post(workshop).is_candidate)
@@ -146,6 +172,34 @@ class TestDirectLLMAndHeuristics(unittest.TestCase):
         self.assertNotIn("forms.gle", fb_desc)
         self.assertNotIn("Thời gian:", fb_desc)
         self.assertIn("nến thơm thủ công", fb_desc)
+
+        from src.extraction.heuristics import clean_title
+
+        self.assertEqual(
+            clean_title("🔥 [XTN 2027] ĐỘI HÌNH CLB SINH VIÊN 5 TỐT", ""),
+            "[XTN 2027] ĐỘI HÌNH CLB SINH VIÊN 5 TỐT",
+        )
+        self.assertEqual(
+            clean_title("📢 [THÔNG BÁO] HỘI THẢO AI 2026", ""),
+            "HỘI THẢO AI 2026",
+        )
+
+        # Verify Gemini thought parts do not break JSON extraction
+        thought_envelope = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {"thought": True, "text": "Analyzing whether this is a recap..."},
+                            {"text": json.dumps([{"source_id": "s1", "classification": "not_event"}])},
+                        ]
+                    }
+                }
+            ]
+        }
+        parsed_rows = DirectLLMExtractor._parse_gemini_response(json.dumps(thought_envelope))
+        self.assertIsNotNone(parsed_rows)
+        self.assertEqual(parsed_rows[0]["classification"], "not_event")
 
     def test_gemini_key_rotation_429_failover_and_schema_payload(self) -> None:
         calls: List[Tuple[str, str, Dict[str, Any]]] = []

@@ -404,9 +404,14 @@ function renderAdminEventsFeed() {
 
           <div class="event-card-footer">
             <div class="event-ext-links">${extLinks.join('')}</div>
-            <button type="button" class="event-sub-btn" onclick="event.stopPropagation(); openAdminEventModal(${eid})">
-              Xem chi tiết
-            </button>
+            <div class="admin-card-actions">
+              <button type="button" class="event-sub-btn" onclick="event.stopPropagation(); openAdminEventModal(${eid})">
+                Xem chi tiết
+              </button>
+              <button type="button" class="btn btn-danger-soft btn-sm" id="adminDeleteEventBtn_${eid}" onclick="event.stopPropagation(); deleteAdminEvent(${eid})">
+                Xóa bài
+              </button>
+            </div>
           </div>
         </article>
       `;
@@ -519,10 +524,40 @@ function openAdminEventModal(eventId) {
   if (ev.registration_url) {
     btns.push(`<a class="btn btn-primary" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer">Link đăng ký ↗</a>`);
   }
+  btns.push(`<button type="button" class="btn btn-danger-soft" onclick="deleteAdminEvent(${Number(ev.event_id)})">Xóa bài viết</button>`);
   btns.push(`<button type="button" class="btn btn-outline" onclick="closeAdminModal('adminEventModal')">Đóng</button>`);
   document.getElementById('adminModalFooterBtns').innerHTML = btns.join('');
 
   openAdminModal('adminEventModal');
+}
+
+async function deleteAdminEvent(eventId) {
+  const eid = Number(eventId);
+  const ev = adminState.events.find((e) => Number(e.event_id) === eid);
+  const label = ev?.title ? `"${ev.title}"` : `#${eid}`;
+  if (!confirm(`Bạn có chắc chắn muốn xóa bài viết / sự kiện ${label}?`)) return;
+
+  const cardBtn = document.getElementById(`adminDeleteEventBtn_${eid}`);
+  if (cardBtn) {
+    cardBtn.disabled = true;
+    cardBtn.textContent = 'Đang xóa...';
+  }
+  try {
+    await adminApiJson(`/api/admin/events/${encodeURIComponent(String(eid))}`, {
+      method: 'DELETE',
+    });
+    closeAdminModal('adminEventModal');
+    adminState.events = adminState.events.filter((e) => Number(e.event_id) !== eid);
+    applyAdminEventFilters(false);
+    showAdminToast(`Đã xóa bài viết ${label}.`);
+    loadFanpages();
+  } catch (err) {
+    showAdminToast(err.message, 'error');
+    if (cardBtn) {
+      cardBtn.disabled = false;
+      cardBtn.textContent = 'Xóa bài';
+    }
+  }
 }
 
 /* ==========================================================================

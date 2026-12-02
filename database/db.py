@@ -763,6 +763,51 @@ def get_event_by_id(event_id: int) -> Optional[EventRecord]:
     return EventRecord.from_db_row(row) if row else None
 
 
+def delete_event_by_id(event_id: int) -> Optional[EventRecord]:
+    """Hard-delete an extracted post/event by `event_id` and sync dependent tables/caches."""
+    db = init_db()
+    eid = int(event_id)
+    row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (eid,), table="events")
+    if not row:
+        return None
+
+    ev = EventRecord.from_db_row(row)
+    db.delete_records("event_subscription", {"event_id": eid})
+    db.update_records("notifications", {"event_id": None}, {"event_id": eid})
+    db.delete_records("events", {"event_id": eid})
+
+    if not ev.is_cancelled:
+        src_low = (ev.sources or "").lower()
+        purl_low = (ev.post_url or "").lower()
+        for fp_row in db.fetch_all("SELECT * FROM fanpages;", table="fanpages"):
+            fp_obj = Fanpage.from_db_row(fp_row)
+            fp_slug = (fp_obj.slug or "").lower()
+            fp_name = (fp_obj.fanpage_name or "").lower()
+            matched = (
+                (fp_slug and (fp_slug in src_low or fp_slug in purl_low))
+                or (fp_name and fp_name in src_low)
+            )
+            if matched:
+                cur_cnt = int(fp_row.get("number_of_events") or 0)
+                if cur_cnt > 0:
+                    db.update_records(
+                        "fanpages",
+                        {"number_of_events": max(0, cur_cnt - 1)},
+                        {"fanpage_id": fp_obj.fanpage_id},
+                    )
+
+    if ev.post_url:
+        target_url = ev.post_url.strip().rstrip("/")
+        cached = _load_post_cache()
+        filtered_cache = [
+            p for p in cached if str(p.get("post_url") or "").strip().rstrip("/") != target_url
+        ]
+        if len(filtered_cache) != len(cached):
+            _save_post_cache(filtered_cache)
+
+    return ev
+
+
 def subscribe_user_to_event(
     user_id: str,
     event_id: int,

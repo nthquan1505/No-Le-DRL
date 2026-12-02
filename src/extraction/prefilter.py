@@ -75,7 +75,10 @@ def _strip_copy_pasted_footer(text: str) -> str:
 # ---------------------------------------------------------------------------
 HARD_NON_EVENT_RE = re.compile(
     r"(?:"
-    r"\[\s*recap\b|\brecap\s+(?:vong|workshop|tap\s+huan|chuong\s+trinh|ngay\s+hoi|su\s+kien)\b"
+    r"\[\s*recap\b|(?:^|\||\-|–|:|#)\s*recap\b|\brecap\s*[:\]|\-–]"
+    r"|\brecap\s+(?:vong|le\b|hoi\s+thao|hoi\s+thi|cuoc\s+thi|giai\b|workshop|talkshow|seminar|toa\s+dam|tap\s+huan|chuong\s+trinh|ngay\b|dem\b|buoi\b|su\s+kien|mua\b|hanh\s+trinh|chien\s+dich)\b"
+    r"|\baftermovie\b|\bafter\s+the\s+final\s+(?:note|stage)\b"
+    r"|\btong\s+ket\s+(?:ngay\s+thi\s+dau|vong\s+bang|vong\s+loai|ket\s+qua\s+thi\s+dau)\b"
     r"|\bcam\s+on\s+(?:quy\s+)?ban\s+giam\s+khao\b|\btri\s+an\s+(?:nha\s+tai\s+tro|ban\s+giam\s+khao|ban\s+chap\s+hanh)\b"
     r"|\bkiem\s+tra\s+thong\s+tin\s+(?:va\s+minh\s+chung\s+)?tham\s+gia\b|\bdang\s+ky\s+xac\s+minh\s+bo\s+sung\b"
     r"|\bkhanh\s+thanh\s+va\s+ban\s+giao\s+cong\s+trinh\b|\ble\s+ban\s+giao\s+cong\s+trinh\b"
@@ -95,18 +98,20 @@ BEHIND_SCENES_OR_COMPANION_RE = re.compile(
 
 RECAP_OR_CONGRATS_RE = re.compile(
     r"(?:"
-    r"\btong\s+ket\s+(?:chuong\s+trinh|tieu\s+ban|ket\s+qua|mot\s+hanh\s+trinh)\b"
-    r"|\b(?:ngay\s+hoi|chuong\s+trinh|su\s+kien|cuoc\s+thi|hanh\s+trinh|mua\s+giai|dem\s+chung\s+ket)\s+(?:da\s+)?(?:chinh\s+thuc\s+)?khep\s+lai\b"
-    r"|\bda\s+chinh\s+thuc\s+khep\s+lai\b|\bhanh\s+trinh\s+khep\s+lai\b|\bkhep\s+lai\s+nhung\s+man\s+tranh\s+tai\b"
-    r"|\bda\s+dien\s+ra\s+thanh\s+cong\b|\bcac\s+dien\s+gia\s+da\s+mang\s+den\b"
+    r"\brecap\b"
+    r"|(?:\[\s*tong\s+ket\s*\]|(?:^|\||\-|–|:)\s*tong\s+ket\b)"
+    r"|\btong\s+ket\s+(?:chuong\s+trinh|tieu\s+ban|ket\s+qua|mot\s+hanh\s+trinh|hanh\s+trinh|ngay\b|vong\b|giai\b|hoi\s+thao|hoi\s+thi|cuoc\s+thi|hoat\s+dong|chien\s+dich|mua\b|chang\b|tuan\b|dot\b|nam\b|hoc\s+ky|buoi\b|dem\b|le\b|su\s+kien|du\s+an)\b"
+    r"|\b(?:ngay\s+hoi|chuong\s+trinh|su\s+kien|cuoc\s+thi|hoi\s+thao|hanh\s+trinh|mua\s+giai|dem\s+chung\s+ket|vong\s+chung\s+ket)\s+(?:da\s+)?(?:chinh\s+thuc\s+)?khep\s+lai\b"
+    r"|\bda\s+(?:chinh\s+thuc\s+)?khep\s+lai\b|\bkhep\s+lai\s+thanh\s+cong\b|\bhanh\s+trinh\s+khep\s+lai\b|\bkhep\s+lai\s+nhung\s+man\s+tranh\s+tai\b"
+    r"|\bda\s+(?:cung\s+da\s+)?(?:chinh\s+thuc\s+)?dien\s+ra\s+(?:thanh\s+cong|tot\s+dep|soi\s+noi|vao\s+(?:sang|chieu|toi|ngay|dem|luc))\b|\bcac\s+dien\s+gia\s+da\s+mang\s+den\b"
     r"|\bda\s+chung\s+kien\s+nhung\s+ban\s+hoa\s+ca\s+cuoi\s+cung\b|\bthe\s+lasting\s+melody\b"
-    r"|\b(?:vong|chuong\s+trinh|su\s+kien|ngay\s+hoi|buoi\s+le|cuoc\s+thi)\b[^\n]{0,110}?\bda\s+dien\s+ra\s+tai\b"
+    r"|\b(?:vong|chuong\s+trinh|su\s+kien|ngay\s+hoi|buoi\s+le|le\s+khai\s+mac|le\s+be\s+mac|cuoc\s+thi|hoi\s+thao)\b[^\n]{0,110}?\bda\s+(?:chinh\s+thuc\s+)?dien\s+ra\s+(?:tai|vao)\b"
     r"|\bvua\s+qua\s*,\s*(?:dong\s+dao|hon\s+\d+|cac\s+ban|doan\s+vien|sinh\s+vien)\b"
     r"|\bcam\s+on\s+su\s+gop\s+mat\b|\bgui\s+loi\s+cam\s+on\s+chan\s+thanh\b"
-    r"|\b(?:cung\s+)?nhin\s+lai\s+nhung\s+(?:khoanh\s+khac|hinh\s+anh)\b"
+    r"|\b(?:cung\s+)?(?:nhin|diem)\s+lai\s+nhung\s+(?:khoanh\s+khac|hinh\s+anh|dau\s+an)\b"
     r"|\bchuc\s+mung\s+(?:cac\s+(?:ban\s+)?)?(?:thi\s+sinh|doi\s+thi|doi\s+tuyen|sinh\s+vien|hoc\s+sinh|ca\s+nhan|tap\s+the|thanh\s+cong|nhung\s+guong\s+mat)\b"
     r"|\bxuat\s+sac\s+(?:dat|gianh)\s+giai\b|\bdat\s+giai\s+(?:nhat|nhi|ba|khuyen\s+khich|cao)\b"
-    r"|\bvinh\s+danh\b|\bket\s+qua\s+(?:chung\s+cuoc|tuyen\s+(?:dung|nhan\s+su|cong\s+tac\s+vien))\b"
+    r"|\bvinh\s+danh\b|\bket\s+qua\s+(?:chung\s+cuoc|thi\s+dau|vong\s+bang|vong\s+loai|ban\s+ket|chung\s+ket|tuyen\s+(?:dung|nhan\s+su|cong\s+tac\s+vien))\b"
     r"|\btin\s+tot\s+chuyen\s+dep\b"
     r")",
     re.IGNORECASE,

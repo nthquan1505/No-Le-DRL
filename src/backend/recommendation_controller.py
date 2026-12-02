@@ -57,6 +57,31 @@ def reset_prototype_service() -> None:
         _SHARED_PROTOTYPE_SERVICE = None
 
 
+def invalidate_prototype_event_cache(event_id: Optional[int] = None) -> None:
+    """Evict a deleted `event_id` from the live `PrototypeService` pool without forcing cold init."""
+    with _SERVICE_LOCK:
+        svc = _SHARED_PROTOTYPE_SERVICE
+    if svc is None:
+        return
+    svc._pool_dirty = True
+    if event_id is None:
+        return
+    keys = {str(int(event_id)), f"db_{int(event_id)}"}
+    if hasattr(svc, "dual_batch_events") and isinstance(svc.dual_batch_events, list):
+        svc.dual_batch_events = [
+            r for r in svc.dual_batch_events if str(r.get("event_id") or "") not in keys
+        ]
+    if hasattr(svc, "dual_classification_by_event_id") and isinstance(
+        svc.dual_classification_by_event_id, dict
+    ):
+        for k in (int(event_id), str(int(event_id)), f"db_{int(event_id)}"):
+            svc.dual_classification_by_event_id.pop(k, None)
+    if hasattr(svc, "rec_candidates") and isinstance(svc.rec_candidates, list):
+        svc.rec_candidates = [
+            c for c in svc.rec_candidates if str(getattr(c, "event_id", "") or "") not in keys
+        ]
+
+
 # =========================================================================
 # FastAPI Router (Client `U` Session Routes + Prototype Inspector Routes)
 # =========================================================================

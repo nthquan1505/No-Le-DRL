@@ -16,6 +16,7 @@ from database import (
     UserSubscription,
     add_fanpage,
     create_user,
+    delete_event_by_id,
     ensure_local_tz,
     get_all_events,
     get_all_recent_posts,

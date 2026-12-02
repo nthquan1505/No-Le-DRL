@@ -315,7 +315,7 @@ UPDATE_ASCII_RE = re.compile(
 )
 
 LEADING_NOISE_TITLE_RE = re.compile(
-    r"^(?:[\W_]+|\[\s*(?:thông\s*báo|update|cập\s*nhật|nhắc\s*nhở|reminder|hủy|tạm\s*hoãn)\s*\])+",
+    r"^(?:[^\wÀ-ỹ\[\(\"]+|\[\s*(?:thông\s*báo|update|cập\s*nhật|nhắc\s*nhở|reminder|hủy|tạm\s*hoãn)\s*\])+",
     re.IGNORECASE,
 )
 
@@ -565,7 +565,9 @@ def sanitize_and_enrich_draft(
     ref_dt = coerce_utc7_datetime(item.published_at)
     cls = infer_lifecycle_classification(full_text, str(raw_data.get("classification") or "").strip() or None)
 
-    gate = reason_about_post(item.content, subject=item.subject)
+    raw_title_str = str(raw_data.get("title") or "").strip()
+    effective_subject = f"{item.subject}\n{raw_title_str}".strip() if raw_title_str else item.subject
+    gate = reason_about_post(item.content, subject=effective_subject)
     if (
         not gate.is_candidate
         and cls not in ("event_update", "event_cancellation")

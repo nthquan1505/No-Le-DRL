@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, R
 from config import DRL_DB_PATH, FEEDS_DIR, LOCAL_TIMEZONE, SCROLL_COUNT
 from events import analyze_fanpage_posts, purge_fanpage_events, reclassify_all_events, sync_all_event_folders
 from scraper import is_facebook_post_url, scrape_fanpage
+from src.backend.recommendation_controller import invalidate_prototype_event_cache
 from src.backend.runtime import manager, process_single_post_url, trigger_unified_scrape
 from src.model import (
     AddFanpageRequest,
@@ -23,6 +24,7 @@ from src.model import (
     UpdateFanpageRequest,
     add_fanpage,
     count_fanpage_events_file,
+    delete_event_by_id,
     end_admin_session,
     ensure_local_tz,
     get_all_events,
@@ -420,6 +422,24 @@ async def admin_update_fanpage(fanpage_id: int, body: UpdateFanpageRequest):
         {"event": "status", "message": f"Updated fanpage: {updated.name or updated.slug}", "refresh_tree": True}
     )
     return {"fanpage": updated.to_dict()}
+
+
+@router.delete("/api/admin/events/{event_id}", dependencies=[Depends(require_admin)])
+async def admin_delete_event(event_id: int):
+    """Delete an extracted post/event by ID and refresh distributed feeds & recommendation caches."""
+    deleted = await asyncio.to_thread(delete_event_by_id, event_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Event not found.")
+    invalidate_prototype_event_cache(event_id)
+    await asyncio.to_thread(sync_all_event_folders)
+    await manager.broadcast_to_all(
+        {
+            "event": "status",
+            "message": f"Deleted post/event #{event_id}: {deleted.title}",
+            "refresh_tree": True,
+        }
+    )
+    return {"ok": True, "deleted": deleted.to_dict()}
 
 
 @router.delete("/api/admin/fanpages", dependencies=[Depends(require_admin)])
