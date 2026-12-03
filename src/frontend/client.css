@@ -2039,27 +2039,35 @@ button, input, select, textarea {
   position: fixed;
   right: 22px;
   bottom: 22px;
+  width: 84px;
+  height: 84px;
   z-index: 95;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 10px;
 }
 
 .pet-trigger-btn {
   position: relative;
-  width: 84px;
-  height: 84px;
+  width: 100%;
+  height: 100%;
   border-radius: 50%;
   border: 2px solid var(--border);
   background: radial-gradient(circle at 50% 35%, #ffffff 0%, #eef6f2 100%);
   box-shadow: 0 10px 26px rgba(15, 24, 20, 0.16), 0 2px 6px rgba(15, 24, 20, 0.08);
-  cursor: pointer;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 4px;
   transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.pet-widget.is-dragging .pet-trigger-btn {
+  cursor: grabbing;
+  animation: none !important;
+  transition: none !important;
+  transform: scale(1.06);
+  box-shadow: 0 16px 34px rgba(15, 24, 20, 0.28);
 }
 
 .pet-trigger-btn:hover {
@@ -2132,7 +2140,11 @@ button, input, select, textarea {
 }
 
 .pet-speech-bubble {
-  max-width: 240px;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  width: max-content;
+  max-width: min(240px, calc(100vw - 32px));
   background: var(--surface, #ffffff);
   color: var(--text, #111827);
   border: 1px solid var(--border, #e2e8f0);
@@ -2145,7 +2157,26 @@ button, input, select, textarea {
   cursor: pointer;
 }
 
+.pet-widget[data-dock-x="left"] .pet-speech-bubble {
+  left: 0;
+  right: auto;
+  border-radius: 14px 14px 14px 4px;
+}
+
+.pet-widget[data-dock-y="top"] .pet-speech-bubble {
+  top: calc(100% + 10px);
+  bottom: auto;
+  border-radius: 14px 4px 14px 14px;
+}
+
+.pet-widget[data-dock-x="left"][data-dock-y="top"] .pet-speech-bubble {
+  border-radius: 4px 14px 14px 14px;
+}
+
 .pet-drawer {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 12px);
   width: min(370px, calc(100vw - 28px));
   max-height: min(540px, calc(100vh - 130px));
   background: var(--surface, #ffffff);
@@ -2155,6 +2186,16 @@ button, input, select, textarea {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.pet-widget[data-dock-x="left"] .pet-drawer {
+  left: 0;
+  right: auto;
+}
+
+.pet-widget[data-dock-y="top"] .pet-drawer {
+  top: calc(100% + 12px);
+  bottom: auto;
 }
 
 .pet-drawer-head {
@@ -2319,8 +2360,6 @@ button, input, select, textarea {
   .pet-widget {
     right: 14px;
     bottom: 14px;
-  }
-  .pet-trigger-btn {
     width: 72px;
     height: 72px;
   }

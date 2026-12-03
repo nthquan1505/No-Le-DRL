@@ -285,6 +285,9 @@ function closePopovers() {
 
 function toggleNotifPopover(ev) {
   ev.stopPropagation();
+  if (petCompanion.suppressClickUntil && Date.now() < petCompanion.suppressClickUntil) {
+    return;
+  }
   const np = document.getElementById('notifPopover');
   const ud = document.getElementById('userDropdown');
   const bubble = document.getElementById('petSpeechBubble');
@@ -449,6 +452,11 @@ function applyDashboardPayload(payload, fromCache = false) {
 
   if (payload.pet_state) {
     petCompanion.focusMode = Boolean(payload.pet_state.focus_mode);
+    if (payload.pet_state.pos_x != null && payload.pet_state.pos_y != null) {
+      petCompanion.posX = Number(payload.pet_state.pos_x);
+      petCompanion.posY = Number(payload.pet_state.pos_y);
+      applyPetPositionFromRatio(petCompanion.posX, petCompanion.posY);
+    }
   }
   renderNotifications(notifications);
   renderPrgPrompts(prgPrompts || []);
@@ -482,11 +490,28 @@ function applyDashboardPayload(payload, fromCache = false) {
 }
 
 const PET_DEFAULT_FRAMES = {
-  idle: ['frame_r0_c0.png', 'frame_r0_c1.png', 'frame_r0_c2.png', 'frame_r0_c3.png', 'frame_r0_c4.png', 'frame_r0_c0.png'],
-  urgent: ['frame_r0_c5.png', 'frame_r0_c6.png', 'frame_r0_c7.png', 'frame_r1_c0.png', 'frame_r1_c1.png', 'frame_r1_c2.png', 'frame_r1_c3.png'],
+  idle: ['frame_r0_c0.png', 'frame_r0_c1.png', 'frame_r0_c2.png', 'frame_r0_c3.png', 'frame_r0_c4.png'],
+  urgent: [
+    'frame_r0_c5.png',
+    'frame_r0_c6.png',
+    'frame_r0_c7.png',
+    'frame_r1_c0.png',
+    'frame_r1_c1.png',
+    'frame_r1_c2.png',
+    'frame_r1_c3.png',
+  ],
   recommend: ['frame_r1_c4.png', 'frame_r1_c5.png', 'frame_r1_c6.png', 'frame_r1_c7.png'],
   celebrate: ['frame_r2_c0.png', 'frame_r2_c1.png', 'frame_r2_c2.png', 'frame_r2_c3.png'],
-  conflict: ['frame_r2_c4.png', 'frame_r2_c5.png', 'frame_r2_c6.png', 'frame_r2_c7.png'],
+  conflict: [
+    'frame_r2_c4.png',
+    'frame_r2_c5.png',
+    'frame_r2_c6.png',
+    'frame_r2_c7.png',
+    'frame_r3_c0.png',
+    'frame_r3_c1.png',
+    'frame_r3_c2.png',
+    'frame_r3_c3.png',
+  ],
   focus: ['frame_r3_c4.png', 'frame_r3_c5.png', 'frame_r3_c6.png', 'frame_r3_c7.png'],
 };
 
@@ -504,11 +529,138 @@ const petCompanion = {
   mood: 'idle',
   frameIdx: 0,
   focusMode: false,
+  posX: null,
+  posY: null,
+  suppressClickUntil: 0,
+  dragWired: false,
   filter: 'all',
   celebrateUntil: 0,
   lastNotifObj: { unread_count: 0, items: [] },
   timerId: null,
 };
+
+function _updatePetDockOrientation(leftPx, topPx, widthPx, heightPx) {
+  const widget = document.getElementById('petWidget');
+  if (!widget) return;
+  const cx = leftPx + widthPx / 2;
+  const cy = topPx + heightPx / 2;
+  widget.setAttribute('data-dock-x', cx < window.innerWidth * 0.5 ? 'left' : 'right');
+  widget.setAttribute('data-dock-y', cy < window.innerHeight * 0.52 ? 'top' : 'bottom');
+}
+
+function applyPetPositionFromRatio(ratioX, ratioY) {
+  const widget = document.getElementById('petWidget');
+  if (!widget || ratioX == null || ratioY == null) return;
+  const rect = widget.getBoundingClientRect();
+  const w = rect.width || 84;
+  const h = rect.height || 84;
+  const margin = 10;
+  const maxX = Math.max(margin, window.innerWidth - w - margin);
+  const maxY = Math.max(margin, window.innerHeight - h - margin);
+  const spanX = Math.max(1, maxX - margin);
+  const spanY = Math.max(1, maxY - margin);
+  const left = Math.round(margin + Math.min(1, Math.max(0, ratioX)) * spanX);
+  const top = Math.round(margin + Math.min(1, Math.max(0, ratioY)) * spanY);
+  widget.style.left = `${left}px`;
+  widget.style.top = `${top}px`;
+  widget.style.right = 'auto';
+  widget.style.bottom = 'auto';
+  _updatePetDockOrientation(left, top, w, h);
+}
+
+function wirePetDragging() {
+  if (petCompanion.dragWired) return;
+  const widget = document.getElementById('petWidget');
+  const btn = document.getElementById('notifBtn');
+  if (!widget || !btn) return;
+  petCompanion.dragWired = true;
+
+  let activePointerId = null;
+  let startClientX = 0;
+  let startClientY = 0;
+  let startLeft = 0;
+  let startTop = 0;
+  let moved = false;
+
+  btn.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    activePointerId = ev.pointerId;
+    const rect = widget.getBoundingClientRect();
+    startClientX = ev.clientX;
+    startClientY = ev.clientY;
+    startLeft = rect.left;
+    startTop = rect.top;
+    moved = false;
+    try {
+      btn.setPointerCapture(ev.pointerId);
+    } catch (_) {}
+  });
+
+  btn.addEventListener('pointermove', (ev) => {
+    if (activePointerId === null || ev.pointerId !== activePointerId) return;
+    const dx = ev.clientX - startClientX;
+    const dy = ev.clientY - startClientY;
+    if (!moved && Math.hypot(dx, dy) < 6) return;
+
+    moved = true;
+    widget.classList.add('is-dragging');
+    const rect = widget.getBoundingClientRect();
+    const w = rect.width || 84;
+    const h = rect.height || 84;
+    const margin = 10;
+    const maxX = Math.max(margin, window.innerWidth - w - margin);
+    const maxY = Math.max(margin, window.innerHeight - h - margin);
+    const nextLeft = Math.min(maxX, Math.max(margin, Math.round(startLeft + dx)));
+    const nextTop = Math.min(maxY, Math.max(margin, Math.round(startTop + dy)));
+
+    widget.style.left = `${nextLeft}px`;
+    widget.style.top = `${nextTop}px`;
+    widget.style.right = 'auto';
+    widget.style.bottom = 'auto';
+    _updatePetDockOrientation(nextLeft, nextTop, w, h);
+
+    const spanX = Math.max(1, maxX - margin);
+    const spanY = Math.max(1, maxY - margin);
+    petCompanion.posX = Number(((nextLeft - margin) / spanX).toFixed(5));
+    petCompanion.posY = Number(((nextTop - margin) / spanY).toFixed(5));
+  });
+
+  const finishDrag = (ev) => {
+    if (activePointerId === null || ev.pointerId !== activePointerId) return;
+    try {
+      btn.releasePointerCapture(ev.pointerId);
+    } catch (_) {}
+    activePointerId = null;
+    widget.classList.remove('is-dragging');
+
+    if (moved) {
+      petCompanion.suppressClickUntil = Date.now() + 260;
+      apiJson('/api/client/pet/state', {
+        method: 'POST',
+        body: JSON.stringify({
+          pos_x: petCompanion.posX,
+          pos_y: petCompanion.posY,
+          last_mood: petCompanion.mood,
+        }),
+      })
+        .then((res) => {
+          if (res?.pet_state && state.dashboard) {
+            state.dashboard.pet_state = res.pet_state;
+          }
+        })
+        .catch(() => {});
+    }
+  };
+
+  btn.addEventListener('pointerup', finishDrag);
+  btn.addEventListener('pointercancel', finishDrag);
+
+  window.addEventListener('resize', () => {
+    if (petCompanion.posX != null && petCompanion.posY != null) {
+      applyPetPositionFromRatio(petCompanion.posX, petCompanion.posY);
+    }
+  });
+}
 
 function startPetAnimationLoop() {
   if (petCompanion.timerId) return;
@@ -570,11 +722,16 @@ function setPetMood(mood, bubbleText) {
 }
 
 function updatePetCompanion(summary, notifObj, prgPrompts) {
+  wirePetDragging();
   startPetAnimationLoop();
   const unread = Number(notifObj?.unread_count || 0);
   const items = notifObj?.items || [];
   const missingEv = Number(summary?.missing_evidence_count || 0);
   const ptsLeft = Number(summary?.points_to_target || 0);
+  const hasConflict =
+    items.some((n) => !n.is_read && /trùng lịch|xung đột|conflict/i.test(String(n.content || '') + ' ' + String(n.type || ''))) ||
+    (Array.isArray(state.allEvents) &&
+      state.allEvents.some((ev) => ev.subscription && (ev.schedule_conflict || ev.has_conflict)));
   const hasUrgent =
     (prgPrompts && prgPrompts.length > 0) ||
     items.some((n) => !n.is_read && /hạn|sắp|nhắc|nộp|minh chứng|bắt đầu/i.test(String(n.content || '') + ' ' + String(n.type || '')));
@@ -585,6 +742,10 @@ function updatePetCompanion(summary, notifObj, prgPrompts) {
   }
   if (petCompanion.focusMode) {
     setPetMood('focus', unread > 0 ? `Chế độ tập trung · ${unread} tin chờ` : '');
+    return;
+  }
+  if (hasConflict) {
+    setPetMood('conflict', 'Phát hiện sự kiện đang theo dõi bị trùng lịch học!');
     return;
   }
   if (hasUrgent || missingEv > 0) {
@@ -2200,6 +2361,8 @@ function openSettingsModal(mode = 'profile') {
     const u = state.dashboard.user;
     const uInp = document.getElementById('setUsernameInput');
     if (uInp) uInp.value = u.username || '';
+    const yInp = document.getElementById('setStartYearInput');
+    if (yInp) yInp.value = u.start_year || 2025;
     document.getElementById('setCoordInput').value = u.default_coordinate || '';
     document.getElementById('setTopicsInput').value = (u.preferred_topics || []).join(', ');
     document.getElementById('setFormatsInput').value = (u.preferred_formats || []).join(', ');
@@ -2282,6 +2445,11 @@ async function submitSettingsModal() {
       if (!username) {
         throw new Error('Vui lòng nhập tên người dùng.');
       }
+      const startYearEl = document.getElementById('setStartYearInput');
+      const start_year = startYearEl ? parseInt(startYearEl.value, 10) : NaN;
+      if (!Number.isInteger(start_year) || start_year < 2000 || start_year > 2100) {
+        throw new Error('Năm nhập học phải từ 2000 đến 2100.');
+      }
       const default_coordinate = document.getElementById('setCoordInput').value.trim();
       const preferred_topics = document
         .getElementById('setTopicsInput')
@@ -2296,7 +2464,7 @@ async function submitSettingsModal() {
 
       const dash = await apiJson('/api/client/profile', {
         method: 'PATCH',
-        body: JSON.stringify({ username, default_coordinate, preferred_topics, preferred_formats }),
+        body: JSON.stringify({ username, start_year, default_coordinate, preferred_topics, preferred_formats }),
       });
       applyDashboardPayload(dash);
       closeModal('settingsModal');

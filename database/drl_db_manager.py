@@ -122,6 +122,10 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "rubric": (
         ("school_name", "TEXT"),
     ),
+    "user_pet_state": (
+        ("pos_x", "REAL"),
+        ("pos_y", "REAL"),
+    ),
 }
 
 # Expected columns for safe in-place schema migration on existing PostgreSQL databases
@@ -150,6 +154,10 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
     ),
     "rubric": (
         ("school_name", "TEXT"),
+    ),
+    "user_pet_state": (
+        ("pos_x", "DOUBLE PRECISION"),
+        ("pos_y", "DOUBLE PRECISION"),
     ),
 }
 
@@ -262,6 +270,8 @@ CREATE TABLE IF NOT EXISTS user_pet_state (
     user_id TEXT PRIMARY KEY,
     focus_mode BOOLEAN NOT NULL DEFAULT 0 CHECK (focus_mode IN (0, 1)),
     last_mood TEXT NOT NULL DEFAULT 'idle',
+    pos_x REAL,
+    pos_y REAL,
     updated_at TEXT NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
 );
@@ -389,6 +399,8 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         user_id TEXT PRIMARY KEY,
         focus_mode BOOLEAN NOT NULL DEFAULT FALSE,
         last_mood TEXT NOT NULL DEFAULT 'idle',
+        pos_x DOUBLE PRECISION,
+        pos_y DOUBLE PRECISION,
         updated_at TEXT NOT NULL,
         FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
     )
