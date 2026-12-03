@@ -43,25 +43,6 @@
         <button type="button" class="nav-tab-btn" onclick="location.href='/client/timetable'">
           Thời khóa biểu
         </button>
-        <!-- Notification Bell (`NTF(U)`) -->
-        <button type="button" id="notifBtn" class="notif-btn" title="Thông báo & nhắc nhở" onclick="toggleNotifPopover(event)">
-          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" />
-            <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" />
-          </svg>
-          <span id="notifBadge" class="notif-badge" hidden>0</span>
-        </button>
-
-        <!-- Notification Popover -->
-        <div id="notifPopover" class="popover-panel" hidden>
-          <div class="popover-head">
-            <span>Thông báo &amp; Nhắc nhở</span>
-            <button type="button" class="link-btn" onclick="markAllNotificationsRead()">Đánh dấu đã đọc</button>
-          </div>
-          <div id="notifListBody" class="popover-body">
-            <div class="empty-box">Chưa có thông báo mới.</div>
-          </div>
-        </div>
 
         <!-- User Profile Menu -->
         <button type="button" id="userMenuBtn" class="user-menu-btn" onclick="toggleUserDropdown(event)">
@@ -817,6 +798,76 @@
         </div>
       </div>
     </div>
+  </div>
+
+  <!-- Virtual Pet Notification & Event Progress Companion (`NTF(U)`) -->
+  <div id="petWidget" class="pet-widget" aria-live="polite">
+    <!-- Pet Drawer / Popover -->
+    <div id="notifPopover" class="pet-drawer" hidden role="dialog" aria-label="Thông báo và tiến độ sự kiện">
+      <div class="pet-drawer-head">
+        <div class="pet-drawer-title-wrap">
+          <span class="pet-drawer-title">Gấu Mèo ĐRL</span>
+          <span id="petMoodLabel" class="pet-mood-tag">Đang trực</span>
+        </div>
+        <div class="pet-drawer-actions">
+          <button
+            type="button"
+            id="petFocusBtn"
+            class="pet-focus-btn"
+            title="Chế độ tập trung (tạm ẩn nhắc nhở nhẹ)"
+            onclick="togglePetFocusMode()"
+          >
+            Tập trung
+          </button>
+          <button type="button" class="link-btn" onclick="markAllNotificationsRead()">Đọc hết</button>
+        </div>
+      </div>
+
+      <!-- Event & DRL Progress Strip -->
+      <div id="petProgressStrip" class="pet-progress-strip">
+        <div class="pet-progress-top">
+          <span id="petProgressLabel" class="pet-progress-label">Tiến độ ĐRL: 0/90 điểm</span>
+          <span id="petRankLabel" class="pet-rank-pill">Chưa xếp loại</span>
+        </div>
+        <div class="pet-progress-track">
+          <div id="petProgressFill" class="pet-progress-fill" style="width: 0%;"></div>
+        </div>
+        <div id="petEventCounts" class="pet-event-chips"></div>
+      </div>
+
+      <!-- Segmented Notification Filter -->
+      <div class="pet-filter-tabs" role="tablist" aria-label="Lọc thông báo">
+        <button type="button" class="pet-filter-btn active" data-pet-filter="all" onclick="setPetNotifFilter('all')">Tất cả</button>
+        <button type="button" class="pet-filter-btn" data-pet-filter="action" onclick="setPetNotifFilter('action')">Cần xử lý</button>
+        <button type="button" class="pet-filter-btn" data-pet-filter="updates" onclick="setPetNotifFilter('updates')">Cập nhật</button>
+      </div>
+
+      <div id="notifListBody" class="popover-body pet-drawer-body">
+        <div class="empty-box">Chưa có thông báo mới.</div>
+      </div>
+    </div>
+
+    <!-- Floating Speech Bubble + Raccoon Button -->
+    <div id="petSpeechBubble" class="pet-speech-bubble" hidden onclick="toggleNotifPopover(event)"></div>
+    <button
+      type="button"
+      id="notifBtn"
+      class="pet-trigger-btn"
+      title="Gấu Mèo ĐRL · Thông báo & Tiến độ sự kiện"
+      aria-label="Mở thông báo và tiến độ sự kiện"
+      onclick="toggleNotifPopover(event)"
+    >
+      <img
+        id="petSpriteImg"
+        class="pet-sprite-img"
+        src="/assets/pet/frame_r0_c0.png"
+        alt="Gấu Mèo ĐRL"
+        width="72"
+        height="81"
+      />
+      <span id="notifBadge" class="pet-unread-badge" hidden>0</span>
+      <span id="petStatusDot" class="pet-status-dot" hidden></span>
+    </button>
   </div>
 
   <!-- Toast Feedback -->

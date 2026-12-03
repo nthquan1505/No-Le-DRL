@@ -287,8 +287,12 @@ function toggleNotifPopover(ev) {
   ev.stopPropagation();
   const np = document.getElementById('notifPopover');
   const ud = document.getElementById('userDropdown');
+  const bubble = document.getElementById('petSpeechBubble');
   if (ud) ud.hidden = true;
-  if (np) np.hidden = !np.hidden;
+  if (np) {
+    np.hidden = !np.hidden;
+    if (bubble) bubble.hidden = !np.hidden || !bubble.textContent;
+  }
 }
 
 function toggleUserDropdown(ev) {
@@ -301,8 +305,17 @@ function toggleUserDropdown(ev) {
 
 document.addEventListener('click', (ev) => {
   const navActions = document.querySelector('.nav-actions');
-  if (navActions && !navActions.contains(ev.target)) {
+  const petWidget = document.getElementById('petWidget');
+  const inNav = navActions && navActions.contains(ev.target);
+  const inPet = petWidget && petWidget.contains(ev.target);
+  if (!inNav && !inPet) {
     closePopovers();
+  } else if (inNav && !inPet) {
+    const np = document.getElementById('notifPopover');
+    if (np) np.hidden = true;
+  } else if (inPet && !inNav) {
+    const ud = document.getElementById('userDropdown');
+    if (ud) ud.hidden = true;
   }
 });
 
@@ -434,9 +447,14 @@ function applyDashboardPayload(payload, fromCache = false) {
     });
   }
 
+  if (payload.pet_state) {
+    petCompanion.focusMode = Boolean(payload.pet_state.focus_mode);
+  }
   renderNotifications(notifications);
   renderPrgPrompts(prgPrompts || []);
   renderOverviewTab(summary);
+  renderPetProgress(summary, payload.subscriptions || [], prgPrompts || []);
+  updatePetCompanion(summary, notifications, prgPrompts || []);
   renderHistoryTab();
 
   // Keep subscription badges on Discover cards in sync
@@ -463,11 +481,220 @@ function applyDashboardPayload(payload, fromCache = false) {
   }
 }
 
+const PET_DEFAULT_FRAMES = {
+  idle: ['frame_r0_c0.png', 'frame_r0_c1.png', 'frame_r0_c2.png', 'frame_r0_c3.png', 'frame_r0_c4.png', 'frame_r0_c0.png'],
+  urgent: ['frame_r0_c5.png', 'frame_r0_c6.png', 'frame_r0_c7.png', 'frame_r1_c0.png', 'frame_r1_c1.png', 'frame_r1_c2.png', 'frame_r1_c3.png'],
+  recommend: ['frame_r1_c4.png', 'frame_r1_c5.png', 'frame_r1_c6.png', 'frame_r1_c7.png'],
+  celebrate: ['frame_r2_c0.png', 'frame_r2_c1.png', 'frame_r2_c2.png', 'frame_r2_c3.png'],
+  conflict: ['frame_r2_c4.png', 'frame_r2_c5.png', 'frame_r2_c6.png', 'frame_r2_c7.png'],
+  focus: ['frame_r3_c4.png', 'frame_r3_c5.png', 'frame_r3_c6.png', 'frame_r3_c7.png'],
+};
+
+const PET_MOOD_LABELS = {
+  idle: 'Đang trực',
+  urgent: 'Cần chú ý!',
+  recommend: 'Có gợi ý hay',
+  celebrate: 'Tuyệt vời!',
+  conflict: 'Trùng lịch',
+  focus: 'Chế độ tập trung',
+};
+
+const petCompanion = {
+  framesByMood: { ...PET_DEFAULT_FRAMES },
+  mood: 'idle',
+  frameIdx: 0,
+  focusMode: false,
+  filter: 'all',
+  celebrateUntil: 0,
+  lastNotifObj: { unread_count: 0, items: [] },
+  timerId: null,
+};
+
+function startPetAnimationLoop() {
+  if (petCompanion.timerId) return;
+  fetch('/assets/pet/states.json')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((data) => {
+      if (data && typeof data === 'object') {
+        petCompanion.framesByMood = { ...PET_DEFAULT_FRAMES, ...data };
+      }
+    })
+    .catch(() => {});
+
+  petCompanion.timerId = window.setInterval(() => {
+    const img = document.getElementById('petSpriteImg');
+    if (!img) return;
+    if (petCompanion.celebrateUntil && Date.now() > petCompanion.celebrateUntil) {
+      petCompanion.celebrateUntil = 0;
+      const dash = state.dashboard || {};
+      updatePetCompanion(dash.summary, petCompanion.lastNotifObj, dash.prg_prompts || []);
+    }
+    const frames = petCompanion.framesByMood[petCompanion.mood] || PET_DEFAULT_FRAMES.idle;
+    petCompanion.frameIdx = (petCompanion.frameIdx + 1) % frames.length;
+    img.src = `/assets/pet/${frames[petCompanion.frameIdx]}`;
+  }, 290);
+}
+
+function setPetMood(mood, bubbleText) {
+  const nextMood = PET_DEFAULT_FRAMES[mood] ? mood : 'idle';
+  if (petCompanion.mood !== nextMood) {
+    petCompanion.mood = nextMood;
+    petCompanion.frameIdx = 0;
+  }
+  const btn = document.getElementById('notifBtn');
+  if (btn) btn.setAttribute('data-mood', nextMood);
+
+  const moodLabel = document.getElementById('petMoodLabel');
+  if (moodLabel) moodLabel.textContent = PET_MOOD_LABELS[nextMood] || 'Đang trực';
+
+  const focusBtn = document.getElementById('petFocusBtn');
+  if (focusBtn) {
+    focusBtn.classList.toggle('active', petCompanion.focusMode);
+    focusBtn.textContent = petCompanion.focusMode ? 'Đang tập trung' : 'Tập trung';
+  }
+
+  const statusDot = document.getElementById('petStatusDot');
+  if (statusDot) statusDot.hidden = !petCompanion.focusMode;
+
+  const bubble = document.getElementById('petSpeechBubble');
+  const drawer = document.getElementById('notifPopover');
+  if (bubble) {
+    const drawerOpen = drawer && !drawer.hidden;
+    if (bubbleText && !drawerOpen) {
+      bubble.textContent = bubbleText;
+      bubble.hidden = false;
+    } else {
+      bubble.hidden = true;
+    }
+  }
+}
+
+function updatePetCompanion(summary, notifObj, prgPrompts) {
+  startPetAnimationLoop();
+  const unread = Number(notifObj?.unread_count || 0);
+  const items = notifObj?.items || [];
+  const missingEv = Number(summary?.missing_evidence_count || 0);
+  const ptsLeft = Number(summary?.points_to_target || 0);
+  const hasUrgent =
+    (prgPrompts && prgPrompts.length > 0) ||
+    items.some((n) => !n.is_read && /hạn|sắp|nhắc|nộp|minh chứng|bắt đầu/i.test(String(n.content || '') + ' ' + String(n.type || '')));
+
+  if (petCompanion.celebrateUntil && Date.now() < petCompanion.celebrateUntil) {
+    setPetMood('celebrate', 'Đã xử lý xong thông báo!');
+    return;
+  }
+  if (petCompanion.focusMode) {
+    setPetMood('focus', unread > 0 ? `Chế độ tập trung · ${unread} tin chờ` : '');
+    return;
+  }
+  if (hasUrgent || missingEv > 0) {
+    const msg =
+      missingEv > 0
+        ? `Bạn còn ${missingEv} sự kiện cần bổ sung minh chứng!`
+        : `Có ${unread || prgPrompts.length} nhắc nhở sự kiện sắp tới!`;
+    setPetMood('urgent', msg);
+    return;
+  }
+  if (unread > 0) {
+    setPetMood('recommend', `Gấu Mèo có ${unread} thông báo mới cho bạn!`);
+    return;
+  }
+  if (summary && ptsLeft === 0 && Number(summary.total_score || 0) >= 90) {
+    setPetMood('celebrate', 'Bạn đã đạt mục tiêu ĐRL rồi!');
+    return;
+  }
+  setPetMood('idle', ptsLeft > 0 ? `Còn thiếu ${ptsLeft}đ để đạt mục tiêu ĐRL` : '');
+}
+
+function renderPetProgress(summary, subscriptions, prgPrompts) {
+  const label = document.getElementById('petProgressLabel');
+  const rank = document.getElementById('petRankLabel');
+  const fill = document.getElementById('petProgressFill');
+  const chips = document.getElementById('petEventCounts');
+
+  const total = Number(summary?.total_score || 0);
+  const target = Number(summary?.target_score || 90);
+  const pct = Math.min(100, Math.round((total / Math.max(1, target)) * 100));
+
+  if (label) label.textContent = `Tiến độ ĐRL: ${total}/${target} điểm`;
+  if (rank) rank.textContent = summary?.rank_label || 'Chưa xếp loại';
+  if (fill) fill.style.width = `${pct}%`;
+
+  if (chips) {
+    const subs = Array.isArray(subscriptions) ? subscriptions : [];
+    const activeCount = subs.filter((s) => s.status === 'in_progress' || s.status === 'registered').length;
+    const missingEv = Number(summary?.missing_evidence_count || 0);
+    const promptCount = Array.isArray(prgPrompts) ? prgPrompts.length : 0;
+
+    const parts = [
+      `<button type="button" class="pet-event-chip ok" onclick="switchTab('history'); closePopovers();">Đang theo dõi: ${activeCount}</button>`,
+    ];
+    if (missingEv > 0) {
+      parts.push(
+        `<button type="button" class="pet-event-chip warn" onclick="switchTab('history'); closePopovers();">Thiếu minh chứng: ${missingEv}</button>`
+      );
+    }
+    if (promptCount > 0) {
+      parts.push(
+        `<button type="button" class="pet-event-chip warn" onclick="switchTab('overview'); closePopovers();">Cần xác nhận: ${promptCount}</button>`
+      );
+    }
+    if (missingEv === 0 && promptCount === 0) {
+      parts.push(
+        `<button type="button" class="pet-event-chip" onclick="switchTab('discover'); closePopovers();">+ Khám phá sự kiện</button>`
+      );
+    }
+    chips.innerHTML = parts.join('');
+  }
+}
+
+function setPetNotifFilter(filterKey) {
+  petCompanion.filter = filterKey || 'all';
+  document.querySelectorAll('.pet-filter-btn').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-pet-filter') === petCompanion.filter);
+  });
+  renderNotifications(petCompanion.lastNotifObj);
+}
+
+async function togglePetFocusMode() {
+  petCompanion.focusMode = !petCompanion.focusMode;
+  const dash = state.dashboard || {};
+  updatePetCompanion(dash.summary, petCompanion.lastNotifObj, dash.prg_prompts || []);
+  try {
+    const res = await apiJson('/api/client/pet/state', {
+      method: 'POST',
+      body: JSON.stringify({
+        focus_mode: petCompanion.focusMode,
+        last_mood: petCompanion.mood,
+      }),
+    });
+    if (res?.pet_state) {
+      petCompanion.focusMode = Boolean(res.pet_state.focus_mode);
+      if (state.dashboard) state.dashboard.pet_state = res.pet_state;
+    }
+    showToast(petCompanion.focusMode ? 'Đã bật Chế độ tập trung.' : 'Đã tắt Chế độ tập trung.');
+  } catch (err) {
+    petCompanion.focusMode = !petCompanion.focusMode;
+    updatePetCompanion(dash.summary, petCompanion.lastNotifObj, dash.prg_prompts || []);
+    showToast(err.message || 'Không lưu được trạng thái Gấu Mèo.');
+  }
+}
+
 function renderNotifications(notifObj) {
+  petCompanion.lastNotifObj = notifObj || { unread_count: 0, items: [] };
   const badge = document.getElementById('notifBadge');
   const body = document.getElementById('notifListBody');
   const unread = Number(notifObj?.unread_count || 0);
-  const items = notifObj?.items || [];
+  const allItems = notifObj?.items || [];
+
+  const isActionItem = (n) =>
+    !n.is_read || /hạn|sắp|nhắc|nộp|minh chứng|bắt đầu|xác nhận/i.test(String(n.content || '') + ' ' + String(n.type || ''));
+
+  const items = allItems.filter((n) => {
+    if (petCompanion.filter === 'action') return isActionItem(n);
+    if (petCompanion.filter === 'updates') return !isActionItem(n);
+    return true;
+  });
 
   if (badge) {
     badge.hidden = unread <= 0;
@@ -476,7 +703,7 @@ function renderNotifications(notifObj) {
   if (!body) return;
 
   if (!items.length) {
-    body.innerHTML = `<div class="empty-box" style="padding:20px 10px;">Chưa có thông báo nhắc nhở nào.</div>`;
+    body.innerHTML = `<div class="empty-box" style="padding:20px 10px;">Chưa có thông báo nào trong mục này.</div>`;
     return;
   }
 
@@ -502,6 +729,8 @@ async function onClickNotification(notificationId, eventId) {
       body: JSON.stringify({ notification_id: notificationId }),
     });
     renderNotifications(res);
+    const dash = state.dashboard || {};
+    updatePetCompanion(dash.summary, res, dash.prg_prompts || []);
   } catch (_) {}
   closePopovers();
   if (eventId) {
@@ -516,6 +745,9 @@ async function markAllNotificationsRead() {
       body: JSON.stringify({}),
     });
     renderNotifications(res);
+    petCompanion.celebrateUntil = Date.now() + 3500;
+    const dash = state.dashboard || {};
+    updatePetCompanion(dash.summary, res, dash.prg_prompts || []);
     showToast('Đã đánh dấu đọc tất cả thông báo.');
   } catch (err) {
     showToast(err.message);

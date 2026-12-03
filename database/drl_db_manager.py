@@ -59,7 +59,7 @@ TABLE_JSON_LIST_FIELDS: Dict[str, Tuple[str, ...]] = {
     "rubric": ("max_credit",),
 }
 
-BOOLEAN_FIELDS = frozenset({"is_online", "is_cancelled", "is_read"})
+BOOLEAN_FIELDS = frozenset({"is_online", "is_cancelled", "is_read", "focus_mode"})
 
 ALLOWED_TABLES = frozenset(
     {
@@ -71,6 +71,7 @@ ALLOWED_TABLES = frozenset(
         "rubric",
         "rec_user_profile",
         "rec_behavior_log",
+        "user_pet_state",
     }
 )
 
@@ -83,6 +84,7 @@ TABLE_PRIMARY_KEYS: Dict[str, Tuple[str, ...]] = {
     "notifications": ("notification_id",),
     "rec_user_profile": ("user_id",),
     "rec_behavior_log": ("log_id",),
+    "user_pet_state": ("user_id",),
 }
 
 IDENTITY_PK_TABLES: Dict[str, str] = {
@@ -256,6 +258,14 @@ CREATE TABLE IF NOT EXISTS rec_behavior_log (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS user_pet_state (
+    user_id TEXT PRIMARY KEY,
+    focus_mode BOOLEAN NOT NULL DEFAULT 0 CHECK (focus_mode IN (0, 1)),
+    last_mood TEXT NOT NULL DEFAULT 'idle',
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_users_school_id ON users (school_id);
@@ -372,6 +382,15 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         weights_before_json TEXT NOT NULL,
         weights_after_json TEXT NOT NULL,
         created_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS user_pet_state (
+        user_id TEXT PRIMARY KEY,
+        focus_mode BOOLEAN NOT NULL DEFAULT FALSE,
+        last_mood TEXT NOT NULL DEFAULT 'idle',
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = FALSE",

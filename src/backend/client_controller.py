@@ -420,6 +420,17 @@ def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, 
     )
     unread_count = sum(1 for n in notifs if not bool(n.get("is_read", False)))
 
+    pet_row = db.fetch_one(
+        "SELECT focus_mode, last_mood, updated_at FROM user_pet_state WHERE user_id = ?;",
+        (user_id,),
+        table="user_pet_state",
+    )
+    pet_state = {
+        "focus_mode": bool(pet_row.get("focus_mode", False)) if pet_row else False,
+        "last_mood": str(pet_row.get("last_mood") or "idle") if pet_row else "idle",
+        "updated_at": pet_row.get("updated_at") if pet_row else None,
+    }
+
     start_year = int(u_row.get("start_year") or 2025)
     cohort = f"K{str(start_year)[-2:]}"
 
@@ -460,6 +471,7 @@ def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, 
             "items": notifs,
         },
         "prg_prompts": prg_prompts,
+        "pet_state": pet_state,
     }
 
 
@@ -1012,6 +1024,54 @@ async def api_mark_notifications_read(
         }
 
     return await asyncio.to_thread(_mark)
+
+
+@router.post("/api/client/pet/state")
+async def api_update_pet_state(
+    body: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Persist virtual pet preferences (e.g. Focus Mode, mood) to the database."""
+    allowed_moods = {"idle", "urgent", "recommend", "celebrate", "conflict", "focus"}
+
+    def _save() -> Dict[str, Any]:
+        db = get_drl_db()
+        existing = db.fetch_one(
+            "SELECT focus_mode, last_mood FROM user_pet_state WHERE user_id = ?;",
+            (user.user_id,),
+            table="user_pet_state",
+        )
+        focus_mode = (
+            bool(body["focus_mode"])
+            if "focus_mode" in body
+            else (bool(existing.get("focus_mode", False)) if existing else False)
+        )
+        raw_mood = str(body.get("last_mood") or (existing.get("last_mood") if existing else "idle") or "idle")
+        last_mood = raw_mood if raw_mood in allowed_moods else "idle"
+        now_str = now_iso_utc7()
+
+        with db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_pet_state (user_id, focus_mode, last_mood, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT (user_id) DO UPDATE SET
+                    focus_mode = excluded.focus_mode,
+                    last_mood = excluded.last_mood,
+                    updated_at = excluded.updated_at;
+                """,
+                (user.user_id, 1 if focus_mode else 0, last_mood, now_str),
+            )
+        return {
+            "ok": True,
+            "pet_state": {
+                "focus_mode": focus_mode,
+                "last_mood": last_mood,
+                "updated_at": now_str,
+            },
+        }
+
+    return await asyncio.to_thread(_save)
 
 
 @router.post("/api/client/inbox")
