@@ -778,10 +778,12 @@ class DRLDatabaseManager:
                 "Run: pip install \"psycopg[binary]>=3.2.0\""
             ) from exc
 
+    POSTGRES_HEALTHCHECK_TTL_SEC: float = 30.0
+
     def _create_connection(self) -> Any:
         if self.is_postgres:
             psycopg, dict_row = self._import_psycopg()
-            timeout_sec = max(5, int(round(self.busy_timeout_ms / 1000.0)))
+            timeout_sec = max(15, int(round(self.busy_timeout_ms / 1000.0)))
             conn = psycopg.connect(
                 self.db_url,
                 connect_timeout=timeout_sec,
@@ -819,13 +821,19 @@ class DRLDatabaseManager:
                 info = getattr(conn, "info", None)
                 if info is not None and getattr(info, "transaction_status", 0) == 3:  # INERROR
                     conn.rollback()
+                last_ok = float(getattr(self._local, "last_verified_at", 0.0) or 0.0)
+                if last_ok > 0.0 and (time.monotonic() - last_ok) < self.POSTGRES_HEALTHCHECK_TTL_SEC:
+                    return True
             conn.execute("SELECT 1;")
             if self.is_postgres:
                 info = getattr(conn, "info", None)
                 if info is not None and getattr(info, "transaction_status", 0) == 2:  # INTRANS from SELECT 1
                     conn.rollback()
+                self._local.last_verified_at = time.monotonic()
             return True
         except Exception:
+            if self.is_postgres:
+                self._local.last_verified_at = 0.0
             return False
 
     def get_connection(self) -> Any:
@@ -839,6 +847,8 @@ class DRLDatabaseManager:
                     pass
             conn = self._create_connection()
             self._local.conn = conn
+            if self.is_postgres:
+                self._local.last_verified_at = time.monotonic()
         elif self.is_sqlite:
             conn.execute("PRAGMA foreign_keys = ON;")
         return conn
@@ -846,6 +856,7 @@ class DRLDatabaseManager:
     def close_connection(self) -> None:
         """Close the current thread's database connection if open."""
         conn: Optional[Any] = getattr(self._local, "conn", None)
+        self._local.last_verified_at = 0.0
         if conn is not None:
             try:
                 conn.close()
@@ -871,6 +882,8 @@ class DRLDatabaseManager:
         try:
             yield exposed_conn
             conn.commit()
+            if self.is_postgres:
+                self._local.last_verified_at = time.monotonic()
         except Exception:
             try:
                 conn.rollback()
@@ -914,6 +927,8 @@ class DRLDatabaseManager:
                     info = getattr(conn, "info", None)
                     if info is not None and getattr(info, "transaction_status", 0) == 2:
                         conn.commit()
+                if self.is_postgres:
+                    self._local.last_verified_at = time.monotonic()
                 return result
             except sqlite3.OperationalError as exc:
                 last_error = exc

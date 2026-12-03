@@ -878,6 +878,61 @@ function connectAdminWebSocket() {
   }
 }
 
+async function downloadCurrentDatabase() {
+  const btn = document.getElementById('downloadDbBtn');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang xuất DB...';
+  }
+  setAdminStatus('Đang trích xuất bản sao cơ sở dữ liệu hiện tại...');
+  try {
+    const adminToken = sessionStorage.getItem('adminToken') || '';
+    const res = await fetch('/api/admin/download-drl-db', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: {
+        'ngrok-skip-browser-warning': 'true',
+        ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+      },
+    });
+    if (res.status === 401) {
+      window.location.href = '/login';
+      return;
+    }
+    if (!res.ok) {
+      let detail = res.statusText || 'Không thể tải DB';
+      try {
+        const errJson = await res.json();
+        detail = errJson.detail || errJson.message || detail;
+      } catch (_) {}
+      throw new Error(detail);
+    }
+    const blob = await res.blob();
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `drl_database_${stamp}.db`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    setAdminStatus('Đã xuất và tải xuống cơ sở dữ liệu thành công.');
+    showAdminToast('Đã tải xuống bản sao DB hiện tại!');
+  } catch (err) {
+    setAdminStatus(`Lỗi tải DB: ${err.message}`);
+    showAdminToast(err.message || 'Không thể tải cơ sở dữ liệu.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   loadAdminEvents();
   loadFanpages();

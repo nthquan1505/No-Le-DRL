@@ -138,6 +138,23 @@ class TestMockedPostgresManagerOperations(unittest.TestCase):
             seq_calls = [s for s, _ in executed_sql if "pg_get_serial_sequence" in s]
             self.assertEqual(len(seq_calls), 1)
 
+            # Consecutive operations within TTL should NOT issue redundant `SELECT 1;` round-trips
+            ping_calls = [s for s, _ in executed_sql if s == "SELECT 1;"]
+            self.assertEqual(len(ping_calls), 0)
+
+    def test_postgres_connect_timeout_allows_serverless_cold_start(self) -> None:
+        mock_conn = MagicMock()
+        mock_conn.closed = False
+        mock_conn.broken = False
+        mock_conn.info.transaction_status = 0
+        mock_psycopg = MagicMock()
+        mock_psycopg.connect.return_value = mock_conn
+
+        with patch.object(DRLDatabaseManager, "_import_psycopg", return_value=(mock_psycopg, MagicMock())):
+            DRLDatabaseManager(db_url="postgresql://drl_user:pw@127.0.0.1:5432/nole_drl")
+            _, kwargs = mock_psycopg.connect.call_args
+            self.assertGreaterEqual(kwargs["connect_timeout"], 15)
+
 
 if __name__ == "__main__":
     unittest.main()
