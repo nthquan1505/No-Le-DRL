@@ -50,15 +50,15 @@ def _extract_post_id_from_url(url: str) -> Optional[str]:
     if not url:
         return None
 
-    m = re.search(r"/posts/(pfbid[A-Za-z0-9]+|\d+)", url)
+    m = re.search(r"/(?:posts|permalink)/(?:[^/]+/)?(pfbid[A-Za-z0-9]+|\d+)", url)
     if m:
         return m.group(1)
 
-    m = re.search(r"/(?:videos|reel)/(\d+)", url)
+    m = re.search(r"/(?:videos|reel)/(?:[^/]+/)?(\d+)", url)
     if m:
         return m.group(1)
 
-    m = re.search(r"/photos/[^/]+/(\d+)", url)
+    m = re.search(r"/photos/(?:[^/]+/)?(\d+)", url)
     if m:
         return m.group(1)
 
@@ -389,7 +389,11 @@ def _extract_comet_story_unit(
     clean_url = (
         _clean_post_url(permalink, page_url)
         if isinstance(permalink, str) and "facebook.com" in permalink and _extract_post_id_from_url(permalink)
-        else f"{page_url.rstrip('/')}/posts/{post_id}"
+        else (
+            _clean_post_url(page_url, page_url)
+            if _extract_post_id_from_url(page_url)
+            else f"{page_url.rstrip('/')}/posts/{post_id}"
+        )
     )
 
     # Final check that the resolved permalink is not pointing to another user/page
@@ -911,7 +915,7 @@ async def scrape_multiple_fanpages(
 
 
 _POST_URL_RE = re.compile(
-    r"(/posts/|/permalink\.php|/story\.php|/reel/|/videos/|/photos/|/photo(?:\.php|\?)|/share/)",
+    r"(/posts/|/permalink/|/permalink\.php|/story\.php|/reel/|/videos/|/photos/|/photo(?:\.php|\?|/)|/share/)",
     flags=re.IGNORECASE,
 )
 
@@ -964,9 +968,74 @@ def _derive_fanpage_url_from_url(url: Optional[str]) -> Optional[str]:
     return f"https://www.facebook.com/{parts[0]}"
 
 
-async def scrape_single_post(post_url: str) -> Dict[str, Any]:
+def _is_true_post_permalink(url: Optional[str]) -> bool:
+    """Return True if `url` is a canonical post permalink (not a single `/photo` or `/photos/` view)."""
+    if not url or "facebook.com" not in url.lower():
+        return False
+    low = url.lower()
+    if "/photos/" in low or "/photo.php" in low or "/photo/" in low or "/photo?" in low:
+        return False
+    return any(p in low for p in ("/posts/", "/permalink/", "permalink.php", "story.php")) and bool(_extract_post_id_from_url(url))
+
+
+def _find_parent_or_shared_urls(
+    obj: Any,
+    parent_post_urls: List[str],
+    shared_post_urls: List[str],
+) -> None:
+    """Walk Relay/GraphQL JSON to extract:
+      - `parent_post_urls`: `container_story` / `creation_story` post permalinks when viewing a single photo/video
+      - `shared_post_urls`: `attached_story` permalinks when viewing a group share or user repost
+    """
+    if isinstance(obj, dict):
+        for container_key in ("container_story", "creation_story"):
+            cs = obj.get(container_key)
+            if isinstance(cs, dict) and cs:
+                cand = (
+                    cs.get("wwwURL")
+                    or cs.get("url")
+                    or cs.get("permalink_url")
+                    or _find_post_permalink(cs.get("comet_sections"))
+                )
+                if isinstance(cand, str) and _is_true_post_permalink(cand):
+                    cleaned = _clean_post_url(cand, cand)
+                    if cleaned not in parent_post_urls:
+                        parent_post_urls.append(cleaned)
+
+        att = obj.get("attached_story")
+        if isinstance(att, dict) and att:
+            cand = (
+                att.get("wwwURL")
+                or att.get("url")
+                or att.get("permalink_url")
+                or _find_post_permalink(att)
+            )
+            if isinstance(cand, str) and is_facebook_post_url(cand):
+                cleaned = _clean_post_url(cand, cand)
+                if cleaned not in shared_post_urls:
+                    shared_post_urls.append(cleaned)
+
+        for k, v in obj.items():
+            if k in ("feedback", "comments", "display_comments", "comment_rendering_instance", "related_videos", "suggested_pages"):
+                continue
+            _find_parent_or_shared_urls(v, parent_post_urls, shared_post_urls)
+    elif isinstance(obj, list):
+        for item in obj:
+            _find_parent_or_shared_urls(item, parent_post_urls, shared_post_urls)
+
+
+async def scrape_single_post(
+    post_url: str,
+    *,
+    unwrap_shares_and_photos: bool = True,
+    _visited: Optional[Set[str]] = None,
+    _depth: int = 0,
+) -> Dict[str, Any]:
     """
     Scrape a single public Facebook post URL without logging in.
+    Automatically unwraps:
+      - Photo URLs (`/photos/...`, `photo.php?fbid=...`, sub-photo views) -> original parent `/posts/...` URL
+      - Group/profile share posts (`attached_story`) -> original shared fanpage post URL
     Returns dict with post_id, post_url, content, media_urls, published_at, fanpage_url, fanpage_name.
     """
     import hashlib
@@ -975,7 +1044,12 @@ async def scrape_single_post(post_url: str) -> Dict[str, Any]:
     if not target_url.startswith(("http://", "https://")):
         target_url = "https://" + target_url
 
+    visited = set(_visited or set())
+    visited.add(_clean_post_url(target_url, target_url))
+
     collected_posts: Dict[str, Dict] = {}
+    parent_post_urls: List[str] = []
+    shared_post_urls: List[str] = []
     final_url = target_url
     page_title: Optional[str] = None
     dom_fallback: Dict[str, Any] = {}
@@ -984,49 +1058,86 @@ async def scrape_single_post(post_url: str) -> Dict[str, Any]:
         browser = await _launch_browser(p)
         context = await _new_stealth_context(browser)
         page = await context.new_page()
-        _attach_graphql_listener(page, lambda: final_url, "", collected_posts)
+
+        async def _on_gql_response(response: Response) -> None:
+            if "/api/graphql" in response.url and response.status == 200:
+                try:
+                    text = await response.text()
+                    for line in text.splitlines():
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            data = json.loads(line)
+                            _walk_graphql_for_posts(data, final_url, "", collected_posts)
+                            _find_parent_or_shared_urls(data, parent_post_urls, shared_post_urls)
+                        except json.JSONDecodeError:
+                            continue
+                except Exception:
+                    pass
+
+        page.on("response", _on_gql_response)
 
         try:
             await page.goto(target_url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
             await page.wait_for_timeout(2500)
             final_url = page.url or target_url
-
-            raw_title = await page.title()
-            page_title = clean_fanpage_name(raw_title)
+            visited.add(_clean_post_url(final_url, target_url))
 
             await _dismiss_login_popup(page)
-            await _parse_embedded_scripts(page, final_url, "", collected_posts)
 
-            if not collected_posts:
-                await page.evaluate("window.scrollBy(0, 600)")
-                await page.wait_for_timeout(2000)
+            for eval_attempt in range(2):
+                try:
+                    raw_title = await page.title()
+                    page_title = clean_fanpage_name(raw_title)
 
-            dom_fallback = await page.evaluate(
-                """() => {
-                    const meta = (prop) => {
-                        const el = document.querySelector(`meta[property="${prop}"], meta[name="${prop}"]`);
-                        return el ? (el.getAttribute('content') || '').trim() : '';
-                    };
-                    const msgEl = document.querySelector('div[data-ad-preview="message"], div[data-ad-comet-preview="message"]');
-                    const articleEl = document.querySelector('div[role="article"]');
-                    const authorLink = articleEl ? articleEl.querySelector('h2 a[href*="facebook.com"], h3 a[href*="facebook.com"], strong a[href*="facebook.com"]') : null;
-                    const canonicalEl = document.querySelector('link[rel="canonical"]');
-                    const h1Texts = Array.from(document.querySelectorAll('h1'))
-                        .map(el => (el.innerText || '').trim())
-                        .filter(Boolean);
-                    return {
-                        og_title: meta('og:title'),
-                        og_description: meta('og:description'),
-                        og_image: meta('og:image'),
-                        canonical: canonicalEl ? (canonicalEl.getAttribute('href') || '').trim() : '',
-                        msg_text: msgEl ? (msgEl.innerText || '').trim() : '',
-                        article_text: articleEl ? (articleEl.innerText || '').trim() : '',
-                        author_href: authorLink ? (authorLink.getAttribute('href') || '').trim() : '',
-                        author_text: authorLink ? (authorLink.innerText || '').trim() : '',
-                        h1_texts: h1Texts,
-                    };
-                }"""
-            )
+                    scripts_json = await page.evaluate(
+                        """() => Array.from(document.querySelectorAll('script[type="application/json"]'))
+                                  .map(s => s.textContent).filter(Boolean)"""
+                    )
+                    for raw_script in scripts_json:
+                        try:
+                            data = json.loads(raw_script)
+                            _walk_graphql_for_posts(data, final_url, "", collected_posts)
+                            _find_parent_or_shared_urls(data, parent_post_urls, shared_post_urls)
+                        except Exception:
+                            continue
+
+                    if not collected_posts and eval_attempt == 0:
+                        await page.evaluate("window.scrollBy(0, 600)")
+                        await page.wait_for_timeout(1800)
+
+                    dom_fallback = await page.evaluate(
+                        """() => {
+                            const meta = (prop) => {
+                                const el = document.querySelector(`meta[property="${prop}"], meta[name="${prop}"]`);
+                                return el ? (el.getAttribute('content') || '').trim() : '';
+                            };
+                            const msgEl = document.querySelector('div[data-ad-preview="message"], div[data-ad-comet-preview="message"]');
+                            const articleEl = document.querySelector('div[role="article"]');
+                            const authorLink = articleEl ? articleEl.querySelector('h2 a[href*="facebook.com"], h3 a[href*="facebook.com"], strong a[href*="facebook.com"]') : null;
+                            const canonicalEl = document.querySelector('link[rel="canonical"]');
+                            const h1Texts = Array.from(document.querySelectorAll('h1'))
+                                .map(el => (el.innerText || '').trim())
+                                .filter(Boolean);
+                            return {
+                                og_title: meta('og:title'),
+                                og_description: meta('og:description'),
+                                og_image: meta('og:image'),
+                                canonical: canonicalEl ? (canonicalEl.getAttribute('href') || '').trim() : '',
+                                msg_text: msgEl ? (msgEl.innerText || '').trim() : '',
+                                article_text: articleEl ? (articleEl.innerText || '').trim() : '',
+                                author_href: authorLink ? (authorLink.getAttribute('href') || '').trim() : '',
+                                author_text: authorLink ? (authorLink.innerText || '').trim() : '',
+                                h1_texts: h1Texts,
+                            };
+                        }"""
+                    )
+                    break
+                except Exception:
+                    if eval_attempt == 0:
+                        await page.wait_for_timeout(1800)
+                        final_url = page.url or final_url
         finally:
             await context.close()
             await browser.close()
@@ -1042,20 +1153,28 @@ async def scrape_single_post(post_url: str) -> Dict[str, Any]:
     chosen: Optional[Dict[str, Any]] = None
     if collected_posts:
         for pid in expected_ids:
-            if pid in collected_posts:
+            if pid in collected_posts and (collected_posts[pid].get("content") or "").strip():
                 chosen = collected_posts[pid]
                 break
         if chosen is None:
-            chosen = max(collected_posts.values(), key=lambda x: len(x.get("content", "")))
+            non_empty_posts = [v for v in collected_posts.values() if (v.get("content") or "").strip()]
+            if non_empty_posts:
+                chosen = max(non_empty_posts, key=lambda x: len(x.get("content", "")))
+            else:
+                for pid in expected_ids:
+                    if pid in collected_posts:
+                        chosen = collected_posts[pid]
+                        break
+
+    fallback_text = (
+        dom_fallback.get("msg_text")
+        or dom_fallback.get("og_description")
+        or dom_fallback.get("article_text")
+        or ""
+    ).strip()
+    fallback_media = [dom_fallback["og_image"]] if dom_fallback.get("og_image") else []
 
     if chosen is None:
-        fallback_text = (
-            dom_fallback.get("msg_text")
-            or dom_fallback.get("og_description")
-            or dom_fallback.get("article_text")
-            or ""
-        ).strip()
-        fallback_media = [dom_fallback["og_image"]] if dom_fallback.get("og_image") else []
         canon_or_final = dom_fallback.get("canonical") or final_url
         pid = next(iter(expected_ids), None) or hashlib.sha256(canon_or_final.encode("utf-8")).hexdigest()[:16]
         chosen = {
@@ -1067,6 +1186,49 @@ async def scrape_single_post(post_url: str) -> Dict[str, Any]:
             "author_name": dom_fallback.get("author_text") or None,
             "author_url": dom_fallback.get("author_href") or None,
         }
+    else:
+        if not (chosen.get("content") or "").strip() and fallback_text:
+            chosen["content"] = fallback_text
+        if not chosen.get("media_urls") and fallback_media:
+            chosen["media_urls"] = fallback_media
+
+    if unwrap_shares_and_photos and _depth < 2:
+        is_photo_view = any(
+            k in u.lower()
+            for u in (target_url, final_url, chosen.get("post_url") or "")
+            for k in ("/photos/", "/photo.php", "/photo/", "/photo?")
+        )
+        is_group_view = "/groups/" in target_url.lower() or "/groups/" in final_url.lower()
+        outer_len = len((chosen.get("content") or "").strip())
+
+        hop_target: Optional[str] = None
+        if is_photo_view or outer_len < 80:
+            for pu in parent_post_urls:
+                if pu not in visited and _extract_post_id_from_url(pu) not in expected_ids:
+                    hop_target = pu
+                    break
+
+        if hop_target is None and shared_post_urls and (is_group_view or outer_len < 320):
+            for su in shared_post_urls:
+                if su not in visited and _extract_post_id_from_url(su) not in expected_ids:
+                    hop_target = su
+                    break
+
+        if hop_target:
+            try:
+                unwrapped = await scrape_single_post(
+                    hop_target,
+                    unwrap_shares_and_photos=True,
+                    _visited=visited,
+                    _depth=_depth + 1,
+                )
+                if unwrapped and ((unwrapped.get("content") or "").strip() or unwrapped.get("media_urls")):
+                    if not (unwrapped.get("content") or "").strip() and (chosen.get("content") or "").strip():
+                        unwrapped["content"] = chosen["content"]
+                    unwrapped["unwrapped_from"] = target_url
+                    return unwrapped
+            except Exception:
+                pass
 
     fanpage_url = (
         _derive_fanpage_url_from_url(chosen.get("author_url"))
