@@ -472,18 +472,10 @@ async def api_get_client_dashboard(user: User = Depends(require_current_user)):
 
 @router.post("/api/client/discover")
 async def api_discover_events(
-    request: Request,
     payload: Dict[str, Any] = Body(default_factory=dict),
     user: User = Depends(require_current_user),
 ):
-    """Return active `events` enriched with live `SCH(U) + CRD(U) + RCM(U) (MMR)` scores for `Khám phá`."""
-    calendar_token = None
-    try:
-        from src.backend.google_web import credential
-
-        calendar_token = credential(request)
-    except Exception:
-        calendar_token = None
+    """Return active `events` from the `events` table for `Khám phá`."""
 
     def _run_discover() -> Dict[str, Any]:
         db = get_drl_db()
@@ -491,16 +483,6 @@ async def api_discover_events(
         calc = CreditCalculator(db=db)
 
         req = dict(payload or {})
-        req["use_db_user"] = True
-        req["user_id"] = user.user_id
-        req.pop("persona_id", None)
-        if "reference_now" not in req:
-            req["reference_now"] = now.isoformat()
-        mmr_cfg = dict(req.get("mmr") or {})
-        mmr_cfg.setdefault("enabled", True)
-        mmr_cfg.setdefault("top_n", 24)
-        req["mmr"] = mmr_cfg
-
         ref_now = _parse_iso_utc7(req.get("reference_now")) or now
         include_ended = bool(req.get("include_ended", False))
         rows = db.fetch_all(
@@ -508,35 +490,6 @@ async def api_discover_events(
             table="events",
         )
         visible_rows = rows if include_ended else [r for r in rows if not _is_event_ended(r, ref_now)]
-
-        rec_out: Dict[str, Any] = {}
-        rec_by_db_id: Dict[int, Dict[str, Any]] = {}
-        if visible_rows:
-            try:
-                svc = get_prototype_service()
-                rec_out = svc.run_recommendation(req, calendar_token=calendar_token)
-                mmr_ranks: Dict[str, int] = {
-                    str(ev["event_id"]): idx
-                    for idx, ev in enumerate(rec_out.get("selected_events") or [], start=1)
-                }
-                selected_by_id: Dict[str, Dict[str, Any]] = {
-                    str(ev["event_id"]): ev
-                    for ev in (rec_out.get("selected_events") or [])
-                }
-                for item in rec_out.get("ranked_events") or []:
-                    eid_str = str(item.get("event_id") or "")
-                    if eid_str.startswith("db_") and eid_str[3:].isdigit():
-                        db_id = int(eid_str[3:])
-                        enriched = dict(item)
-                        enriched["is_mmr_selected"] = eid_str in mmr_ranks
-                        enriched["mmr_rank"] = mmr_ranks.get(eid_str)
-                        sel_item = selected_by_id.get(eid_str)
-                        if sel_item and "explanation" in sel_item:
-                            enriched["explanation"] = sel_item.get("explanation")
-                        rec_by_db_id[db_id] = enriched
-            except Exception:
-                rec_out = {}
-                rec_by_db_id = {}
 
         subs_map = {
             int(s["event_id"]): s
@@ -547,7 +500,7 @@ async def api_discover_events(
             )
         }
 
-        # Preload user credits & rubric caps once so fallback `gain_calc` does zero extra DB queries
+        # Preload user credits & rubric caps once so `gain_calc` does zero extra DB queries
         u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
         u_credits_cached: Optional[List[int]] = None
         max_caps_cached = list(DEFAULT_MAX_CREDIT)
@@ -570,7 +523,7 @@ async def api_discover_events(
             item = _format_event_for_client(
                 r,
                 calc=calc,
-                rec_info=rec_by_db_id.get(eid),
+                rec_info=None,
                 sub_row=subs_map.get(eid),
                 now_dt=ref_now,
             )
@@ -588,9 +541,9 @@ async def api_discover_events(
         return {
             "count": len(events_out),
             "events": events_out,
-            "explanation_banner": (rec_out.get("explanation") or {}).get("banner") if rec_out else None,
-            "why_not_summary": rec_out.get("why_not_summary") if rec_out else None,
-            "calendar_status": (rec_out.get("demo_module4_state") or {}).get("calendar_status") if rec_out else None,
+            "explanation_banner": None,
+            "why_not_summary": None,
+            "calendar_status": None,
         }
 
     return await asyncio.to_thread(_run_discover)

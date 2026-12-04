@@ -1,6 +1,6 @@
 {
   "schema_version": "events-rec-embeddings-v1",
-  "source_fingerprint": "03cf846cdf20bdb009610ad207c6699ae12df4132c8f4dfdb3c65a0707437166",
+  "source_fingerprint": "6ca58e06daa04322766a96b05a72bd27c937a13f91252e9cd4a8004c16d8fcca",
   "fields": [
     "title",
     "description",
@@ -11,8 +11,8 @@
   "embedding_dimension": 384,
   "dtype": "float32",
   "normalization": "l2",
-  "embedded_events_count": 124,
-  "generation_timestamp_utc": "2026-11-30T15:45:17+00:00",
+  "embedded_events_count": 116,
+  "generation_timestamp_utc": "2026-12-02T17:12:49+00:00",
   "records": [
     {
       "embedding_row": 0,
@@ -1845,122 +1845,6 @@
         "tọa đàm"
       ],
       "embedding_text": "passage: WORKSHOP “VĂN HÓA CỦA NGƯỜI TRẺ TRONG BỐI CẢNH SỐ – TỪ CÁCH NGHĨ ĐẾN CÁCH SỐNG”. Chủ đề: kỹ năng, cộng đồng, hội nhập. Hình thức: workshop, tọa đàm. Buổi workshop tạo cơ hội cho các bạn sinh viên thảo luận về mối liên hệ giữa văn hóa, nhân cách và giá trị sống trong thời đại số. Chương trình giúp nâng cao nhận thức về văn hóa ứng xử văn minh trên không gian mạng và trong đời sống thực tế, đồng thời định hình trách nhiệm của người trẻ. Người tham gia sẽ được cấp giấy chứng nhận và có cơ hội nhận những phần quà hấp dẫn."
-    },
-    {
-      "embedding_row": 116,
-      "event_id": "db_117",
-      "event_title": "ẤM ÁP MÙA ĐÔNG 🌹 - TUYỂN TÌNH NGUYỆN VIÊN",
-      "topic": [
-        "khoa học",
-        "thiện nguyện",
-        "cộng đồng"
-      ],
-      "format": [
-        "tình nguyện",
-        "tuyển cộng tác viên"
-      ],
-      "embedding_text": "passage: ẤM ÁP MÙA ĐÔNG 🌹 - TUYỂN TÌNH NGUYỆN VIÊN. Chủ đề: khoa học, thiện nguyện, cộng đồng. Hình thức: tình nguyện, tuyển cộng tác viên. Một mùa đông nữa đã về, “Ấm Áp Mùa Đông” tiếp tục mang trên mình sứ mệnh thắp lên ngọn lửa yêu thương, trao đi hơi ấm sẻ chia đến các em nhỏ ở Chùa Kỳ Quang 2. Các em có những hoàn cảnh đặc biệt, thiếu thốn vòng tay gia đình và còn nhiều khó khăn trong cuộc sống. Mỗi ngày trôi qua, các em vẫn lớn lên bằng sự cưu mang của nhà chùa và tấm lòng của những người xung quanh. Để có thể mang lại một mùa đông thật ấm áp và trọn vẹn cho các em, chúng mình..."
-    },
-    {
-      "embedding_row": 117,
-      "event_id": "db_118",
-      "event_title": "LET IT SHINE 2026 ❄️ - AFTER THE FINAL NOTE",
-      "topic": [
-        "quyên góp",
-        "văn nghệ"
-      ],
-      "format": [
-        "cuộc thi"
-      ],
-      "embedding_text": "passage: LET IT SHINE 2026 ❄️ - AFTER THE FINAL NOTE. Chủ đề: quyên góp, văn nghệ. Hình thức: cuộc thi. Winter Aria đã khép lại thành công tốt đẹp, đánh dấu cột mốc 10 năm đáng tự hào của Let IT Shine. Một thập kỷ với những tài năng âm nhạc được tỏa sáng và vô vàn kỷ niệm đáng trân trọng đã cùng tạo nên dấu ấn riêng cho cuộc thi. Ban Tổ chức xin gửi lời tri ân sâu sắc đến Quý Nhà tài trợ, Ban Giám khảo, các Mentor, toàn thể thí sinh và các bạn khán giả đã tin tưởng, đồng hành và góp phần làm nên thành công của Let IT Shine 2026. Chính sự đóng góp..."
-    },
-    {
-      "embedding_row": 118,
-      "event_id": "db_119",
-      "event_title": "TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN ĐỒNG HÀNH CÙNG NGÀY HỘI “STEAM DAY MARIE CURIE” NĂM HỌC 2026 – 2027",
-      "topic": [
-        "khoa học",
-        "khởi nghiệp",
-        "cộng đồng"
-      ],
-      "format": [
-        "workshop",
-        "ngày hội"
-      ],
-      "embedding_text": "passage: TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN ĐỒNG HÀNH CÙNG NGÀY HỘI “STEAM DAY MARIE CURIE” NĂM HỌC 2026 – 2027. Chủ đề: khoa học, khởi nghiệp, cộng đồng. Hình thức: workshop, ngày hội. Ngày 28/11/2026 vừa qua, Trường Đại học Khoa học tự nhiên, ĐHQG-HCM vui mừng đồng hành cùng Trường THPT Marie Curie trong Ngày hội “STEAM DAY MARIE CURIE” năm học 2026 – 2027, góp phần mang đến cho học sinh những trải nghiệm khám phá khoa học, công nghệ và đổi mới sáng tạo thông qua các hoạt động thực hành trực quan, sinh động. Tại Ngày hội, Trường Đại học Khoa học tự nhiên, ĐHQG-HCM đã phối hợp tổ chức, hỗ trợ một số gian hàng trải nghiệm..."
-    },
-    {
-      "embedding_row": 119,
-      "event_id": "db_120",
-      "event_title": "CÙNG CLB LIVESTREAM FOR SHARING (HSIA) ĐỔ BỘ TUẦN LỄ CÔNG NGHỆ LỚN NHẤT NĂM: WISE HCMC+ 2026!",
-      "topic": [
-        "AI",
-        "khoa học",
-        "khởi nghiệp",
-        "cộng đồng"
-      ],
-      "format": [
-        "seminar"
-      ],
-      "embedding_text": "passage: CÙNG CLB LIVESTREAM FOR SHARING (HSIA) ĐỔ BỘ TUẦN LỄ CÔNG NGHỆ LỚN NHẤT NĂM: WISE HCMC+ 2026!. Chủ đề: AI, khoa học, khởi nghiệp, cộng đồng. Hình thức: seminar. CÙNG CLB LIVESTREAM FOR SHARING (HSIA) ĐỔ BỘ TUẦN LỄ CÔNG NGHỆ LỚN NHẤT NĂM: WISE HCMC+ 2026! 🔥. CLB Livestream For Sharing (HSIA) vinh dự nhận lời mời đồng hành truyền thông từ Sở Khoa học và Công nghệ TP.HCM tại Tuần lễ Đổi mới sáng tạo, Khoa học công nghệ và Khởi nghiệp sáng tạo TP.HCM 2026 (WISE HCMC+ 2026)! Với chủ đề “Công nghệ tiên phong - Thúc đẩy kinh tế số, kiến tạo xã hội số”, đây là cơ hội vàng để cộng đồng startup, doanh nghiệp và..."
-    },
-    {
-      "embedding_row": 120,
-      "event_id": "db_121",
-      "event_title": "HTTT] - ✨ MATHSPACE #2 - WORKSHOP GIẢI MÃ MỘT NGHIÊN CỨU",
-      "topic": [
-        "học thuật",
-        "khoa học",
-        "cộng đồng"
-      ],
-      "format": [
-        "workshop"
-      ],
-      "embedding_text": "passage: HTTT] - ✨ MATHSPACE #2 - WORKSHOP GIẢI MÃ MỘT NGHIÊN CỨU. Chủ đề: học thuật, khoa học, cộng đồng. Hình thức: workshop. [HTTT] - ✨ MATHSPACE #2 - WORKSHOP GIẢI MÃ MỘT NGHIÊN CỨU✨. Đọc xong một bài báo khoa học, gấp lại, bạn còn nhớ được gì?"
-    },
-    {
-      "embedding_row": 121,
-      "event_id": "db_122",
-      "event_title": "LIÊN HOAN VĂN NGHỆ] NGÀY HỘI TIẾP BƯỚC TRUYỀN THỐNG HỌC SINH, SINH VIÊN TP.HCM NĂM 2026🎤",
-      "topic": [
-        "văn nghệ",
-        "cộng đồng"
-      ],
-      "format": [
-        "ngày hội"
-      ],
-      "embedding_text": "passage: LIÊN HOAN VĂN NGHỆ] NGÀY HỘI TIẾP BƯỚC TRUYỀN THỐNG HỌC SINH, SINH VIÊN TP.HCM NĂM 2026🎤. Chủ đề: văn nghệ, cộng đồng. Hình thức: ngày hội. [LIÊN HOAN VĂN NGHỆ] NGÀY HỘI TIẾP BƯỚC TRUYỀN THỐNG HỌC SINH, SINH VIÊN TP.HCM NĂM 2026🎤. Hòa trong không khí sôi nổi của Ngày hội Tiếp bước truyền thống học sinh, sinh viên TP.HCM năm 2026, Liên hoan văn nghệ hứa hẹn mang đến những tiết mục đặc sắc, được chuẩn bị và thể hiện bởi chính các bạn học sinh, sinh viên. Mỗi phần trình diễn không chỉ là dịp để thể hiện tài năng, sự sáng tạo mà còn góp phần lan tỏa những giá trị truyền thống tốt đẹp,..."
-    },
-    {
-      "embedding_row": 122,
-      "event_id": "db_123",
-      "event_title": "HTTT] [NGÀY TÌNH NGUYỆN ĐỎ 2026: GIỌT XUÂN HỒNG - MỞ ĐƠN ĐĂNG KÝ TUYỂN TÌNH NGUYỆN VIÊN HIẾN MÁU]",
-      "topic": [
-        "khoa học",
-        "thiện nguyện",
-        "cộng đồng"
-      ],
-      "format": [
-        "hiến máu",
-        "tình nguyện",
-        "tuyển cộng tác viên"
-      ],
-      "embedding_text": "passage: HTTT] [NGÀY TÌNH NGUYỆN ĐỎ 2026: GIỌT XUÂN HỒNG - MỞ ĐƠN ĐĂNG KÝ TUYỂN TÌNH NGUYỆN VIÊN HIẾN MÁU]. Chủ đề: khoa học, thiện nguyện, cộng đồng. Hình thức: hiến máu, tình nguyện, tuyển cộng tác viên. [HTTT] [NGÀY TÌNH NGUYỆN ĐỎ 2026: GIỌT XUÂN HỒNG - MỞ ĐƠN ĐĂNG KÝ TUYỂN TÌNH NGUYỆN VIÊN HIẾN MÁU]. Cánh cổng dẫn vào vương quốc cổ tích của Ngày Tình Nguyện Đỏ 2026 - “Giọt Xuân Hồng” đã chính thức mở ra! Dưới bầu trời giao thoa giữa ánh dương rực rỡ và màn đêm huyền bí của tòa lâu đài cổ, Lửa Tâm mời bạn cùng lật mở những trang truyện nhiệm màu, nơi phép màu không đến từ đũa thần mà được dệt nên từ chính nhịp đập của lòng trắc ẩn. Hãy khoác..."
-    },
-    {
-      "embedding_row": 123,
-      "event_id": "db_124",
-      "event_title": "GIỚI THIỆU & MỞ FORM] 🌟 CHUỖI CHƯƠNG TRÌNH TALKSHOW “ĐỂ NGOẠI NGỮ KHÔNG CÒN LÀ NỖI LO” LẦN IV NĂM 2026",
-      "topic": [
-        "AI",
-        "kỹ năng",
-        "cộng đồng"
-      ],
-      "format": [
-        "talkshow",
-        "tọa đàm"
-      ],
-      "embedding_text": "passage: GIỚI THIỆU & MỞ FORM] 🌟 CHUỖI CHƯƠNG TRÌNH TALKSHOW “ĐỂ NGOẠI NGỮ KHÔNG CÒN LÀ NỖI LO” LẦN IV NĂM 2026. Chủ đề: AI, kỹ năng, cộng đồng. Hình thức: talkshow, tọa đàm. [GIỚI THIỆU & MỞ FORM] 🌟 CHUỖI CHƯƠNG TRÌNH TALKSHOW “ĐỂ NGOẠI NGỮ KHÔNG CÒN LÀ NỖI LO” LẦN IV NĂM 2026 🌟. Để tham gia, các bạn vui lòng đăng ký tại đường dẫn sau. Có bao giờ bạn cảm thấy mình đang đi giữa một bầu trời rộng lớn, nhưng lại chẳng thể tìm thấy ngôi sao dẫn lối cho mình? Khi còn nhỏ, chúng ta từng háo hức khám phá những điều mới mẻ, từng nuôi dưỡng biết bao ước mơ và hoài bão. Có những người say mê tô vẽ thế giới bằng màu sắc, một..."
     }
   ]
 }

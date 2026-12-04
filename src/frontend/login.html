@@ -7,28 +7,24 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/client.css" />
   <style>
     :root {
-      --bg: #f7f8f7;
-      --card: #ffffff;
-      --accent: #146c54;
-      --accent-hover: #0f5642;
-      --accent-soft: #e8f3ef;
-      --mint: #e8f3ef;
-      --mint-text: #146c54;
-      --rose: #fceee9;
-      --rose-text: #b94a48;
-      --sky: #eaf0fb;
-      --sky-text: #3f629d;
-      --text: #14241e;
-      --muted: #6e7c76;
-      --border: #eaeeec;
-      --border-strong: #dce3df;
+      --card: var(--surface);
+      --accent: var(--brand);
+      --accent-hover: var(--brand-hover);
+      --accent-soft: var(--brand-soft);
+      --mint: var(--brand-soft);
+      --mint-text: var(--brand);
+      --rose: var(--danger-soft);
+      --rose-text: var(--danger);
+      --sky: var(--blue-soft);
+      --sky-text: var(--blue-icon);
     }
     * { box-sizing: border-box; }
     body {
       font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at top left, #eef6f2 0%, #f7f8f7 55%, #f3f6f4 100%);
+      background: radial-gradient(circle at top left, var(--brand-soft) 0%, var(--bg) 55%, var(--bg) 100%);
       color: var(--text);
       margin: 0;
       min-height: 100vh;
@@ -44,7 +40,7 @@
       border: 1px solid var(--border);
       border-radius: 20px;
       padding: 32px 34px;
-      box-shadow: 0 16px 42px rgba(16, 36, 28, 0.07);
+      box-shadow: 0 16px 42px rgba(83, 52, 22, 0.08);
     }
     .brand-row {
       display: flex;
@@ -81,8 +77,8 @@
     .sub { color: var(--muted); font-size: 13.5px; margin-bottom: 20px; line-height: 1.5; }
     .session-banner {
       display: none;
-      background: #f5faf7;
-      border: 1px solid #d5e8df;
+      background: var(--brand-banner);
+      border: 1px solid var(--brand-banner-border);
       border-radius: 12px;
       padding: 12px 14px;
       margin-bottom: 18px;
@@ -100,7 +96,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 6px;
-      background: #f2f5f3;
+      background: var(--surface-subtle);
       padding: 5px;
       border-radius: 12px;
       margin-bottom: 20px;
@@ -120,7 +116,7 @@
     .tab-btn.active {
       background: var(--card);
       color: var(--accent);
-      box-shadow: 0 1px 4px rgba(16, 36, 28, 0.08);
+      box-shadow: var(--shadow-card);
     }
     label {
       display: block;
@@ -132,7 +128,7 @@
     .field { margin-bottom: 14px; }
     input {
       width: 100%;
-      background: #fafbfa;
+      background: var(--surface-subtle);
       border: 1.5px solid var(--border-strong);
       color: var(--text);
       padding: 11px 14px;
@@ -144,7 +140,7 @@
     }
     input:focus {
       border-color: var(--accent);
-      background: #fff;
+      background: var(--surface);
     }
     button.primary {
       width: 100%;
@@ -197,10 +193,10 @@
     .google-btn {
       display: flex; align-items: center; justify-content: center; gap: 10px;
       width: 100%; padding: 12px 18px; border-radius: 10px;
-      border: 1.5px solid var(--border-strong); background: #fff; color: var(--text);
+      border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--text);
       font-weight: 700; font-size: 14.5px; text-decoration: none; transition: background .15s;
     }
-    .google-btn:hover { background: #f5faf7; }
+    .google-btn:hover { background: var(--brand-soft); }
     .profile-box { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
     .tabs { grid-template-columns: 1fr 1fr; }
   </style>
@@ -259,6 +255,17 @@
         Đăng nhập bằng Google
       </a>
       <div class="sub" style="margin:12px 0 0; text-align:center;">Tài khoản được tạo tự động ở lần đăng nhập đầu tiên.</div>
+      <div id="legacyLoginBox" style="display:none; margin-top:16px; padding-top:14px; border-top:1px solid var(--border);">
+        <div class="field">
+          <label for="legacyUsername">Tên đăng nhập (Dev)</label>
+          <input id="legacyUsername" type="text" autocomplete="username" placeholder="Nhập username" />
+        </div>
+        <div class="field">
+          <label for="legacyPassword">Mật khẩu (Dev)</label>
+          <input id="legacyPassword" type="password" autocomplete="current-password" placeholder="Nhập password" onkeydown="if(event.key==='Enter') submitLegacyLogin()" />
+        </div>
+        <button id="legacySubmitBtn" type="button" class="primary" onclick="submitLegacyLogin()">Đăng nhập (Legacy)</button>
+      </div>
     </div>
 
     <!-- Admin: password of user id = ADMIN -->
@@ -326,6 +333,24 @@
       setMsg('');
     }
 
+    async function submitLegacyLogin() {
+      const username = (document.getElementById('legacyUsername').value || '').trim();
+      const password = document.getElementById('legacyPassword').value || '';
+      if (!username || !password) {
+        setMsg('Vui lòng nhập username và password.', true);
+        return;
+      }
+      try {
+        await apiJson('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password }),
+        });
+        window.location.href = '/client/dashboard';
+      } catch (err) {
+        setMsg(err.message || 'Đăng nhập thất bại.', true);
+      }
+    }
+
     async function refreshSessionBanner() {
       try {
         const s = await apiJson('/api/auth/session', { method: 'GET' });
@@ -348,6 +373,8 @@
 
         aRow.style.display = (s.admin_authenticated || isAdminUser) ? 'flex' : 'none';
         banner.style.display = (s.user_authenticated || s.admin_authenticated) ? 'block' : 'none';
+        const legacyBox = document.getElementById('legacyLoginBox');
+        if (legacyBox) legacyBox.style.display = s.legacy_login_enabled ? 'block' : 'none';
       } catch (e) {}
     }
 

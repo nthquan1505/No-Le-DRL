@@ -55,7 +55,8 @@ const state = {
   allEvents: [],
   filteredEvents: [],
   discoverPage: 1,
-  openOnly: true,
+  openOnly: false,
+  includeEnded: false,
   autoRelaxedOpenFilter: false,
   openAccordions: new Set([1, 2, 3, 4, 5]),
   activeDetailEventId: null,
@@ -234,18 +235,20 @@ const CLIENT_TAB_PATHS = {
   overview: '/client/dashboard',
   discover: '/client/feeds',
   history: '/client/progress',
+  plan: '/client/plan',
 };
 
 function _resolveClientTabFromPath(pathname = window.location.pathname) {
   const path = String(pathname || '').replace(/\/+$/, '');
   if (path === '/client/feeds') return 'discover';
   if (path === '/client/progress') return 'history';
+  if (path === '/client/plan') return 'plan';
   return 'overview';
 }
 
 function _applyActiveTabUi(tabName) {
   state.activeTab = tabName;
-  const tabs = ['overview', 'discover', 'history'];
+  const tabs = ['overview', 'discover', 'history', 'plan'];
   tabs.forEach((t) => {
     const view = document.getElementById(`tab-${t}`);
     if (view) view.classList.toggle('active', t === tabName);
@@ -253,6 +256,7 @@ function _applyActiveTabUi(tabName) {
   document.getElementById('navTabOverview')?.classList.toggle('active', tabName === 'overview');
   document.getElementById('navTabDiscover')?.classList.toggle('active', tabName === 'discover');
   document.getElementById('navTabHistory')?.classList.toggle('active', tabName === 'history');
+  document.getElementById('navTabPlan')?.classList.toggle('active', tabName === 'plan');
 }
 
 function switchTab(tabName, opts = {}) {
@@ -268,6 +272,8 @@ function switchTab(tabName, opts = {}) {
     ensureDiscoverLoaded(); // fetches only if never loaded or older than DISCOVER_FRESH_MS
   } else if (tabName === 'history') {
     renderHistoryTab();
+  } else if (tabName === 'plan') {
+    ensurePlanInit();
   }
   if (!opts.fromPopstate) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -423,15 +429,21 @@ function applyDashboardPayload(payload, fromCache = false) {
     if (uNameEl) uNameEl.textContent = user.username || user.user_id;
     if (uMetaEl) uMetaEl.textContent = `Sinh viên · ${user.cohort || 'K25'}`;
 
-    // Sync weight sliders from DB user weights `[w1, w2, w3, w4]`
-    const w = Array.isArray(user.weights) && user.weights.length === 4 ? user.weights : [0.25, 0.25, 0.25, 0.25];
-    w.forEach((val, idx) => {
-      const pct = Math.round(Number(val || 0.25) * 100);
-      const slider = document.getElementById(`wSlider${idx}`);
-      const label = document.getElementById(`wVal${idx}`);
-      if (slider) slider.value = String(pct);
-      if (label) label.textContent = `${pct}%`;
-    });
+    // Sync weight preset dropdown from DB user weights `[Gain, Fit, Interest, Urgency]`
+    const w = Array.isArray(user.weights) && user.weights.length === 4 ? user.weights : [0.4, 0.2, 0.25, 0.15];
+    const presetSelect = document.getElementById('weightPresetSelect');
+    if (presetSelect) {
+      let bestKey = 'balanced';
+      let bestDist = Infinity;
+      Object.entries(WEIGHT_PRESETS).forEach(([key, vals]) => {
+        const dist = vals.reduce((acc, v, i) => acc + Math.abs(v - Number(w[i] || 0)), 0);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestKey = key;
+        }
+      });
+      presetSelect.value = bestKey;
+    }
   }
 
   renderNotifications(notifications);
@@ -674,7 +686,7 @@ function isClientEventEnded(ev) {
 
 function applyDiscoverEvents(events) {
   const list = Array.isArray(events) ? events : [];
-  state.allEvents = list.filter((e) => !isClientEventEnded(e));
+  state.allEvents = state.includeEnded ? list : list.filter((e) => !isClientEventEnded(e));
 
   // Smart initial fallback: if sample DB only has archived/past-date events, relax `openOnly` once so feed isn't blank
   if (!state.autoRelaxedOpenFilter && state.openOnly && state.allEvents.length > 0) {
@@ -693,7 +705,9 @@ function applyDiscoverEvents(events) {
 async function loadDiscoverEvents() {
   if (state.discoverLoading) return state.discoverLoading;
   const icsText = localStorage.getItem(LOCAL_ICS_KEY) || '';
-  const payload = {};
+  const payload = {
+    include_ended: Boolean(state.includeEnded),
+  };
   if (icsText.trim()) {
     payload.schedule = { ics_text: icsText };
   }
@@ -773,9 +787,15 @@ function toggleOpenOnlyFilter() {
   applyDiscoverFiltersAndRender(true);
 }
 
+function onShowCompletedToggle(checked) {
+  state.includeEnded = Boolean(checked);
+  document.getElementById('showCompletedRow')?.classList.toggle('checked', state.includeEnded);
+  loadDiscoverEvents();
+}
+
 function resetDiscoverFilters() {
   const sortSel = document.getElementById('discoverSortSelect');
-  if (sortSel) sortSel.value = 'ai';
+  if (sortSel) sortSel.value = 'newest';
   const searchInput = document.getElementById('discoverSearchInput');
   if (searchInput) searchInput.value = '';
   const allCb = document.getElementById('catCheckAll');
@@ -786,11 +806,19 @@ function resetDiscoverFilters() {
   const noConflict = document.getElementById('noConflictCheck');
   if (noConflict) noConflict.checked = false;
 
-  const hasAnyOpen = state.allEvents.some((e) => Boolean(e.is_open));
-  state.openOnly = hasAnyOpen;
-  document.getElementById('openOnlyPill')?.classList.toggle('active', state.openOnly);
+  const wasIncludeEnded = state.includeEnded;
+  state.includeEnded = false;
+  const showCompletedCb = document.getElementById('showCompletedCheck');
+  if (showCompletedCb) showCompletedCb.checked = false;
+  document.getElementById('showCompletedRow')?.classList.remove('checked');
+
+  state.openOnly = false;
   syncCategoryCheckRowStyles();
-  applyDiscoverFiltersAndRender(true);
+  if (wasIncludeEnded) {
+    loadDiscoverEvents();
+  } else {
+    applyDiscoverFiltersAndRender(true);
+  }
 }
 
 function onDiscoverFilterChange() {
@@ -806,7 +834,7 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
   if (resetPage) state.discoverPage = 1;
 
   const query = (document.getElementById('discoverSearchInput')?.value || '').trim().toLowerCase();
-  const sortMode = document.getElementById('discoverSortSelect')?.value || 'ai';
+  const sortMode = document.getElementById('discoverSortSelect')?.value || 'newest';
   const catSet = getSelectedCategories();
   const noConflict = Boolean(document.getElementById('noConflictCheck')?.checked);
 
@@ -1035,18 +1063,17 @@ function toggleWeightPanel() {
   if (btn) btn.textContent = panel.hidden ? 'Tùy chỉnh' : 'Thu gọn';
 }
 
-function previewWeights() {
-  for (let i = 0; i < 4; i += 1) {
-    const v = Number(document.getElementById(`wSlider${i}`)?.value || 25);
-    const lbl = document.getElementById(`wVal${i}`);
-    if (lbl) lbl.textContent = `${v}%`;
-  }
-}
+// Backend order: [Gain, Fit, Interest, Urgency]
+const WEIGHT_PRESETS = {
+  balanced: [0.4, 0.2, 0.25, 0.15],
+  need_drl: [0.55, 0.15, 0.15, 0.15],
+  interest: [0.2, 0.2, 0.5, 0.1],
+  less_time: [0.25, 0.45, 0.15, 0.15],
+};
 
 async function saveRecommendationWeights() {
-  const raw = [0, 1, 2, 3].map((i) => Number(document.getElementById(`wSlider${i}`)?.value || 0));
-  const sum = raw.reduce((a, b) => a + b, 0);
-  const weights = sum > 0 ? raw.map((x) => x / sum) : [0.25, 0.25, 0.25, 0.25];
+  const key = document.getElementById('weightPresetSelect')?.value || 'balanced';
+  const weights = WEIGHT_PRESETS[key] || WEIGHT_PRESETS.balanced;
   try {
     const dash = await apiJson('/api/client/profile', {
       method: 'PATCH',
@@ -2356,6 +2383,8 @@ async function bootstrapClientApp() {
     }
     if (initialTab === 'discover') {
       await ensureDiscoverLoaded();
+    } else if (initialTab === 'plan') {
+      ensurePlanInit();
     }
   } catch (err) {
     showToast(err.message || 'Không thể tải dữ liệu bảng điều khiển.');
@@ -2363,3 +2392,191 @@ async function bootstrapClientApp() {
 }
 
 window.addEventListener('DOMContentLoaded', bootstrapClientApp);
+
+/* --------------------------------------------------------------------------
+   Tab 4: KẾ HOẠCH TUẦN (`POST /api/recommendation/plan`)
+   -------------------------------------------------------------------------- */
+function ensurePlanInit() {
+  const input = document.getElementById('planWeekStart');
+  if (input && !input.value) {
+    const now = new Date();
+    const day = now.getDay();
+    const diff = day === 0 ? -6 : 1 - day; // Monday of current week
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
+    const yyyy = monday.getFullYear();
+    const mm = String(monday.getMonth() + 1).padStart(2, '0');
+    const dd = String(monday.getDate()).padStart(2, '0');
+    input.value = `${yyyy}-${mm}-${dd}`;
+  }
+}
+
+async function loadWeeklyPlan() {
+  ensurePlanInit();
+  const btn = document.getElementById('planRunBtn');
+  const container = document.getElementById('planContent');
+  if (!container) return;
+
+  const weekStart = document.getElementById('planWeekStart')?.value || '';
+  const weeklyTargetRaw = document.getElementById('planWeeklyTarget')?.value;
+  const mode = document.getElementById('planMode')?.value || 'balanced';
+  const maxCore = Number(document.getElementById('planMaxCore')?.value || 4);
+  const maxOpt = Number(document.getElementById('planMaxOpt')?.value || 2);
+  const budgetRaw = document.getElementById('planMaxBudget')?.value;
+
+  const planner = {
+    mode,
+    max_events_k: maxCore,
+    max_optional_k: maxOpt,
+  };
+  if (weekStart) planner.week_start = weekStart;
+  if (weeklyTargetRaw !== '' && weeklyTargetRaw !== null && weeklyTargetRaw !== undefined) {
+    planner.weekly_target = Number(weeklyTargetRaw);
+  }
+  if (budgetRaw !== '' && budgetRaw !== null && budgetRaw !== undefined) {
+    planner.max_budget_vnd = Number(budgetRaw);
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang lập kế hoạch...';
+  }
+  container.innerHTML = '<div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">Đang tính toán lịch gợi ý...</div>';
+
+  try {
+    const data = await apiJson('/api/recommendation/plan', {
+      method: 'POST',
+      body: JSON.stringify({ use_db_user: true, planner }),
+    });
+    renderWeeklyPlan(data?.planner_result || {});
+  } catch (err) {
+    container.innerHTML = `<div class="card" style="padding:20px; color:var(--danger);">Không thể lập kế hoạch: ${escapeHtml(err.message || 'Lỗi không xác định')}</div>`;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Lập kế hoạch';
+    }
+  }
+}
+
+async function openPlanEventDetail(eventId) {
+  await ensureDiscoverLoaded();
+  openEventDetailModal(Number(eventId));
+}
+
+function renderWeeklyPlan(plan) {
+  const container = document.getElementById('planContent');
+  if (!container) return;
+
+  if (!plan || plan.status === 'empty_pool') {
+    container.innerHTML = '<div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">Không có hoạt động phù hợp trong tuần đã chọn.</div>';
+    return;
+  }
+
+  const core = Array.isArray(plan.core_events) ? plan.core_events : [];
+  const opt = Array.isArray(plan.optional_events) ? plan.optional_events : [];
+  const flex = Array.isArray(plan.flexible_events) ? plan.flexible_events : [];
+  const grid = plan.session_grid || {};
+  const eventById = {};
+  [...core, ...opt, ...flex].forEach((ev) => {
+    if (ev && ev.event_id) eventById[ev.event_id] = ev;
+  });
+
+  const corePts = Number(plan.core_points ?? plan.max_achievable_points ?? 0);
+  const totalPts = Number(plan.total_points ?? corePts);
+  const targetPts = Number(plan.target_points ?? 0);
+  const statusOk = plan.status === 'optimal' || plan.is_target_feasible;
+  const statusText = statusOk ? 'Đạt mục tiêu' : 'Chưa đủ mục tiêu';
+  const statusBg = statusOk ? 'var(--mint-bg, #dcfce7)' : 'var(--amber-bg, #fef3c7)';
+  const statusColor = statusOk ? 'var(--mint-text, #166534)' : 'var(--amber-text, #92400e)';
+
+  // 7x3 weekly grid: session_grid is keyed by YYYY-MM-DD -> { morning, afternoon, evening }
+  const dayNames = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  const dateKeys = Object.keys(grid).sort().slice(0, 7);
+  const sessions = [
+    { key: 'morning', label: 'Sáng' },
+    { key: 'afternoon', label: 'Chiều' },
+    { key: 'evening', label: 'Tối' },
+  ];
+  const gridRows = sessions.map((s) => {
+    const cells = (dateKeys.length ? dateKeys : dayNames).map((dk) => {
+      const slot = grid[dk]?.[s.key] || null;
+      if (!slot) return '<td style="padding:8px; border:1px solid var(--border, #e2e8f0); text-align:center; color:var(--text-muted);">—</td>';
+      const ev = eventById[slot.event_id] || slot;
+      const isOpt = slot.tier === 'optional' || ev.tier === 'optional' || ev.is_optional;
+      const borderStyle = isOpt ? '1px dashed #94a3b8' : '1px solid #0d9488';
+      const bg = isOpt ? '#f8fafc' : '#f0fdfa';
+      const crit = ev.parent_group_id || ev.criterion || '';
+      const pts = Number(ev.expected_points ?? ev.marginal_effective_points ?? ev.points ?? 0);
+      return `<td style="padding:6px; border:1px solid var(--border, #e2e8f0); vertical-align:top;">
+        <div style="padding:6px 8px; border-radius:6px; border:${borderStyle}; background:${bg}; font-size:12px;">
+          <div style="font-weight:600; color:#0f766e;">${escapeHtml(crit)} +${pts}đ</div>
+          <div style="margin-top:2px; line-height:1.3;">${escapeHtml(ev.title || ev.name || slot.event_id || '')}</div>
+        </div>
+      </td>`;
+    }).join('');
+    return `<tr><td style="padding:8px; border:1px solid var(--border, #e2e8f0); font-weight:600; white-space:nowrap;">${s.label}</td>${cells}</tr>`;
+  }).join('');
+
+  const renderEventCard = (ev, isOpt) => {
+    const pts = Number(ev.expected_points ?? ev.marginal_effective_points ?? ev.points ?? ev.drl_points ?? 0);
+    const fee = Number(ev.fee_vnd || ev.cost_vnd || 0);
+    const crit = ev.parent_group_id || ev.criterion || '';
+    const badge = isOpt ? 'Optional' : 'Core';
+    const badgeBg = isOpt ? '#f1f5f9' : '#ccfbf1';
+    const badgeColor = isOpt ? '#475569' : '#0f766e';
+    const timeStr = ev.time_label || (ev.start_datetime ? new Date(ev.start_datetime).toLocaleString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+    const numericId = String(ev.event_id || '').replace(/^db_/, '');
+    return `<div class="card" style="padding:14px 16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px;${numericId ? ' cursor:pointer;' : ''}"${numericId ? ` onclick="openPlanEventDetail('${escapeHtml(numericId)}')"` : ''}>
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+          <span style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; background:${badgeBg}; color:${badgeColor};">${badge}</span>
+          ${crit ? `<span style="font-size:12px; font-weight:600; color:var(--text-muted);">${escapeHtml(crit)}</span>` : ''}
+          ${ev.is_online_flexible || ev.online_mode === 'online' ? '<span style="font-size:11px; padding:2px 6px; border-radius:4px; background:#e0f2fe; color:#0369a1;">Online</span>' : ''}
+        </div>
+        <div style="font-weight:600; font-size:14px;">${escapeHtml(ev.title || ev.name || 'Hoạt động')}</div>
+        <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+          ${timeStr ? `${escapeHtml(timeStr)} · ` : ''}${ev.location ? `${escapeHtml(ev.location)} · ` : ''}${fee > 0 ? `${fee.toLocaleString('vi-VN')}đ` : 'Miễn phí'}
+        </div>
+      </div>
+      <div style="font-weight:700; color:#0f766e; white-space:nowrap;">+${pts}đ</div>
+    </div>`;
+  };
+
+  container.innerHTML = `
+    <div class="card" style="padding:16px 20px; margin-bottom:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <div style="font-weight:700; font-size:16px;">Tuần ${escapeHtml(plan.week_start || '')} → ${escapeHtml(plan.week_end || '')}</div>
+        <span style="font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; background:${statusBg}; color:${statusColor};">${statusText}</span>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px;">
+        <div><div style="font-size:12px; color:var(--text-muted);">Điểm Core</div><div style="font-size:18px; font-weight:700;">+${corePts}đ ${targetPts > 0 ? `<span style="font-size:13px; font-weight:400; color:var(--text-muted);">/ ${targetPts}đ</span>` : ''}</div></div>
+        <div><div style="font-size:12px; color:var(--text-muted);">Tổng (Core + Optional)</div><div style="font-size:18px; font-weight:700;">+${totalPts}đ</div></div>
+        <div><div style="font-size:12px; color:var(--text-muted);">Số hoạt động</div><div style="font-size:18px; font-weight:700;">${core.length} Core + ${opt.length} Opt</div></div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:16px 20px; margin-bottom:16px; overflow-x:auto;">
+      <div style="font-weight:700; margin-bottom:10px;">Lịch cố định trong tuần</div>
+      <table style="width:100%; table-layout:fixed; border-collapse:collapse; font-size:13px;">
+        <thead>
+          <tr>
+            <th style="padding:8px; border:1px solid var(--border, #e2e8f0); text-align:left;">Buổi</th>
+            ${dayNames.map((d) => `<th style="padding:8px; border:1px solid var(--border, #e2e8f0); text-align:center;">${d}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>${gridRows}</tbody>
+      </table>
+    </div>
+
+    ${flex.length ? `<div class="card" style="padding:16px 20px; margin-bottom:16px;">
+      <div style="font-weight:700; margin-bottom:10px;">Hoạt động linh hoạt (${flex.length})</div>
+      ${flex.map((ev) => renderEventCard(ev, Boolean(ev.is_optional))).join('')}
+    </div>` : ''}
+
+    <div>
+      <div style="font-weight:700; margin-bottom:10px;">Danh sách hoạt động đề xuất (${core.length + opt.length})</div>
+      ${core.map((ev) => renderEventCard(ev, false)).join('')}
+      ${opt.map((ev) => renderEventCard(ev, true)).join('')}
+    </div>
+  `;
+}

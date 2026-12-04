@@ -37,12 +37,12 @@
         <button type="button" id="navTabHistory" class="nav-tab-btn" onclick="switchTab('history')">
           Lịch sử &amp; minh chứng
         </button>
+        <button type="button" id="navTabPlan" class="nav-tab-btn" onclick="switchTab('plan')">
+          Kế hoạch
+        </button>
       </nav>
 
       <div class="nav-actions">
-        <button type="button" class="nav-tab-btn" onclick="location.href='/client/timetable'">
-          Thời khóa biểu
-        </button>
         <!-- Notification Bell (`NTF(U)`) -->
         <button type="button" id="notifBtn" class="notif-btn" title="Thông báo & nhắc nhở" onclick="toggleNotifPopover(event)">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
@@ -304,11 +304,9 @@
           <div class="filter-group">
             <label for="discoverSortSelect" class="filter-label">Sắp xếp theo</label>
             <select id="discoverSortSelect" class="filter-select" onchange="onDiscoverFilterChange()">
-              <option value="ai">Đề xuất phù hợp (AI · MMR)</option>
               <option value="newest">Mới nhất</option>
               <option value="deadline">Hạn đăng ký gần nhất</option>
-              <option value="credit">Điểm ĐRL cao nhất</option>
-              <option value="fit">Phù hợp lịch trình nhất</option>
+              <option value="credit">Điểm rèn luyện cao nhất</option>
             </select>
           </div>
 
@@ -348,44 +346,10 @@
 
           <div class="filter-group">
             <span class="filter-label">Trạng thái</span>
-            <button type="button" id="openOnlyPill" class="status-toggle-pill active" onclick="toggleOpenOnlyFilter()">
-              Đang mở đăng ký
-            </button>
-            <label id="fitOnlyRow" class="check-row" style="margin-top: 4px;">
-              <input type="checkbox" id="noConflictCheck" onchange="onDiscoverFilterChange()" />
-              <span>Không trùng lịch cá nhân</span>
+            <label id="showCompletedRow" class="check-row">
+              <input type="checkbox" id="showCompletedCheck" onchange="onShowCompletedToggle(this.checked)" />
+              <span>Hiển thị hoạt động đã kết thúc</span>
             </label>
-          </div>
-
-          <div class="filter-divider"></div>
-
-          <!-- Collapsible Personalized Recommendation Weights (`users.weights`) -->
-          <div class="filter-group">
-            <div style="display:flex; align-items:center; justify-content:space-between;">
-              <span class="filter-label" style="margin-bottom:0;">Trọng số đề xuất</span>
-              <button type="button" class="link-btn" onclick="toggleWeightPanel()" id="toggleWeightBtn">Tùy chỉnh</button>
-            </div>
-            <div id="weightSlidersPanel" hidden style="margin-top:10px;">
-              <div class="weight-slider-row">
-                <div class="weight-slider-head"><span>Điểm thiếu (Gain)</span><strong id="wVal0">25%</strong></div>
-                <input type="range" id="wSlider0" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
-              </div>
-              <div class="weight-slider-row">
-                <div class="weight-slider-head"><span>Lịch &amp; vị trí (Fit)</span><strong id="wVal1">25%</strong></div>
-                <input type="range" id="wSlider1" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
-              </div>
-              <div class="weight-slider-row">
-                <div class="weight-slider-head"><span>Sở thích (Interest)</span><strong id="wVal2">25%</strong></div>
-                <input type="range" id="wSlider2" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
-              </div>
-              <div class="weight-slider-row">
-                <div class="weight-slider-head"><span>Độ gấp (Urgency)</span><strong id="wVal3">25%</strong></div>
-                <input type="range" id="wSlider3" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
-              </div>
-              <button type="button" class="btn btn-primary btn-sm" style="width:100%; margin-top:10px;" onclick="saveRecommendationWeights()">
-                Lưu &amp; cập nhật gợi ý
-              </button>
-            </div>
           </div>
         </aside>
 
@@ -508,6 +472,64 @@
         </div>
       </div>
     </section>
+
+    <!-- ======================================================================
+         TAB 4: KẾ HOẠCH (`POST /api/recommendation/plan`)
+         ====================================================================== -->
+    <section id="tab-plan" class="tab-view" aria-labelledby="navTabPlan">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Kế hoạch tuần</h1>
+          <p class="page-subtitle">Gợi ý lịch tham gia hoạt động tối ưu theo mục tiêu điểm và thời gian rảnh của bạn.</p>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns: 300px minmax(0, 1fr); gap:24px; align-items:start;">
+        <!-- Left Planner Controls -->
+        <aside class="filter-sidebar card" style="padding:18px;">
+          <div class="filter-group">
+            <label class="filter-label" for="planWeekStart">Tuần bắt đầu</label>
+            <input id="planWeekStart" type="date" class="filter-select" style="width:100%;" />
+          </div>
+          <div class="filter-group">
+            <label class="filter-label" for="planWeeklyTarget">Mục tiêu điểm tuần (tùy chọn)</label>
+            <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select" style="width:100%;" placeholder="Để trống = theo thiếu học kỳ" />
+          </div>
+          <div class="filter-group">
+            <label class="filter-label" for="planMode">Chế độ tối ưu</label>
+            <select id="planMode" class="filter-select" style="width:100%;">
+              <option value="balanced">Cân bằng</option>
+              <option value="fast">Nhanh đủ điểm</option>
+              <option value="interest">Ưu tiên sở thích</option>
+            </select>
+          </div>
+          <div class="filter-group" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>
+              <label class="filter-label" for="planMaxCore">Tối đa Core</label>
+              <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select" style="width:100%;" />
+            </div>
+            <div>
+              <label class="filter-label" for="planMaxOpt">Thêm Optional</label>
+              <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select" style="width:100%;" />
+            </div>
+          </div>
+          <div class="filter-group">
+            <label class="filter-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
+            <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select" style="width:100%;" placeholder="Không giới hạn" />
+          </div>
+          <button id="planRunBtn" type="button" class="btn btn-primary" style="width:100%; margin-top:6px;" onclick="loadWeeklyPlan()">
+            Lập kế hoạch
+          </button>
+        </aside>
+
+        <!-- Right Plan Output -->
+        <div id="planContent">
+          <div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">
+            Chọn tuần và nhấn <strong>Lập kế hoạch</strong> để xem lịch gợi ý cho bạn.
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- ======================================================================
@@ -612,7 +634,7 @@
           <div id="detailRoleRow" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:10px 14px; background:var(--surface-subtle); border-radius:10px;">
             <div style="display:flex; align-items:center; gap:10px;">
               <label for="detailRoleSelect" style="font-size:12.5px; font-weight:700; color:var(--text);">Vai trò tham gia:</label>
-              <select id="detailRoleSelect" class="filter-select" style="width:auto; padding:6px 30px 6px 10px; background-color:#fff;">
+              <select id="detailRoleSelect" class="filter-select" style="width:auto; padding:6px 30px 6px 10px; background-color:var(--surface);">
                 <option value="participant">Người tham gia</option>
                 <option value="collaborator">Cộng tác viên / Tình nguyện viên</option>
                 <option value="host">Ban tổ chức (BTC)</option>
@@ -822,6 +844,6 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js"></script>
+  <script src="/client.js?v=4"></script>
 </body>
 </html>

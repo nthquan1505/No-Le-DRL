@@ -1,49 +1,65 @@
 /* ==========================================================================
    Rèn luyện — Student DRL Dashboard Stylesheet (`src/frontend/client.css`)
-   Matches `testing_data/CT UI.png` design system & 5-category rubric palette
+   Peach & Warm White Flat Palette + Sage Green Semantic Accents
    ========================================================================== */
 
 :root {
-  --bg: #f7f8f7;
-  --surface: #ffffff;
-  --surface-subtle: #f6f8f7;
-  --border: #eaeeec;
-  --border-strong: #dce3df;
+  /* 4 Core Colors (Flat Peach & Warm White) */
+  --bg: #FFF9F5;
+  --surface: #FFFFFF;
+  --surface-subtle: #FFF4EE;
+  --border: #F2DFD3;
+  --border-strong: #E4C8B8;
 
-  --brand: #146c54;
-  --brand-hover: #0f5642;
-  --brand-soft: #e8f3ef;
-  --brand-banner: #eaf3ee;
-  --brand-banner-border: #dcebe3;
+  --brand: #FF7E5F;
+  --brand-hover: #EB6647;
+  --brand-soft: #FFE5D9;
+  --brand-banner: #FFF2EB;
+  --brand-banner-border: #F8CEBC;
+  --btn-priority: #3B8C66;
+  --btn-priority-hover: #2F7353;
+  --header-footer: #2D2424;
 
-  --cat-1: #146c54;
-  --cat-2: #3c9a7e;
-  --cat-3: #e8b84b;
-  --cat-4: #7b8fb2;
-  --cat-5: #ba85a8;
+  /* Semantic Sage Green (Positive / Completed / Registered / Offline) */
+  --success: #3B8C66;
+  --success-hover: #2F7353;
+  --success-soft: #EBF5F0;
+  --success-border: #C6E4D5;
 
-  --amber-bg: #fdf5e6;
-  --amber-pill: #fdf2dc;
-  --amber-text: #946115;
-  --peach-bg: #fbf0e6;
-  --peach-icon: #c97a40;
+  /* 5-Category Rubric Palette */
+  --cat-1: #FF7E5F;
+  --cat-2: #3B8C66;
+  --cat-3: #E6A23C;
+  --cat-4: #5B85AA;
+  --cat-5: #B5758E;
 
-  --danger: #b94a48;
-  --danger-soft: #fceee9;
-  --blue-soft: #eaf0fb;
-  --blue-icon: #486ca8;
+  /* Warning / Highlight / Info / Danger */
+  --amber-bg: #FFF6E5;
+  --amber-border: #F5DCAD;
+  --amber-pill: #FCECC8;
+  --amber-text: #996215;
+  --peach-bg: #FFE5D9;
+  --peach-icon: #FF7E5F;
 
-  --text: #14241e;
-  --text-secondary: #4a5953;
-  --muted: #6e7c76;
-  --muted-light: #8c9993;
+  --danger: #D14D41;
+  --danger-soft: #FDECEB;
+  --blue-soft: #ECF3FA;
+  --blue-icon: #3A6B9C;
 
+  /* Typography */
+  --text: #2D2424;
+  --text-secondary: #5E4E4B;
+  --muted: #857470;
+  --text-muted: #857470;
+  --muted-light: #A69591;
+
+  /* Radii & Shadows */
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-xl: 20px;
-  --shadow-card: 0 1px 3px rgba(16, 36, 28, 0.03), 0 1px 2px rgba(16, 36, 28, 0.02);
-  --shadow-modal: 0 24px 60px rgba(12, 26, 20, 0.22);
+  --shadow-card: 0 1px 3px rgba(45, 36, 36, 0.05), 0 1px 2px rgba(45, 36, 36, 0.03);
+  --shadow-modal: 0 24px 60px rgba(45, 36, 36, 0.22);
 }
 
 *, *::before, *::after {
@@ -257,7 +273,7 @@ button, input, select, textarea {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 14px 36px rgba(15, 32, 24, 0.12);
+  box-shadow: 0 14px 36px rgba(45, 36, 36, 0.12);
   z-index: 60;
   overflow: hidden;
 }
@@ -281,6 +297,7 @@ button, input, select, textarea {
   border-radius: var(--radius-sm);
   cursor: pointer;
   text-align: left;
+  text-decoration: none;
 }
 
 .dropdown-item:hover {
@@ -324,7 +341,7 @@ button, input, select, textarea {
 }
 
 .notif-item.unread {
-  background: #f4faf7;
+  background: var(--brand-banner);
   border-radius: var(--radius-sm);
 }
 
@@ -352,7 +369,8 @@ button, input, select, textarea {
   display: block;
 }
 
-.page-header-row {
+.page-header-row,
+.page-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -368,6 +386,12 @@ button, input, select, textarea {
   color: var(--text);
 }
 
+.page-subtitle {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -377,7 +401,7 @@ button, input, select, textarea {
 
 .pill-select {
   appearance: none;
-  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234a5953' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center;
+  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235E4E4B' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 14px center;
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 8px 36px 8px 14px;
@@ -433,8 +457,8 @@ button, input, select, textarea {
   align-items: center;
   padding: 4px 11px;
   border-radius: 999px;
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--success-soft);
+  color: var(--success);
   font-size: 12px;
   font-weight: 700;
   white-space: nowrap;
@@ -466,7 +490,7 @@ button, input, select, textarea {
 /* PRG Prompt Strip (Post-deadline / Post-event verification) */
 .prg-banner {
   background: var(--amber-bg);
-  border: 1px solid #f2dfb8;
+  border: 1px solid var(--amber-border);
   border-radius: var(--radius-md);
   padding: 12px 18px;
   margin-bottom: 20px;
@@ -602,7 +626,7 @@ button, input, select, textarea {
 .criteria-bar-track {
   width: 100%;
   height: 7px;
-  background: #edf0ee;
+  background: var(--brand-soft);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -686,7 +710,7 @@ button, input, select, textarea {
 .goal-track {
   width: 100%;
   height: 8px;
-  background: #d5e4dc;
+  background: var(--brand-soft);
   border-radius: 999px;
   overflow: hidden;
 }
@@ -720,7 +744,7 @@ button, input, select, textarea {
 .goal-marker-tick {
   width: 2px;
   height: 20px;
-  background: #c58b2a;
+  background: var(--amber-text);
   border-radius: 2px;
 }
 
@@ -835,7 +859,7 @@ button, input, select, textarea {
 }
 
 .fanpage-submit-icon {
-  background: #eaf1fe;
+  background: var(--blue-soft);
   color: #1877f2;
 }
 
@@ -871,18 +895,18 @@ button, input, select, textarea {
 }
 
 .fanpage-submit-status.status-new {
-  background: var(--brand-soft);
-  color: var(--brand);
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 .fanpage-submit-status.status-exists {
   background: var(--amber-bg);
   color: var(--amber-text);
-  border: 1px solid #f2dfb8;
+  border: 1px solid var(--amber-border);
 }
 
 .fanpage-submit-status.status-error {
-  background: #fdeeed;
+  background: var(--danger-soft);
   color: var(--danger);
 }
 
@@ -945,7 +969,7 @@ button, input, select, textarea {
 .filter-select {
   width: 100%;
   appearance: none;
-  background: var(--surface-subtle) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%234a5953' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center;
+  background: var(--surface-subtle) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235E4E4B' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 12px center;
   border: 1px solid var(--border);
   border-radius: 9px;
   padding: 9px 32px 9px 12px;
@@ -1074,7 +1098,7 @@ button, input, select, textarea {
   font-size: 12.5px;
 }
 
-/* Event Discovery Cards (Redesigned per Feed Card hierarchy) */
+/* Event Discovery Cards */
 .event-feed-list {
   display: flex;
   flex-direction: column;
@@ -1091,8 +1115,8 @@ button, input, select, textarea {
 }
 
 .event-card:hover {
-  border-color: #bdd6cb;
-  box-shadow: 0 6px 20px rgba(20, 108, 84, 0.07);
+  border-color: var(--brand-banner-border);
+  box-shadow: 0 6px 20px rgba(255, 126, 95, 0.10);
 }
 
 .event-card-top {
@@ -1128,13 +1152,13 @@ button, input, select, textarea {
 }
 
 .mode-pill.offline {
-  background: #dcf2e7;
-  color: #13684f;
+  background: var(--success-soft);
+  color: var(--success);
 }
 
 .mode-pill.online {
-  background: #e0effd;
-  color: #1d5fa7;
+  background: var(--blue-soft);
+  color: var(--blue-icon);
 }
 
 .event-title {
@@ -1149,7 +1173,7 @@ button, input, select, textarea {
 .event-desc {
   margin: 0;
   font-size: 13.8px;
-  color: #364640;
+  color: var(--text-secondary);
   line-height: 1.55;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -1165,7 +1189,7 @@ button, input, select, textarea {
   margin-top: 2px;
   font-size: 13.5px;
   font-weight: 600;
-  color: #1c3028;
+  color: var(--text);
 }
 
 .event-logistic-item {
@@ -1181,7 +1205,7 @@ button, input, select, textarea {
 }
 
 .event-logistic-icon.pin {
-  color: #c84b58;
+  color: var(--brand);
 }
 
 .event-secondary-meta {
@@ -1217,13 +1241,13 @@ button, input, select, textarea {
 }
 
 .event-chip.topic {
-  background: #e1f4ea;
-  color: #156950;
+  background: var(--brand-soft);
+  color: var(--brand-hover);
 }
 
 .event-chip.format {
-  background: #e5effc;
-  color: #2c5899;
+  background: var(--blue-soft);
+  color: var(--blue-icon);
 }
 
 .event-card-footer {
@@ -1250,7 +1274,7 @@ button, input, select, textarea {
   gap: 4px;
   font-size: 12.8px;
   font-weight: 600;
-  color: #2c5899;
+  color: var(--blue-icon);
   text-decoration: none;
 }
 
@@ -1270,7 +1294,7 @@ button, input, select, textarea {
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 
 .event-sub-btn:hover {
@@ -1279,9 +1303,15 @@ button, input, select, textarea {
 }
 
 .event-sub-btn.subscribed {
-  background: #edf4f0;
-  border-color: #cfe2d9;
-  color: var(--brand);
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success);
+}
+
+.event-sub-btn.subscribed:hover {
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
 }
 
 /* Pagination */
@@ -1377,6 +1407,7 @@ button, input, select, textarea {
 .missing-callout {
   margin-top: 18px;
   background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
   border-radius: var(--radius-md);
   padding: 14px;
 }
@@ -1390,7 +1421,7 @@ button, input, select, textarea {
 
 .missing-callout-desc {
   font-size: 12px;
-  color: #9e7330;
+  color: var(--amber-text);
   line-height: 1.45;
 }
 
@@ -1553,7 +1584,7 @@ button, input, select, textarea {
 }
 
 .icon-btn.doc-btn:hover {
-  background: #d7ebe3;
+  background: var(--brand-banner-border);
 }
 
 .icon-btn.danger:hover {
@@ -1584,7 +1615,7 @@ button, input, select, textarea {
   position: fixed;
   inset: 0;
   z-index: 100;
-  background: rgba(15, 24, 20, 0.56);
+  background: rgba(45, 36, 36, 0.52);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1615,7 +1646,7 @@ button, input, select, textarea {
 }
 
 .modal-image-pane {
-  background: #12211b;
+  background: #241D1C;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1654,7 +1685,7 @@ button, input, select, textarea {
   height: 34px;
   border-radius: 50%;
   border: none;
-  background: rgba(255, 255, 255, 0.88);
+  background: rgba(255, 255, 255, 0.9);
   color: var(--text);
   font-size: 20px;
   font-weight: 700;
@@ -1684,7 +1715,7 @@ button, input, select, textarea {
   right: 14px;
   padding: 3px 9px;
   border-radius: 999px;
-  background: rgba(15, 28, 22, 0.72);
+  background: rgba(45, 36, 36, 0.78);
   color: #fff;
   font-size: 11.5px;
   font-weight: 600;
@@ -1816,7 +1847,7 @@ button, input, select, textarea {
   align-items: center;
   justify-content: space-between;
   padding: 11px 14px;
-  background: #f2f8f5;
+  background: var(--brand-banner);
   border-radius: 10px;
   color: var(--brand);
   font-size: 13px;
@@ -1859,7 +1890,7 @@ button, input, select, textarea {
 }
 
 .evidence-file-card {
-  background: #f8f9f8;
+  background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 12px 14px;
@@ -1888,7 +1919,7 @@ button, input, select, textarea {
 
 .file-type-box.pdf {
   background: var(--danger-soft);
-  color: #c85a3a;
+  color: var(--danger);
 }
 
 .file-type-box.img {
@@ -1911,8 +1942,8 @@ button, input, select, textarea {
 }
 
 .dropzone {
-  border: 1.5px dashed #b7d5c9;
-  background: #f6fbf8;
+  border: 1.5px dashed var(--brand-banner-border);
+  background: var(--brand-banner);
   border-radius: var(--radius-md);
   padding: 24px 16px;
   text-align: center;
@@ -1922,7 +1953,7 @@ button, input, select, textarea {
 
 .dropzone:hover,
 .dropzone.dragover {
-  background: #edf7f2;
+  background: var(--brand-soft);
   border-color: var(--brand);
 }
 
@@ -1979,13 +2010,13 @@ button, input, select, textarea {
   bottom: 24px;
   right: 24px;
   z-index: 150;
-  background: #14241e;
+  background: var(--text);
   color: #fff;
   padding: 11px 18px;
   border-radius: 10px;
   font-size: 13px;
   font-weight: 600;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.2);
+  box-shadow: 0 10px 26px rgba(45, 36, 36, 0.22);
 }
 
 .empty-box {

@@ -36,6 +36,7 @@ def serve_client_root(request: Request):
 
 @router.get("/client/dashboard")
 @router.get("/client/feeds")
+@router.get("/client/plan")
 @router.get("/client/progress")
 def serve_client_page(request: Request):
     """Render the Rèn luyện Student Dashboard, Feeds, or Progress page (requires active user session)."""
