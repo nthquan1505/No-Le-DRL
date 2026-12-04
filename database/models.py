@@ -16,7 +16,7 @@ from urllib.parse import parse_qs, urlparse
 import uuid
 
 from config import LOCAL_TIMEZONE
-from .drl_db_manager import decode_json_list
+from .drl_db_manager import decode_json_list, parse_event_category
 
 
 def local_now() -> datetime:
@@ -172,8 +172,10 @@ class EventRecord:
     sources: str = ""
     post_url: Optional[str] = None
     images_url: List[str] = field(default_factory=list)
-    category: Optional[int] = None
+    category: Optional[str] = None
     min_credit: Optional[int] = None
+    semester: Optional[str] = None
+    parent_event_id: Optional[int] = None
 
     @property
     def id(self) -> int:
@@ -218,14 +220,19 @@ class EventRecord:
             sources=str(row.get("sources") or ""),
             post_url=row.get("post_url"),
             images_url=[str(x) for x in decode_json_list(row.get("images_url"), []) if str(x).strip()],
-            category=int(row["category"]) if row.get("category") is not None else None,
+            category=str(row["category"]).strip() if row.get("category") is not None and str(row["category"]).strip() else None,
             min_credit=int(row["min_credit"]) if row.get("min_credit") is not None else None,
+            semester=str(row["semester"]).strip() if row.get("semester") is not None and str(row["semester"]).strip() else None,
+            parent_event_id=int(row["parent_event_id"]) if row.get("parent_event_id") is not None else None,
         )
 
     def to_dict(self) -> Dict[str, Any]:
         cat_tags = list(self.topic)
-        if self.category is not None:
-            cat_tags = [f"C{self.category}", *cat_tags]
+        maj_cat, sub_cat = parse_event_category(self.category)
+        if maj_cat is not None:
+            cat_tags = [f"C{maj_cat}", *cat_tags]
+        elif self.category:
+            cat_tags = [str(self.category), *cat_tags]
         return {
             "event_id": self.event_id,
             "title": self.title,
@@ -252,7 +259,10 @@ class EventRecord:
             "registration_url": self.registration_url,
             "category": cat_tags,
             "rubric_category": self.category,
+            "rubric_item_id": sub_cat,
             "min_credit": self.min_credit,
+            "semester": self.semester,
+            "parent_event_id": self.parent_event_id,
             "format": list(self.format),
             "post_url": self.post_url,
             "images_url": list(self.images_url),

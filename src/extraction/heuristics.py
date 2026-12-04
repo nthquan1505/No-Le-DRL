@@ -265,37 +265,117 @@ def normalize_iso_datetime(val: Any) -> Optional[str]:
 # Rule-based Tag, Keyword & Lifecycle Inference
 # ---------------------------------------------------------------------------
 TOPIC_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
-    ("AI", re.compile(r"\bAI\b|(?i:\b(?:artificial intelligence|trí tuệ nhân tạo|machine learning|deep learning|llm|genai)\b)")),
-    ("lập trình", re.compile(r"\b(?:lập trình|coding|hackathon|icpc|algorithm|thuật toán|software)\b", re.I)),
-    ("học thuật", re.compile(r"\b(?:học thuật|academic|nghiên cứu khoa học|nckh|olympic|chuyên đề)\b", re.I)),
-    ("khoa học", re.compile(r"\b(?:khoa\s+học(?!\s+tự\s+nhiên)|stem|vật lý|hóa học|sinh học|toán học|công nghệ)\b", re.I)),
-    ("hướng nghiệp", re.compile(r"\b(?:hướng nghiệp|career|tuyển dụng|cv|phỏng vấn|việc làm|job fair|thực tập)\b", re.I)),
-    ("thiện nguyện", re.compile(r"\b(?:thiện nguyện|tình nguyện|mùa hè xanh|xuân tình nguyện|chủ nhật xanh|hiến máu)\b", re.I)),
-    ("quyên góp", re.compile(r"\b(?:quyên góp|gây quỹ|ủng hộ|fundraising)\b", re.I)),
-    ("thể thao", re.compile(r"\b(?:thể thao|hội thao|bóng đá|bóng chuyền|cầu lông|chạy bộ|marathon|cờ vua|esports)\b", re.I)),
-    ("văn nghệ", re.compile(r"\b(?:văn nghệ|âm nhạc|ca nhạc|acoustic|concert|hội diễn)\b", re.I)),
-    ("pháp luật", re.compile(r"\b(?:pháp luật|hiến pháp|luật|an toàn giao thông|phòng chống ma túy)\b", re.I)),
-    ("chính trị - xã hội", re.compile(r"\b(?:mác\s*[\-–]?\s*lênin|tư tưởng hồ chí minh|lịch sử đảng|đoàn thanh niên)\b", re.I)),
-    ("kỹ năng", re.compile(r"\b(?:kỹ năng mềm|kỹ năng|quản lý thời gian|giao tiếp|thuyết trình)\b", re.I)),
-    ("khởi nghiệp", re.compile(r"\b(?:khởi nghiệp|startup|đổi mới sáng tạo|innostar)\b", re.I)),
-    ("cộng đồng", re.compile(r"\b(?:cộng đồng|clb|câu lạc bộ|ngày hội|giao lưu)\b", re.I)),
+    # 1. Học thuật, Khoa học & Đổi mới
+    ("học thuật", re.compile(r"\b(?:học thuật|academic|ôn tập môn học|giải đề|kiến thức chuyên ngành)\b", re.I)),
+    ("nghiên cứu khoa học", re.compile(r"\b(?:nghiên cứu khoa học|nckh|đề tài nghiên cứu|bài báo khoa học|euréka|eureka)\b", re.I)),
+    ("khởi nghiệp", re.compile(r"\b(?:khởi nghiệp|startup|pitching|gọi vốn|mô hình kinh doanh|business plan|innostar)\b", re.I)),
+    ("đổi mới sáng tạo", re.compile(r"\b(?:đổi mới sáng tạo|sáng chế|innovation|giải pháp sáng tạo|ý tưởng sáng tạo)\b", re.I)),
+
+    # 2. Công nghệ thông tin & Kỹ thuật
+    ("lập trình", re.compile(r"\b(?:lập trình|coding|coder|icpc|thuật toán|algorithm|software|web dev|mobile app|phát triển phần mềm|cấu trúc dữ liệu)\b", re.I)),
+    ("AI", re.compile(r"\bAI\b|(?i:\b(?:trí tuệ nhân tạo|artificial intelligence|machine learning|deep learning|học máy|khoa học dữ liệu|data science|llm|genai|thị giác máy tính|nlp|xử lý ngôn ngữ tự nhiên)\b)")),
+    ("an toàn thông tin", re.compile(r"\b(?:an toàn thông tin|an ninh mạng|bảo mật|cybersecurity|cyber security|ctf|capture the flag|pentest|mật mã học|infosec)\b", re.I)),
+    ("điện tử - viễn thông", re.compile(r"\b(?:điện tử|viễn thông|vi mạch|thiết kế vi mạch|hệ thống nhúng|embedded|iot|internet of things|robotics|robot|tự động hóa|arduino|fpga)\b", re.I)),
+
+    # 3. Khoa học tự nhiên & Môi trường
+    ("toán học", re.compile(r"\b(?:toán học|toán ứng dụng|giải tích|đại số|xác suất thống kê|tối ưu hóa|olympic toán)\b", re.I)),
+    ("vật lý", re.compile(r"\b(?:vật lý|quang học|thiên văn học|cơ học|hạt nhân|olympic vật lý)\b", re.I)),
+    ("hóa học", re.compile(r"\b(?:hóa học|hoá học|hóa phân tích|hóa dược|hóa học xanh|olympic hóa)\b", re.I)),
+    ("sinh học", re.compile(r"\b(?:sinh học|công nghệ sinh học|vi sinh|di truyền học|sinh thái học|y sinh|biotech)\b", re.I)),
+    ("môi trường", re.compile(r"\b(?:môi trường|biến đổi khí hậu|năng lượng tái tạo|lối sống xanh|bảo vệ môi trường|tái chế|zero waste|giờ trái đất)\b", re.I)),
+
+    # 4. Kinh tế, Xã hội & Ngôn ngữ
+    ("kinh tế - kinh doanh", re.compile(r"\b(?:kinh tế|kinh doanh|tài chính|ngân hàng|kế toán|kiểm toán|quản trị kinh doanh|marketing|thương mại điện tử|e-commerce|fintech)\b", re.I)),
+    ("tiếng anh", re.compile(r"\b(?:tiếng anh|english|ielts|toeic|toefl|speaking club|tranh biện tiếng anh)\b", re.I)),
+    ("ngoại ngữ khác", re.compile(r"\b(?:tiếng nhật|tiếng hàn|tiếng trung|tiếng pháp|tiếng đức|jlpt|topik|hsk|ngoại ngữ|biên phiên dịch)\b", re.I)),
+    ("pháp luật", re.compile(r"\b(?:pháp luật|hiến pháp|luật an ninh mạng|an toàn giao thông|phòng cháy chữa cháy|pccc|tuyên truyền luật)\b", re.I)),
+    ("chính trị - xã hội", re.compile(r"\b(?:chính trị|thời sự|lịch sử dân tộc|tư tưởng hồ chí minh|mác\s*[\-–]?\s*lênin|chủ quyền biển đảo|biên giới hải đảo)\b", re.I)),
+    ("công tác đoàn - đảng", re.compile(r"\b(?:công tác đoàn|công tác hội|cảm tình đảng|đảng viên|nghị quyết đại hội|chi đoàn|chi hội|nghiệp vụ công tác thanh niên|đoàn thanh niên|hội sinh viên)\b", re.I)),
+
+    # 5. Phát triển bản thân & Nghề nghiệp
+    ("kỹ năng mềm", re.compile(r"\b(?:kỹ năng mềm|soft skills|giao tiếp|thuyết trình|làm việc nhóm|teamwork|quản lý thời gian|tư duy phản biện|lãnh đạo|leadership)\b", re.I)),
+    ("kỹ năng số", re.compile(r"\b(?:kỹ năng số|tin học văn phòng|mos|excel|powerpoint|canva|figma|công cụ số|ứng dụng ai)\b", re.I)),
+    ("hướng nghiệp", re.compile(r"\b(?:hướng nghiệp|career|định hướng nghề nghiệp|viết cv|cv|phỏng vấn|interview|mock interview|personal branding)\b", re.I)),
+    ("việc làm và thực tập", re.compile(r"\b(?:việc làm|thực tập|internship|intern|tuyển dụng|recruitment|job fair|ngày hội việc làm|fresher|trainee)\b", re.I)),
+
+    # 6. Cộng đồng, Tình nguyện & Sức khỏe
+    ("cộng đồng", re.compile(r"\b(?:cộng đồng|tiếp sức mùa thi|hỗ trợ tân sinh viên|điều phối giao thông|cải tạo cảnh quan|chủ nhật xanh|phục vụ cộng đồng)\b", re.I)),
+    ("thiện nguyện", re.compile(r"\b(?:thiện nguyện|tình nguyện|mùa hè xanh|xuân tình nguyện|mái ấm|nhà mở|vùng cao|thiên tai|bão lũ|quyên góp|gây quỹ|ủng hộ)\b", re.I)),
+    ("y tế", re.compile(r"\b(?:y tế|hiến máu|hiến máu nhân đạo|sơ cấp cứu|phòng chống dịch|chăm sóc sức khỏe cộng đồng)\b", re.I)),
+    ("sức khỏe thể chất", re.compile(r"\b(?:sức khỏe thể chất|dinh dưỡng|thể lực|phòng chống ma túy|chất kích thích|sức khỏe sinh sản)\b", re.I)),
+    ("sức khỏe tinh thần", re.compile(r"\b(?:sức khỏe tinh thần|mental health|stress|căng thẳng|trầm cảm|tham vấn tâm lý|tâm lý học đường|chữa lành|mindfulness)\b", re.I)),
+
+    # 7. Văn hóa, Nghệ thuật & Giải trí
+    ("âm nhạc", re.compile(r"\b(?:âm nhạc|ca hát|nhạc cụ|acoustic|concert|gala âm nhạc|văn nghệ|ca nhạc|ban nhạc|band)\b", re.I)),
+    ("vũ đạo và sân khấu", re.compile(r"\b(?:vũ đạo|nhảy hiện đại|dance|múa|kịch nói|diễn xuất|sân khấu|nhạc kịch)\b", re.I)),
+    ("mỹ thuật và thiết kế", re.compile(r"\b(?:mỹ thuật|hội họa|vẽ tranh|thiết kế đồ họa|graphic design|poster|nhận diện thương hiệu|thủ công|handmade|điêu khắc)\b", re.I)),
+    ("nhiếp ảnh và làm phim", re.compile(r"\b(?:nhiếp ảnh|chụp ảnh|phóng sự ảnh|làm phim|quay dựng|video|phim ngắn|sáng tạo nội dung|content creator|vlog)\b", re.I)),
+    ("văn học và viết lách", re.compile(r"\b(?:văn học|viết lách|sáng tác thơ|truyện ngắn|tản văn|báo chí|đọc sách|văn hóa đọc|review sách)\b", re.I)),
+    ("văn hóa truyền thống", re.compile(r"\b(?:văn hóa truyền thống|văn hóa dân tộc|di sản|trò chơi dân gian|áo dài|truyền thống lịch sử|lễ hội truyền thống)\b", re.I)),
+    ("hội nhập quốc tế", re.compile(r"\b(?:hội nhập quốc tế|giao lưu văn hóa|trao đổi sinh viên|exchange|công dân toàn cầu|quốc tế hóa|asean)\b", re.I)),
+
+    # 8. Thể thao & Trò chơi
+    ("thể thao đồng đội", re.compile(r"\b(?:bóng đá|bóng chuyền|bóng rổ|kéo co|thể thao đồng đội|futsal)\b", re.I)),
+    ("thể thao cá nhân", re.compile(r"\b(?:cầu lông|bóng bàn|bơi lội|điền kinh|chạy bộ|marathon|việt dã|võ thuật|thể hình|tennis|pickleball)\b", re.I)),
+    ("thể thao trí tuệ", re.compile(r"\b(?:cờ vua|cờ tướng|rubik|mật thư|sudoku|thể thao trí tuệ|cờ vây)\b", re.I)),
+    ("thể thao điện tử", re.compile(r"\b(?:esports|e-sports|thể thao điện tử|liên quân|valorant|liên minh huyền thoại|lol|fc online|tft|pubg)\b", re.I)),
+    ("giải trí và đố vui", re.compile(r"\b(?:đố vui|quiz|rung chuông vàng|board game|boardgame|giải trí|teambuilding|team building|gắn kết)\b", re.I)),
+
+    # 9. Quyền lợi & Đời sống sinh viên
+    ("học bổng và tài chính", re.compile(r"\b(?:học bổng|scholarship|miễn giảm học phí|tín dụng sinh viên|hỗ trợ tài chính|trợ cấp)\b", re.I)),
+    ("thi đua và danh hiệu", re.compile(r"\b(?:sinh viên 5 tốt|sv5t|thanh niên tiên tiến|danh hiệu|thi đua|tuyên dương|gương mặt trẻ)\b", re.I)),
 )
 
 FORMAT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    # 1. Hình thức Truyền đạt & Thảo luận
     ("workshop", re.compile(r"\b(?:workshop|thực hành|hands-on|bootcamp)\b", re.I)),
-    ("seminar", re.compile(r"\b(?:seminar|webinar|hội thảo|chuyên đề)\b", re.I)),
+    ("seminar", re.compile(r"\b(?:seminar|webinar|hội thảo)\b", re.I)),
     ("talkshow", re.compile(r"\b(?:talkshow|talk\s+show)\b", re.I)),
-    ("tọa đàm", re.compile(r"\b(?:tọa đàm|toạ đàm|giao lưu|chia sẻ)\b", re.I)),
-    ("cuộc thi", re.compile(r"\b(?:cuộc thi|hội thi|giải đấu|hackathon|olympic|contest)\b", re.I)),
-    ("ngày hội", re.compile(r"\b(?:ngày hội|festival|fair|hội trại)\b", re.I)),
+    ("tọa đàm", re.compile(r"\b(?:tọa đàm|toạ đàm|bàn tròn)\b", re.I)),
+    ("hội nghị", re.compile(r"\b(?:hội nghị|đại hội|tổng kết công tác)\b", re.I)),
+    ("diễn đàn", re.compile(r"\b(?:diễn đàn|forum)\b", re.I)),
+    ("tập huấn", re.compile(r"\b(?:tập huấn|training|huấn luyện nghiệp vụ)\b", re.I)),
+    ("lớp học", re.compile(r"\b(?:lớp học|lớp ôn tập|lớp cảm tình đảng|lớp kỹ năng|khóa học)\b", re.I)),
+    ("sinh hoạt chuyên đề", re.compile(r"\b(?:sinh hoạt chuyên đề|sinh hoạt chi đoàn|sinh hoạt chi hội|sinh hoạt định kỳ)\b", re.I)),
+
+    # 2. Hình thức Tranh tài & Vận động
+    ("cuộc thi", re.compile(r"\b(?:cuộc thi|hội thi|olympic|contest|competition)\b", re.I)),
+    ("hackathon", re.compile(r"\b(?:hackathon|hack-a-thon|ideathon|datathon)\b", re.I)),
+    ("hội thao", re.compile(r"\b(?:hội thao|đại hội thể dục thể thao)\b", re.I)),
+    ("hội diễn", re.compile(r"\b(?:hội diễn|liên hoan văn nghệ|hội thi văn nghệ)\b", re.I)),
+    ("giải đấu", re.compile(r"\b(?:giải đấu|tournament|giải bóng|giải cầu lông|giải esports)\b", re.I)),
+    ("giải chạy", re.compile(r"\b(?:giải chạy|marathon|việt dã|running|chạy bộ)\b", re.I)),
+    ("thử thách", re.compile(r"\b(?:thử thách|challenge)\b", re.I)),
+
+    # 3. Hình thức Sự kiện & Trải nghiệm thực tế
+    ("ngày hội", re.compile(r"\b(?:ngày hội|festival|fair)\b", re.I)),
+    ("triển lãm", re.compile(r"\b(?:triển lãm|exhibition|trưng bày)\b", re.I)),
+    ("tham quan thực tế", re.compile(r"\b(?:tham quan|company tour|field trip|kiến tập)\b", re.I)),
+    ("cắm trại", re.compile(r"\b(?:cắm trại|hội trại|dã ngoại|camping|trại truyền thống)\b", re.I)),
+    ("đêm nhạc", re.compile(r"\b(?:đêm nhạc|acoustic|concert|gala âm nhạc|minishow)\b", re.I)),
+    ("lễ tuyên dương", re.compile(r"\b(?:lễ tuyên dương|vinh danh|trao giải|lễ trao)\b", re.I)),
+
+    # 4. Hình thức Hành động cộng đồng & Đóng góp
+    ("chiến dịch", re.compile(r"\b(?:chiến dịch|mùa hè xanh|xuân tình nguyện|ra quân)\b", re.I)),
+    ("hoạt động tình nguyện", re.compile(r"\b(?:hoạt động tình nguyện|tình nguyện|thiện nguyện|chủ nhật xanh)\b", re.I)),
     ("hiến máu", re.compile(r"\b(?:hiến máu)\b", re.I)),
-    ("tình nguyện", re.compile(r"\b(?:tình nguyện|thiện nguyện|ra quân|chiến dịch)\b", re.I)),
-    ("khảo sát", re.compile(r"\b(?:khảo sát|survey)\b", re.I)),
-    ("tuyển cộng tác viên", re.compile(r"\b(?:tuyển cộng tác viên|tuyển ctv|tuyển tình nguyện viên)\b", re.I)),
+    ("quyên góp", re.compile(r"\b(?:quyên góp|gây quỹ|ủng hộ|fundraising)\b", re.I)),
+
+    # 5. Hình thức Nhân sự, Hành chính & Đánh giá
+    ("tuyển cộng tác viên", re.compile(r"\b(?:tuyển cộng tác viên|tuyển ctv|cộng tác viên)\b", re.I)),
+    ("tuyển thành viên", re.compile(r"\b(?:tuyển thành viên|tuyển quân|gia nhập clb|tuyển nhân sự clb)\b", re.I)),
+    ("tuyển ban tổ chức", re.compile(r"\b(?:tuyển ban tổ chức|tuyển btc)\b", re.I)),
+    ("khảo sát", re.compile(r"\b(?:khảo sát|survey|lấy ý kiến)\b", re.I)),
+    ("nộp hồ sơ", re.compile(r"\b(?:nộp hồ sơ|nộp minh chứng|xét duyệt hồ sơ|hồ sơ xét chọn)\b", re.I)),
+
+    # 6. Không gian & Phương thức triển khai
     ("online", re.compile(r"\b(?:online|trực tuyến|zoom|google meet|ms teams|microsoft teams|livestream)\b", re.I)),
-    ("offline", re.compile(r"\b(?:offline|trực tiếp|hội trường|giảng đường|phòng|cơ sở)\b", re.I)),
+    ("offline", re.compile(r"\b(?:offline|trực tiếp|hội trường|giảng đường|cơ sở)\b", re.I)),
+    ("hybrid", re.compile(r"\b(?:hybrid|kết hợp trực tiếp và trực tuyến|trực tiếp kết hợp trực tuyến)\b", re.I)),
+
+    # 7. Cấu trúc đối tượng tham gia
+    ("cá nhân", re.compile(r"\b(?:cá nhân|mỗi thí sinh|độc lập)\b", re.I)),
     ("đồng đội", re.compile(r"\b(?:đồng đội|theo đội|nhóm\s+\d+|team)\b", re.I)),
-    ("cá nhân", re.compile(r"\b(?:cá nhân|mỗi thí sinh)\b", re.I)),
 )
 
 LITERAL_KEYWORD_PATTERNS: Tuple[re.Pattern[str], ...] = (
@@ -457,15 +537,45 @@ def _is_url_grounded_in_text(candidate_url: str, text: str) -> bool:
     return False
 
 
-def clean_title(raw_title: str, fallback_text: str) -> str:
-    """Clean leading decorative emojis/tags or derive a clean title from the first meaningful line."""
+TITLE_NOISE_LINE_RE = re.compile(
+    r"^(?:[\W_]*)(?:thân\s*chào|kính\s*chào|xin\s*chào|chào\s*(?:các\s*)?(?:bạn|em|mọi\s*người)|"
+    r"dear\s+|hello\s+|hi\s+|các\s*bạn\s*(?:sinh\s*viên\s*)?ơi|nhanh\s*tay\s*đăng\s*ký|"
+    r"đừng\s*bỏ\s*lỡ|hãy\s*cùng|link\s*đăng\s*ký|đăng\s*ký\s*ngay)",
+    re.IGNORECASE,
+)
+
+
+def clean_title(
+    raw_title: str,
+    fallback_text: str,
+    organizer: str = "",
+    event_type_hint: str = "",
+) -> str:
+    """Clean leading decorative emojis/tags or derive a clean title from fallback template or first meaningful line."""
     candidate = unicodedata.normalize("NFC", (raw_title or "")).strip()
+    if candidate and (RAW_URL_RE.fullmatch(candidate) or TITLE_NOISE_LINE_RE.match(candidate)):
+        candidate = ""
+
     if not candidate:
-        for line in fallback_text.splitlines():
-            s = line.strip()
-            if len(s) >= 8 and not s.lower().startswith(("chào ", "thân chào", "kính chào", "dear ")):
-                candidate = s
-                break
+        org_clean = unicodedata.normalize("NFC", (organizer or "")).strip()
+        hint_clean = unicodedata.normalize("NFC", (event_type_hint or "")).strip()
+        for line in (fallback_text or "").splitlines():
+            s = RAW_URL_RE.sub("", line).strip()
+            s = LEADING_NOISE_TITLE_RE.sub("", s).strip(" -–|:🔥📢📣🌟✨🎉#")
+            if len(s) < 8:
+                continue
+            if s.startswith("#") and " " not in s:
+                continue
+            if GREETING_LINE_SKIP_RE.match(s) or LOGISTICS_LINE_SKIP_RE.match(s) or TITLE_NOISE_LINE_RE.match(s):
+                continue
+            candidate = s
+            break
+        if not candidate:
+            if org_clean and hint_clean:
+                candidate = f"{org_clean} - {hint_clean}"
+            elif org_clean or hint_clean:
+                candidate = f"{org_clean} - {hint_clean}".strip(" -")
+
     cleaned = LEADING_NOISE_TITLE_RE.sub("", candidate).strip(" -–|:🔥📢📣🌟✨🎉")
     return (cleaned or candidate)[:300].strip()
 
@@ -588,7 +698,22 @@ def sanitize_and_enrich_draft(
 
     fallback = _extract_regex_fields(full_text, ref_dt)
 
-    title = clean_title(str(raw_data.get("title") or ""), item.subject or full_text)
+    topics, formats = infer_topics_and_formats(
+        full_text,
+        raw_data.get("topic") or [],
+        raw_data.get("format") or [],
+    )
+    organizer = str(raw_data.get("organizer") or "").strip()
+    non_mode_formats = [f for f in formats if f.lower() not in ("online", "offline", "hybrid", "cá nhân", "đồng đội")]
+    raw_hint = (non_mode_formats[0] if non_mode_formats else (topics[0] if topics else "")).strip()
+    event_type_hint = raw_hint[:1].upper() + raw_hint[1:] if raw_hint else ""
+
+    title = clean_title(
+        str(raw_data.get("title") or ""),
+        item.subject or full_text,
+        organizer=organizer or item.source_name,
+        event_type_hint=event_type_hint,
+    )
     desc = clean_summary_description(str(raw_data.get("description") or ""))
     if not desc:
         desc = build_fallback_description(full_text, title=title)
@@ -620,11 +745,6 @@ def sanitize_and_enrich_draft(
         reg_start = None
 
     location = str(raw_data.get("location") or fallback["location"] or "").strip()
-    topics, formats = infer_topics_and_formats(
-        full_text,
-        raw_data.get("topic") or [],
-        raw_data.get("format") or [],
-    )
 
     is_online = bool(raw_data.get("is_online", False))
     if not is_online and "online" in [f.lower() for f in formats] and "offline" not in [f.lower() for f in formats]:
@@ -642,7 +762,6 @@ def sanitize_and_enrich_draft(
     audiences = [str(x).strip() for x in (raw_data.get("target_audience") or fallback["target_audience"]) if str(x).strip()]
     fee = str(raw_data.get("fee") or fallback["fee"] or "").strip()
     award = str(raw_data.get("award") or fallback["award"] or "").strip()
-    organizer = str(raw_data.get("organizer") or "").strip()
 
     return ExtractedEventDraft(
         source_id=item.source_id,

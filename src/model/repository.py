@@ -58,11 +58,18 @@ def query_filtered_events(
     category: Optional[str] = None,
     format_tag: Optional[str] = None,
     is_online: Optional[bool] = None,
+    semester: Optional[str] = None,
     q: Optional[str] = None,
     limit: int = 100,
 ) -> List[Dict[str, Any]]:
     """Query unified `EventRecord` rows from `webapp.db` and apply classification/search filters."""
-    rows = get_all_events(source_type=source_type, client_id=client_id, fanpage_id=fanpage_id, limit=limit)
+    rows = get_all_events(
+        source_type=source_type,
+        client_id=client_id,
+        fanpage_id=fanpage_id,
+        semester=semester,
+        limit=limit,
+    )
     items = [r.to_dict() for r in rows]
     if category:
         cat_l = category.strip().lower()

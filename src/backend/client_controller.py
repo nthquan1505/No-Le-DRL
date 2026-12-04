@@ -39,7 +39,7 @@ from database import (
     normalize_fb_url,
     now_iso_utc7,
 )
-from database.drl_db_manager import UTC7_TIMEZONE
+from database.drl_db_manager import UTC7_TIMEZONE, parse_event_category
 from src.backend.recommendation_controller import get_prototype_service
 from src.backend.runtime import manager, trigger_unified_scrape
 from src.credit_calculation.credit_calculator import (
@@ -234,6 +234,36 @@ def sync_user_lifecycle_and_notifications(
     return check_user_progress(user_id, db=db, now_dt=now_dt, finalize_credits=True).prompts
 
 
+_DEFAULT_SEMESTERS: Tuple[str, ...] = (
+    "HK1, 26-27",
+    "HK2, 25-26",
+    "HK1, 25-26",
+)
+
+
+def _semester_sort_key(label: str) -> Tuple[int, int, str]:
+    m = re.match(r"^\s*HK\s*(\d+)\s*,\s*(\d{2,4})\s*[-–/]\s*(\d{2,4})\s*$", label, re.IGNORECASE)
+    if m:
+        term_no = int(m.group(1))
+        y1 = int(m.group(2)) % 100
+        return (y1, term_no, label)
+    return (-1, -1, label)
+
+
+def _list_available_semesters(db: DRLDatabaseManager) -> List[str]:
+    rows = db.fetch_all(
+        "SELECT DISTINCT semester FROM events WHERE semester IS NOT NULL AND TRIM(semester) <> '';",
+        fallback=[],
+    )
+    found = {
+        str(r["semester"]).strip()
+        for r in rows
+        if isinstance(r, dict) and r.get("semester") is not None and str(r["semester"]).strip()
+    }
+    merged = sorted(found | set(_DEFAULT_SEMESTERS), key=_semester_sort_key, reverse=True)
+    return merged
+
+
 def _format_event_for_client(
     ev_row: Dict[str, Any],
     *,
@@ -244,9 +274,13 @@ def _format_event_for_client(
 ) -> Dict[str, Any]:
     now = now_dt or datetime.now(UTC7_TIMEZONE)
     eid = int(ev_row["event_id"])
+    raw_cat_val = ev_row.get("category")
+    db_maj_cat, db_sub_cat = parse_event_category(raw_cat_val)
     inferred_ref, inferred_cat = infer_rubric_item(ev_row)
-    cat_int = int(ev_row["category"]) if ev_row.get("category") in (1, 2, 3, 4, 5) else inferred_cat
-    if rec_info and rec_info.get("rubric_item_id"):
+    cat_int = db_maj_cat if db_maj_cat is not None else inferred_cat
+    if db_sub_cat:
+        inferred_ref = db_sub_cat
+    elif rec_info and rec_info.get("rubric_item_id"):
         inferred_ref = str(rec_info["rubric_item_id"])
     if not inferred_ref and cat_int:
         inferred_ref = {1: "1.9", 2: "2.3", 3: "3.5", 4: "4.3", 5: "5.2"}.get(cat_int)
@@ -289,7 +323,9 @@ def _format_event_for_client(
         "post_url": ev_row.get("post_url"),
         "images_url": decode_json_list(ev_row.get("images_url"), []),
         "created_at": ev_row.get("created_at"),
+        "semester": str(ev_row["semester"]).strip() if ev_row.get("semester") is not None and str(ev_row["semester"]).strip() else None,
         "category": cat_int,
+        "category_raw": str(raw_cat_val).strip() if raw_cat_val is not None and str(raw_cat_val).strip() else None,
         "rubric_item_id": inferred_ref,
         "min_credit": est_points,
         "tag_label": tag_label,
@@ -317,7 +353,93 @@ def _format_event_for_client(
     }
 
 
-def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, Any]:
+def _query_subscriptions_with_events(
+    db: DRLDatabaseManager,
+    user_id: str,
+    *,
+    semester: Optional[str] = None,
+    calc: Optional[CreditCalculator] = None,
+    now_dt: Optional[datetime] = None,
+) -> Tuple[List[Dict[str, Any]], int]:
+    now = now_dt or datetime.now(UTC7_TIMEZONE)
+    active_calc = calc or CreditCalculator(db=db)
+    sem_filter = (semester or "").strip()
+    if sem_filter and sem_filter.lower() != "all":
+        subs_raw = db.fetch_all(
+            """
+            SELECT es.*
+            FROM event_subscription es
+            JOIN events e ON e.event_id = es.event_id
+            WHERE es.user_id = ? AND e.semester LIKE ?
+            ORDER BY es.event_id DESC;
+            """,
+            (user_id, f"%{sem_filter}%"),
+            table="event_subscription",
+        )
+    else:
+        subs_raw = db.fetch_all(
+            "SELECT * FROM event_subscription WHERE user_id = ? ORDER BY event_id DESC;",
+            (user_id,),
+            table="event_subscription",
+        )
+
+    events_by_id: Dict[int, Dict[str, Any]] = {}
+    if subs_raw:
+        sub_eids = sorted({int(s["event_id"]) for s in subs_raw})
+        placeholders = ", ".join("?" for _ in sub_eids)
+        events_by_id = {
+            int(r["event_id"]): r
+            for r in db.fetch_all(
+                f"SELECT * FROM events WHERE event_id IN ({placeholders});",
+                tuple(sub_eids),
+                table="events",
+            )
+        }
+
+    subscriptions: List[Dict[str, Any]] = []
+    missing_evidence_count = 0
+
+    for s in subs_raw:
+        eid = int(s["event_id"])
+        ev_row = events_by_id.get(eid)
+        if not ev_row:
+            continue
+        ev_client = _format_event_for_client(ev_row, calc=active_calc, sub_row=s, now_dt=now)
+        ev_files = _parse_evidence_list(s.get("other_awards"))
+        if len(ev_files) == 0:
+            missing_evidence_count += 1
+        role = normalize_role(s.get("role"))
+        est_role_pts = (
+            int(s["credit"])
+            if s.get("credit") is not None
+            else active_calc.credit_calc(ev_row, role=role)
+        )
+        subscriptions.append(
+            {
+                "user_id": user_id,
+                "event_id": eid,
+                "status": str(s.get("status") or "interested"),
+                "role": role,
+                "gain": s.get("gain"),
+                "fit": s.get("fit"),
+                "interested": s.get("interested"),
+                "urgency": s.get("urgency"),
+                "credit": s.get("credit"),
+                "display_points": est_role_pts,
+                "evidence_files": ev_files,
+                "evidence_count": len(ev_files),
+                "event": ev_client,
+            }
+        )
+    return subscriptions, missing_evidence_count
+
+
+def _build_dashboard_payload(
+    db: DRLDatabaseManager,
+    user_id: str,
+    *,
+    semester: Optional[str] = None,
+) -> Dict[str, Any]:
     now = datetime.now(UTC7_TIMEZONE)
     prg_prompts = sync_user_lifecycle_and_notifications(db, user_id, now_dt=now)
 
@@ -343,60 +465,13 @@ def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, 
         weights.append(0.25)
 
     calc = CreditCalculator(db=db)
-    subs_raw = db.fetch_all(
-        "SELECT * FROM event_subscription WHERE user_id = ? ORDER BY event_id DESC;",
-        (user_id,),
-        table="event_subscription",
+    subscriptions, missing_evidence_count = _query_subscriptions_with_events(
+        db,
+        user_id,
+        semester=semester,
+        calc=calc,
+        now_dt=now,
     )
-
-    events_by_id: Dict[int, Dict[str, Any]] = {}
-    if subs_raw:
-        sub_eids = sorted({int(s["event_id"]) for s in subs_raw})
-        placeholders = ", ".join("?" for _ in sub_eids)
-        events_by_id = {
-            int(r["event_id"]): r
-            for r in db.fetch_all(
-                f"SELECT * FROM events WHERE event_id IN ({placeholders});",
-                tuple(sub_eids),
-                table="events",
-            )
-        }
-
-    subscriptions: List[Dict[str, Any]] = []
-    missing_evidence_count = 0
-
-    for s in subs_raw:
-        eid = int(s["event_id"])
-        ev_row = events_by_id.get(eid)
-        if not ev_row:
-            continue
-        ev_client = _format_event_for_client(ev_row, calc=calc, sub_row=s, now_dt=now)
-        ev_files = _parse_evidence_list(s.get("other_awards"))
-        if len(ev_files) == 0:
-            missing_evidence_count += 1
-        role = normalize_role(s.get("role"))
-        est_role_pts = (
-            int(s["credit"])
-            if s.get("credit") is not None
-            else calc.credit_calc(ev_row, role=role)
-        )
-        subscriptions.append(
-            {
-                "user_id": user_id,
-                "event_id": eid,
-                "status": str(s.get("status") or "interested"),
-                "role": role,
-                "gain": s.get("gain"),
-                "fit": s.get("fit"),
-                "interested": s.get("interested"),
-                "urgency": s.get("urgency"),
-                "credit": s.get("credit"),
-                "display_points": est_role_pts,
-                "evidence_files": ev_files,
-                "evidence_count": len(ev_files),
-                "event": ev_client,
-            }
-        )
 
     categories_summary: List[Dict[str, Any]] = []
     for idx, meta in enumerate(RUBRIC_CATEGORY_META):
@@ -468,6 +543,8 @@ def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, 
             "categories": categories_summary,
         },
         "subscriptions": subscriptions,
+        "semesters": _list_available_semesters(db),
+        "selected_semester": (semester or "").strip() or "all",
         "notifications": {
             "unread_count": unread_count,
             "items": notifs,
@@ -478,10 +555,74 @@ def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, 
 
 
 @router.get("/api/client/dashboard")
-async def api_get_client_dashboard(user: User = Depends(require_current_user)):
+async def api_get_client_dashboard(
+    semester: Optional[str] = Query(None, description="Optional semester filter for subscriptions (e.g. 'HK1, 25-26')"),
+    user: User = Depends(require_current_user),
+):
     """Load student overview, rubric progress, subscriptions, notifications, and PRG prompts."""
     db = get_drl_db()
-    return await asyncio.to_thread(_build_dashboard_payload, db, user.user_id)
+    return await asyncio.to_thread(_build_dashboard_payload, db, user.user_id, semester=semester)
+
+
+@router.get("/api/client/subscriptions")
+async def api_query_client_subscriptions(
+    semester: Optional[str] = Query(None, description="Semester filter for event_subscription JOIN events (e.g. 'HK1, 25-26')"),
+    user: User = Depends(require_current_user),
+):
+    """Query `event_subscription` where `user_id = user.user_id` and `events.semester LIKE %semester%`."""
+    def _query() -> Dict[str, Any]:
+        db = get_drl_db()
+        sem_clean = (semester or "").strip()
+        subs, missing_ev = _query_subscriptions_with_events(db, user.user_id, semester=sem_clean or None)
+
+        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        max_caps = list(DEFAULT_MAX_CREDIT)
+        if u_row and u_row.get("school_id") is not None:
+            r_row = db.fetch_one("SELECT max_credit FROM rubric WHERE school_id = ?;", (int(u_row["school_id"]),), table="rubric")
+            if r_row and r_row.get("max_credit"):
+                decoded_mc = decode_json_list(r_row["max_credit"], list(DEFAULT_MAX_CREDIT))
+                max_caps = [int(decoded_mc[i]) if i < len(decoded_mc) else DEFAULT_MAX_CREDIT[i] for i in range(5)]
+
+        if sem_clean and sem_clean.lower() != "all":
+            cat_totals = [0, 0, 0, 0, 0]
+            for s in subs:
+                if s.get("status") == "done":
+                    c_idx = int((s.get("event") or {}).get("category") or 1) - 1
+                    if 0 <= c_idx < 5:
+                        cat_totals[c_idx] += max(0, int(s.get("display_points") or 0))
+            achieved_by_cat = [min(max_caps[i], cat_totals[i]) for i in range(5)]
+        else:
+            raw_credits = decode_json_list(u_row.get("credits"), [0, 0, 0, 0, 0]) if u_row else [0, 0, 0, 0, 0]
+            achieved_by_cat = [min(max_caps[i], max(0, int(raw_credits[i]) if i < len(raw_credits) else 0)) for i in range(5)]
+
+        categories_summary = [
+            {
+                **meta,
+                "achieved": achieved_by_cat[idx],
+                "max_credit": max_caps[idx],
+            }
+            for idx, meta in enumerate(RUBRIC_CATEGORY_META)
+        ]
+        raw_sum = sum(achieved_by_cat)
+        total_score = min(100, max(0, raw_sum))
+        return {
+            "ok": True,
+            "selected_semester": sem_clean if (sem_clean and sem_clean.lower() != "all") else "all",
+            "semesters": _list_available_semesters(db),
+            "count": len(subs),
+            "subscriptions": subs,
+            "summary": {
+                "total_score": total_score,
+                "raw_positive_sum": raw_sum,
+                "penalty_points": 0,
+                "max_total": 100,
+                "rank_label": _rank_label_for_score(total_score),
+                "missing_evidence_count": missing_ev,
+                "categories": categories_summary,
+            },
+        }
+
+    return await asyncio.to_thread(_query)
 
 
 @router.post("/api/client/discover")
@@ -517,11 +658,20 @@ async def api_discover_events(
 
         ref_now = _parse_iso_utc7(req.get("reference_now")) or now
         include_ended = bool(req.get("include_ended", False))
-        rows = db.fetch_all(
-            "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
-            table="events",
-        )
-        visible_rows = rows if include_ended else [r for r in rows if not _is_event_ended(r, ref_now)]
+        sem_raw = str(req.get("semester") or "").strip()
+        sem_filter = sem_raw if (sem_raw and sem_raw.lower() != "all") else ""
+        if sem_filter:
+            rows = db.fetch_all(
+                "SELECT * FROM events WHERE is_cancelled = FALSE AND semester LIKE ? ORDER BY event_id DESC;",
+                (f"%{sem_filter}%",),
+                table="events",
+            )
+        else:
+            rows = db.fetch_all(
+                "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
+                table="events",
+            )
+        visible_rows = rows if (include_ended or bool(sem_filter)) else [r for r in rows if not _is_event_ended(r, ref_now)]
 
         rec_out: Dict[str, Any] = {}
         rec_by_db_id: Dict[int, Dict[str, Any]] = {}
@@ -602,6 +752,8 @@ async def api_discover_events(
         return {
             "count": len(events_out),
             "events": events_out,
+            "semesters": _list_available_semesters(db),
+            "selected_semester": sem_filter or "all",
             "explanation_banner": (rec_out.get("explanation") or {}).get("banner") if rec_out else None,
             "why_not_summary": rec_out.get("why_not_summary") if rec_out else None,
             "calendar_status": (rec_out.get("demo_module4_state") or {}).get("calendar_status") if rec_out else None,
@@ -802,7 +954,8 @@ async def api_update_subscription_lifecycle(
                 old_credit = int(existing.get("credit") or 0)
                 new_credit = int(est.credit)
                 updates["credit"] = new_credit
-                cat = ev_row.get("category") if isinstance(ev_row.get("category"), int) else est.category
+                ev_maj_cat, _ = parse_event_category(ev_row.get("category"))
+                cat = ev_maj_cat if ev_maj_cat is not None else est.category
                 _adjust_user_category_credit(db, user.user_id, cat, new_credit - old_credit)
 
         if updates:
@@ -843,7 +996,8 @@ async def api_remove_subscription(
             cat = None
             if ev_row:
                 _, inferred_cat = infer_rubric_item(ev_row)
-                cat = ev_row.get("category") if isinstance(ev_row.get("category"), int) else inferred_cat
+                ev_maj_cat, _ = parse_event_category(ev_row.get("category"))
+                cat = ev_maj_cat if ev_maj_cat is not None else inferred_cat
             _adjust_user_category_credit(db, user.user_id, cat, -int(existing["credit"]))
 
         db.delete_records("event_subscription", {"user_id": user.user_id, "event_id": int(event_id)})

@@ -714,14 +714,23 @@ def get_all_events(
     source_type: Optional[str] = None,
     client_id: Optional[str] = None,
     fanpage_id: Optional[int] = None,
+    semester: Optional[str] = None,
     limit: int = 100,
 ) -> List[EventRecord]:
     """Query active events from `drl_database.db` (`events` table)."""
     db = init_db()
-    rows = db.fetch_all(
-        "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
-        table="events",
-    )
+    sem_filter = (semester or "").strip()
+    if sem_filter and sem_filter.lower() != "all":
+        rows = db.fetch_all(
+            "SELECT * FROM events WHERE is_cancelled = FALSE AND semester LIKE ? ORDER BY event_id DESC;",
+            (f"%{sem_filter}%",),
+            table="events",
+        )
+    else:
+        rows = db.fetch_all(
+            "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
+            table="events",
+        )
     fp_slug: Optional[str] = None
     fp_name: Optional[str] = None
     if fanpage_id is not None:

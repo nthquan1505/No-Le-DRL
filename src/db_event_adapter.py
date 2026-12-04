@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
-from database.drl_db_manager import DRLDatabaseManager, decode_json_list, get_drl_db
+from database.drl_db_manager import DRLDatabaseManager, decode_json_list, get_drl_db, parse_event_category
 from src.schemas import EventNormalized, TargetAudienceStructured
 
 GROUP_ID_TO_DB_CATEGORY: Dict[str, int] = {
@@ -386,12 +386,31 @@ def write_classification_category_to_db(
     event_id: int,
     predicted_group_id: Optional[str],
     *,
+    predicted_criterion_ref: Optional[str] = None,
     db: Optional[DRLDatabaseManager] = None,
     db_path: Optional[Union[str, Path]] = None,
     clear_if_none: bool = False,
 ) -> bool:
-    """Write predicted major rubric category (1..5) back to `events.category` per SYSTEM_ARCHITECTURE."""
-    if not predicted_group_id:
+    """Write predicted rubric sub-category (e.g. `'1.6'`) or major category (`'1'..'5'`) to `events.category` (`TEXT`)."""
+    cat_text: Optional[str] = None
+    if predicted_criterion_ref is not None and str(predicted_criterion_ref).strip():
+        maj_c, sub_c = parse_event_category(predicted_criterion_ref)
+        if sub_c:
+            cat_text = sub_c
+        elif maj_c is not None:
+            cat_text = str(maj_c)
+    if cat_text is None and predicted_group_id is not None and str(predicted_group_id).strip():
+        maj_g, sub_g = parse_event_category(predicted_group_id)
+        if sub_g:
+            cat_text = sub_g
+        elif maj_g is not None:
+            cat_text = str(maj_g)
+        else:
+            cat_int = GROUP_ID_TO_DB_CATEGORY.get(str(predicted_group_id).strip().upper())
+            if cat_int is not None:
+                cat_text = str(cat_int)
+
+    if not cat_text:
         if not clear_if_none:
             return False
         manager = db if db is not None else get_drl_db(db_path=db_path)
@@ -402,13 +421,11 @@ def write_classification_category_to_db(
             fallback=0,
         )
         return updated > 0
-    cat_int = GROUP_ID_TO_DB_CATEGORY.get(str(predicted_group_id).strip().upper())
-    if cat_int is None:
-        return False
+
     manager = db if db is not None else get_drl_db(db_path=db_path)
     updated = manager.update_records(
         "events",
-        {"category": cat_int},
+        {"category": cat_text},
         {"event_id": int(event_id)},
         fallback=0,
     )

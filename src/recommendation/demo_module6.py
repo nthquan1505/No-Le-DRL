@@ -126,17 +126,21 @@ class DemoCreditProvider(CreditCalculatorProtocol):
         inferred_duration: Optional[str] = None,
         explicit_points: Optional[float] = None,
     ) -> CreditEstimate:
-        # Fallback for DB-only rows that have `events.category (1..5)` + `events.min_credit`
-        # without a fine-grained criterion_ref yet (per SYSTEM_ARCHITECTURE.md).
+        # Fallback for DB-only rows that have `events.category` + `events.min_credit`
+        from database.drl_db_manager import parse_event_category
+
         meta = event.metadata or {}
-        has_db_min_credit = meta.get("db_category") is not None and meta.get("db_min_credit") is not None
+        db_maj_cat, db_sub_cat = parse_event_category(meta.get("db_category"))
+        if db_sub_cat and not rubric_item_id:
+            rubric_item_id = db_sub_cat
+        has_db_min_credit = db_maj_cat is not None and meta.get("db_min_credit") is not None
         is_mandatory_ref = rubric_item_id == "6.4" or bool(meta.get("is_mandatory", False))
         if (
             not is_mandatory_ref
             and has_db_min_credit
             and (not rubric_item_id or self.prefer_db_min_credit)
         ):
-            cat_int = int(meta["db_category"])
+            cat_int = db_maj_cat
             grp = f"C{cat_int}" if 1 <= cat_int <= 5 else None
             raw_pts = max(0.0, float(meta["db_min_credit"]))
             eff_pts = raw_pts

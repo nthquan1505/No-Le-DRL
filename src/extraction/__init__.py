@@ -23,6 +23,7 @@ from .contracts import (
 from .deduplicator import (
     compute_title_similarity,
     find_matching_event,
+    find_parent_event,
     format_provenance_source,
     merge_sources_strings,
     persist_extracted_draft,
@@ -88,6 +89,7 @@ __all__ = [
     "extract_scraped_posts",
     "extract_single_facebook_url",
     "find_matching_event",
+    "find_parent_event",
     "find_registration_url_in_text",
     "format_provenance_source",
     "get_extraction_pipeline",

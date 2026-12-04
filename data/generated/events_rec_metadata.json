@@ -1,6 +1,6 @@
 {
   "schema_version": "events-rec-embeddings-v1",
-  "source_fingerprint": "2b665b6d35619b73787684431c67956827862c6ca2b343c72a5e167b80b7eb35",
+  "source_fingerprint": "ee15ea40c22680a73cd6f2bec30d115873556347090d4eba44a59cb2f283f9be",
   "fields": [
     "title",
     "description",
@@ -12,20 +12,20 @@
   "dtype": "float32",
   "normalization": "l2",
   "embedded_events_count": 1,
-  "generation_timestamp_utc": "2026-12-03T14:09:35+00:00",
+  "generation_timestamp_utc": "2026-12-04T13:13:16+00:00",
   "records": [
     {
       "embedding_row": 0,
       "event_id": "db_1",
-      "event_title": "Workshop Machine Learning & AI ứng dụng",
+      "event_title": "Cuộc thi An toàn thông tin cấp Trường",
       "topic": [
         "AI",
-        "Machine Learning"
+        "Security"
       ],
       "format": [
-        "workshop"
+        "competition"
       ],
-      "embedding_text": "passage: Workshop Machine Learning & AI ứng dụng. Chủ đề: AI, Machine Learning. Hình thức: workshop. Thực hành xây dựng mô hình học máy với Python."
+      "embedding_text": "passage: Cuộc thi An toàn thông tin cấp Trường. Chủ đề: AI, Security. Hình thức: competition. Sân chơi học thuật an toàn thông tin cho sinh viên HCMUS."
     }
   ]
 }

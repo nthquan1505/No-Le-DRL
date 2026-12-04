@@ -104,9 +104,10 @@
       <div class="page-header-row">
         <h1 class="page-title">Tổng quan</h1>
         <select id="overviewSemesterSelect" class="pill-select" aria-label="Chọn học kỳ" onchange="syncSemesterSelection(this.value)">
-          <option value="HK1_2627">Học kỳ I, 2026–2027</option>
-          <option value="HK2_2526">Học kỳ II, 2025–2026</option>
-          <option value="HK1_2526">Học kỳ I, 2025–2026</option>
+          <option value="all">Tất cả học kỳ</option>
+          <option value="HK1, 26-27" selected>HK1, 26-27</option>
+          <option value="HK2, 25-26">HK2, 25-26</option>
+          <option value="HK1, 25-26">HK1, 25-26</option>
         </select>
       </div>
 
@@ -283,6 +284,18 @@
           </div>
 
           <div class="filter-group">
+            <label for="discoverSemesterSelect" class="filter-label">Học kỳ</label>
+            <select id="discoverSemesterSelect" class="filter-select" onchange="onDiscoverSemesterChange(this.value)">
+              <option value="all" selected>Tất cả học kỳ</option>
+              <option value="HK1, 26-27">HK1, 26-27</option>
+              <option value="HK2, 25-26">HK2, 25-26</option>
+              <option value="HK1, 25-26">HK1, 25-26</option>
+            </select>
+          </div>
+
+          <div class="filter-divider"></div>
+
+          <div class="filter-group">
             <label for="discoverSortSelect" class="filter-label">Sắp xếp theo</label>
             <select id="discoverSortSelect" class="filter-select" onchange="onDiscoverFilterChange()">
               <option value="ai">Đề xuất phù hợp (AI · MMR)</option>
@@ -422,20 +435,12 @@
           <h2 class="sidebar-title" style="margin-bottom: 14px;">Thời gian đánh giá</h2>
 
           <div class="filter-group">
-            <label for="historyYearSelect" class="filter-label" style="font-weight:500; color:var(--muted);">Năm học</label>
-            <select id="historyYearSelect" class="filter-select" onchange="renderHistoryTab()">
-              <option value="all">Tất cả năm học</option>
-              <option value="2026-2027" selected>2026–2027</option>
-              <option value="2025-2026">2025–2026</option>
-            </select>
-          </div>
-
-          <div class="filter-group">
-            <label for="historyTermSelect" class="filter-label" style="font-weight:500; color:var(--muted);">Học kỳ</label>
-            <select id="historyTermSelect" class="filter-select" onchange="renderHistoryTab()">
+            <label for="progressSemesterSelect" class="filter-label" style="font-weight:500; color:var(--muted);">Học kỳ</label>
+            <select id="progressSemesterSelect" class="filter-select" onchange="onProgressSemesterChange(this.value)">
               <option value="all" selected>Tất cả học kỳ</option>
-              <option value="HK1">Học kỳ I</option>
-              <option value="HK2">Học kỳ II</option>
+              <option value="HK1, 26-27">HK1, 26-27</option>
+              <option value="HK2, 25-26">HK2, 25-26</option>
+              <option value="HK1, 25-26">HK1, 25-26</option>
             </select>
           </div>
 

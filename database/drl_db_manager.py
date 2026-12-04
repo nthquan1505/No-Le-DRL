@@ -101,6 +101,8 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("is_cancelled", "BOOLEAN NOT NULL DEFAULT 0 CHECK (is_cancelled IN (0, 1))"),
         ("coordinate", "TEXT"),
         ("registration_url", "TEXT"),
+        ("semester", "TEXT"),
+        ("parent_event_id", "INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE"),
     ),
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
@@ -134,6 +136,8 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("is_cancelled", "BOOLEAN NOT NULL DEFAULT FALSE"),
         ("coordinate", "TEXT"),
         ("registration_url", "TEXT"),
+        ("semester", "TEXT"),
+        ("parent_event_id", "INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE"),
     ),
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
@@ -192,8 +196,10 @@ CREATE TABLE IF NOT EXISTS events (
     sources TEXT,
     post_url TEXT,
     images_url TEXT NOT NULL DEFAULT '[]',
-    category INTEGER CHECK (category IS NULL OR (category >= 1 AND category <= 5)),
-    min_credit INTEGER
+    category TEXT,
+    min_credit INTEGER,
+    semester TEXT,
+    parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -278,6 +284,8 @@ CREATE TABLE IF NOT EXISTS user_pet_state (
 
 CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = 0;
+CREATE INDEX IF NOT EXISTS idx_events_semester ON events (semester);
+CREATE INDEX IF NOT EXISTS idx_events_parent_event_id ON events (parent_event_id);
 CREATE INDEX IF NOT EXISTS idx_users_school_id ON users (school_id);
 CREATE INDEX IF NOT EXISTS idx_event_subscription_event_id ON event_subscription (event_id);
 CREATE INDEX IF NOT EXISTS idx_event_subscription_done_uncredited ON event_subscription (status, credit);
@@ -319,8 +327,10 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         sources TEXT,
         post_url TEXT,
         images_url TEXT NOT NULL DEFAULT '[]',
-        category INTEGER CHECK (category IS NULL OR (category >= 1 AND category <= 5)),
-        min_credit INTEGER
+        category TEXT,
+        min_credit INTEGER,
+        semester TEXT,
+        parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE
     )
     """,
     """
@@ -407,6 +417,8 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
     """,
     "CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = FALSE",
     "CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = FALSE",
+    "CREATE INDEX IF NOT EXISTS idx_events_semester ON events (semester)",
+    "CREATE INDEX IF NOT EXISTS idx_events_parent_event_id ON events (parent_event_id)",
     "CREATE INDEX IF NOT EXISTS idx_users_school_id ON users (school_id)",
     "CREATE INDEX IF NOT EXISTS idx_event_subscription_event_id ON event_subscription (event_id)",
     "CREATE INDEX IF NOT EXISTS idx_event_subscription_done_uncredited ON event_subscription (status, credit)",
@@ -424,6 +436,72 @@ _INSERT_TABLE_RE = re.compile(r"^\s*INSERT\s+INTO\s+([a-zA-Z_][a-zA-Z0-9_]*)\b",
 def now_iso_utc7() -> str:
     """Return the current timestamp in ISO-8601 format with UTC+7 (Asia/Ho_Chi_Minh) offset."""
     return datetime.now(UTC7_TIMEZONE).isoformat()
+
+
+_CATEGORY_SUB_RE = re.compile(r"^(?:c|mục\s*)?([1-5])\.(\d+[a-zA-Z]?)$", re.IGNORECASE)
+_CATEGORY_MAJ_RE = re.compile(r"^(?:c|mục\s*)?([1-5])$", re.IGNORECASE)
+
+
+def parse_event_category(raw: Any) -> Tuple[Optional[int], Optional[str]]:
+    """Parse `events.category` (TEXT or legacy int) into `(major_cat_1_to_5, sub_criterion_ref)`.
+
+    Examples:
+      - `'1.6'` / `'C1.6'` -> `(1, '1.6')`
+      - `'3'` / `'C3'` / `3` -> `(3, None)`
+      - `'6.4'` -> `(None, '6.4')`
+      - `None` / `''` -> `(None, None)`
+    """
+    if raw is None or isinstance(raw, bool):
+        return None, None
+    if isinstance(raw, int):
+        return (raw, None) if 1 <= raw <= 5 else (None, None)
+    s = str(raw).strip()
+    if not s:
+        return None, None
+    if s == "6.4":
+        return None, "6.4"
+    m_sub = _CATEGORY_SUB_RE.match(s)
+    if m_sub:
+        maj = int(m_sub.group(1))
+        return maj, f"{maj}.{m_sub.group(2)}"
+    m_maj = _CATEGORY_MAJ_RE.match(s)
+    if m_maj:
+        return int(m_maj.group(1)), None
+    return None, None
+
+
+def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
+    """Infer semester label in `'HK1, 25-26'` format from an ISO timestamp or datetime."""
+    if value is None:
+        return None
+    dt: Optional[datetime] = None
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        s = str(value).strip()
+        if not s:
+            return None
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if dt is None:
+        return None
+    y = dt.year
+    m = dt.month
+    if m >= 9:
+        term = "HK1"
+        y1, y2 = y % 100, (y + 1) % 100
+    elif m == 1:
+        term = "HK1"
+        y1, y2 = (y - 1) % 100, y % 100
+    elif 2 <= m <= 6:
+        term = "HK2"
+        y1, y2 = (y - 1) % 100, y % 100
+    else:
+        term = "HK3"
+        y1, y2 = (y - 1) % 100, y % 100
+    return f"{term}, {y1:02d}-{y2:02d}"
 
 
 def to_iso_utc7(value: Union[datetime, str, None]) -> Optional[str]:
@@ -1332,6 +1410,12 @@ class DRLDatabaseManager:
             if is_insert:
                 payload["created_at"] = to_iso_utc7(payload.get("created_at")) or now_str
             payload["updated_at"] = to_iso_utc7(payload.get("updated_at")) or now_str
+            if "category" in payload and payload["category"] is not None:
+                cat_s = str(payload["category"]).strip()
+                payload["category"] = cat_s if cat_s else None
+            if "semester" in payload and payload["semester"] is not None:
+                sem_s = str(payload["semester"]).strip()
+                payload["semester"] = sem_s if sem_s else None
             for dt_col in (
                 "reg_start_datetime",
                 "reg_end_datetime",

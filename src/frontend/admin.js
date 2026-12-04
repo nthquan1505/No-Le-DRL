@@ -128,7 +128,10 @@ function computeIsEventOpen(ev) {
 }
 
 function resolveRubricCategory(ev) {
-  if (ev.rubric_category != null) return Number(ev.rubric_category);
+  if (ev.rubric_category != null) {
+    const m = /^(?:c|mục\s*)?([1-5])(?:\.\w+)?$/i.exec(String(ev.rubric_category).trim());
+    if (m) return Number(m[1]);
+  }
   if (Array.isArray(ev.category)) {
     for (const tag of ev.category) {
       const m = /^C(\d)$/i.exec(String(tag || '').trim());
@@ -174,9 +177,25 @@ async function logoutAdmin() {
 
 async function loadAdminEvents() {
   const feedEl = document.getElementById('adminEventsFeedList');
+  const semSel = document.getElementById('adminEventSemesterSelect');
+  const semVal = (semSel ? semSel.value : 'all') || 'all';
   try {
-    const data = await adminApiJson('/api/events?limit=500');
-    adminState.events = (data.events || []).map((ev) => ({
+    const semQuery = semVal !== 'all' ? `&semester=${encodeURIComponent(semVal)}` : '';
+    const data = await adminApiJson(`/api/events?limit=500${semQuery}`);
+    const rawEvents = data.events || [];
+    if (semSel && semVal === 'all') {
+      const sems = new Set(['HK1, 26-27', 'HK2, 25-26', 'HK1, 25-26']);
+      rawEvents.forEach((e) => {
+        if (e.semester && String(e.semester).trim()) sems.add(String(e.semester).trim());
+      });
+      const prev = semSel.value || 'all';
+      semSel.innerHTML = [
+        `<option value="all">Tất cả học kỳ</option>`,
+        ...Array.from(sems).map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`),
+      ].join('');
+      semSel.value = prev;
+    }
+    adminState.events = rawEvents.map((ev) => ({
       ...ev,
       _rubricCategory: resolveRubricCategory(ev),
       _isOpen: computeIsEventOpen(ev),
@@ -187,6 +206,10 @@ async function loadAdminEvents() {
       feedEl.innerHTML = `<div class="card empty-box">Không thể tải danh sách sự kiện: ${escapeHtml(err.message)}</div>`;
     }
   }
+}
+
+function onAdminSemesterChange() {
+  loadAdminEvents();
 }
 
 function onToggleAdminAllCategories(checked) {
@@ -227,6 +250,9 @@ function toggleAdminOpenOnly() {
 }
 
 function resetAdminEventFilters() {
+  const semSel = document.getElementById('adminEventSemesterSelect');
+  const hadSem = semSel && semSel.value !== 'all';
+  if (semSel) semSel.value = 'all';
   const sortSel = document.getElementById('adminEventSortSelect');
   const srcSel = document.getElementById('adminEventSourceSelect');
   const searchIn = document.getElementById('adminEventSearchInput');
@@ -237,6 +263,10 @@ function resetAdminEventFilters() {
   document.getElementById('adminOpenOnlyPill')?.classList.remove('active');
   const allCb = document.getElementById('adminCatCheckAll');
   if (allCb) allCb.checked = true;
+  if (hadSem) {
+    loadAdminEvents();
+    return;
+  }
   onToggleAdminAllCategories(true);
 }
 

@@ -65,6 +65,10 @@ const state = {
   settingsMode: 'profile',
   discoverLoadedAt: 0,
   discoverLoading: null,
+  discoverSemester: 'all',
+  progressSemester: 'all',
+  progressResult: null,
+  semesters: ['HK1, 26-27', 'HK2, 25-26', 'HK1, 25-26'],
   pendingSubEventIds: new Set(),
   toastTimer: null,
 };
@@ -340,21 +344,31 @@ function onBackdropClick(ev, modalId) {
   }
 }
 
+function syncSemesterDropdownOptions(semestersList) {
+  if (!Array.isArray(semestersList) || !semestersList.length) return;
+  state.semesters = semestersList.slice();
+  ['discoverSemesterSelect', 'progressSemesterSelect', 'overviewSemesterSelect'].forEach((selId) => {
+    const sel = document.getElementById(selId);
+    if (!sel) return;
+    const prevVal = sel.value || 'all';
+    const opts = [
+      `<option value="all">Tất cả học kỳ</option>`,
+      ...state.semesters.map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`),
+    ];
+    sel.innerHTML = opts.join('');
+    if (prevVal === 'all' || state.semesters.includes(prevVal)) {
+      sel.value = prevVal;
+    } else {
+      sel.value = 'all';
+    }
+  });
+}
+
 function syncSemesterSelection(val) {
-  const yearSel = document.getElementById('historyYearSelect');
-  const termSel = document.getElementById('historyTermSelect');
-  if (!yearSel || !termSel) return;
-  if (val === 'HK1_2627') {
-    yearSel.value = '2026-2027';
-    termSel.value = 'HK1';
-  } else if (val === 'HK2_2526') {
-    yearSel.value = '2025-2026';
-    termSel.value = 'HK2';
-  } else if (val === 'HK1_2526') {
-    yearSel.value = '2025-2026';
-    termSel.value = 'HK1';
-  }
-  renderHistoryTab();
+  const semVal = val || 'all';
+  const progSel = document.getElementById('progressSemesterSelect');
+  if (progSel) progSel.value = semVal;
+  onProgressSemesterChange(semVal);
 }
 
 /* --------------------------------------------------------------------------
@@ -458,12 +472,20 @@ function applyDashboardPayload(payload, fromCache = false) {
       applyPetPositionFromRatio(petCompanion.posX, petCompanion.posY);
     }
   }
+  if (Array.isArray(payload.semesters) && payload.semesters.length) {
+    syncSemesterDropdownOptions(payload.semesters);
+  }
   renderNotifications(notifications);
   renderPrgPrompts(prgPrompts || []);
   renderOverviewTab(summary);
   renderPetProgress(summary, payload.subscriptions || [], prgPrompts || []);
   updatePetCompanion(summary, notifications, prgPrompts || []);
-  renderHistoryTab();
+  if (state.progressSemester && state.progressSemester !== 'all') {
+    onProgressSemesterChange(state.progressSemester);
+  } else {
+    state.progressResult = null;
+    renderHistoryTab();
+  }
 
   // Keep subscription badges on Discover cards in sync
   if (state.allEvents.length > 0) {
@@ -1067,10 +1089,11 @@ function isClientEventEnded(ev) {
 
 function applyDiscoverEvents(events) {
   const list = Array.isArray(events) ? events : [];
-  state.allEvents = list.filter((e) => !isClientEventEnded(e));
+  const keepEnded = Boolean(state.discoverSemester && state.discoverSemester !== 'all');
+  state.allEvents = keepEnded ? list.slice() : list.filter((e) => !isClientEventEnded(e));
 
-  // Smart initial fallback: if sample DB only has archived/past-date events, relax `openOnly` once so feed isn't blank
-  if (!state.autoRelaxedOpenFilter && state.openOnly && state.allEvents.length > 0) {
+  // Smart fallback: if selected semester or sample DB only has past-date events, relax `openOnly` so feed isn't blank
+  if ((keepEnded || !state.autoRelaxedOpenFilter) && state.openOnly && state.allEvents.length > 0) {
     const hasAnyOpen = state.allEvents.some((e) => Boolean(e.is_open));
     if (!hasAnyOpen) {
       state.openOnly = false;
@@ -1086,9 +1109,16 @@ function applyDiscoverEvents(events) {
 async function loadDiscoverEvents() {
   if (state.discoverLoading) return state.discoverLoading;
   const icsText = localStorage.getItem(LOCAL_ICS_KEY) || '';
+  const semSel = document.getElementById('discoverSemesterSelect');
+  const semVal = (semSel ? semSel.value : state.discoverSemester) || 'all';
+  state.discoverSemester = semVal;
   const payload = {};
   if (icsText.trim()) {
     payload.schedule = { ics_text: icsText };
+  }
+  if (semVal && semVal !== 'all') {
+    payload.semester = semVal;
+    payload.include_ended = true;
   }
   state.discoverLoading = (async () => {
     try {
@@ -1096,9 +1126,14 @@ async function loadDiscoverEvents() {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      if (Array.isArray(res.semesters) && res.semesters.length) {
+        syncSemesterDropdownOptions(res.semesters);
+      }
       const events = Array.isArray(res.events) ? res.events : [];
       state.discoverLoadedAt = Date.now();
-      cacheWrite(CACHE_DISCOVER_KEY, events);
+      if (!semVal || semVal === 'all') {
+        cacheWrite(CACHE_DISCOVER_KEY, events);
+      }
       applyDiscoverEvents(events);
     } catch (err) {
       if (!state.allEvents.length) {
@@ -1166,7 +1201,17 @@ function toggleOpenOnlyFilter() {
   applyDiscoverFiltersAndRender(true);
 }
 
+async function onDiscoverSemesterChange(val) {
+  state.discoverSemester = val || 'all';
+  state.discoverLoadedAt = 0;
+  await loadDiscoverEvents();
+}
+
 function resetDiscoverFilters() {
+  const semSel = document.getElementById('discoverSemesterSelect');
+  const hadSemester = state.discoverSemester && state.discoverSemester !== 'all';
+  if (semSel) semSel.value = 'all';
+  state.discoverSemester = 'all';
   const sortSel = document.getElementById('discoverSortSelect');
   if (sortSel) sortSel.value = 'ai';
   const searchInput = document.getElementById('discoverSearchInput');
@@ -1178,6 +1223,12 @@ function resetDiscoverFilters() {
   });
   const noConflict = document.getElementById('noConflictCheck');
   if (noConflict) noConflict.checked = false;
+
+  if (hadSemester) {
+    state.discoverLoadedAt = 0;
+    loadDiscoverEvents();
+    return;
+  }
 
   const hasAnyOpen = state.allEvents.some((e) => Boolean(e.is_open));
   state.openOnly = hasAnyOpen;
@@ -1483,12 +1534,39 @@ function matchesEvaluationPeriod(isoStr, yearVal, termVal) {
   return true;
 }
 
+async function onProgressSemesterChange(val) {
+  const semVal = val || 'all';
+  state.progressSemester = semVal;
+  const ovSel = document.getElementById('overviewSemesterSelect');
+  if (ovSel && (semVal === 'all' || state.semesters.includes(semVal))) {
+    ovSel.value = semVal;
+  }
+  try {
+    const qParam = semVal !== 'all' ? `?semester=${encodeURIComponent(semVal)}` : '';
+    const res = await apiJson(`/api/client/subscriptions${qParam}`, { method: 'GET' });
+    if (Array.isArray(res.semesters) && res.semesters.length) {
+      syncSemesterDropdownOptions(res.semesters);
+    }
+    state.progressResult = semVal !== 'all' ? res : null;
+    if (semVal === 'all' && state.dashboard && Array.isArray(res.subscriptions)) {
+      state.dashboard.subscriptions = res.subscriptions;
+      if (res.summary) {
+        state.dashboard.summary = { ...state.dashboard.summary, ...res.summary };
+      }
+    }
+    renderHistoryTab();
+  } catch (err) {
+    showToast(err.message || 'Không thể lọc hoạt động theo học kỳ.');
+  }
+}
+
 function renderHistoryTab() {
   const dash = state.dashboard;
   if (!dash || !dash.summary) return;
 
-  const summary = dash.summary;
-  const subs = dash.subscriptions || [];
+  const activeData = state.progressResult || dash;
+  const summary = activeData.summary || dash.summary;
+  const subs = activeData.subscriptions || [];
   const categories = summary.categories || [];
 
   // Left card score + rank + missing evidence callout
@@ -1507,21 +1585,16 @@ function renderHistoryTab() {
     }
   }
 
-  // Filters
+  // Search filter (semester filtering is performed in SQL via `/api/client/subscriptions?semester=...`)
   const q = (document.getElementById('historySearchInput')?.value || '').trim().toLowerCase();
-  const yearVal = document.getElementById('historyYearSelect')?.value || 'all';
-  const termVal = document.getElementById('historyTermSelect')?.value || 'all';
 
   const byCat = new Map([[1, []], [2, []], [3, []], [4, []], [5, []]]);
   subs.forEach((s) => {
     const ev = s.event || {};
     if (q) {
-      const hay = `${ev.title || ''} ${ev.organizer || ''} ${ev.rubric_item_id || ''}`.toLowerCase();
+      const hay = `${ev.title || ''} ${ev.organizer || ''} ${ev.rubric_item_id || ''} ${ev.category_raw || ''} ${ev.semester || ''}`.toLowerCase();
       if (!hay.includes(q)) return;
     }
-    const refDate = ev.event_start_datetime || ev.created_at;
-    if (!matchesEvaluationPeriod(refDate, yearVal, termVal)) return;
-
     const cat = [1, 2, 3, 4, 5].includes(Number(ev.category)) ? Number(ev.category) : 1;
     byCat.get(cat).push(s);
   });

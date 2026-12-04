@@ -187,7 +187,6 @@ EVENT_KEYWORDS_ASCII: Tuple[str, ...] = (
     "quyen gop",
     "gay quy",
     "giai dau",
-    "hoi thao",
     "thoi gian",
     "dia diem",
     "han dang ky",

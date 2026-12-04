@@ -109,6 +109,7 @@ def api_list_unified_events(
     category: Optional[str] = Query(None, description="Filter by category tag"),
     format: Optional[str] = Query(None, description="Filter by format tag"),
     is_online: Optional[bool] = Query(None, description="Filter by online/offline mode"),
+    semester: Optional[str] = Query(None, description="Filter by semester (e.g. 'HK1, 25-26')"),
     q: Optional[str] = Query(None, description="Search title, description, organizer, or location"),
     limit: int = Query(100, ge=1, le=500),
 ):
@@ -120,6 +121,7 @@ def api_list_unified_events(
         category=category,
         format_tag=format,
         is_online=is_online,
+        semester=semester,
         q=q,
         limit=limit,
     )
