@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=14" />
+  <link rel="stylesheet" href="/client.css?v=17" />
 </head>
 
 <body>
@@ -58,9 +58,30 @@
         <button type="button" id="navTabPlan" class="nav-tab-btn" onclick="switchTab('plan')">
           Kế hoạch
         </button>
+        <button type="button" id="navTabTimetable" class="nav-tab-btn" onclick="switchTab('timetable')">
+          Thời khóa biểu
+        </button>
       </nav>
 
       <div class="nav-actions">
+        <!-- Google Calendar Status Pill -->
+        <button type="button" id="navCalendarStatusBtn" class="cal-status-pill is-disconnected"
+          aria-label="Kết nối Google Calendar" title="Kết nối Google Calendar"
+          onclick="onNavCalendarPillClick()">
+          <span class="cal-pill-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <rect width="18" height="18" x="3" y="4" rx="2" />
+              <line x1="16" x2="16" y1="2" y2="6" />
+              <line x1="8" x2="8" y1="2" y2="6" />
+              <line x1="3" x2="21" y1="10" y2="10" />
+              <path id="navCalCheckPath" d="m9 16 2 2 4-4" style="display:none;" />
+            </svg>
+          </span>
+          <span id="navCalStatusDot" class="cal-pill-dot" hidden></span>
+          <span id="navCalStatusText" class="cal-pill-label" role="status" aria-atomic="true">Calendar</span>
+        </button>
+
         <!-- Notification Bell (`NTF(U)`) -->
         <button type="button" id="notifBtn" class="notif-btn" title="Thông báo & nhắc nhở"
           onclick="toggleNotifPopover(event)">
@@ -122,8 +143,45 @@
             Đóng góp Fanpage Facebook
           </button>
           <div class="dropdown-divider"></div>
-          <a class="dropdown-item" href="/client/timetable">Xem thời khóa biểu</a>
-          <a class="dropdown-item" href="/auth/google?connect=true">Kết nối Google Calendar</a>
+          <button type="button" class="dropdown-item" onclick="switchTab('timetable')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <rect width="18" height="18" x="3" y="4" rx="2" />
+              <line x1="16" x2="16" y1="2" y2="6" />
+              <line x1="8" x2="8" y1="2" y2="6" />
+              <line x1="3" x2="21" y1="10" y2="10" />
+            </svg>
+            Xem &amp; sửa thời khóa biểu
+          </button>
+          <a id="dropdownConnectCalendarLink" class="dropdown-item" href="/auth/google?connect=true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 2v4" />
+              <path d="M16 2v4" />
+              <rect width="18" height="18" x="3" y="4" rx="2" />
+              <path d="M3 10h18" />
+              <path d="M12 14v4" />
+              <path d="M10 16h4" />
+            </svg>
+            Kết nối Google Calendar
+          </a>
+          <div id="dropdownCalendarConnectedRow" class="dropdown-cal-connected" hidden>
+            <div class="dropdown-cal-connected-info">
+              <span class="dropdown-cal-check-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                  stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="18" height="18" x="3" y="4" rx="2" />
+                  <line x1="16" x2="16" y1="2" y2="6" />
+                  <line x1="8" x2="8" y1="2" y2="6" />
+                  <line x1="3" x2="21" y1="10" y2="10" />
+                  <path d="m9 16 2 2 4-4" />
+                </svg>
+              </span>
+              <span class="dropdown-cal-connected-text">Google Calendar · Đã kết nối</span>
+            </div>
+            <button type="button" class="dropdown-cal-disconnect-btn" onclick="disconnectGoogleCalendar()"
+              title="Ngắt kết nối Google Calendar">Ngắt</button>
+          </div>
           <a class="dropdown-item" href="/auth/google?connect=true&amp;gmail=true">Kết nối Gmail (Đồng bộ ĐRL)</a>
           <button type="button" class="dropdown-item" id="syncGmailBtn" data-sync-btn="gmail"
             onclick="syncGmailEvents()">Đồng bộ Email từ Gmail</button>
@@ -479,6 +537,100 @@
         </div>
       </div>
     </section>
+
+    <!-- ====================================================================
+         TAB 5: THỜI KHÓA BIỂU GOOGLE CALENDAR (XEM & CHỈNH SỬA)
+         ==================================================================== -->
+    <section id="tab-timetable" class="tab-view" aria-labelledby="navTabTimetable">
+      <div class="page-header-row tt-header-row">
+        <div>
+          <h1 class="page-title">Thời khóa biểu</h1>
+          <div class="tt-subtitle-row">
+            <span id="ttConnectedBadge" class="tt-status-chip is-connected" hidden>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect width="18" height="18" x="3" y="4" rx="2" />
+                <line x1="16" x2="16" y1="2" y2="6" />
+                <line x1="8" x2="8" y1="2" y2="6" />
+                <line x1="3" x2="21" y1="10" y2="10" />
+                <path d="m9 16 2 2 4-4" />
+              </svg>
+              Google Calendar đã kết nối
+            </span>
+            <span id="ttWeekRangeLabel" class="tt-week-range-label">Đang tải tuần...</span>
+          </div>
+        </div>
+
+        <div class="tt-header-actions">
+          <button type="button" id="ttRefreshBtn" class="btn btn-outline btn-sm" onclick="loadTimetableWeek(true)"
+            aria-label="Tải lại lịch">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            Làm mới
+          </button>
+          <button type="button" id="ttAddEventBtn" class="btn btn-primary btn-sm" onclick="openCalendarEventModal()"
+            hidden>
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="12" x2="12" y1="5" y2="19" />
+              <line x1="5" x2="19" y1="12" y2="12" />
+            </svg>
+            Thêm lịch
+          </button>
+        </div>
+      </div>
+
+      <!-- Week Navigation Bar -->
+      <div class="card tt-toolbar-card">
+        <div class="tt-nav-group">
+          <button type="button" class="btn btn-outline btn-sm" onclick="stepTimetableWeek(-7)"
+            aria-label="Tuần trước">← Tuần trước</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="jumpTimetableToday()">Hôm nay</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="stepTimetableWeek(7)"
+            aria-label="Tuần sau">Tuần sau →</button>
+        </div>
+        <div class="tt-toolbar-right">
+          <label class="tt-date-picker-label" for="ttWeekDateInput">
+            <span>Chọn ngày</span>
+            <input type="date" id="ttWeekDateInput" class="text-input tt-date-input"
+              onchange="onTimetableDatePicked(this.value)" />
+          </label>
+          <div class="tt-legend" aria-label="Chú thích trạng thái">
+            <span class="tt-legend-item"><span class="tt-legend-dot is-busy"></span>Bận</span>
+            <span class="tt-legend-item"><span class="tt-legend-dot is-free"></span>Rảnh</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Error Banner -->
+      <div id="ttErrorBanner" class="tt-error-banner" role="alert" hidden></div>
+
+      <!-- Disconnected Empty State -->
+      <div id="ttDisconnectedCard" class="card tt-disconnected-card" hidden>
+        <div class="tt-disconnected-icon" aria-hidden="true">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+            stroke-linecap="round" stroke-linejoin="round">
+            <rect width="18" height="18" x="3" y="4" rx="2" />
+            <line x1="16" x2="16" y1="2" y2="6" />
+            <line x1="8" x2="8" y1="2" y2="6" />
+            <line x1="3" x2="21" y1="10" y2="10" />
+            <path d="M12 14v4" />
+            <path d="M10 16h4" />
+          </svg>
+        </div>
+        <h2 class="tt-disconnected-title">Chưa kết nối Google Calendar</h2>
+        <p class="tt-disconnected-desc">
+          Kết nối một lần để xem, thêm, chỉnh sửa lịch học và tự động kiểm tra trùng giờ khi gợi ý hoạt động ĐRL.
+        </p>
+        <a href="/auth/google?connect=true" class="btn btn-primary">Kết nối Google Calendar</a>
+      </div>
+
+      <!-- 7-Day Week Grid -->
+      <div id="ttWeekGrid" class="tt-week-grid" aria-live="polite"></div>
+    </section>
   </main>
 
   <!-- ======================================================================
@@ -726,19 +878,40 @@
             <label for="setUsernameInput" class="field-label">Tên hiển thị / Tên đăng nhập</label>
             <input id="setUsernameInput" class="text-input" maxlength="64" placeholder="Nhập tên người dùng của bạn" />
           </div>
-          <div class="field-block">
-            <label for="setCoordInput" class="field-label">Tọa độ xuất phát mặc định (Vĩ độ, Kinh độ)</label>
-            <input id="setCoordInput" class="text-input" placeholder="Ví dụ: 10.7629, 106.6822 (Cơ sở Nguyễn Văn Cừ)" />
+
+          <div class="pref-grid-2">
+            <div class="field-block">
+              <label for="setFacultySelect" class="field-label">Khoa đang học</label>
+              <select id="setFacultySelect" class="text-input"></select>
+            </div>
+            <div class="field-block">
+              <label for="setStartYearSelect" class="field-label">Khóa / Năm nhập học</label>
+              <select id="setStartYearSelect" class="text-input"></select>
+            </div>
           </div>
+
           <div class="field-block">
-            <label for="setTopicsInput" class="field-label">Chủ đề quan tâm (phân cách bằng dấu phẩy)</label>
-            <input id="setTopicsInput" class="text-input"
-              placeholder="Ví dụ: tình nguyện, học thuật, AI, kỹ năng mềm" />
+            <label for="setCoordInput" class="field-label">Cơ sở học chính / Tọa độ xuất phát</label>
+            <div id="setCampusQuickBtns" class="pref-chip-group pref-campus-quick" role="group"
+              aria-label="Chọn nhanh cơ sở học"></div>
+            <input id="setCoordInput" class="text-input" style="margin-top:8px;"
+              placeholder="Ví dụ: 10.7629, 106.6822 (Cơ sở Nguyễn Văn Cừ)" />
           </div>
+
           <div class="field-block">
-            <label for="setFormatsInput" class="field-label">Hình thức yêu thích (phân cách bằng dấu phẩy)</label>
-            <input id="setFormatsInput" class="text-input" placeholder="Ví dụ: workshop, seminar, chiến dịch" />
+            <label class="field-label">Chủ đề &amp; Sở thích quan tâm</label>
+            <div id="setTopicsChips" class="pref-chip-group" role="group" aria-label="Chủ đề quan tâm"></div>
+            <input id="setTopicsCustomInput" class="text-input" style="margin-top:8px;"
+              placeholder="Thêm từ khóa khác (tùy chọn, cách nhau bằng dấu phẩy)" />
           </div>
+
+          <div class="field-block">
+            <label class="field-label">Cách thức tham gia yêu thích</label>
+            <div id="setFormatsChips" class="pref-chip-group" role="group" aria-label="Cách thức tham gia"></div>
+            <input id="setFormatsCustomInput" class="text-input" style="margin-top:8px;"
+              placeholder="Thêm hình thức khác (tùy chọn, cách nhau bằng dấu phẩy)" />
+          </div>
+
           <div class="field-block">
             <label for="icsFileInput" class="field-label">Tệp thời khóa biểu cá nhân (.ics — lưu cục bộ trên trình
               duyệt)</label>
@@ -860,10 +1033,185 @@
     </div>
   </div>
 
+  <!-- ======================================================================
+       MODAL 5: THÊM / CHỈNH SỬA SỰ KIỆN GOOGLE CALENDAR
+       ====================================================================== -->
+  <div id="calendarEventModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'calendarEventModal')">
+    <div class="modal-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="calEventModalTitle">
+      <div class="modal-top">
+        <div class="modal-eyebrow-row">
+          <span class="modal-eyebrow">GOOGLE CALENDAR</span>
+          <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('calendarEventModal')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <h2 id="calEventModalTitle" class="modal-title">Thêm sự kiện mới</h2>
+      </div>
+
+      <form id="calEventForm" class="modal-body" onsubmit="submitCalendarEventForm(event)" novalidate>
+        <input type="hidden" id="calEventIdInput" />
+        <input type="hidden" id="calEventCalendarIdInput" value="primary" />
+
+        <div class="field-block">
+          <label for="calEventSummaryInput" class="field-label">Tiêu đề sự kiện *</label>
+          <input type="text" id="calEventSummaryInput" class="text-input" required maxlength="180"
+            placeholder="Ví dụ: Học môn Nhập môn AI / Họp CLB" aria-describedby="calEventFormError" />
+        </div>
+
+        <div class="tt-form-row tt-form-row-inline">
+          <label class="tt-checkbox-label">
+            <input type="checkbox" id="calEventAllDayInput" onchange="toggleCalendarAllDayFields()" />
+            <span>Sự kiện cả ngày</span>
+          </label>
+          <div class="tt-busy-toggle" role="radiogroup" aria-label="Trạng thái lịch">
+            <label class="tt-radio-pill">
+              <input type="radio" name="calTransparency" value="opaque" checked />
+              <span>Bận</span>
+            </label>
+            <label class="tt-radio-pill">
+              <input type="radio" name="calTransparency" value="transparent" />
+              <span>Rảnh</span>
+            </label>
+          </div>
+        </div>
+
+        <div id="calDateTimeFields" class="tt-form-grid-2">
+          <div class="field-block">
+            <label for="calEventStartInput" class="field-label">Bắt đầu *</label>
+            <input type="datetime-local" id="calEventStartInput" class="text-input" />
+          </div>
+          <div class="field-block">
+            <label for="calEventEndInput" class="field-label">Kết thúc *</label>
+            <input type="datetime-local" id="calEventEndInput" class="text-input" />
+          </div>
+        </div>
+
+        <div id="calAllDayFields" class="tt-form-grid-2" hidden>
+          <div class="field-block">
+            <label for="calEventStartDateInput" class="field-label">Từ ngày *</label>
+            <input type="date" id="calEventStartDateInput" class="text-input" />
+          </div>
+          <div class="field-block">
+            <label for="calEventEndDateInput" class="field-label">Đến ngày *</label>
+            <input type="date" id="calEventEndDateInput" class="text-input" />
+          </div>
+        </div>
+
+        <div class="field-block">
+          <label for="calEventLocationInput" class="field-label">Địa điểm (tùy chọn)</label>
+          <input type="text" id="calEventLocationInput" class="text-input" maxlength="200"
+            placeholder="Ví dụ: Phòng F102 · Cơ sở Nguyễn Văn Cừ" />
+        </div>
+
+        <div class="field-block">
+          <label for="calEventDescInput" class="field-label">Ghi chú (tùy chọn)</label>
+          <textarea id="calEventDescInput" class="text-input tt-textarea" rows="3" maxlength="1000"
+            placeholder="Nội dung chi tiết hoặc link phòng học..."></textarea>
+        </div>
+
+        <div id="calEventCalendarSelectBlock" class="field-block" hidden>
+          <label for="calEventCalendarSelect" class="field-label">Lưu vào lịch</label>
+          <select id="calEventCalendarSelect" class="text-input"></select>
+        </div>
+
+        <p id="calEventFormError" class="tt-form-error" role="alert" hidden></p>
+
+        <div class="modal-footer tt-modal-footer">
+          <button type="button" id="calEventDeleteBtn" class="btn btn-danger-outline" hidden
+            onclick="deleteCurrentCalendarEvent()">Xóa sự kiện</button>
+          <div class="modal-footer-btns">
+            <button type="button" class="btn btn-outline" onclick="closeModal('calendarEventModal')">Hủy</button>
+            <button type="submit" id="calEventSaveBtn" class="btn btn-primary">Lưu sự kiện</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 6: ONBOARDING LẦN ĐẦU — CHỌN KHOA, SỞ THÍCH & MỤC TIÊU
+       ====================================================================== -->
+  <div id="onboardingModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'onboardingModal')">
+    <div class="modal-dialog modal-narrow onboard-dialog" role="dialog" aria-modal="true"
+      aria-labelledby="onboardModalTitle">
+      <div class="modal-top">
+        <div class="modal-eyebrow-row">
+          <span class="modal-eyebrow">CÁ NHÂN HÓA GỢI Ý ĐRL</span>
+          <button type="button" class="modal-close" aria-label="Đóng" onclick="dismissOnboardingModal()">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <h2 id="onboardModalTitle" class="modal-title">Thiết lập nhanh sở thích của bạn</h2>
+        <div class="onboard-stepper" aria-label="Tiến độ thiết lập">
+          <span id="onboardStepDot1" class="onboard-step-pill is-active">1. Học tập</span>
+          <span id="onboardStepDot2" class="onboard-step-pill">2. Sở thích</span>
+          <span id="onboardStepDot3" class="onboard-step-pill">3. Mục tiêu</span>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <!-- Step 1: Faculty, Cohort, Campus -->
+        <div id="onboardStep1" class="onboard-step-pane">
+          <p class="onboard-hint">Giúp hệ thống ưu tiên hoạt động phù hợp chuyên ngành và gần cơ sở bạn học.</p>
+          <div class="field-block">
+            <label for="obFacultySelect" class="field-label">Khoa đang học</label>
+            <select id="obFacultySelect" class="text-input"></select>
+          </div>
+          <div class="field-block">
+            <label class="field-label">Khóa của bạn</label>
+            <div id="obCohortChips" class="pref-chip-group" role="radiogroup" aria-label="Chọn khóa"></div>
+          </div>
+          <div class="field-block">
+            <label class="field-label">Cơ sở học chính</label>
+            <div id="obCampusCards" class="onboard-card-grid" role="radiogroup" aria-label="Chọn cơ sở học"></div>
+          </div>
+        </div>
+
+        <!-- Step 2: Topics & Formats -->
+        <div id="onboardStep2" class="onboard-step-pane" hidden>
+          <p class="onboard-hint">Chọn vài chủ đề &amp; hình thức bạn thích — bạn luôn có thể sửa lại trong <strong>Hồ
+              sơ</strong>.</p>
+          <div class="field-block">
+            <label class="field-label">Chủ đề bạn quan tâm</label>
+            <div id="obTopicsChips" class="pref-chip-group" role="group" aria-label="Chọn chủ đề yêu thích"></div>
+          </div>
+          <div class="field-block">
+            <label class="field-label">Cách thức tham gia yêu thích</label>
+            <div id="obFormatsChips" class="pref-chip-group" role="group" aria-label="Chọn hình thức yêu thích"></div>
+          </div>
+        </div>
+
+        <!-- Step 3: Priority Preset -->
+        <div id="onboardStep3" class="onboard-step-pane" hidden>
+          <p class="onboard-hint">Chọn cách hệ thống xếp hạng ưu tiên hoạt động cho học kỳ này.</p>
+          <div id="obPresetCards" class="onboard-preset-grid" role="radiogroup" aria-label="Chọn mục tiêu ưu tiên">
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer onboard-footer">
+        <button type="button" id="onboardSecondaryBtn" class="link-btn" onclick="onboardSecondaryAction()">Để
+          sau</button>
+        <div class="modal-footer-btns">
+          <button type="button" id="onboardPrimaryBtn" class="btn btn-primary" onclick="onboardPrimaryAction()">Tiếp
+            tục →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=14"></script>
+  <script src="/client.js?v=17"></script>
 </body>
 
 </html>
