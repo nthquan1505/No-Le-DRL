@@ -222,9 +222,14 @@ def admin_verify_token():
 
 @router.post("/api/admin/classify", dependencies=[Depends(require_admin)])
 async def admin_classify_events(body: Optional[ClassifyRequest] = None):
-    """Run the classification module on all (or selected) events in the database."""
+    """Run the classification module on all, selected, or unclassified (`category IS NULL`) events."""
     event_ids = body.event_ids if body else None
-    result = await asyncio.to_thread(reclassify_all_events, event_ids)
+    only_unclassified = bool(body.only_unclassified) if body else False
+    result = await asyncio.to_thread(
+        reclassify_all_events,
+        event_ids,
+        only_unclassified=only_unclassified,
+    )
     await asyncio.to_thread(sync_all_event_folders)
     return {"status": "ok", **result}
 

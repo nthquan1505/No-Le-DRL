@@ -908,6 +908,45 @@ function connectAdminWebSocket() {
   }
 }
 
+async function classifyUnclassifiedEvents() {
+  const btn = document.getElementById('classifyUnclassifiedBtn');
+  const origText = btn ? btn.textContent : 'Phân loại sự kiện (CLF)';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang chạy CLF...';
+  }
+  setAdminStatus('Đang truy vấn các sự kiện có category = null và chạy CLF...');
+  try {
+    const res = await adminApiJson('/api/admin/classify', {
+      method: 'POST',
+      body: JSON.stringify({ only_unclassified: true }),
+    });
+    const scanned = Number(res.scanned || 0);
+    const updated = Number(res.updated || 0);
+    let msg;
+    if (res.note) {
+      msg = `Đã quét ${scanned} sự kiện (category = null): ${res.note}.`;
+    } else if (scanned === 0) {
+      msg = 'Không có sự kiện nào có category = null cần phân loại.';
+    } else {
+      msg = `Đã chạy CLF trên ${scanned} sự kiện (category = null): cập nhật ${updated} sự kiện.`;
+    }
+    setAdminStatus(msg);
+    showAdminToast(msg, res.note ? 'error' : 'success');
+    if (updated > 0) {
+      await loadAdminEvents();
+    }
+  } catch (err) {
+    setAdminStatus(`Lỗi chạy CLF: ${err.message}`);
+    showAdminToast(err.message || 'Không thể chạy phân loại CLF.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+}
+
 async function downloadCurrentDatabase() {
   const btn = document.getElementById('downloadDbBtn');
   const origHtml = btn ? btn.innerHTML : '';

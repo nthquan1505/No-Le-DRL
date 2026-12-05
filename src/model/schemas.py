@@ -111,3 +111,4 @@ class RefetchExtractRequest(BaseModel):
 
 class ClassifyRequest(BaseModel):
     event_ids: Optional[List[int]] = Field(None, description="Optional list of event_ids to reclassify; omit for all")
+    only_unclassified: bool = Field(False, description="Only query and classify events where category IS NULL")
