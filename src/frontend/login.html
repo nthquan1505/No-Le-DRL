@@ -7,28 +7,24 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/client.css" />
   <style>
     :root {
-      --bg: #f7f8f7;
-      --card: #ffffff;
-      --accent: #146c54;
-      --accent-hover: #0f5642;
-      --accent-soft: #e8f3ef;
-      --mint: #e8f3ef;
-      --mint-text: #146c54;
-      --rose: #fceee9;
-      --rose-text: #b94a48;
-      --sky: #eaf0fb;
-      --sky-text: #3f629d;
-      --text: #14241e;
-      --muted: #6e7c76;
-      --border: #eaeeec;
-      --border-strong: #dce3df;
+      --card: var(--surface);
+      --accent: var(--brand);
+      --accent-hover: var(--brand-hover);
+      --accent-soft: var(--brand-soft);
+      --mint: var(--brand-soft);
+      --mint-text: var(--brand);
+      --rose: var(--danger-soft);
+      --rose-text: var(--danger);
+      --sky: var(--blue-soft);
+      --sky-text: var(--blue-icon);
     }
     * { box-sizing: border-box; }
     body {
       font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at top left, #eef6f2 0%, #f7f8f7 55%, #f3f6f4 100%);
+      background: radial-gradient(circle at top left, var(--brand-soft) 0%, var(--bg) 55%, var(--bg) 100%);
       color: var(--text);
       margin: 0;
       min-height: 100vh;
@@ -44,7 +40,7 @@
       border: 1px solid var(--border);
       border-radius: 20px;
       padding: 32px 34px;
-      box-shadow: 0 16px 42px rgba(16, 36, 28, 0.07);
+      box-shadow: 0 16px 42px rgba(83, 52, 22, 0.08);
     }
     .brand-row {
       display: flex;
@@ -53,11 +49,11 @@
       margin-bottom: 18px;
     }
     .brand-mark {
-      width: 36px;
-      height: 36px;
-      border-radius: 10px;
-      background: var(--accent);
-      color: #fff;
+      width: 38px;
+      height: 38px;
+      border-radius: 11px;
+      background: #FFF1EB;
+      border: 1px solid #FFD4C2;
       display: inline-flex;
       align-items: center;
       justify-content: center;
@@ -81,8 +77,8 @@
     .sub { color: var(--muted); font-size: 13.5px; margin-bottom: 20px; line-height: 1.5; }
     .session-banner {
       display: none;
-      background: #f5faf7;
-      border: 1px solid #d5e8df;
+      background: var(--brand-banner);
+      border: 1px solid var(--brand-banner-border);
       border-radius: 12px;
       padding: 12px 14px;
       margin-bottom: 18px;
@@ -100,7 +96,7 @@
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 6px;
-      background: #f2f5f3;
+      background: var(--surface-subtle);
       padding: 5px;
       border-radius: 12px;
       margin-bottom: 20px;
@@ -120,7 +116,7 @@
     .tab-btn.active {
       background: var(--card);
       color: var(--accent);
-      box-shadow: 0 1px 4px rgba(16, 36, 28, 0.08);
+      box-shadow: var(--shadow-card);
     }
     label {
       display: block;
@@ -132,7 +128,7 @@
     .field { margin-bottom: 14px; }
     input {
       width: 100%;
-      background: #fafbfa;
+      background: var(--surface-subtle);
       border: 1.5px solid var(--border-strong);
       color: var(--text);
       padding: 11px 14px;
@@ -144,7 +140,7 @@
     }
     input:focus {
       border-color: var(--accent);
-      background: #fff;
+      background: var(--surface);
     }
     button.primary {
       width: 100%;
@@ -197,20 +193,46 @@
     .google-btn {
       display: flex; align-items: center; justify-content: center; gap: 10px;
       width: 100%; padding: 12px 18px; border-radius: 10px;
-      border: 1.5px solid var(--border-strong); background: #fff; color: var(--text);
+      border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--text);
       font-weight: 700; font-size: 14.5px; text-decoration: none; transition: background .15s;
     }
-    .google-btn:hover { background: #f5faf7; }
+    .google-btn:hover { background: var(--brand-soft); }
     .profile-box { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
-    .tabs { grid-template-columns: 1fr 1fr; }
+    .tabs { grid-template-columns: 1fr 1fr 1fr; }
+    .or-divider {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 16px 0 14px;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .or-divider::before,
+    .or-divider::after {
+      content: "";
+      flex: 1;
+      height: 1px;
+      background: var(--border);
+    }
   </style>
 </head>
 <body>
   <div class="auth-shell">
     <div class="brand-row">
       <span class="brand-mark" aria-hidden="true">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M20 6 9 17l-5-5" />
+        <svg width="28" height="28" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M8.5 14.5L6.5 6.8C6.2 5.6 7.4 4.7 8.5 5.3L15.2 9.2" fill="#FF7E5F" />
+          <path d="M27.5 14.5L29.5 6.8C29.8 5.6 28.6 4.7 27.5 5.3L20.8 9.2" fill="#FF7E5F" />
+          <path d="M9.6 12.6L8.4 7.9L12.7 10.3" fill="#FFF3EC" />
+          <path d="M26.4 12.6L27.6 7.9L23.3 10.3" fill="#FFF3EC" />
+          <path d="M5.5 19.2C5.5 12.6 10.8 8.5 18 8.5C25.2 8.5 30.5 12.6 30.5 19.2C30.5 24.8 24.8 29.8 18 29.8C11.2 29.8 5.5 24.8 5.5 19.2Z" fill="#FF7E5F" />
+          <path d="M7.6 18.6C8.1 15.6 11.4 14.4 14.5 15.6C16.1 16.2 16.8 17.7 16.5 19.5C16.2 21.1 14.5 22.1 12.2 21.9C9.4 21.7 7.3 20.4 7.6 18.6Z" fill="#C84623" />
+          <path d="M28.4 18.6C27.9 15.6 24.6 14.4 21.5 15.6C19.9 16.2 19.2 17.7 19.5 19.5C19.8 21.1 21.5 22.1 23.8 21.9C26.6 21.7 28.7 20.4 28.4 18.6Z" fill="#C84623" />
+          <circle cx="13" cy="18.3" r="1.65" fill="#FFFDFB" />
+          <circle cx="23" cy="18.3" r="1.65" fill="#FFFDFB" />
+          <path d="M18 17.4C15.1 17.4 13.1 20.8 13.1 23.5C13.1 26.2 15.3 28.4 18 28.4C20.7 28.4 22.9 26.2 22.9 23.5C22.9 20.8 20.9 17.4 18 17.4Z" fill="#FFF6F1" />
+          <path d="M15.8 22.6C15.8 21.8 16.6 21.4 18 21.4C19.4 21.4 20.2 21.8 20.2 22.6C20.2 23.5 19.1 24.7 18 24.7C16.9 24.7 15.8 23.5 15.8 22.6Z" fill="#9E3114" />
         </svg>
       </span>
       <div>
@@ -243,11 +265,12 @@
 
     <!-- Role / Mode Tabs -->
     <div class="tabs">
-      <button type="button" id="tabStudent" class="tab-btn active" onclick="switchMode('student')">Sinh viên</button>
+      <button type="button" id="tabStudent" class="tab-btn active" onclick="switchMode('student')">Đăng nhập</button>
+      <button type="button" id="tabRegister" class="tab-btn" onclick="switchMode('register')">Đăng ký</button>
       <button type="button" id="tabAdmin" class="tab-btn" onclick="switchMode('admin')">Quản trị viên</button>
     </div>
 
-    <!-- Student: Google sign-in only (no manual password) -->
+    <!-- Student: Google sign-in + username/password sign-in -->
     <div id="studentForm">
       <a id="googleBtn" class="google-btn" href="/auth/google">
         <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
@@ -258,7 +281,40 @@
         </svg>
         Đăng nhập bằng Google
       </a>
-      <div class="sub" style="margin:12px 0 0; text-align:center;">Tài khoản được tạo tự động ở lần đăng nhập đầu tiên.</div>
+      <div class="sub" style="margin:10px 0 0; text-align:center;">Tài khoản Google được tạo tự động ở lần đăng nhập đầu tiên.</div>
+      <div class="or-divider">hoặc đăng nhập bằng tài khoản</div>
+      <div id="legacyLoginBox">
+        <div class="field">
+          <label for="legacyUsername">Tên đăng nhập</label>
+          <input id="legacyUsername" type="text" autocomplete="username" placeholder="Nhập tên đăng nhập" />
+        </div>
+        <div class="field">
+          <label for="legacyPassword">Mật khẩu</label>
+          <input id="legacyPassword" type="password" autocomplete="current-password" placeholder="Nhập mật khẩu" onkeydown="if(event.key==='Enter') submitLegacyLogin()" />
+        </div>
+        <button id="legacySubmitBtn" type="button" class="primary" onclick="submitLegacyLogin()">Đăng nhập</button>
+      </div>
+    </div>
+
+    <!-- Student: Register new account (`POST /api/auth/register`) -->
+    <div id="registerForm" style="display:none;">
+      <div class="field">
+        <label for="regUsername">Tên đăng nhập</label>
+        <input id="regUsername" type="text" autocomplete="username" minlength="2" maxlength="64" placeholder="VD: sv_k25 (2–64 ký tự)" />
+      </div>
+      <div class="field">
+        <label for="regStartYear">Năm nhập học</label>
+        <input id="regStartYear" type="number" min="2000" max="2035" value="2025" placeholder="VD: 2025" />
+      </div>
+      <div class="field">
+        <label for="regPassword">Mật khẩu</label>
+        <input id="regPassword" type="password" autocomplete="new-password" minlength="4" maxlength="128" placeholder="Tối thiểu 4 ký tự" />
+      </div>
+      <div class="field">
+        <label for="regPasswordConfirm">Xác nhận mật khẩu</label>
+        <input id="regPasswordConfirm" type="password" autocomplete="new-password" minlength="4" maxlength="128" placeholder="Nhập lại mật khẩu" onkeydown="if(event.key==='Enter') submitRegister()" />
+      </div>
+      <button id="regSubmitBtn" type="button" class="primary" onclick="submitRegister()">Tạo tài khoản</button>
     </div>
 
     <!-- Admin: password of user id = ADMIN -->
@@ -293,6 +349,7 @@
     try { sessionStorage.removeItem('nole_drl_cache_dashboard'); sessionStorage.removeItem('nole_drl_cache_discover'); } catch (e) {}
     const params = new URLSearchParams(window.location.search);
     if (params.get('tab') === 'admin') mode = 'admin';
+    else if (params.get('tab') === 'register' || params.get('tab') === 'signup') mode = 'register';
 
     function setMsg(text, isError = false) {
       const el = document.getElementById('msg');
@@ -318,12 +375,78 @@
     }
 
     function switchMode(next) {
-      mode = next === 'admin' ? 'admin' : 'student';
+      mode = (next === 'admin' || next === 'register') ? next : 'student';
       document.getElementById('tabStudent').classList.toggle('active', mode === 'student');
+      document.getElementById('tabRegister').classList.toggle('active', mode === 'register');
       document.getElementById('tabAdmin').classList.toggle('active', mode === 'admin');
       document.getElementById('studentForm').style.display = mode === 'student' ? 'block' : 'none';
+      document.getElementById('registerForm').style.display = mode === 'register' ? 'block' : 'none';
       document.getElementById('adminForm').style.display = mode === 'admin' ? 'block' : 'none';
       setMsg('');
+    }
+
+    async function submitLegacyLogin() {
+      const username = (document.getElementById('legacyUsername').value || '').trim();
+      const password = document.getElementById('legacyPassword').value || '';
+      if (!username || !password) {
+        setMsg('Vui lòng nhập tên đăng nhập và mật khẩu.', true);
+        return;
+      }
+      const btn = document.getElementById('legacySubmitBtn');
+      btn.disabled = true;
+      setMsg('Đang đăng nhập...');
+      try {
+        const res = await apiJson('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ username, password }),
+        });
+        const nextUrl = params.get('next');
+        window.location.href = nextUrl || (res.role === 'admin' ? '/admin' : '/client/dashboard');
+      } catch (err) {
+        setMsg(err.message || 'Đăng nhập thất bại.', true);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function submitRegister() {
+      const username = (document.getElementById('regUsername').value || '').trim();
+      const startYear = parseInt(document.getElementById('regStartYear').value, 10);
+      const password = document.getElementById('regPassword').value || '';
+      const confirm = document.getElementById('regPasswordConfirm').value || '';
+
+      if (username.length < 2 || username.length > 64) {
+        setMsg('Tên đăng nhập phải từ 2 đến 64 ký tự.', true);
+        return;
+      }
+      if (!Number.isInteger(startYear) || startYear < 2000 || startYear > 2035) {
+        setMsg('Năm nhập học phải từ 2000 đến 2035.', true);
+        return;
+      }
+      if (password.length < 4 || password.length > 128) {
+        setMsg('Mật khẩu phải từ 4 đến 128 ký tự.', true);
+        return;
+      }
+      if (password !== confirm) {
+        setMsg('Mật khẩu xác nhận không khớp.', true);
+        return;
+      }
+
+      const btn = document.getElementById('regSubmitBtn');
+      btn.disabled = true;
+      setMsg('Đang tạo tài khoản...');
+      try {
+        await apiJson('/api/auth/register', {
+          method: 'POST',
+          body: JSON.stringify({ username, password, start_year: startYear }),
+        });
+        const nextUrl = params.get('next');
+        window.location.href = nextUrl || '/client/dashboard';
+      } catch (err) {
+        setMsg(err.message || 'Đăng ký tài khoản thất bại.', true);
+      } finally {
+        btn.disabled = false;
+      }
     }
 
     async function refreshSessionBanner() {

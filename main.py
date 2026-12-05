@@ -408,6 +408,11 @@ def cmd_serve(
         "--no-scrape",
         help="Disable internal scheduler scraping (use when GitHub Actions pushes crawled data).",
     ),
+    legacy_login: bool = typer.Option(
+        False,
+        "--legacy-login",
+        help="Enable legacy username/password login on /login (development only).",
+    ),
 ) -> None:
     """Host the FastAPI + WebSocket + Inbox + Directory Tree Server."""
     import uvicorn
@@ -416,6 +421,7 @@ def cmd_serve(
     server.SERVER_INTERVAL_SECONDS = interval
     server.SERVER_SCRAPE_HOURS = hours
     server.SERVER_AUTO_SCRAPE = not no_scrape
+    server.SERVER_LEGACY_LOGIN = legacy_login
     if no_scrape:
         schedule_desc = "External Push Only (GitHub Actions crawler -> POST /api/admin/import-crawl)"
     elif interval is not None:
