@@ -923,13 +923,20 @@ async function classifyUnclassifiedEvents() {
     });
     const scanned = Number(res.scanned || 0);
     const updated = Number(res.updated || 0);
+    const sc = res.status_counts || {};
+    const detailParts = [];
+    if (sc.PREDICTED) detailParts.push(`PREDICTED: ${sc.PREDICTED}`);
+    if (sc.NEEDS_REVIEW) detailParts.push(`NEEDS_REVIEW: ${sc.NEEDS_REVIEW}`);
+    if (sc.NO_MATCH) detailParts.push(`NO_MATCH: ${sc.NO_MATCH}`);
+    if (sc.SKIPPED_NOT_EVENT) detailParts.push(`SKIPPED: ${sc.SKIPPED_NOT_EVENT}`);
+    const detailSuffix = detailParts.length ? ` (${detailParts.join(', ')})` : '';
     let msg;
     if (res.note) {
       msg = `Đã quét ${scanned} sự kiện (category = null): ${res.note}.`;
     } else if (scanned === 0) {
       msg = 'Không có sự kiện nào có category = null cần phân loại.';
     } else {
-      msg = `Đã chạy CLF trên ${scanned} sự kiện (category = null): cập nhật ${updated} sự kiện.`;
+      msg = `Đã chạy CLF trên ${scanned} sự kiện (category = null): cập nhật ${updated} sự kiện${detailSuffix}.`;
     }
     setAdminStatus(msg);
     showAdminToast(msg, res.note ? 'error' : 'success');

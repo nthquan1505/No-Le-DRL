@@ -1099,6 +1099,25 @@ class DRLDatabaseManager:
                                 )
                 for stmt in SCHEMA_STATEMENTS_POSTGRES:
                     conn.execute(stmt)
+                if "events" in existing_tables:
+                    cat_col = conn.execute(
+                        "SELECT data_type FROM information_schema.columns "
+                        "WHERE table_schema = current_schema() AND table_name = 'events' AND column_name = 'category';"
+                    ).fetchone()
+                    if cat_col and str(cat_col.get("data_type") or "").lower() in ("integer", "smallint", "bigint"):
+                        cat_checks = conn.execute(
+                            "SELECT conname, pg_get_constraintdef(oid) AS condef "
+                            "FROM pg_constraint "
+                            "WHERE conrelid = 'events'::regclass AND contype = 'c';"
+                        ).fetchall()
+                        for chk in cat_checks:
+                            if "category" in str(chk.get("condef") or ""):
+                                conn.execute(
+                                    f"ALTER TABLE events DROP CONSTRAINT IF EXISTS \"{chk['conname']}\";"
+                                )
+                        conn.execute(
+                            "ALTER TABLE events ALTER COLUMN category TYPE TEXT USING category::TEXT;"
+                        )
                 if "event_subscription" in existing_tables:
                     status_checks = conn.execute(
                         "SELECT conname, pg_get_constraintdef(oid) AS condef "
