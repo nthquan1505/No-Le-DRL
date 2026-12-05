@@ -2290,7 +2290,7 @@ function openSettingsModal(mode = 'profile') {
     ? 'Chuyển tiếp Email hoạt động'
     : isFanpage
     ? 'Đóng góp Fanpage Facebook'
-    : 'Hồ sơ & Lịch học cá nhân';
+    : 'Hồ sơ & Sở thích cá nhân';
   document.getElementById('settingsProfilePane').hidden = isEmail || isFanpage;
   document.getElementById('settingsEmailPane').hidden = !isEmail;
   const fanpagePane = document.getElementById('settingsFanpagePane');
@@ -2312,7 +2312,6 @@ function openSettingsModal(mode = 'profile') {
 
   if (!isEmail && !isFanpage && state.dashboard?.user) {
     hydrateProfileSettingsForm(state.dashboard.user);
-    refreshIcsStatusLabel();
   }
 
   document.getElementById('settingsModal').hidden = false;
@@ -3625,6 +3624,14 @@ function hydrateProfileSettingsForm(u) {
   if (customFmtInp) customFmtInp.value = customFormats.join(', ');
 }
 
+function _readSelectedChipsFromDom(containerId) {
+  const el = document.getElementById(containerId);
+  if (!el) return [];
+  return Array.from(el.querySelectorAll('.pref-chip.is-selected'))
+    .map((btn) => (btn.getAttribute('data-chip-val') || '').trim())
+    .filter(Boolean);
+}
+
 function collectProfileSettingsPayload() {
   const usernameEl = document.getElementById('setUsernameInput');
   const username = usernameEl ? usernameEl.value.trim() : '';
@@ -3636,19 +3643,21 @@ function collectProfileSettingsPayload() {
   const startYearRaw = parseInt(document.getElementById('setStartYearSelect')?.value || '', 10);
   const default_coordinate = (document.getElementById('setCoordInput')?.value || '').trim();
 
+  const domTopics = _readSelectedChipsFromDom('setTopicsChips');
   const extraTopics = (document.getElementById('setTopicsCustomInput')?.value || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
   const preferred_topics = Array.from(
-    new Set([...(faculty ? [faculty] : []), ...profileEditState.topics, ...extraTopics])
+    new Set([...(faculty ? [faculty] : []), ...domTopics, ...extraTopics])
   );
 
+  const domFormats = _readSelectedChipsFromDom('setFormatsChips');
   const extraFormats = (document.getElementById('setFormatsCustomInput')?.value || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  const preferred_formats = Array.from(new Set([...profileEditState.formats, ...extraFormats]));
+  const preferred_formats = Array.from(new Set([...domFormats, ...extraFormats]));
 
   const payload = {
     username,
@@ -3678,8 +3687,8 @@ function openOnboardingModal() {
   const modal = document.getElementById('onboardingModal');
   if (!modal) return;
   const u = state.dashboard?.user || {};
-  const { faculty, selectedTopics } = _extractFacultyAndTopics(u.preferred_topics);
-  const { selectedFormats } = _splitFormats(u.preferred_formats);
+  const { faculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
+  const { selectedFormats, customFormats } = _splitFormats(u.preferred_formats);
 
   onboardState.step = 1;
   onboardState.faculty = faculty;
@@ -3688,6 +3697,11 @@ function openOnboardingModal() {
   onboardState.topics = selectedTopics;
   onboardState.formats = selectedFormats;
   onboardState.presetId = 'balanced';
+
+  const obCustomTopicsInp = document.getElementById('obTopicsCustomInput');
+  if (obCustomTopicsInp) obCustomTopicsInp.value = customTopics.join(', ');
+  const obCustomFormatsInp = document.getElementById('obFormatsCustomInput');
+  if (obCustomFormatsInp) obCustomFormatsInp.value = customFormats.join(', ');
 
   const facSel = document.getElementById('obFacultySelect');
   if (facSel) {
@@ -3814,10 +3828,21 @@ async function onboardPrimaryAction() {
 
   try {
     const preset = PREF_WEIGHT_PRESETS.find((p) => p.id === onboardState.presetId) || PREF_WEIGHT_PRESETS[0];
+    const facultyVal = (document.getElementById('obFacultySelect')?.value || onboardState.faculty || '').trim();
+    const domTopics = _readSelectedChipsFromDom('obTopicsChips');
+    const domFormats = _readSelectedChipsFromDom('obFormatsChips');
+    const extraTopics = (document.getElementById('obTopicsCustomInput')?.value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const extraFormats = (document.getElementById('obFormatsCustomInput')?.value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
     const preferred_topics = Array.from(
-      new Set([...(onboardState.faculty ? [onboardState.faculty] : []), ...onboardState.topics])
+      new Set([...(facultyVal ? [facultyVal] : []), ...domTopics, ...extraTopics])
     );
-    const preferred_formats = Array.from(onboardState.formats);
+    const preferred_formats = Array.from(new Set([...domFormats, ...extraFormats]));
 
     const dash = await apiJson('/api/client/profile', {
       method: 'PATCH',
