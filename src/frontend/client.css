@@ -2086,9 +2086,9 @@ button, input, select, textarea {
 .detail-tl-item {
   position: relative;
   display: grid;
-  grid-template-columns: 18px minmax(112px, 136px) minmax(0, 1fr) auto;
+  grid-template-columns: 32px minmax(112px, 136px) minmax(0, 1fr) auto;
   align-items: start;
-  column-gap: 10px;
+  column-gap: 8px;
   padding-bottom: 12px;
 }
 
@@ -2098,34 +2098,45 @@ button, input, select, textarea {
 
 .detail-tl-track {
   position: relative;
-  display: flex;
-  justify-content: center;
+  display: block;
+  width: 32px;
   align-self: stretch;
 }
 
-.detail-tl-item:not(:last-child) .detail-tl-track::after {
-  content: "";
+.detail-tl-line {
   position: absolute;
-  top: 15px;
-  bottom: -14px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 2px;
-  background: var(--brand-banner-border);
+  top: 10px;
+  bottom: -10px;
+  left: 0;
+  width: 32px;
+  height: calc(100% + 0px);
+  overflow: visible;
+  pointer-events: none;
 }
 
-.detail-tl-item.passed:not(:last-child) .detail-tl-track::after {
-  background: var(--brand);
+.detail-tl-line line,
+.detail-tl-line path {
+  fill: none;
+  stroke: var(--brand-banner-border);
+  stroke-width: 2px;
+  stroke-linecap: round;
+}
+
+.detail-tl-item.passed .detail-tl-line line,
+.detail-tl-item.passed .detail-tl-line path {
+  stroke: var(--brand);
   opacity: 0.45;
 }
 
 .detail-tl-dot {
+  position: absolute;
+  left: 9px;
+  top: 5px;
+  transform: translateX(-50%);
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  margin-top: 5px;
   flex-shrink: 0;
-  position: relative;
   z-index: 1;
   background: var(--surface);
   border: 2px solid var(--brand);
@@ -2147,11 +2158,25 @@ button, input, select, textarea {
   border-color: var(--muted-light);
 }
 
+.detail-tl-item.is-subevent .detail-tl-dot {
+  left: 23px;
+  top: 6px;
+  width: 8px;
+  height: 8px;
+}
+
+.detail-tl-item.is-subevent .detail-tl-label {
+  padding-left: 10px;
+}
+
 .detail-tl-label {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
   line-height: 1.45;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .detail-tl-value {

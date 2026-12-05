@@ -1080,7 +1080,14 @@ function renderUpcoming3DaysAgenda(upcoming3Days) {
       const dayNum = dt.getDate();
       const relLabel = dayObj.label || defaultRelLabels[idx] || '';
       const isToday = idx === 0;
-      const evs = Array.isArray(dayObj.events) ? dayObj.events : [];
+      const rawEvs = Array.isArray(dayObj.events) ? dayObj.events : [];
+      const hiddenParentIds = new Set(
+        rawEvs
+          .map((ev) => ev?.parent_event_id)
+          .filter((pid) => pid !== null && pid !== undefined && Number(pid) > 0)
+          .map((pid) => Number(pid))
+      );
+      const evs = rawEvs.filter((ev) => !hiddenParentIds.has(Number(ev?.event_id)));
 
       const eventsHtml = evs.length
         ? evs
@@ -1183,7 +1190,9 @@ function isClientEventEnded(ev) {
 }
 
 function applyDiscoverEvents(events) {
-  const list = (Array.isArray(events) ? events : []).filter((e) => !isUserCompletedEvent(e));
+  const list = (Array.isArray(events) ? events : []).filter(
+    (e) => e?.parent_event_id == null && !isUserCompletedEvent(e)
+  );
   const keepEnded = Boolean(state.includeEnded || (state.discoverSemester && state.discoverSemester !== 'all'));
   state.allEvents = keepEnded ? list.slice() : list.filter((e) => !isClientEventEnded(e));
 
@@ -2204,6 +2213,24 @@ function formatMilestoneDateTime(iso) {
   return hm !== '00:00' ? `${datePart} · ${hm}` : datePart;
 }
 
+function formatSubeventTimeRange(sub) {
+  const startIso = sub?.event_start_datetime;
+  const endIso = sub?.event_end_datetime;
+  const startDt = parseIsoDate(startIso);
+  const endDt = parseIsoDate(endIso);
+  if (startDt && endDt) {
+    const startDate = formatDateVN(startIso);
+    const endDate = formatDateVN(endIso);
+    if (startDate === endDate) {
+      return `${startDate} · ${formatTimeVN(startIso)} – ${formatTimeVN(endIso)}`;
+    }
+    return `${formatMilestoneDateTime(startIso)} – ${formatMilestoneDateTime(endIso)}`;
+  }
+  if (startDt) return `Bắt đầu: ${formatMilestoneDateTime(startIso)}`;
+  if (endDt) return `Kết thúc: ${formatMilestoneDateTime(endIso)}`;
+  return 'Thời gian linh hoạt';
+}
+
 function buildDetailTimelineHtml(ev) {
   const nowMs = Date.now();
   const isEnded = isClientEventEnded(ev);
@@ -2261,6 +2288,29 @@ function buildDetailTimelineHtml(ev) {
     });
   }
 
+  const subevents = Array.isArray(ev?.subevents) ? ev.subevents.slice() : [];
+  subevents.sort((a, b) => {
+    const ta = parseIsoDate(a?.event_start_datetime || a?.event_end_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+    const tb = parseIsoDate(b?.event_start_datetime || b?.event_end_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+    return ta - tb || Number(a?.event_id || 0) - Number(b?.event_id || 0);
+  });
+  subevents.forEach((sub, idx) => {
+    const sStart = parseIsoDate(sub?.event_start_datetime);
+    const sEnd = parseIsoDate(sub?.event_end_datetime);
+    const sTitle = String(sub?.title || '').trim() || `Hoạt động thành phần #${idx + 1}`;
+    const isOngoing = Boolean(sStart && sEnd && sStart.getTime() <= nowMs && nowMs <= sEnd.getTime());
+    const refTs = sEnd ? sEnd.getTime() : sStart ? sStart.getTime() : null;
+    milestones.push({
+      key: `sub_${sub?.event_id || idx}`,
+      order: 3.5,
+      label: sTitle,
+      ts: refTs,
+      value: formatSubeventTimeRange(sub),
+      isOngoing,
+      isSubevent: true,
+    });
+  });
+
   if (evEnd) {
     milestones.push({
       key: 'ev_end',
@@ -2278,10 +2328,13 @@ function buildDetailTimelineHtml(ev) {
   const nextMilestone = dated.find((m) => m.ts >= nowMs) || null;
 
   return milestones
-    .map((m) => {
+    .map((m, idx) => {
       let cls = 'upcoming';
       let tagHtml = '';
-      if (m.ts !== null) {
+      if (m.isOngoing) {
+        cls = 'next';
+        tagHtml = '<span class="detail-tl-tag next">Đang diễn ra</span>';
+      } else if (m.ts !== null) {
         if (m.ts < nowMs) {
           cls = 'passed';
           tagHtml = '<span class="detail-tl-tag passed">Đã qua</span>';
@@ -2293,9 +2346,22 @@ function buildDetailTimelineHtml(ev) {
         cls = m.forceStatus || 'neutral';
       }
 
+      const subCls = m.isSubevent ? ' is-subevent' : '';
+      const nextM = idx < milestones.length - 1 ? milestones[idx + 1] : null;
+      let lineHtml = '';
+      if (nextM) {
+        const x1 = m.isSubevent ? 23 : 9;
+        const x2 = nextM.isSubevent ? 23 : 9;
+        const shape =
+          x1 === x2
+            ? `<line x1="${x1}" y1="0" x2="${x2}" y2="100" vector-effect="non-scaling-stroke" />`
+            : `<path d="M ${x1} 0 C ${x1} 45, ${x2} 55, ${x2} 100" vector-effect="non-scaling-stroke" />`;
+        lineHtml = `<svg class="detail-tl-line" viewBox="0 0 32 100" preserveAspectRatio="none" aria-hidden="true">${shape}</svg>`;
+      }
+
       return `
-        <li class="detail-tl-item ${cls}">
-          <span class="detail-tl-track" aria-hidden="true"><span class="detail-tl-dot"></span></span>
+        <li class="detail-tl-item ${cls}${subCls}">
+          <span class="detail-tl-track" aria-hidden="true">${lineHtml}<span class="detail-tl-dot"></span></span>
           <span class="detail-tl-label">${escapeHtml(m.label)}</span>
           <span class="detail-tl-value">${escapeHtml(m.value)}</span>
           <span class="detail-tl-status">${tagHtml}</span>
@@ -2344,8 +2410,13 @@ function openEventDetailModal(eventId) {
     : 'Toàn thể sinh viên';
   document.getElementById('detailMetaAudience').textContent = audList;
 
+  const ownDesc = String(ev.description || '').trim();
+  const parentDesc =
+    !ownDesc && ev.parent_event_id != null
+      ? String(findEventAndSubscription(ev.parent_event_id)?.ev?.description || '').trim()
+      : '';
   document.getElementById('detailAboutText').textContent =
-    ev.description || 'Thông tin chi tiết về hoạt động được cập nhật tại đường dẫn chính thức của Ban tổ chức.';
+    ownDesc || parentDesc || 'Thông tin chi tiết về hoạt động được cập nhật tại đường dẫn chính thức của Ban tổ chức.';
 
   const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
   const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
@@ -3196,9 +3267,15 @@ async function bootstrapClientApp() {
 
   // 2) ... and only refetch what is stale (also refetch if cached dashboard predates `upcoming_3days`).
   try {
+    const hasParentEventField = Boolean(
+      cachedDash?.data?.upcoming_3days?.days?.every((d) =>
+        (d.events || []).every((e) => Object.prototype.hasOwnProperty.call(e, 'parent_event_id'))
+      )
+    );
     const dashFresh =
       cachedDash &&
       Boolean(cachedDash.data?.upcoming_3days) &&
+      hasParentEventField &&
       Boolean(cachedDash.data?.pet_state) &&
       Date.now() - (cachedDash.at || 0) < DASH_FRESH_MS;
     if (!dashFresh) {
