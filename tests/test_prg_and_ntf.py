@@ -16,10 +16,12 @@ from src.extraction.llm_client import DirectLLMExtractor, GeminiKeyPool
 from src.extraction.pipeline import ExtractionPipeline
 from src.notification import (
     NotificationType,
+    format_event_change_content,
     get_user_notifications,
     mark_notifications_read,
     notify_events_changed,
     notify_milestone_reminder,
+    translate_event_fields_vi,
 )
 from src.progress_tracking import check_user_progress
 
@@ -201,7 +203,7 @@ class TestPRGAndNTFModules(unittest.TestCase):
         counts = notify_events_changed(
             [ev_upd, ev_can, ev_upd, ev_none],
             db=self.db,
-            changed_fields_by_event={ev_upd: ["location", "event_start_datetime"]},
+            changed_fields_by_event={ev_upd: ["location", "coordinate", "event_start_datetime"]},
         )
         self.assertEqual(counts, {ev_upd: 2, ev_can: 1, ev_none: 0})
 
@@ -211,6 +213,12 @@ class TestPRGAndNTFModules(unittest.TestCase):
         self.assertEqual(types_u1[ev_upd], NotificationType.EVENT_UPDATE)
         self.assertEqual(types_u1[ev_can], NotificationType.EVENT_CANCELLATION)
 
+        upd_notif = next(n for n in u1_notifs["items"] if n["event_id"] == ev_upd)
+        self.assertEqual(
+            upd_notif["content"],
+            'Sự kiện "Workshop AI 2026" vừa cập nhật thông tin: địa điểm, thời gian bắt đầu.',
+        )
+
         # Mark one read, then mark all read
         first_id = int(u1_notifs["items"][0]["notification_id"])
         after_one = mark_notifications_read("u1", notification_id=first_id, db=self.db)
@@ -218,6 +226,23 @@ class TestPRGAndNTFModules(unittest.TestCase):
 
         after_all = mark_notifications_read("u1", db=self.db)
         self.assertEqual(after_all["unread_count"], 0)
+
+    def test_translate_event_fields_vi_and_fallback(self) -> None:
+        self.assertEqual(
+            translate_event_fields_vi(
+                ["reg_end_datetime", "location", "coordinate", "fee", "registration_url", "custom_field"]
+            ),
+            ["hạn đăng ký", "địa điểm", "lệ phí", "liên kết đăng ký", "custom_field"],
+        )
+        msg = format_event_change_content(
+            "Hội thảo AI",
+            NotificationType.EVENT_UPDATE,
+            ["reg_end_datetime", "award"],
+        )
+        self.assertEqual(
+            msg,
+            'Sự kiện "Hội thảo AI" vừa cập nhật thông tin: hạn đăng ký, quyền lợi.',
+        )
 
     def test_ntf_milestone_reminder_is_idempotent(self) -> None:
         ev = self._insert_event("Talkshow Khởi nghiệp")

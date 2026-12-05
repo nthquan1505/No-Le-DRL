@@ -52,6 +52,45 @@ def _format_now_iso(now_dt: Optional[datetime]) -> str:
     return now_dt.astimezone(UTC7_TIMEZONE).isoformat()
 
 
+EVENT_FIELD_LABELS_VI: Dict[str, str] = {
+    "reg_start_datetime": "thời gian mở đăng ký",
+    "reg_end_datetime": "hạn đăng ký",
+    "event_start_datetime": "thời gian bắt đầu",
+    "event_end_datetime": "thời gian kết thúc",
+    "location": "địa điểm",
+    "coordinate": "địa điểm",
+    "fee": "lệ phí",
+    "award": "quyền lợi",
+    "registration_url": "liên kết đăng ký",
+    "is_cancelled": "trạng thái tổ chức",
+    "title": "tiêu đề",
+    "description": "mô tả",
+    "is_online": "hình thức tổ chức",
+    "target_audience": "đối tượng tham gia",
+    "topic": "chủ đề",
+    "format": "hình thức",
+    "post_url": "liên kết bài viết",
+    "images_url": "hình ảnh",
+    "category": "mục điểm rèn luyện",
+    "min_credit": "điểm rèn luyện dự kiến",
+}
+
+
+def translate_event_fields_vi(changed_fields: Optional[Sequence[str]]) -> List[str]:
+    """Map raw `events` column names to deduplicated Vietnamese phrases (preserving order)."""
+    labels: List[str] = []
+    seen: Set[str] = set()
+    for raw in changed_fields or []:
+        key = str(raw or "").strip()
+        if not key:
+            continue
+        label = EVENT_FIELD_LABELS_VI.get(key.lower(), key)
+        if label not in seen:
+            seen.add(label)
+            labels.append(label)
+    return labels
+
+
 def format_event_change_content(
     title: str,
     notif_type: str,
@@ -62,9 +101,9 @@ def format_event_change_content(
     if notif_type == NotificationType.EVENT_CANCELLATION:
         return f'Sự kiện "{clean_title}" đã có thông báo tạm hoãn hoặc hủy tổ chức.'
 
-    fields = [str(f).strip() for f in (changed_fields or []) if str(f).strip()]
-    if fields:
-        return f'Sự kiện "{clean_title}" vừa cập nhật thông tin: {", ".join(fields)}.'
+    labels = translate_event_fields_vi(changed_fields)
+    if labels:
+        return f'Sự kiện "{clean_title}" vừa cập nhật thông tin: {", ".join(labels)}.'
     return f'Sự kiện "{clean_title}" vừa có cập nhật thông tin mới.'
 
 

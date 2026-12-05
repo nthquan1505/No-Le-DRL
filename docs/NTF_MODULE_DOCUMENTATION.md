@@ -97,7 +97,7 @@ sequenceDiagram
 
 | Constant | `type` String | Producer | Idempotency Rule | Vietnamese Content Template |
 | :--- | :--- | :--- | :--- | :--- |
-| `EVENT_UPDATE` | `"update"` | `EXT` | Not deduplicated (each distinct update notifies subscribers) | `Sự kiện "{title}" vừa cập nhật thông tin: {fields}.` |
+| `EVENT_UPDATE` | `"update"` | `EXT` | Not deduplicated (each distinct update notifies subscribers) | `Sự kiện "{title}" vừa cập nhật thông tin: {vietnamese_field_labels}.` (mapped via `EVENT_FIELD_LABELS_VI` / `translate_event_fields_vi()`) |
 | `EVENT_CANCELLATION` | `"cancellation"` | `EXT` | Triggered once when `events.is_cancelled` transitions `0 -> 1` | `Sự kiện "{title}" đã có thông báo tạm hoãn hoặc hủy tổ chức.` |
 | `REMINDER_REG` | `"reminder_reg"` | `PRG` | Idempotent per `(user_id, event_id, type)` | `Sự kiện '{title}' đã mở cổng đăng ký. Hãy hoàn tất biểu mẫu trước hạn chót!` |
 | `MISSED_REGISTRATION` | `"missed_registration"` | `PRG` | Idempotent per `(user_id, event_id, type)` | `Bạn đã bỏ lỡ hạn đăng ký sự kiện '{title}'. Nếu bạn đã đăng ký nhưng quên cập nhật, hãy cập nhật lại trạng thái tham gia.` |
