@@ -294,15 +294,26 @@
     </section>
 
     <!-- ====================================================================
-         TAB 2: KHÁM PHÁ (`ui_2_khampha.png`)
+         TAB 2: KHÁM PHÁ (`ui_2_khampha.png` + sub-tab `Đang theo dõi`)
          ==================================================================== -->
     <section id="tab-discover" class="tab-view" aria-labelledby="navTabDiscover">
-      <div class="page-header-row">
+      <div class="page-header-row discover-header-row">
         <h1 class="page-title">Khám phá</h1>
+        <div class="discover-subtabs" role="tablist" aria-label="Chế độ xem Khám phá">
+          <button type="button" id="discoverSubTabAll" class="discover-subtab-btn active" role="tab" aria-selected="true"
+            onclick="switchDiscoverSubTab('all')">
+            <span>Tất cả hoạt động</span>
+          </button>
+          <button type="button" id="discoverSubTabFollowing" class="discover-subtab-btn" role="tab" aria-selected="false"
+            onclick="switchDiscoverSubTab('following')">
+            <span>Đang theo dõi</span>
+            <span id="navFollowingBadge" class="nav-tab-count" hidden>0</span>
+          </button>
+        </div>
       </div>
 
       <div class="sidebar-layout">
-        <!-- Left Filter Card -->
+        <!-- Shared Filter Card (applies to both `Tất cả hoạt động` and `Đang theo dõi`) -->
         <aside class="card sidebar-card" aria-label="Bộ lọc hoạt động">
           <div class="sidebar-head">
             <h2 class="sidebar-title">Bộ lọc</h2>
@@ -326,8 +337,28 @@
             <select id="discoverSortSelect" class="filter-select" onchange="onDiscoverFilterChange()">
               <option value="newest">Mới nhất</option>
               <option value="deadline">Hạn đăng ký gần nhất</option>
+              <option value="event_start">Ngày diễn ra gần nhất</option>
               <option value="credit">Điểm rèn luyện cao nhất</option>
             </select>
+          </div>
+
+          <!-- Following-only: subscription status -->
+          <div id="followingOnlyFilters" hidden>
+            <div class="filter-divider"></div>
+            <div class="filter-group">
+              <label for="followingStatusSelect" class="filter-label">Trạng thái theo dõi</label>
+              <select id="followingStatusSelect" class="filter-select" onchange="onFollowingFilterChange()">
+                <option value="active" selected>Tất cả đang theo dõi</option>
+                <option value="interested">Quan tâm (chưa đăng ký)</option>
+                <option value="registered">Đã đăng ký</option>
+                <option value="in_progress">Đang diễn ra</option>
+                <option value="missed">Đã bỏ lỡ</option>
+              </select>
+              <label id="followingIncludeMissedRow" class="check-row" style="margin-top: 10px;">
+                <input type="checkbox" id="followingIncludeMissedCheck" onchange="onFollowingIncludeMissedToggle(this.checked)" />
+                <span>Xem thêm hoạt động đã bỏ lỡ</span>
+              </label>
+            </div>
           </div>
 
           <div class="filter-divider"></div>
@@ -365,15 +396,37 @@
           <div class="filter-divider"></div>
 
           <div class="filter-group">
-            <span class="filter-label">Trạng thái</span>
-            <label id="showCompletedRow" class="check-row">
-              <input type="checkbox" id="showCompletedCheck" onchange="onShowCompletedToggle(this.checked)" />
-              <span>Hiển thị hoạt động đã kết thúc</span>
+            <span class="filter-label">Hình thức</span>
+            <label id="onlineOnlyRow" class="check-row">
+              <input type="checkbox" id="onlineOnlyCheck" onchange="onOnlineOnlyToggle(this.checked)" />
+              <span>Chỉ hiện hoạt động Online</span>
             </label>
+          </div>
+
+          <!-- All-activities-only: include ended events -->
+          <div id="discoverOnlyFilters">
+            <div class="filter-divider"></div>
+            <div class="filter-group">
+              <span class="filter-label">Trạng thái</span>
+              <label id="showCompletedRow" class="check-row">
+                <input type="checkbox" id="showCompletedCheck" onchange="onShowCompletedToggle(this.checked)" />
+                <span>Hiển thị hoạt động đã kết thúc</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- Following-only: summary -->
+          <div id="followingSummaryBlock" class="history-score-block" hidden>
+            <div class="history-score-eyebrow">TỔNG QUAN THEO DÕI</div>
+            <div class="following-summary-count">
+              <strong id="followingSummaryCount">0</strong>
+              <span>hoạt động</span>
+            </div>
+            <span id="followingSummaryPoints" class="badge-mint">Dự kiến +0 điểm ĐRL</span>
           </div>
         </aside>
 
-        <!-- Right Search + Event Feed + Pagination -->
+        <!-- Right: Shared Search + Sub-view Feeds -->
         <div>
           <div class="search-box">
             <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -385,15 +438,29 @@
               placeholder="Tìm tên hoạt động, đơn vị tổ chức..." oninput="onDiscoverSearchInput()" />
           </div>
 
-          <div class="feed-meta-row">
-            <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
+          <!-- SUB-VIEW 2A: TẤT CẢ HOẠT ĐỘNG -->
+          <div id="discoverSubViewAll" class="discover-subview active">
+            <div class="feed-meta-row">
+              <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
+            </div>
+
+            <div id="discoverFeedList" class="event-feed-list">
+              <div class="card empty-box">Đang tải danh sách hoạt động...</div>
+            </div>
+
+            <div id="discoverPagination" class="pagination-bar"></div>
           </div>
 
-          <div id="discoverFeedList" class="event-feed-list">
-            <div class="card empty-box">Đang tải danh sách hoạt động...</div>
-          </div>
+          <!-- SUB-VIEW 2B: ĐANG THEO DÕI -->
+          <div id="discoverSubViewFollowing" class="discover-subview">
+            <div class="feed-meta-row">
+              <span id="followingRangeLabel" class="feed-range-muted">Hiển thị 0 hoạt động</span>
+            </div>
 
-          <div id="discoverPagination" class="pagination-bar"></div>
+            <div id="followingFeedList" class="event-feed-list">
+              <div class="card empty-box">Đang tải danh sách theo dõi...</div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
