@@ -1,0 +1,490 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Giải thích trực quan credits.py — Module 6 ĐRL</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f8fafc;
+      color: #0f172a;
+      line-height: 1.6;
+    }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    header {
+      background: #ffffff;
+      border-bottom: 1px solid #e2e8f0;
+      padding: 16px 24px;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .container { max-width: 1220px; margin: 0 auto; padding: 20px 24px 60px; }
+    .header-inner { max-width: 1220px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    h1 { margin: 0; font-size: 19px; font-weight: 800; color: #0f172a; }
+    .subtitle { margin: 2px 0 0; font-size: 13px; color: #64748b; }
+
+    /* Pipeline diagram */
+    .pipeline {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+    .pipe-step {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-top: 4px solid #2563eb;
+      border-radius: 12px;
+      padding: 14px 16px;
+      cursor: pointer;
+      text-decoration: none;
+      color: inherit;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .pipe-step:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(37, 99, 235, 0.12); }
+    .pipe-step.green { border-top-color: #059669; }
+    .pipe-step.amber { border-top-color: #d97706; }
+    .pipe-step.purple { border-top-color: #7c3aed; }
+    .pipe-num { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; }
+    .pipe-title { font-size: 15px; font-weight: 700; margin: 4px 0; color: #0f172a; }
+    .pipe-desc { font-size: 12.5px; color: #475569; margin: 0; }
+
+    /* Section tabs */
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+    .tab-btn {
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #334155;
+      padding: 8px 14px;
+      border-radius: 9999px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .tab-btn.active { background: #2563eb; color: #ffffff; border-color: #2563eb; }
+
+    /* Split code + explanation card */
+    .block-card {
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+      overflow: hidden;
+      margin-bottom: 20px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
+    }
+    .block-header {
+      background: #f1f5f9;
+      padding: 12px 18px;
+      border-bottom: 1px solid #e2e8f0;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .block-title { font-size: 15px; font-weight: 700; color: #0f172a; margin: 0; }
+    .line-badge {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 10px;
+      border-radius: 9999px;
+      background: #dbeafe;
+      color: #1e40af;
+    }
+    .split {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
+    }
+    @media (max-width: 900px) {
+      .split { grid-template-columns: 1fr; }
+    }
+    .code-pane {
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 16px;
+      overflow-x: auto;
+      font-size: 12.5px;
+      line-height: 1.65;
+      margin: 0;
+    }
+    .ln { color: #64748b; user-select: none; display: inline-block; width: 32px; text-align: right; margin-right: 12px; }
+    .kw { color: #93c5fd; font-weight: 600; }
+    .str { color: #86efac; }
+    .cm { color: #94a3b8; font-style: italic; }
+
+    .explain-pane { padding: 18px 20px; background: #ffffff; }
+    .explain-pane h3 { margin: 0 0 10px; font-size: 14px; color: #1e40af; text-transform: uppercase; letter-spacing: 0.03em; }
+    .step-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+    .step-item {
+      background: #f8fafc;
+      border-left: 3px solid #2563eb;
+      padding: 9px 12px;
+      border-radius: 0 8px 8px 0;
+      font-size: 13.5px;
+    }
+    .step-item.warn { border-left-color: #d97706; background: #fffbeb; }
+    .step-item.green { border-left-color: #059669; background: #ecfdf5; }
+    .step-item strong { color: #0f172a; }
+    .tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 7px;
+      border-radius: 6px;
+      background: #e2e8f0;
+      color: #334155;
+      margin-right: 4px;
+    }
+
+    /* Interactive example box */
+    .example-box {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      border-radius: 14px;
+      padding: 18px 20px;
+      margin-bottom: 24px;
+    }
+    .example-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .ex-card {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 12px;
+      font-size: 13px;
+    }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-inner">
+      <div>
+        <h1>📖 Đọc hiểu trực quan: <span class="mono">credits.py</span> (Module 6)</h1>
+        <p class="subtitle">Code bên trái — Giải thích ngắn gọn dễ hiểu bên phải • Quy chế 1028/QĐ-KHTN-CTSV</p>
+      </div>
+      <div style="font-size:12px;color:#475569;font-weight:600;">
+        Tổng cộng: 432 dòng • 3 hàm chính + 1 bảng quy chế
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+    <!-- 1. SƠ ĐỒ LUỒNG CHẠY -->
+    <div class="pipeline">
+      <div class="pipe-step" onclick="filterSection('all')">
+        <div class="pipe-num">Bước 0 • Đầu vào</div>
+        <div class="pipe-title">Danh sách sự kiện</div>
+        <p class="pipe-desc">Nhận cả dữ liệu mẫu lẫn object thô từ <span class="mono">scrape_1311.json</span>.</p>
+      </div>
+      <div class="pipe-step green" onclick="filterSection('sec-map')">
+        <div class="pipe-num">Bước 1 • Dòng 10–184</div>
+        <div class="pipe-title mono">map_event_to_drl_criteria()</div>
+        <p class="pipe-desc">Đoán đúng Mục (1–6), Tiểu mục &amp; số điểm mặc định.</p>
+      </div>
+      <div class="pipe-step amber" onclick="filterSection('sec-cap')">
+        <div class="pipe-num">Bước 2 • Dòng 186–209</div>
+        <div class="pipe-title mono">validate_max_cap_limit()</div>
+        <p class="pipe-desc">Kiểm tra mức tối đa từng Mục (30, 20, 25, 25, 30; Mục 6 không giới hạn).</p>
+      </div>
+      <div class="pipe-step purple" onclick="filterSection('sec-calc')">
+        <div class="pipe-num">Bước 3 • Dòng 211–285</div>
+        <div class="pipe-title mono">calculate_earned_points()</div>
+        <p class="pipe-desc">Cộng điểm + Giới hạn 100đ + Xếp loại Điều 7 + Xuất JSON.</p>
+      </div>
+    </div>
+
+    <!-- 2. VÍ DỤ CHẠY THỬ BẰNG TAY -->
+    <div class="example-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <strong style="font-size:15px;">💡 Ví dụ chạy bằng tay để hình dung ngay luồng đi của dữ liệu</strong>
+        <span style="font-size:12px;color:#64748b;">Giả sử sinh viên chỉ tham gia 2 hoạt động ở Mục 4</span>
+      </div>
+      <div class="example-grid">
+        <div class="ex-card">
+          <strong>1. Khởi tạo điểm sàn:</strong><br/>
+          Mặc định không vi phạm: Mục 1 (15đ) + Mục 2 (15đ) + Mục 3 (10đ) + Mục 4 (10đ) = <strong>50đ</strong>.
+        </div>
+        <div class="ex-card">
+          <strong>2. Ánh xạ &amp; cộng thô:</strong><br/>
+          • Hiến máu &rarr; Mục 4.2 (<strong>+10đ</strong>)<br/>
+          • Mùa Hè Xanh &rarr; Mục 4.3 (<strong>+15đ</strong>)<br/>
+          &rarr; Mục 4 thô = 10 + 10 + 15 = <strong>35đ</strong>.
+        </div>
+        <div class="ex-card">
+          <strong>3. Giới hạn Lớp 1:</strong><br/>
+          Mức tối đa của Mục 4 chỉ là <strong>25đ</strong>.<br/>
+          &rarr; 35đ được quy về <strong>25/25đ</strong> (báo cảnh báo đạt tối đa).
+        </div>
+        <div class="ex-card">
+          <strong>4. Chốt Lớp 2 &amp; Xếp loại:</strong><br/>
+          Tổng = 15 + 15 + 10 + 25 = <strong>65đ</strong>.<br/>
+          &rarr; Điều 7: <strong>Loại Khá</strong>.
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. BỘ LỌC THEO TỪNG PHẦN -->
+    <div class="tabs">
+      <button class="tab-btn active" data-target="all" onclick="filterSection('all')">Xem tất cả</button>
+      <button class="tab-btn" data-target="sec-map" onclick="filterSection('sec-map')">1. Ánh xạ sự kiện (Dòng 1–184)</button>
+      <button class="tab-btn" data-target="sec-cap" onclick="filterSection('sec-cap')">2. Giới hạn tối đa &amp; Xếp loại (Dòng 186–209)</button>
+      <button class="tab-btn" data-target="sec-calc" onclick="filterSection('sec-calc')">3. Cộng điểm &amp; Đọc JSON (Dòng 211–311)</button>
+      <button class="tab-btn" data-target="sec-rules" onclick="filterSection('sec-rules')">4. Bảng Quy chế &amp; Main (Dòng 317–432)</button>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- BLOCK 1: KHỞI TẠO & TÍNH THỜI LƯỢNG                     -->
+    <!-- ======================================================= -->
+    <div class="block-card sec-item" data-sec="sec-map">
+      <div class="block-header">
+        <h2 class="block-title">Phần A: Khởi tạo Class &amp; Tính số giờ hoạt động</h2>
+        <span class="line-badge mono">Dòng 1 – 23</span>
+      </div>
+      <div class="split">
+<pre class="code-pane mono"><span class="ln">1</span><span class="kw">from</span> datetime <span class="kw">import</span> datetime
+<span class="ln">2</span><span class="kw">import</span> json
+<span class="ln">3</span><span class="kw">from</span> pathlib <span class="kw">import</span> Path
+<span class="ln">6</span><span class="kw">class</span> CreditCalculationModule:
+<span class="ln">7</span>    <span class="kw">def</span> __init__(self, drl_rules):
+<span class="ln">8</span>        self.rules = drl_rules
+<span class="ln">10</span>    @staticmethod
+<span class="ln">11</span>    <span class="kw">def</span> _parse_duration_hours(event_dict):
+<span class="ln">13</span>        start_str = event_dict.get(<span class="str">"start_datetime"</span>)
+<span class="ln">14</span>        end_str = event_dict.get(<span class="str">"end_datetime"</span>)
+<span class="ln">15</span>        <span class="kw">if not</span> start_str <span class="kw">or not</span> end_str:
+<span class="ln">16</span>            <span class="kw">return None</span>
+<span class="ln">17</span>        <span class="kw">try</span>:
+<span class="ln">18</span>            start_dt = datetime.fromisoformat(start_str)
+<span class="ln">19</span>            end_dt = datetime.fromisoformat(end_str)
+<span class="ln">20</span>            hours = (end_dt - start_dt).total_seconds() / 3600.0
+<span class="ln">21</span>            <span class="kw">return</span> max(0.0, hours)
+<span class="ln">22</span>        <span class="kw">except</span> Exception:
+<span class="ln">23</span>            <span class="kw">return None</span></pre>
+        <div class="explain-pane">
+          <h3>Giải thích đơn giản</h3>
+          <ul class="step-list">
+            <li class="step-item"><strong>Dòng 1–3:</strong> Nạp 3 thư viện có sẵn của Python để xử lý ngày giờ (`datetime`), đọc file JSON (`json`) và đường dẫn file (`Path`).</li>
+            <li class="step-item"><strong>Dòng 6–8:</strong> Tạo class `CreditCalculationModule` và lưu bộ quy chế `drl_rules` vào `self.rules` để dùng cho mọi hàm bên dưới.</li>
+            <li class="step-item green"><strong>Dòng 10–23 (`_parse_duration_hours`):</strong> Lấy `start_datetime` và `end_datetime` rồi trừ nhau chia cho `3600` để ra **số giờ diễn ra sự kiện**.</li>
+            <li class="step-item warn"><strong>Tại sao cần hàm này?</strong> Vì theo Mục `4.3` Quy chế, tình nguyện **&lt; 24h** được `5đ`, **24h–1 tuần** được `10đ`, **&ge; 1 tuần** được `15đ`.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- BLOCK 2: SUY LUẬN TỪ DỮ LIỆU SCRAPE                     -->
+    <!-- ======================================================= -->
+    <div class="block-card sec-item" data-sec="sec-map">
+      <div class="block-header">
+        <h2 class="block-title">Phần B: Suy luận loại hoạt động từ dữ liệu thô (`scrape_1311.json`)</h2>
+        <span class="line-badge mono">Dòng 25 – 115</span>
+      </div>
+      <div class="split">
+<pre class="code-pane mono"><span class="ln">25</span>    <span class="kw">def</span> _infer_canonical_key_from_dict(self, event_dict):
+<span class="ln">30</span>        title = (event_dict.get(<span class="str">"title"</span>) <span class="kw">or</span> <span class="str">""</span>).lower()
+<span class="ln">31</span>        desc = (event_dict.get(<span class="str">"description"</span>) <span class="kw">or</span> <span class="str">""</span>).lower()
+<span class="ln">32</span>        text = f<span class="str">"{title} {desc}"</span>
+<span class="ln">44</span>        <span class="kw">if any</span>(k <span class="kw">in</span> text <span class="kw">for</span> k <span class="kw">in</span> [<span class="str">"hiến máu"</span>, <span class="str">"giọt hồng"</span>, ...]):
+<span class="ln">45</span>            <span class="kw">return</span> <span class="str">"Blood_Donation"</span>
+<span class="ln">47</span>        <span class="kw">if any</span>(k <span class="kw">in</span> text <span class="kw">for</span> k <span class="kw">in</span> [<span class="str">"mùa hè xanh"</span>, <span class="str">"xuân tình nguyện"</span>]):
+<span class="ln">48</span>            <span class="kw">return</span> <span class="str">"Volunteer_Long"</span>
+<span class="ln">50</span>        <span class="cm"># ... kiểm tra Chính trị, Pháp luật, Thể thao, Việc làm, NCKH ...</span>
+<span class="ln">72</span>        <span class="kw">if</span> tình_nguyện:
+<span class="ln">73</span>            hours = self._parse_duration_hours(event_dict)
+<span class="ln">75</span>            <span class="kw">if</span> hours >= 24 * 7: <span class="kw">return</span> <span class="str">"Volunteer_Long"</span>
+<span class="ln">77</span>            <span class="kw">if</span> hours >= 24:     <span class="kw">return</span> <span class="str">"Volunteer_Medium"</span>
+<span class="ln">79</span>            <span class="kw">return</span> <span class="str">"Volunteer_Short"</span>
+<span class="ln">83</span>        <span class="cm"># Dòng 83–108: Cuộc thi, Hội thảo, Khám sức khỏe, CLB, Ngày hội</span>
+<span class="ln">110</span>        <span class="cm"># Dòng 110–115: Nếu chưa khớp thì tra raw_category_aliases</span></pre>
+        <div class="explain-pane">
+          <h3>Giải thích đơn giản</h3>
+          <ul class="step-list">
+            <li class="step-item"><strong>Dòng 30–41:</strong> Gom `title` + `description` về chữ thường để dễ bắt từ khóa, đồng thời chuẩn hóa `category` và `format` thành danh sách chữ thường.</li>
+            <li class="step-item green"><strong>Dòng 44–70 (Ưu tiên từ khóa đặc biệt):</strong> Bắt chính xác các sự kiện hay bị gán tag chung chung trong `scrape_1311.json` (VD: bài Hiến máu có tag `Activity` vẫn nhận đúng `Blood_Donation`; bài Pháp luật có tag `tọa đàm` vẫn nhận đúng `Legal_Propaganda`).</li>
+            <li class="step-item"><strong>Dòng 72–80:</strong> Nếu là Tình nguyện, gọi hàm tính giờ ở Phần A để chia 3 mức: Ngắn (`5đ`), Trung (`10đ`), Dài (`15đ`).</li>
+            <li class="step-item"><strong>Dòng 83–115:</strong> Nếu không rơi vào nhóm đặc biệt, xét tiếp theo tag (`Competition`, `Workshop`, `Health`, `Recruitment`, `Festival`...) hoặc tra bảng `raw_category_aliases`.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- BLOCK 3: HÀM MAP CHÍNH                                  -->
+    <!-- ======================================================= -->
+    <div class="block-card sec-item" data-sec="sec-map">
+      <div class="block-header">
+        <h2 class="block-title">Phần C: Hàm chính 1 — <span class="mono">map_event_to_drl_criteria(event_category)</span></h2>
+        <span class="line-badge mono">Dòng 117 – 184</span>
+      </div>
+      <div class="split">
+<pre class="code-pane mono"><span class="ln">117</span>    <span class="kw">def</span> map_event_to_drl_criteria(self, event_category):
+<span class="ln">125</span>        mapping = self.rules.get(<span class="str">"criteria_mapping"</span>, {})
+<span class="ln">126</span>        aliases = self.rules.get(<span class="str">"raw_category_aliases"</span>, {})
+<span class="ln">129</span>        <span class="kw">if isinstance</span>(event_category, dict):
+<span class="ln">130</span>            explicit_key = event_category.get(<span class="str">"event_category"</span>)
+<span class="ln">131</span>            <span class="kw">if</span> explicit_key <span class="kw">in</span> mapping:
+<span class="ln">134</span>                <span class="kw">return</span> matched
+<span class="ln">136</span>            inferred_key = self._infer_canonical_key_from_dict(event_category)
+<span class="ln">140</span>            <span class="kw">if</span> inferred_key <span class="kw">in</span> mapping: <span class="kw">return</span> matched
+<span class="ln">150</span>        <span class="kw">elif isinstance</span>(event_category, str):
+<span class="ln">151</span>            <span class="cm"># Tra trực tiếp trong mapping, không có thì tra aliases</span>
+<span class="ln">163</span>        <span class="kw">elif isinstance</span>(event_category, list):
+<span class="ln">164</span>            <span class="cm"># Duyệt từng tag trong list (VD: ["Workshop", "Academic"])</span>
+<span class="ln">177</span>        <span class="kw">return</span> {<span class="str">"category_id"</span>: <span class="str">"Unmapped"</span>, <span class="str">"default_points"</span>: 0, ...}</pre>
+        <div class="explain-pane">
+          <h3>Giải thích đơn giản</h3>
+          <ul class="step-list">
+            <li class="step-item"><strong>Hàm này nhận được 3 kiểu đầu vào:</strong>
+              <br/><span class="tag">dict</span> Object sự kiện đầy đủ (Vault hoặc `scrape_1311.json`)
+              <br/><span class="tag">str</span> Chuỗi mã (`"Blood_Donation"` hoặc `"workshop"`)
+              <br/><span class="tag">list</span> Mảng tag (`["Seminar", "Academic"]`)
+            </li>
+            <li class="step-item green"><strong>Dòng 129–147:</strong> Nếu nhận `dict`, ưu tiên kiểm tra trường `event_category` trước; nếu không có thì gọi `_infer_canonical_key_from_dict` (Phần B) để tự đoán.</li>
+            <li class="step-item"><strong>Dòng 150–175:</strong> Nếu nhận `str` hoặc `list`, tra bảng `criteria_mapping`, nếu không có thì tra `raw_category_aliases`.</li>
+            <li class="step-item warn"><strong>Dòng 177–184:</strong> Nếu bó tay không nhận diện được $\rightarrow$ trả về `"Unmapped"` (`0đ`) để không làm crash code.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- BLOCK 4: GIỚI HẠN TỐI ĐA & XẾP LOẠI                     -->
+    <!-- ======================================================= -->
+    <div class="block-card sec-item" data-sec="sec-cap">
+      <div class="block-header">
+        <h2 class="block-title">Phần D: Hàm chính 2 — <span class="mono">validate_max_cap_limit()</span> &amp; <span class="mono">_classify_rank()</span></h2>
+        <span class="line-badge mono">Dòng 186 – 209</span>
+      </div>
+      <div class="split">
+<pre class="code-pane mono"><span class="ln">186</span>    <span class="kw">def</span> validate_max_cap_limit(self, drl_category, current_category_points):
+<span class="ln">190</span>        cat_info = self.rules[<span class="str">"categories"</span>].get(drl_category, {})
+<span class="ln">191</span>        max_cap = cat_info.get(<span class="str">"max_cap"</span>, <span class="kw">None</span>)
+<span class="ln">194</span>        <span class="kw">if</span> max_cap <span class="kw">is None</span>:
+<span class="ln">195</span>            <span class="kw">return</span> current_category_points, <span class="kw">None</span>, <span class="kw">False</span>
+<span class="ln">197</span>        is_capped = current_category_points > max_cap
+<span class="ln">199</span>        valid_points = max(0, min(current_category_points, max_cap))
+<span class="ln">200</span>        <span class="kw">return</span> valid_points, max_cap, is_capped
+<span class="ln">202</span>    <span class="kw">def</span> _classify_rank(self, final_score):
+<span class="ln">204</span>        <span class="kw">if</span> final_score >= 90: <span class="kw">return</span> <span class="str">"Xuất sắc"</span>
+<span class="ln">205</span>        <span class="kw">if</span> final_score >= 80: <span class="kw">return</span> <span class="str">"Tốt"</span>
+<span class="ln">206</span>        <span class="kw">if</span> final_score >= 65: <span class="kw">return</span> <span class="str">"Khá"</span>
+<span class="ln">207</span>        <span class="kw">if</span> final_score >= 50: <span class="kw">return</span> <span class="str">"Trung bình"</span>
+<span class="ln">208</span>        <span class="kw">if</span> final_score >= 35: <span class="kw">return</span> <span class="str">"Yếu"</span>
+<span class="ln">209</span>        <span class="kw">return</span> <span class="str">"Kém"</span></pre>
+        <div class="explain-pane">
+          <h3>Giải thích đơn giản</h3>
+          <ul class="step-list">
+            <li class="step-item"><strong>Dòng 190–191:</strong> Lấy mức điểm tối đa (`max_cap`) của Mục đó (VD: `Muc_1 = 30`, `Muc_2 = 20`, `Muc_3 = 25`, `Muc_4 = 25`, `Muc_5 = 30`).</li>
+            <li class="step-item warn"><strong>Dòng 194–195:</strong> Riêng `Muc_6` (Điểm trừ) có `max_cap = None` nên cho đi thẳng, không giới hạn.</li>
+            <li class="step-item green"><strong>Dòng 197–200:</strong> Kiểm tra xem điểm hiện tại có vượt mức tối đa không (`is_capped`), rồi ép điểm vào khoảng `[0, max_cap]`. Trả về `(điểm_hợp_lệ, mức_tối_đa, có_vượt_không)`.</li>
+            <li class="step-item"><strong>Dòng 202–209 (`_classify_rank`):</strong> Quy đổi điểm tổng cuối cùng ra 6 bậc xếp loại chuẩn theo **Điều 7** Quy chế.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- BLOCK 5: HÀM TÍNH TỔNG ĐIỂM & ĐỌC FILE                  -->
+    <!-- ======================================================= -->
+    <div class="block-card sec-item" data-sec="sec-calc">
+      <div class="block-header">
+        <h2 class="block-title">Phần E: Hàm chính 3 — <span class="mono">calculate_earned_points()</span> &amp; <span class="mono">load_and_map_scraped_events()</span></h2>
+        <span class="line-badge mono">Dòng 211 – 311</span>
+      </div>
+      <div class="split">
+<pre class="code-pane mono"><span class="ln">211</span>    <span class="kw">def</span> calculate_earned_points(self, completed_events_list):
+<span class="ln">221</span>        raw_points = {cat_id: info.get(<span class="str">"base_points"</span>, 0) ...}
+<span class="ln">225</span>        unmapped_events = []
+<span class="ln">228</span>        <span class="kw">for</span> ev <span class="kw">in</span> completed_events_list:
+<span class="ln">230</span>            mapped = self.map_event_to_drl_criteria(ev)
+<span class="ln">232</span>            pts = ev.get(<span class="str">"points"</span>, mapped[<span class="str">"default_points"</span>])
+<span class="ln">235</span>            <span class="kw">if</span> cat_id <span class="kw">in</span> raw_points:
+<span class="ln">236</span>                raw_points[cat_id] += pts
+<span class="ln">242</span>            <span class="kw">else</span>:
+<span class="ln">243</span>                unmapped_events.append(title)
+<span class="ln">250</span>        <span class="kw">for</span> cat_id, raw_val <span class="kw">in</span> raw_points.items():
+<span class="ln">251</span>            valid_val, max_cap, is_capped = self.validate_max_cap_limit(cat_id, raw_val)
+<span class="ln">252</span>            capped_points[cat_id] = valid_val
+<span class="ln">265</span>        subtotal = sum(capped_points.values())
+<span class="ln">267</span>        final_score = max(0, min(subtotal, total_max_cap))
+<span class="ln">272</span>        payload = { <span class="str">"raw_by_category"</span>: ..., <span class="str">"total_earned_points"</span>: final_score, ... }
+<span class="ln">285</span>        <span class="kw">return</span> payload
+<span class="ln">287</span>    <span class="kw">def</span> load_and_map_scraped_events(self, json_path):
+<span class="ln">289</span>        <span class="cm"># Đọc scrape_1311.json và chạy map_event_to_drl_criteria cho cả 108 bài</span></pre>
+        <div class="explain-pane">
+          <h3>Giải thích đơn giản</h3>
+          <ul class="step-list">
+            <li class="step-item"><strong>Dòng 221–225:</strong> Tạo giỏ điểm ban đầu với **50đ sàn** (`15 + 15 + 10 + 10 + 0 + 0`).</li>
+            <li class="step-item green"><strong>Dòng 228–244 (Bước 1):</strong> Lặp từng sự kiện $\rightarrow$ gọi Hàm 1 để biết nó thuộc Mục nào, bao nhiêu điểm $\rightarrow$ cộng dồn vào `raw_points`. Nếu không phân loại được thì ghi vào `unmapped_events`.</li>
+            <li class="step-item"><strong>Dòng 250–262 (Bước 2 - Giới hạn Lớp 1):</strong> Đưa từng Mục qua Hàm 2 (`validate_max_cap_limit`) để cắt phần điểm vượt mức tối đa và tạo câu cảnh báo.</li>
+            <li class="step-item warn"><strong>Dòng 265–270 (Bước 3 - Giới hạn Lớp 2):</strong> Cộng tất cả các Mục sau khi đã giới hạn (`subtotal`), rồi ép tổng cuối cùng nằm trong `[0, 100]` theo Khoản 4 Điều 4.</li>
+            <li class="step-item"><strong>Dòng 272–285:</strong> Đóng gói 7 thông tin thành `payload` JSON chuẩn trả về cho Web / Module 5 / Module 8.</li>
+            <li class="step-item"><strong>Dòng 287–311:</strong> Hàm phụ đọc file `scrape_1311.json` để gắn sẵn nhãn ĐRL cho toàn bộ 108 sự kiện.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- ======================================================= -->
+    <!-- BLOCK 6: BẢNG QUY CHẾ & KHỐI MAIN                       -->
+    <!-- ======================================================= -->
+    <div class="block-card sec-item" data-sec="sec-rules">
+      <div class="block-header">
+        <h2 class="block-title">Phần F: Cấu hình Quy chế <span class="mono">DRL_KHTN_RULES</span> &amp; Khối chạy thử <span class="mono">__main__</span></h2>
+        <span class="line-badge mono">Dòng 317 – 432</span>
+      </div>
+      <div class="split">
+<pre class="code-pane mono"><span class="ln">317</span>DRL_KHTN_RULES = {
+<span class="ln">318</span>    <span class="str">"rule_version"</span>: <span class="str">"1028/QĐ-KHTN-CTSV"</span>,
+<span class="ln">319</span>    <span class="str">"total_max_cap"</span>: 100,
+<span class="ln">320</span>    <span class="str">"categories"</span>: { <span class="str">"Muc_1"</span>: ..., <span class="str">"Muc_6"</span>: ... },
+<span class="ln">328</span>    <span class="str">"criteria_mapping"</span>: { <span class="str">"Academic_Workshop"</span>: ..., <span class="str">"Blood_Donation"</span>: ... },
+<span class="ln">366</span>    <span class="str">"raw_category_aliases"</span>: { <span class="str">"academic"</span>: <span class="str">"Academic_Workshop"</span>, ... },
+<span class="ln">410</span>}
+<span class="ln">413</span>DEFAULT_COMPLETED_EVENTS = [ ... 8 sự kiện mẫu ... ]
+<span class="ln">424</span><span class="kw">if</span> __name__ == <span class="str">"__main__"</span>:
+<span class="ln">425</span>    engine = CreditCalculationModule(DRL_KHTN_RULES)
+<span class="ln">426</span>    engine.calculate_earned_points(DEFAULT_COMPLETED_EVENTS)
+<span class="ln">428</span>    scrape_file = Path(__file__).resolve().parent / <span class="str">"scrape_1311.json"</span>
+<span class="ln">429</span>    <span class="kw">if</span> scrape_file.exists():
+<span class="ln">430</span>        mapped_scraped = engine.load_and_map_scraped_events(scrape_file)
+<span class="ln">432</span>        print(f<span class="str">"... Đã đọc {len(mapped_scraped)} sự kiện ... Unmapped: {len(unmapped)}"</span>)</pre>
+        <div class="explain-pane">
+          <h3>Giải thích đơn giản</h3>
+          <ul class="step-list">
+            <li class="step-item"><strong>Dòng 317–327 (`categories`):</strong> Định nghĩa 6 Mục lớn theo Điều 4 &amp; Điều 5 (tên mục, mức tối đa, điểm sàn mặc định, trích dẫn điều khoản).</li>
+            <li class="step-item"><strong>Dòng 328–364 (`criteria_mapping`):</strong> Bảng tra cứu các mã hoạt động chuẩn sang `Muc_X`, Tiểu mục (`1.5`–`6.5`) và điểm mặc định.</li>
+            <li class="step-item"><strong>Dòng 366–409 (`raw_category_aliases`):</strong> Bảng dịch 43 nhãn tiếng Anh/Việt lộn xộn từ file `scrape_1311.json` về mã chuẩn ở trên.</li>
+            <li class="step-item green"><strong>Dòng 424–432 (`if __name__ == "__main__":`):</strong> Chỉ chạy khi bạn gõ trực tiếp `python credits.py` trong terminal (chạy thử 8 sự kiện mẫu ra `95đ` và kiểm tra 108 sự kiện trong `scrape_1311.json`).</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function filterSection(secName) {
+      document.querySelectorAll(".tab-btn").forEach(btn => {
+        btn.classList.toggle("active", btn.getAttribute("data-target") === secName);
+      });
+      document.querySelectorAll(".sec-item").forEach(card => {
+        if (secName === "all" || card.getAttribute("data-sec") === secName) {
+          card.classList.remove("hidden");
+        } else {
+          card.classList.add("hidden");
+        }
+      });
+    }
+  </script>
+</body>
+</html>

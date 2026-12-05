@@ -168,7 +168,82 @@ button, input, select, textarea {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
+  gap: 6px;
+  white-space: nowrap;
   transition: color 0.15s ease;
+}
+
+.nav-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.nav-tab-btn.active .nav-tab-count,
+.discover-subtab-btn.active .nav-tab-count {
+  background: var(--brand-soft);
+  border-color: var(--brand-banner-border);
+  color: var(--brand);
+}
+
+.discover-header-row {
+  flex-wrap: wrap;
+}
+
+.discover-subtabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.discover-subtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 15px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.discover-subtab-btn:hover {
+  color: var(--text);
+}
+
+.discover-subtab-btn.active {
+  background: var(--brand-soft);
+  border-color: var(--brand-banner-border);
+  color: var(--brand);
+  font-weight: 700;
+}
+
+.discover-subview {
+  display: none;
+}
+
+.discover-subview.active {
+  display: block;
 }
 
 .nav-tab-btn:hover {
@@ -1540,6 +1615,114 @@ button, input, select, textarea {
 .event-sub-btn.subscribed:hover {
   background: var(--success);
   border-color: var(--success);
+  color: #fff;
+}
+
+/* Following Tab (`#tab-following`) */
+.following-summary-count {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0 10px;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.following-summary-count strong {
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--text);
+  line-height: 1.1;
+}
+
+.following-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.following-status-badge.interested {
+  background: var(--amber-pill);
+  color: var(--amber-text);
+}
+
+.following-status-badge.registered {
+  background: var(--blue-soft);
+  color: var(--blue-icon);
+}
+
+.following-status-badge.in_progress {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.following-status-badge.missed {
+  background: var(--surface-subtle);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.following-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.event-unfollow-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.event-unfollow-btn:hover:not(:disabled) {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: var(--danger);
+}
+
+.event-unfollow-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.event-detail-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--brand-banner-border);
+  background: var(--brand-soft);
+  color: var(--brand-hover);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.event-detail-btn:hover {
+  background: var(--brand);
+  border-color: var(--brand);
   color: #fff;
 }
 

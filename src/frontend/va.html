@@ -1,0 +1,979 @@
+                                                                                          <!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VA ĐRL · Trợ lý ảo Điểm Rèn Luyện (HCMUS)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <style>
+    :root {
+      --primary: #0d9488;
+      --primary-hover: #0f766e;
+      --primary-soft: #ccfbf1;
+      --primary-text: #134e4a;
+      --accent: #ea580c;
+      --accent-soft: #ffedd5;
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-subtle: #f8fafc;
+      --fg: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --border-light: #e2e8f0;
+      --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+      --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.08);
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 18px;
+      --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      font-family: var(--font-sans);
+      font-size: 14.5px;
+      line-height: 1.55;
+      color: var(--fg);
+      background: var(--bg);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .mono { font-family: var(--font-mono); }
+
+    /* Layout */
+    .va-shell {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      background: var(--surface);
+      border-right: 1px solid var(--border-light);
+      display: flex;
+      flex-direction: column;
+      padding: 18px 16px;
+      gap: 18px;
+      overflow-y: auto;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #0d9488, #0f766e);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      box-shadow: 0 4px 12px rgba(13, 148, 136, 0.25);
+    }
+
+    .brand-title {
+      font-weight: 800;
+      font-size: 16px;
+      letter-spacing: -0.02em;
+      color: var(--fg);
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .status-card {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-md);
+      padding: 12px;
+      font-size: 12.5px;
+    }
+
+    .status-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 6px;
+    }
+    .status-row:last-child { margin-bottom: 0; }
+
+    .dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #94a3b8;
+      margin-right: 6px;
+    }
+    .dot.online { background: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18); }
+    .dot.offline { background: #ef4444; }
+
+    .sidebar-section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      margin-bottom: 8px;
+    }
+
+    .quick-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .quick-btn {
+      text-align: left;
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-sm);
+      padding: 9px 11px;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--fg);
+      cursor: pointer;
+      transition: all 0.15s ease;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .quick-btn:hover {
+      border-color: var(--primary);
+      background: #f0fdfa;
+      color: var(--primary-text);
+    }
+
+    .nav-links {
+      margin-top: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border-light);
+    }
+
+    .nav-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      text-decoration: none;
+      color: var(--muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      transition: background 0.15s, color 0.15s;
+    }
+    .nav-link:hover {
+      background: var(--surface-subtle);
+      color: var(--primary-hover);
+    }
+
+    /* Main Workspace */
+    .workspace {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      min-width: 0;
+    }
+
+    .topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border-light);
+      padding: 12px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .topbar-title {
+      font-weight: 700;
+      font-size: 15px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+    .badge-teal { background: var(--primary-soft); color: var(--primary-text); }
+    .badge-orange { background: var(--accent-soft); color: #9a3412; }
+    .badge-slate { background: #e2e8f0; color: #334155; }
+
+    .mode-pills {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .mode-pill {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 5px 11px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .mode-pill.active {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+    }
+
+    /* Chat Stream */
+    .chat-stream {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .msg-row {
+      display: flex;
+      gap: 12px;
+      max-width: 900px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    .msg-row.user {
+      justify-content: flex-end;
+    }
+
+    .avatar {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      font-weight: 700;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+    .avatar.va {
+      background: linear-gradient(135deg, #0d9488, #0f766e);
+      color: #fff;
+    }
+    .avatar.user {
+      background: #0f172a;
+      color: #fff;
+    }
+
+    .bubble {
+      background: var(--surface);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-lg);
+      padding: 14px 18px;
+      box-shadow: var(--shadow-sm);
+      max-width: calc(100% - 50px);
+      min-width: 0;
+    }
+    .msg-row.user .bubble {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+    }
+    .msg-row.va .bubble {
+      border-top-left-radius: 4px;
+      width: 100%;
+    }
+
+    .bubble p { margin: 0 0 8px 0; }
+    .bubble p:last-child { margin-bottom: 0; }
+
+    /* Embedded Result Cards */
+    .result-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    .sub-card {
+      background: var(--surface-subtle);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius-md);
+      padding: 12px;
+    }
+    .sub-card-title {
+      font-weight: 700;
+      font-size: 13.5px;
+      color: var(--fg);
+      margin-bottom: 4px;
+    }
+    .sub-card-meta {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .score-bar {
+      height: 6px;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 6px;
+    }
+    .score-fill {
+      height: 100%;
+      background: var(--primary);
+      border-radius: 999px;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 10px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    th, td {
+      text-align: left;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border-light);
+    }
+    th {
+      font-weight: 700;
+      color: var(--muted);
+      background: var(--surface-subtle);
+    }
+
+    /* Composer */
+    .composer-wrap {
+      background: var(--surface);
+      border-top: 1px solid var(--border-light);
+      padding: 14px 24px 18px;
+      flex-shrink: 0;
+    }
+
+    .composer-inner {
+      max-width: 900px;
+      margin: 0 auto;
+    }
+
+    .composer-hints {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+
+    .hint-chip {
+      border: 1px solid var(--border-light);
+      background: var(--surface-subtle);
+      color: var(--muted);
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 12px;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    .hint-chip:hover {
+      border-color: var(--primary);
+      color: var(--primary-text);
+    }
+
+    .composer-box {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      background: var(--surface-subtle);
+      border: 1.5px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 8px 10px;
+      transition: border-color 0.15s;
+    }
+    .composer-box:focus-within {
+      border-color: var(--primary);
+      background: var(--surface);
+    }
+
+    .composer-box textarea {
+      flex: 1;
+      border: none;
+      background: transparent;
+      resize: none;
+      outline: none;
+      font-family: inherit;
+      font-size: 14px;
+      line-height: 1.45;
+      max-height: 140px;
+      min-height: 24px;
+      color: var(--fg);
+    }
+
+    .send-btn {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: var(--radius-sm);
+      padding: 8px 16px;
+      font-family: inherit;
+      font-weight: 600;
+      font-size: 13.5px;
+      cursor: pointer;
+      transition: background 0.15s;
+      flex-shrink: 0;
+    }
+    .send-btn:hover { background: var(--primary-hover); }
+    .send-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .typing {
+      display: inline-flex;
+      gap: 4px;
+      align-items: center;
+      padding: 4px 0;
+    }
+    .typing span {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--primary);
+      animation: bounce 1.1s infinite ease-in-out;
+    }
+    .typing span:nth-child(2) { animation-delay: 0.15s; }
+    .typing span:nth-child(3) { animation-delay: 0.3s; }
+    @keyframes bounce {
+      0%, 80%, 100% { transform: scale(0.7); opacity: 0.5; }
+      40% { transform: scale(1.1); opacity: 1; }
+    }
+
+    @media (max-width: 860px) {
+      .va-shell { grid-template-columns: 1fr; }
+      .sidebar { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="va-shell">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M12 2a7 7 0 0 1 7 7c0 2.5-1.3 4.7-3.3 6v2a2 2 0 0 1-2 2h-3.4a2 2 0 0 1-2-2v-2C6.3 13.7 5 11.5 5 9a7 7 0 0 1 7-7z"/>
+            <path d="M9 22h6"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">VA ĐRL · HCMUS</div>
+          <div class="brand-sub">Trợ lý ảo Điểm Rèn Luyện</div>
+        </div>
+      </div>
+
+      <div class="status-card">
+        <div class="status-row">
+          <span><span id="statusDot" class="dot"></span><strong id="statusText">Đang kết nối...</strong></span>
+          <span id="statusMode" class="badge badge-slate mono">API</span>
+        </div>
+        <div class="status-row" style="color: var(--muted);">
+          <span>Model P2.1:</span>
+          <span id="modelName" class="mono">e5-small</span>
+        </div>
+        <div class="status-row" style="color: var(--muted);">
+          <span>Sự kiện DB:</span>
+          <span id="eventCount" class="mono">--</span>
+        </div>
+      </div>
+
+      <div>
+        <div class="sidebar-section-title">Tác vụ nhanh</div>
+        <div class="quick-list">
+          <button type="button" class="quick-btn" data-prompt="Gợi ý hoạt động ĐRL phù hợp cho mình tuần này" data-mode="recommend">
+            <span>✨</span> Gợi ý hoạt động ĐRL
+          </button>
+          <button type="button" class="quick-btn" data-prompt="Phân loại: Cuộc thi lập trình thuật toán HCMUS CPC 2026 do Khoa CNTT tổ chức" data-mode="classify">
+            <span>🔍</span> Phân loại &amp; tính điểm sự kiện
+          </button>
+          <button type="button" class="quick-btn" data-prompt="Xem danh sách các sự kiện đang mở trong hệ thống" data-mode="events">
+            <span>📅</span> Tra cứu sự kiện trong DB
+          </button>
+          <button type="button" class="quick-btn" data-prompt="Giải thích cơ chế tính điểm ĐRL các nhóm C1 đến C5" data-mode="rules">
+            <span>📘</span> Quy chế ĐRL (C1–C5)
+          </button>
+        </div>
+      </div>
+
+      <div class="nav-links">
+        <div class="sidebar-section-title">Liên kết hệ thống</div>
+        <a class="nav-link" href="/client" target="_blank">Student Dashboard <span>↗</span></a>
+        <a class="nav-link" href="/prototype" target="_blank">6-Tab Inspector <span>↗</span></a>
+        <a class="nav-link" href="/admin" target="_blank">Admin Console <span>↗</span></a>
+        <a class="nav-link" href="/docs" target="_blank">Swagger API Docs <span>↗</span></a>
+      </div>
+    </aside>
+
+    <!-- Main Chat Area -->
+    <main class="workspace">
+      <header class="topbar">
+        <div class="topbar-title">
+          <span>Trợ lý ảo No-Le-DRL</span>
+          <span class="badge badge-teal">QĐ 1028/QĐ-KHTN-CTSV</span>
+        </div>
+        <div class="mode-pills" role="group" aria-label="Chế độ trợ lý">
+          <button type="button" class="mode-pill active" data-set-mode="auto">Tự động</button>
+          <button type="button" class="mode-pill" data-set-mode="classify">Phân loại sự kiện</button>
+          <button type="button" class="mode-pill" data-set-mode="recommend">Gợi ý ĐRL</button>
+          <button type="button" class="mode-pill" data-set-mode="events">Sự kiện DB</button>
+          <button type="button" class="mode-pill" data-set-mode="rules">Quy chế</button>
+        </div>
+      </header>
+
+      <section id="chatStream" class="chat-stream" aria-live="polite">
+        <div class="msg-row va">
+          <div class="avatar va">VA</div>
+          <div class="bubble">
+            <p>
+              Xin chào! Mình là <strong>VA ĐRL</strong> — Trợ lý ảo hỗ trợ phân loại hoạt động và gợi ý Điểm Rèn Luyện
+              cho sinh viên <strong>ĐH Khoa học Tự nhiên (HCMUS)</strong>.
+            </p>
+            <p style="color: var(--muted); font-size: 13.5px;">
+              Bạn có thể dán mô tả một sự kiện để mình phân loại tiêu chí (<code class="mono">C1–C5</code>) và ước tính
+              điểm từ <strong>Module 6</strong>, hoặc hỏi mình gợi ý hoạt động phù hợp với lịch &amp; mục tiêu điểm của bạn.
+            </p>
+            <div class="result-grid">
+              <div class="sub-card">
+                <div class="sub-card-title">1. Phân loại &amp; Tính điểm</div>
+                <div style="font-size: 12.5px; color: var(--muted);">
+                  Dán tên/mô tả sự kiện, VD: <em>"Hội thảo AI &amp; Khoa học dữ liệu tại cơ sở Linh Trung"</em>.
+                </div>
+              </div>
+              <div class="sub-card">
+                <div class="sub-card-title">2. Gợi ý cá nhân hóa (P4–P8)</div>
+                <div style="font-size: 12.5px; color: var(--muted);">
+                  Nhận danh sách hoạt động tối ưu theo Gain, Interest, Fit lịch học và Urgency.
+                </div>
+              </div>
+              <div class="sub-card">
+                <div class="sub-card-title">3. Quy chế ĐRL HCMUS</div>
+                <div style="font-size: 12.5px; color: var(--muted);">
+                  Tra cứu trần điểm nhóm <span class="mono">30 / 20 / 25 / 25 / 30</span>, tổng tối đa 100 và quy tắc loại trừ.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="composer-wrap">
+        <div class="composer-inner">
+          <div class="composer-hints">
+            <button type="button" class="hint-chip" data-prompt="Gợi ý hoạt động học thuật và công nghệ thông tin" data-mode="recommend">
+              Gợi ý sự kiện CNTT
+            </button>
+            <button type="button" class="hint-chip" data-prompt="Phân loại: Chiến dịch Xuân Tình Nguyện 2026 cấp trường, vai trò tình nguyện viên" data-mode="classify">
+              Thử phân loại Xuân Tình Nguyện
+            </button>
+            <button type="button" class="hint-chip" data-prompt="Liệt kê các sự kiện mới nhất trong DB" data-mode="events">
+              Sự kiện mới nhất
+            </button>
+            <button type="button" class="hint-chip" data-prompt="Trần điểm từng nhóm C1 C2 C3 C4 C5 là bao nhiêu?" data-mode="rules">
+              Trần điểm C1–C5
+            </button>
+          </div>
+
+          <form id="composerForm" class="composer-box">
+            <textarea
+              id="promptInput"
+              rows="1"
+              placeholder="Nhập câu hỏi hoặc dán mô tả sự kiện (Enter để gửi, Shift+Enter xuống dòng)..."
+            ></textarea>
+            <button id="sendBtn" type="submit" class="send-btn">Gửi</button>
+          </form>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <script>
+    const chatStream = document.getElementById("chatStream");
+    const composerForm = document.getElementById("composerForm");
+    const promptInput = document.getElementById("promptInput");
+    const sendBtn = document.getElementById("sendBtn");
+
+    let activeMode = "auto";
+    let apiOnline = false;
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+    }
+
+    function setMode(mode) {
+      activeMode = mode;
+      document.querySelectorAll(".mode-pill").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.setMode === mode);
+      });
+    }
+
+    document.querySelectorAll(".mode-pill").forEach((btn) => {
+      btn.addEventListener("click", () => setMode(btn.dataset.setMode));
+    });
+
+    function scrollToBottom() {
+      chatStream.scrollTop = chatStream.scrollHeight;
+    }
+
+    function appendUserMessage(text) {
+      const row = document.createElement("div");
+      row.className = "msg-row user";
+      row.innerHTML = `<div class="bubble">${escapeHtml(text).replace(/\n/g, "<br>")}</div><div class="avatar user">Bạn</div>`;
+      chatStream.appendChild(row);
+      scrollToBottom();
+    }
+
+    function appendTyping() {
+      const row = document.createElement("div");
+      row.className = "msg-row va";
+      row.innerHTML = `
+        <div class="avatar va">VA</div>
+        <div class="bubble">
+          <div class="typing"><span></span><span></span><span></span></div>
+        </div>
+      `;
+      chatStream.appendChild(row);
+      scrollToBottom();
+      return row;
+    }
+
+    function appendVaHtml(html) {
+      const row = document.createElement("div");
+      row.className = "msg-row va";
+      row.innerHTML = `<div class="avatar va">VA</div><div class="bubble">${html}</div>`;
+      chatStream.appendChild(row);
+      scrollToBottom();
+    }
+
+    async function checkBackendStatus() {
+      const dot = document.getElementById("statusDot");
+      const text = document.getElementById("statusText");
+      const modelEl = document.getElementById("modelName");
+      const countEl = document.getElementById("eventCount");
+
+      try {
+        const res = await fetch("/api/bootstrap");
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        apiOnline = true;
+        dot.className = "dot online";
+        text.textContent = "Đã kết nối Backend";
+        const emb = data.embedder_status || {};
+        modelEl.textContent = emb.model_name ? emb.model_name.split("/").pop() : "e5-small";
+        const dbSummary = data.dual_branch_summary || {};
+        const eventsArr = (data.dual_branch_events && data.dual_branch_events.events) || [];
+        countEl.textContent = dbSummary.total_events ?? eventsArr.length ?? "--";
+      } catch (err) {
+        apiOnline = false;
+        dot.className = "dot offline";
+        text.textContent = "Chưa kết nối API";
+        document.getElementById("statusMode").textContent = "Offline";
+      }
+    }
+
+    function detectIntent(text) {
+      if (activeMode !== "auto") return activeMode;
+      const q = text.toLowerCase();
+      if (/(quy chế|trần điểm|c1|c2|c3|c4|c5|tối đa|loại trừ|điểm tối thiểu|module 6)/.test(q)) {
+        return "rules";
+      }
+      if (/(danh sách|sự kiện.*db|mới nhất|đang mở|tra cứu sự kiện)/.test(q)) {
+        return "events";
+      }
+      if (/(gợi ý|đề xuất|nên tham gia|phù hợp|lịch|kế hoạch)/.test(q)) {
+        return "recommend";
+      }
+      return "classify";
+    }
+
+    function renderClassifyCard(res, rawInput) {
+      const db = res.dual_branch || {};
+      const m6 = res.module6_credit_estimate || {};
+      const status = db.status || "NEEDS_REVIEW";
+      const s2 = (db.scores && db.scores.stage2 && db.scores.stage2.fused) || [];
+      const top = s2[0] || {};
+      const ref = db.predicted_criterion_ref || top.criterion_ref || "N/A";
+      const grp = db.predicted_group_id || top.group_id || "?";
+      const name = db.predicted_criterion_name || top.criterion_name || res.rubric_item_name || "Chưa xác định rõ";
+      const pts = m6.expected_points ?? 0;
+
+      const statusBadge =
+        status === "PREDICTED"
+          ? `<span class="badge badge-teal mono">PREDICTED</span>`
+          : `<span class="badge badge-orange mono">${escapeHtml(status)}</span>`;
+
+      const topRows = s2.slice(0, 3).map((item, idx) => `
+        <tr>
+          <td class="mono">#${idx + 1}</td>
+          <td class="mono">${escapeHtml(item.criterion_ref)} (${escapeHtml(item.group_id)})</td>
+          <td>${escapeHtml(item.criterion_name || "")}</td>
+          <td class="mono">${Number(item.fused_score ?? item.score ?? 0).toFixed(3)}</td>
+        </tr>
+      `).join("");
+
+      return `
+        <p>Kết quả phân loại 2 nhánh (<span class="mono">e5-small</span>) &amp; ước tính điểm <strong>Module 6</strong> (${escapeHtml(res.elapsed_ms)} ms):</p>
+        <div class="sub-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div class="sub-card-title">
+              <span class="mono" style="color:var(--primary-hover)">${escapeHtml(ref)} (${escapeHtml(grp)})</span> — ${escapeHtml(name)}
+            </div>
+            ${statusBadge}
+          </div>
+          <div class="sub-card-meta">
+            <span>Điểm ĐRL dự kiến: <strong style="color:var(--primary-hover)">+${escapeHtml(pts)} điểm</strong></span>
+            <span>·</span>
+            <span>Vai trò: <strong>${escapeHtml(m6.role || "participant")}</strong></span>
+            <span>·</span>
+            <span>Nhóm: <strong class="mono">${escapeHtml(grp)}</strong></span>
+          </div>
+        </div>
+        ${topRows ? `
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr><th>Hạng</th><th>Tiêu chí</th><th>Tên tiêu chí</th><th>Điểm hợp nhất</th></tr>
+              </thead>
+              <tbody>${topRows}</tbody>
+            </table>
+          </div>
+        ` : ""}
+      `;
+    }
+
+    function renderRecommendCard(res) {
+      const ranked = res.ranked_events || [];
+      const sum = res.pipeline_summary || {};
+      const m6 = res.module6_state || res.demo_module6_state || {};
+
+      if (!ranked.length) {
+        return `<p>Hiện chưa có sự kiện nào vượt qua bộ lọc cứng P5 (${escapeHtml(sum.dropped_by_p5 ?? 0)} sự kiện bị loại).</p>`;
+      }
+
+      const cards = ranked.slice(0, 5).map((ev, i) => {
+        const score = Number(ev.final_score ?? ev.score ?? 0);
+        const pct = Math.max(0, Math.min(100, Math.round(score * 100)));
+        const pts = ev.expected_points ?? ev.points ?? 0;
+        const grp = ev.group_id || ev.predicted_group_id || "?";
+        const ref = ev.criterion_ref || ev.predicted_criterion_ref || "";
+        const reasons = Array.isArray(ev.explanations)
+          ? ev.explanations.slice(0, 2).join(" · ")
+          : (ev.explanation || "");
+
+        return `
+          <div class="sub-card">
+            <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
+              <div class="sub-card-title">#${i + 1} · ${escapeHtml(ev.title || ev.event_id)}</div>
+              <span class="badge badge-teal mono">+${escapeHtml(pts)}đ (${escapeHtml(grp)})</span>
+            </div>
+            <div class="sub-card-meta">
+              <span class="mono">Score: ${score.toFixed(3)}</span>
+              ${ref ? `<span class="mono">· Mục ${escapeHtml(ref)}</span>` : ""}
+              ${ev.start_datetime ? `<span>· ${escapeHtml(ev.start_datetime.slice(0, 16).replace("T", " "))}</span>` : ""}
+            </div>
+            <div class="score-bar"><div class="score-fill" style="width:${pct}%"></div></div>
+            ${reasons ? `<div style="font-size:12px; color:var(--muted); margin-top:6px;">${escapeHtml(reasons)}</div>` : ""}
+          </div>
+        `;
+      }).join("");
+
+      return `
+        <p>
+          Mình đã chấm điểm <strong>${escapeHtml(sum.eligible_after_p5 ?? ranked.length)}</strong> sự kiện hợp lệ
+          (ĐRL hiện tại: <strong class="mono">${escapeHtml(m6.current_total ?? 0)}/${escapeHtml(m6.target_total ?? 85)}đ</strong>).
+          Dưới đây là top gợi ý phù hợp nhất:
+        </p>
+        <div class="result-grid">${cards}</div>
+      `;
+    }
+
+    function renderEventsCard(events, query) {
+      const q = query.toLowerCase();
+      const filtered = events.filter((e) => {
+        if (/(danh sách|mới nhất|tất cả|đang mở|sự kiện)/.test(q) && q.length < 35) return true;
+        return (
+          (e.title || "").toLowerCase().includes(q) ||
+          (e.organizer || "").toLowerCase().includes(q) ||
+          (e.predicted_group_id || "").toLowerCase().includes(q)
+        );
+      });
+      const list = (filtered.length ? filtered : events).slice(0, 6);
+
+      if (!list.length) {
+        return `<p>Hiện chưa có sự kiện nào trong cơ sở dữ liệu.</p>`;
+      }
+
+      const rows = list.map((e) => `
+        <tr>
+          <td><strong>${escapeHtml(e.title || e.post_id)}</strong><br><span style="color:var(--muted)">${escapeHtml(e.organizer || "")}</span></td>
+          <td class="mono">${escapeHtml(e.predicted_criterion_ref || "--")} (${escapeHtml(e.predicted_group_id || "--")})</td>
+          <td class="mono">+${escapeHtml(e.expected_points ?? 0)}đ</td>
+        </tr>
+      `).join("");
+
+      return `
+        <p>Tìm thấy <strong>${list.length}</strong> sự kiện tiêu biểu trong hệ thống (tổng ${events.length} sự kiện):</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Hoạt động / Đơn vị</th><th>Tiêu chí</th><th>Điểm dự kiến</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function renderRulesCard() {
+      return `
+        <p><strong>Tóm tắt Quy chế Điểm Rèn Luyện HCMUS (QĐ 1028/QĐ-KHTN-CTSV)</strong> được cài đặt trong <strong>Module 6</strong>:</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Nhóm</th><th>Nội dung chính</th><th>Trần điểm (Cap)</th></tr></thead>
+            <tbody>
+              <tr><td class="mono"><strong>C1</strong></td><td>Ý thức tham gia học tập, nghiên cứu khoa học, cuộc thi học thuật</td><td class="mono">30 điểm</td></tr>
+              <tr><td class="mono"><strong>C2</strong></td><td>Ý thức chấp hành nội quy, quy chế, quy định của nhà trường</td><td class="mono">20 điểm</td></tr>
+              <tr><td class="mono"><strong>C3</strong></td><td>Ý thức tham gia hoạt động chính trị, xã hội, văn hóa, thể thao</td><td class="mono">25 điểm</td></tr>
+              <tr><td class="mono"><strong>C4</strong></td><td>Ý thức công dân trong quan hệ cộng đồng, tình nguyện, hiến máu</td><td class="mono">25 điểm</td></tr>
+              <tr><td class="mono"><strong>C5</strong></td><td>Ý thức tham gia công tác cán bộ lớp, đoàn thể, thành tích đặc biệt</td><td class="mono">30 điểm</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin-top:10px; font-size:13px; color:var(--muted);">
+          • Tổng điểm toàn học kỳ tối đa: <strong>100 điểm</strong>, tối thiểu: <strong>0 điểm</strong> (sau khi trừ điểm phạt nhóm <code class="mono">P</code>).<br>
+          • Các tiêu chí có <code class="mono">exclusive_with</code> sẽ chỉ tính mức cao nhất (không cộng dồn trùng lặp).
+        </p>
+      `;
+    }
+
+    async function handlePrompt(text) {
+      const clean = text.trim();
+      if (!clean) return;
+
+      appendUserMessage(clean);
+      promptInput.value = "";
+      promptInput.style.height = "auto";
+      sendBtn.disabled = true;
+
+      const typingRow = appendTyping();
+      const intent = detectIntent(clean);
+
+      try {
+        let html = "";
+        if (intent === "rules") {
+          html = renderRulesCard();
+        } else if (!apiOnline) {
+          html = `<p>Hiện tại giao diện chưa kết nối được tới API server (hãy chạy <code class="mono">python app.py</code> và mở qua địa chỉ server, VD <code class="mono">http://127.0.0.1:8001/va</code>).</p>`;
+        } else if (intent === "classify") {
+          const cleanedText = clean.replace(/^phân loại\s*:\s*/i, "").trim();
+          const res = await fetch("/api/classify", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              title: cleanedText.slice(0, 140),
+              description: cleanedText,
+              role: /ban tổ chức|btc/i.test(cleanedText) ? "organizer" : "participant",
+            }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          html = renderClassifyCard(data, cleanedText);
+        } else if (intent === "recommend") {
+          const res = await fetch("/api/recommendation/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              free_text: clean,
+              top_k: 5,
+            }),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          html = renderRecommendCard(data);
+        } else if (intent === "events") {
+          const res = await fetch("/api/dual-branch/events");
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          html = renderEventsCard(data.events || [], clean);
+        }
+
+        typingRow.remove();
+        appendVaHtml(html);
+      } catch (err) {
+        typingRow.remove();
+        appendVaHtml(`<p style="color:#dc2626;">Đã xảy ra lỗi khi gọi API: <code class="mono">${escapeHtml(err.message)}</code></p>`);
+      } finally {
+        sendBtn.disabled = false;
+        promptInput.focus();
+      }
+    }
+
+    composerForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      handlePrompt(promptInput.value);
+    });
+
+    promptInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        handlePrompt(promptInput.value);
+      }
+    });
+
+    promptInput.addEventListener("input", () => {
+      promptInput.style.height = "auto";
+      promptInput.style.height = Math.min(promptInput.scrollHeight, 140) + "px";
+    });
+
+    document.querySelectorAll("[data-prompt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (btn.dataset.mode) setMode(btn.dataset.mode);
+        handlePrompt(btn.dataset.prompt);
+      });
+    });
+
+    checkBackendStatus();
+  </script>
+</body>
+</html>
