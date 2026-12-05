@@ -72,6 +72,7 @@ ALLOWED_TABLES = frozenset(
         "rec_user_profile",
         "rec_behavior_log",
         "user_pet_state",
+        "google_oauth_tokens",
     }
 )
 
@@ -85,6 +86,7 @@ TABLE_PRIMARY_KEYS: Dict[str, Tuple[str, ...]] = {
     "rec_user_profile": ("user_id",),
     "rec_behavior_log": ("log_id",),
     "user_pet_state": ("user_id",),
+    "google_oauth_tokens": ("user_id",),
 }
 
 IDENTITY_PK_TABLES: Dict[str, str] = {
@@ -282,6 +284,16 @@ CREATE TABLE IF NOT EXISTS user_pet_state (
     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS google_oauth_tokens (
+    user_id TEXT PRIMARY KEY,
+    access_token_enc TEXT NOT NULL,
+    refresh_token_enc TEXT,
+    expires_at REAL NOT NULL,
+    scopes TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_events_semester ON events (semester);
@@ -413,6 +425,16 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         pos_y DOUBLE PRECISION,
         updated_at TEXT NOT NULL,
         FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS google_oauth_tokens (
+        user_id TEXT PRIMARY KEY REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
+        access_token_enc TEXT NOT NULL,
+        refresh_token_enc TEXT,
+        expires_at DOUBLE PRECISION NOT NULL,
+        scopes TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = FALSE",

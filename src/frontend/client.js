@@ -246,6 +246,7 @@ const CLIENT_TAB_PATHS = {
   discover: '/client/feeds',
   history: '/client/progress',
   plan: '/client/plan',
+  timetable: '/client/timetable',
 };
 
 function _resolveClientTabFromPath(pathname = window.location.pathname) {
@@ -253,12 +254,13 @@ function _resolveClientTabFromPath(pathname = window.location.pathname) {
   if (path === '/client/feeds') return 'discover';
   if (path === '/client/progress') return 'history';
   if (path === '/client/plan') return 'plan';
+  if (path === '/client/timetable') return 'timetable';
   return 'overview';
 }
 
 function _applyActiveTabUi(tabName) {
   state.activeTab = tabName;
-  const tabs = ['overview', 'discover', 'history', 'plan'];
+  const tabs = ['overview', 'discover', 'history', 'plan', 'timetable'];
   tabs.forEach((t) => {
     const view = document.getElementById(`tab-${t}`);
     if (view) view.classList.toggle('active', t === tabName);
@@ -267,6 +269,7 @@ function _applyActiveTabUi(tabName) {
   document.getElementById('navTabDiscover')?.classList.toggle('active', tabName === 'discover');
   document.getElementById('navTabHistory')?.classList.toggle('active', tabName === 'history');
   document.getElementById('navTabPlan')?.classList.toggle('active', tabName === 'plan');
+  document.getElementById('navTabTimetable')?.classList.toggle('active', tabName === 'timetable');
 }
 
 function switchTab(tabName, opts = {}) {
@@ -284,6 +287,8 @@ function switchTab(tabName, opts = {}) {
     renderHistoryTab();
   } else if (tabName === 'plan') {
     ensurePlanInit();
+  } else if (tabName === 'timetable') {
+    ensureTimetableInit();
   }
   if (!opts.fromPopstate) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -341,7 +346,7 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     closePopovers();
-    ['detailModal', 'evidenceModal', 'settingsModal'].forEach(closeModal);
+    ['detailModal', 'evidenceModal', 'settingsModal', 'calendarEventModal', 'onboardingModal'].forEach(closeModal);
   }
 });
 
@@ -2835,7 +2840,7 @@ function openSettingsModal(mode = 'profile') {
     ? 'Chuyển tiếp Email hoạt động'
     : isFanpage
     ? 'Đóng góp Fanpage Facebook'
-    : 'Hồ sơ & Lịch học cá nhân';
+    : 'Hồ sơ & Sở thích cá nhân';
   document.getElementById('settingsProfilePane').hidden = isEmail || isFanpage;
   document.getElementById('settingsEmailPane').hidden = !isEmail;
   const fanpagePane = document.getElementById('settingsFanpagePane');
@@ -2856,15 +2861,7 @@ function openSettingsModal(mode = 'profile') {
   }
 
   if (!isEmail && !isFanpage && state.dashboard?.user) {
-    const u = state.dashboard.user;
-    const uInp = document.getElementById('setUsernameInput');
-    if (uInp) uInp.value = u.username || '';
-    const yInp = document.getElementById('setStartYearInput');
-    if (yInp) yInp.value = u.start_year || 2025;
-    document.getElementById('setCoordInput').value = u.default_coordinate || '';
-    document.getElementById('setTopicsInput').value = (u.preferred_topics || []).join(', ');
-    document.getElementById('setFormatsInput').value = (u.preferred_formats || []).join(', ');
-    refreshIcsStatusLabel();
+    hydrateProfileSettingsForm(state.dashboard.user);
   }
 
   document.getElementById('settingsModal').hidden = false;
@@ -2945,38 +2942,17 @@ async function submitSettingsModal() {
         showToast('Đã chuyển email tới hộp thư Admin (nội dung không phải sự kiện ĐRL mới).');
       }
     } else {
-      const usernameEl = document.getElementById('setUsernameInput');
-      const username = usernameEl ? usernameEl.value.trim() : '';
-      if (!username) {
-        throw new Error('Vui lòng nhập tên người dùng.');
-      }
-      const startYearEl = document.getElementById('setStartYearInput');
-      const start_year = startYearEl ? parseInt(startYearEl.value, 10) : NaN;
-      if (!Number.isInteger(start_year) || start_year < 2000 || start_year > 2100) {
-        throw new Error('Năm nhập học phải từ 2000 đến 2100.');
-      }
-      const default_coordinate = document.getElementById('setCoordInput').value.trim();
-      const preferred_topics = document
-        .getElementById('setTopicsInput')
-        .value.split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const preferred_formats = document
-        .getElementById('setFormatsInput')
-        .value.split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-
+      const profilePayload = collectProfileSettingsPayload();
       const dash = await apiJson('/api/client/profile', {
         method: 'PATCH',
-        body: JSON.stringify({ username, start_year, default_coordinate, preferred_topics, preferred_formats }),
+        body: JSON.stringify(profilePayload),
       });
       applyDashboardPayload(dash);
       closeModal('settingsModal');
       if (state.activeTab === 'discover') {
         await loadDiscoverEvents();
       }
-      showToast('Đã cập nhật hồ sơ cá nhân.');
+      showToast('Đã cập nhật hồ sơ & sở thích cá nhân.');
     }
   } catch (err) {
     if (msg) msg.textContent = err.message;
@@ -3286,7 +3262,11 @@ async function bootstrapClientApp() {
       await ensureDiscoverLoaded();
     } else if (initialTab === 'plan') {
       ensurePlanInit();
+    } else if (initialTab === 'timetable') {
+      ensureTimetableInit();
     }
+    refreshGoogleCalendarConnectionStatus();
+    maybeOpenFirstLoginOnboarding();
   } catch (err) {
     showToast(err.message || 'Không thể tải dữ liệu bảng điều khiển.');
   }
@@ -3480,4 +3460,969 @@ function renderWeeklyPlan(plan) {
       ${opt.map((ev) => renderEventCard(ev, true)).join('')}
     </div>
   `;
+}
+
+/* --------------------------------------------------------------------------
+   Tab 5: THỜI KHÓA BIỂU GOOGLE CALENDAR + CONNECTED BADGE
+   -------------------------------------------------------------------------- */
+
+const ttState = {
+  connected: false,
+  selectedDay: null, // YYYY-MM-DD
+  weekStart: null,   // YYYY-MM-DD (Monday)
+  weekEnd: null,     // YYYY-MM-DD (Sunday)
+  calendars: [],
+  events: [],
+  loading: false,
+  loadedOnce: false,
+  editingEvent: null,
+  deleteConfirmArmed: false,
+};
+
+function _toYmdLocal(d) {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function _parseYmd(ymd) {
+  const [y, m, d] = String(ymd || '').split('-').map((n) => parseInt(n, 10));
+  if (!y || !m || !d) return new Date();
+  return new Date(y, m - 1, d);
+}
+
+function _addDaysYmd(ymd, deltaDays) {
+  const dt = _parseYmd(ymd);
+  dt.setDate(dt.getDate() + deltaDays);
+  return _toYmdLocal(dt);
+}
+
+function _formatDdMm(ymd) {
+  const [, m, d] = String(ymd || '').split('-');
+  return m && d ? `${d}/${m}` : ymd;
+}
+
+function _applyGoogleCalendarConnectionUi(connected) {
+  ttState.connected = Boolean(connected);
+
+  const navBtn = document.getElementById('navCalendarStatusBtn');
+  const navDot = document.getElementById('navCalStatusDot');
+  const navText = document.getElementById('navCalStatusText');
+  const navCheck = document.getElementById('navCalCheckPath');
+  if (navBtn) {
+    navBtn.classList.toggle('is-connected', ttState.connected);
+    navBtn.classList.toggle('is-disconnected', !ttState.connected);
+    const label = ttState.connected
+      ? 'Google Calendar đã kết nối — Mở thời khóa biểu'
+      : 'Kết nối Google Calendar';
+    navBtn.setAttribute('aria-label', label);
+    navBtn.setAttribute('title', label);
+  }
+  if (navDot) navDot.hidden = !ttState.connected;
+  if (navCheck) navCheck.style.display = ttState.connected ? '' : 'none';
+  if (navText) navText.textContent = ttState.connected ? 'Đã kết nối' : 'Kết nối lịch';
+
+  // Hide login link in dropdown when connected; show connected status row instead
+  const connectLink = document.getElementById('dropdownConnectCalendarLink');
+  const connectedRow = document.getElementById('dropdownCalendarConnectedRow');
+  if (connectLink) connectLink.hidden = ttState.connected;
+  if (connectedRow) connectedRow.hidden = !ttState.connected;
+
+  // Timetable header controls
+  const ttBadge = document.getElementById('ttConnectedBadge');
+  const ttAddBtn = document.getElementById('ttAddEventBtn');
+  const ttDiscCard = document.getElementById('ttDisconnectedCard');
+  if (ttBadge) ttBadge.hidden = !ttState.connected;
+  if (ttAddBtn) ttAddBtn.hidden = !ttState.connected;
+  if (ttDiscCard && ttState.loadedOnce) ttDiscCard.hidden = ttState.connected;
+}
+
+async function refreshGoogleCalendarConnectionStatus() {
+  try {
+    const data = await apiJson('/api/client/google-status', { method: 'GET' });
+    _applyGoogleCalendarConnectionUi(Boolean(data && (data.calendar_authorized || data.connected)));
+  } catch (_) {
+    _applyGoogleCalendarConnectionUi(false);
+  }
+}
+
+function onNavCalendarPillClick() {
+  if (ttState.connected) {
+    switchTab('timetable');
+  } else {
+    window.location.href = '/auth/google?connect=true';
+  }
+}
+
+async function disconnectGoogleCalendar() {
+  try {
+    await apiJson('/api/client/google/disconnect', { method: 'POST' });
+    _applyGoogleCalendarConnectionUi(false);
+    ttState.events = [];
+    ttState.calendars = [];
+    closePopovers();
+    if (state.activeTab === 'timetable') {
+      renderTimetableWeek();
+    }
+    showToast('Đã ngắt kết nối Google Calendar.');
+  } catch (err) {
+    showToast(err.message || 'Không thể ngắt kết nối Google Calendar.');
+  }
+}
+
+function ensureTimetableInit() {
+  if (!ttState.selectedDay) {
+    ttState.selectedDay = _toYmdLocal(new Date());
+  }
+  const picker = document.getElementById('ttWeekDateInput');
+  if (picker && !picker.value) {
+    picker.value = ttState.selectedDay;
+  }
+  if (!ttState.loadedOnce) {
+    loadTimetableWeek(false);
+  } else {
+    renderTimetableWeek();
+  }
+}
+
+function stepTimetableWeek(deltaDays) {
+  const base = ttState.selectedDay || _toYmdLocal(new Date());
+  ttState.selectedDay = _addDaysYmd(base, deltaDays);
+  const picker = document.getElementById('ttWeekDateInput');
+  if (picker) picker.value = ttState.selectedDay;
+  loadTimetableWeek(true);
+}
+
+function jumpTimetableToday() {
+  ttState.selectedDay = _toYmdLocal(new Date());
+  const picker = document.getElementById('ttWeekDateInput');
+  if (picker) picker.value = ttState.selectedDay;
+  loadTimetableWeek(true);
+}
+
+function onTimetableDatePicked(val) {
+  if (!val) return;
+  ttState.selectedDay = val;
+  loadTimetableWeek(true);
+}
+
+async function loadTimetableWeek(force = false) {
+  if (ttState.loading && !force) return;
+  ttState.loading = true;
+  const errBox = document.getElementById('ttErrorBanner');
+  const grid = document.getElementById('ttWeekGrid');
+  const refreshBtn = document.getElementById('ttRefreshBtn');
+  if (errBox) {
+    errBox.hidden = true;
+    errBox.textContent = '';
+  }
+  if (refreshBtn) refreshBtn.disabled = true;
+  if (grid && !ttState.loadedOnce) {
+    grid.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">Đang tải lịch Google Calendar...</div>';
+  }
+
+  try {
+    const dayParam = ttState.selectedDay || _toYmdLocal(new Date());
+    const data = await apiJson(`/api/client/calendar/events?day=${encodeURIComponent(dayParam)}`, { method: 'GET' });
+    ttState.loadedOnce = true;
+    ttState.weekStart = data.week_start || dayParam;
+    ttState.weekEnd = data.week_end || _addDaysYmd(ttState.weekStart, 6);
+    ttState.calendars = Array.isArray(data.calendars) ? data.calendars : [];
+    ttState.events = Array.isArray(data.events) ? data.events : [];
+    _applyGoogleCalendarConnectionUi(Boolean(data.connected));
+    renderTimetableWeek();
+  } catch (err) {
+    ttState.loadedOnce = true;
+    if (errBox) {
+      errBox.textContent = err.message || 'Không thể tải lịch từ Google Calendar.';
+      errBox.hidden = false;
+    }
+    if (grid) grid.innerHTML = '';
+  } finally {
+    ttState.loading = false;
+    if (refreshBtn) refreshBtn.disabled = false;
+  }
+}
+
+function _formatEventTimeRange(ev) {
+  if (ev.all_day) return 'Cả ngày';
+  const s = new Date(ev.start);
+  const e = new Date(ev.end);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) {
+    return `${String(ev.start || '').slice(11, 16)} – ${String(ev.end || '').slice(11, 16)}`;
+  }
+  const fmt = (dt) => `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  return `${fmt(s)} – ${fmt(e)}`;
+}
+
+function renderTimetableWeek() {
+  const grid = document.getElementById('ttWeekGrid');
+  const discCard = document.getElementById('ttDisconnectedCard');
+  const rangeLabel = document.getElementById('ttWeekRangeLabel');
+  if (!grid) return;
+
+  if (ttState.weekStart && ttState.weekEnd && rangeLabel) {
+    rangeLabel.textContent = `Tuần ${_formatDdMm(ttState.weekStart)} – ${_formatDdMm(ttState.weekEnd)}`;
+  }
+
+  if (!ttState.connected) {
+    if (discCard) discCard.hidden = false;
+    grid.innerHTML = '';
+    return;
+  }
+  if (discCard) discCard.hidden = true;
+
+  const mondayYmd = ttState.weekStart || _toYmdLocal(new Date());
+  const todayYmd = _toYmdLocal(new Date());
+  const dayNames = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
+
+  const buckets = Array.from({ length: 7 }, (_, i) => ({
+    ymd: _addDaysYmd(mondayYmd, i),
+    name: dayNames[i],
+    items: [],
+  }));
+
+  ttState.events.forEach((ev, idx) => {
+    const startYmd = String(ev.start || '').slice(0, 10);
+    let endYmd = String(ev.end || '').slice(0, 10);
+    if (ev.all_day && endYmd > startYmd) {
+      endYmd = _addDaysYmd(endYmd, -1);
+    }
+    buckets.forEach((b) => {
+      if (b.ymd >= startYmd && b.ymd <= (endYmd || startYmd)) {
+        b.items.push({ ev, idx });
+      }
+    });
+  });
+
+  grid.innerHTML = buckets
+    .map((b) => {
+      const isToday = b.ymd === todayYmd;
+      const cardsHtml = b.items.length
+        ? b.items
+            .map(({ ev, idx }) => {
+              const isFree = ev.transparency === 'transparent';
+              const readonlyCls = ev.editable ? '' : ' is-readonly';
+              const clickAttr = ev.editable ? `onclick="openCalendarEventModal(${idx})"` : '';
+              const locHtml = ev.location
+                ? `<div class="tt-event-loc" title="${escapeHtml(ev.location)}">${escapeHtml(ev.location)}</div>`
+                : '';
+              return `
+                <button type="button" class="tt-event-card${isFree ? ' is-free' : ''}${readonlyCls}"
+                  ${clickAttr} aria-label="${escapeHtml(ev.summary)} (${escapeHtml(_formatEventTimeRange(ev))})">
+                  <div class="tt-event-time">${escapeHtml(_formatEventTimeRange(ev))}</div>
+                  <div class="tt-event-title">${escapeHtml(ev.summary)}</div>
+                  ${locHtml}
+                </button>
+              `;
+            })
+            .join('')
+        : '<div class="tt-day-empty">Trống</div>';
+
+      return `
+        <div class="tt-day-col${isToday ? ' is-today' : ''}">
+          <div class="tt-day-head">
+            <div>
+              <div class="tt-day-name">${b.name}${isToday ? ' · Hôm nay' : ''}</div>
+              <div class="tt-day-date">${_formatDdMm(b.ymd)}</div>
+            </div>
+            <button type="button" class="tt-day-add-btn" title="Thêm lịch ngày ${_formatDdMm(b.ymd)}"
+              aria-label="Thêm lịch ngày ${_formatDdMm(b.ymd)}"
+              onclick="openCalendarEventModal(null, '${b.ymd}')">+</button>
+          </div>
+          <div class="tt-day-body">${cardsHtml}</div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function _toDatetimeLocalInput(isoStr) {
+  if (!isoStr) return '';
+  const dt = new Date(isoStr);
+  if (Number.isNaN(dt.getTime())) return String(isoStr).slice(0, 16);
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mi = String(dt.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
+}
+
+function toggleCalendarAllDayFields() {
+  const allDay = Boolean(document.getElementById('calEventAllDayInput')?.checked);
+  const dtBlock = document.getElementById('calDateTimeFields');
+  const adBlock = document.getElementById('calAllDayFields');
+  if (dtBlock) dtBlock.hidden = allDay;
+  if (adBlock) adBlock.hidden = !allDay;
+}
+
+function openCalendarEventModal(eventIndex = null, defaultDateYmd = null) {
+  const modal = document.getElementById('calendarEventModal');
+  if (!modal) return;
+  const errEl = document.getElementById('calEventFormError');
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+
+  ttState.deleteConfirmArmed = false;
+  const deleteBtn = document.getElementById('calEventDeleteBtn');
+  if (deleteBtn) deleteBtn.textContent = 'Xóa sự kiện';
+
+  const isEdit = eventIndex !== null && eventIndex !== undefined && ttState.events[eventIndex];
+  const ev = isEdit ? ttState.events[eventIndex] : null;
+  ttState.editingEvent = ev;
+
+  document.getElementById('calEventModalTitle').textContent = isEdit ? 'Chỉnh sửa sự kiện' : 'Thêm sự kiện mới';
+  document.getElementById('calEventSaveBtn').textContent = isEdit ? 'Lưu thay đổi' : 'Tạo sự kiện';
+  if (deleteBtn) deleteBtn.hidden = !isEdit;
+
+  document.getElementById('calEventIdInput').value = isEdit ? ev.id : '';
+  document.getElementById('calEventCalendarIdInput').value = isEdit ? (ev.calendar_id || 'primary') : 'primary';
+  document.getElementById('calEventSummaryInput').value = isEdit ? (ev.summary || '') : '';
+  document.getElementById('calEventLocationInput').value = isEdit ? (ev.location || '') : '';
+  document.getElementById('calEventDescInput').value = isEdit ? (ev.description || '') : '';
+
+  const allDayCb = document.getElementById('calEventAllDayInput');
+  const isAllDay = isEdit ? Boolean(ev.all_day) : false;
+  if (allDayCb) allDayCb.checked = isAllDay;
+
+  const targetYmd = defaultDateYmd || ttState.selectedDay || _toYmdLocal(new Date());
+  if (isEdit && isAllDay) {
+    const startD = String(ev.start || targetYmd).slice(0, 10);
+    let endD = String(ev.end || startD).slice(0, 10);
+    if (endD > startD) endD = _addDaysYmd(endD, -1);
+    document.getElementById('calEventStartDateInput').value = startD;
+    document.getElementById('calEventEndDateInput').value = endD;
+    document.getElementById('calEventStartInput').value = `${startD}T08:00`;
+    document.getElementById('calEventEndInput').value = `${startD}T09:00`;
+  } else if (isEdit) {
+    document.getElementById('calEventStartInput').value = _toDatetimeLocalInput(ev.start);
+    document.getElementById('calEventEndInput').value = _toDatetimeLocalInput(ev.end);
+    const startD = String(ev.start || targetYmd).slice(0, 10);
+    document.getElementById('calEventStartDateInput').value = startD;
+    document.getElementById('calEventEndDateInput').value = startD;
+  } else {
+    document.getElementById('calEventStartInput').value = `${targetYmd}T08:00`;
+    document.getElementById('calEventEndInput').value = `${targetYmd}T09:30`;
+    document.getElementById('calEventStartDateInput').value = targetYmd;
+    document.getElementById('calEventEndDateInput').value = targetYmd;
+  }
+  toggleCalendarAllDayFields();
+
+  const transVal = isEdit && ev.transparency === 'transparent' ? 'transparent' : 'opaque';
+  document.querySelectorAll('input[name="calTransparency"]').forEach((r) => {
+    r.checked = r.value === transVal;
+  });
+
+  // Populate editable calendar selector when creating and user has >1 writable calendar
+  const calSelectBlock = document.getElementById('calEventCalendarSelectBlock');
+  const calSelect = document.getElementById('calEventCalendarSelect');
+  const writableCals = ttState.calendars.filter((c) => c.editable);
+  if (!isEdit && calSelectBlock && calSelect && writableCals.length > 1) {
+    calSelect.innerHTML = writableCals
+      .map((c) => `<option value="${escapeHtml(c.id)}"${c.primary ? ' selected' : ''}>${escapeHtml(c.summary)}</option>`)
+      .join('');
+    calSelectBlock.hidden = false;
+  } else if (calSelectBlock) {
+    calSelectBlock.hidden = true;
+  }
+
+  modal.hidden = false;
+  setTimeout(() => document.getElementById('calEventSummaryInput')?.focus(), 40);
+}
+
+function _showCalFormError(msg) {
+  const errEl = document.getElementById('calEventFormError');
+  if (!errEl) return;
+  errEl.textContent = msg;
+  errEl.hidden = false;
+}
+
+async function submitCalendarEventForm(e) {
+  e.preventDefault();
+  const errEl = document.getElementById('calEventFormError');
+  if (errEl) errEl.hidden = true;
+
+  const eventId = document.getElementById('calEventIdInput')?.value || '';
+  const calSelectBlock = document.getElementById('calEventCalendarSelectBlock');
+  const calendarId =
+    !eventId && calSelectBlock && !calSelectBlock.hidden
+      ? document.getElementById('calEventCalendarSelect')?.value || 'primary'
+      : document.getElementById('calEventCalendarIdInput')?.value || 'primary';
+
+  const summary = (document.getElementById('calEventSummaryInput')?.value || '').trim();
+  if (!summary) {
+    _showCalFormError('Vui lòng nhập tiêu đề sự kiện.');
+    document.getElementById('calEventSummaryInput')?.focus();
+    return;
+  }
+
+  const allDay = Boolean(document.getElementById('calEventAllDayInput')?.checked);
+  let startVal = '';
+  let endVal = '';
+  if (allDay) {
+    startVal = document.getElementById('calEventStartDateInput')?.value || '';
+    endVal = document.getElementById('calEventEndDateInput')?.value || '';
+    if (!startVal || !endVal || endVal < startVal) {
+      _showCalFormError('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.');
+      return;
+    }
+  } else {
+    startVal = document.getElementById('calEventStartInput')?.value || '';
+    endVal = document.getElementById('calEventEndInput')?.value || '';
+    if (!startVal || !endVal || new Date(endVal) <= new Date(startVal)) {
+      _showCalFormError('Giờ kết thúc phải sau giờ bắt đầu.');
+      return;
+    }
+  }
+
+  const transparency =
+    document.querySelector('input[name="calTransparency"]:checked')?.value || 'opaque';
+  const payload = {
+    calendar_id: calendarId,
+    summary,
+    all_day: allDay,
+    start: startVal,
+    end: endVal,
+    location: (document.getElementById('calEventLocationInput')?.value || '').trim(),
+    description: (document.getElementById('calEventDescInput')?.value || '').trim(),
+    transparency,
+  };
+
+  const saveBtn = document.getElementById('calEventSaveBtn');
+  const origText = saveBtn ? saveBtn.textContent : '';
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Đang lưu...';
+  }
+  try {
+    if (eventId) {
+      await apiJson(`/api/client/calendar/events/${encodeURIComponent(eventId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      showToast('Đã cập nhật sự kiện trên Google Calendar.');
+    } else {
+      await apiJson('/api/client/calendar/events', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      showToast('Đã thêm sự kiện mới lên Google Calendar.');
+    }
+    closeModal('calendarEventModal');
+    await loadTimetableWeek(true);
+  } catch (err) {
+    _showCalFormError(err.message || 'Không thể lưu sự kiện. Vui lòng thử lại.');
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = origText;
+    }
+  }
+}
+
+async function deleteCurrentCalendarEvent() {
+  const eventId = document.getElementById('calEventIdInput')?.value || '';
+  const calendarId = document.getElementById('calEventCalendarIdInput')?.value || 'primary';
+  const deleteBtn = document.getElementById('calEventDeleteBtn');
+  if (!eventId) return;
+
+  if (!ttState.deleteConfirmArmed) {
+    ttState.deleteConfirmArmed = true;
+    if (deleteBtn) deleteBtn.textContent = 'Bấm lại để xác nhận xóa';
+    return;
+  }
+
+  if (deleteBtn) {
+    deleteBtn.disabled = true;
+    deleteBtn.textContent = 'Đang xóa...';
+  }
+  try {
+    await apiJson(
+      `/api/client/calendar/events/${encodeURIComponent(eventId)}?calendar_id=${encodeURIComponent(calendarId)}`,
+      { method: 'DELETE' }
+    );
+    closeModal('calendarEventModal');
+    showToast('Đã xóa sự kiện khỏi Google Calendar.');
+    await loadTimetableWeek(true);
+  } catch (err) {
+    _showCalFormError(err.message || 'Không thể xóa sự kiện.');
+  } finally {
+    ttState.deleteConfirmArmed = false;
+    if (deleteBtn) {
+      deleteBtn.disabled = false;
+      deleteBtn.textContent = 'Xóa sự kiện';
+    }
+  }
+}
+
+/* --------------------------------------------------------------------------
+   ONBOARDING MODAL (FIRST LOGIN) & PROFILE PREFERENCE CHIPS
+   -------------------------------------------------------------------------- */
+
+const ONBOARD_DISMISSED_KEY = 'nole_drl_onboarding_dismissed';
+
+const PREF_FACULTIES = [
+  { value: '', label: 'Chưa chọn khoa' },
+  { value: 'Khoa Công nghệ Thông tin', label: 'Khoa Công nghệ Thông tin (CNTT)' },
+  { value: 'Khoa Toán - Tin học', label: 'Khoa Toán - Tin học' },
+  { value: 'Khoa Vật lý - Vật lý Kỹ thuật', label: 'Khoa Vật lý - Vật lý Kỹ thuật' },
+  { value: 'Khoa Hóa học', label: 'Khoa Hóa học' },
+  { value: 'Khoa Sinh học - Công nghệ Sinh học', label: 'Khoa Sinh học - Công nghệ Sinh học' },
+  { value: 'Khoa Điện tử - Viễn thông', label: 'Khoa Điện tử - Viễn thông' },
+  { value: 'Khoa Khoa học và Công nghệ Vật liệu', label: 'Khoa KH & CN Vật liệu' },
+  { value: 'Khoa Địa chất', label: 'Khoa Địa chất' },
+  { value: 'Khoa Môi trường', label: 'Khoa Môi trường' },
+  { value: 'Khoa Khoa học Liên ngành', label: 'Khoa Khoa học Liên ngành' },
+];
+
+const PREF_COHORTS = [
+  { year: 2022, label: 'K22 (2022)' },
+  { year: 2023, label: 'K23 (2023)' },
+  { year: 2024, label: 'K24 (2024)' },
+  { year: 2025, label: 'K25 (2025)' },
+  { year: 2026, label: 'K26 (2026)' },
+];
+
+const PREF_CAMPUSES = [
+  {
+    id: 'cs1_nvc',
+    coord: '10.7629, 106.6822',
+    label: 'CS1 · Nguyễn Văn Cừ',
+    sub: '227 Nguyễn Văn Cừ, Quận 5',
+  },
+  {
+    id: 'cs2_linhtrung',
+    coord: '10.8753, 106.7991',
+    label: 'CS2 · Linh Trung',
+    sub: 'Khu đô thị ĐHQG, Thủ Đức',
+  },
+];
+
+const PREF_TOPICS = [
+  { value: 'AI & Công nghệ', label: 'AI & Công nghệ' },
+  { value: 'Học thuật & NCKH', label: 'Học thuật & NCKH' },
+  { value: 'Kỹ năng mềm & Hướng nghiệp', label: 'Kỹ năng mềm & Hướng nghiệp' },
+  { value: 'Tình nguyện & Cộng đồng', label: 'Tình nguyện & Cộng đồng' },
+  { value: 'Văn nghệ & Thể thao', label: 'Văn nghệ & Thể thao' },
+  { value: 'Ngoại ngữ & Hội nhập', label: 'Ngoại ngữ & Hội nhập' },
+  { value: 'Khởi nghiệp & Đổi mới sáng tạo', label: 'Khởi nghiệp & ĐMST' },
+  { value: 'Công tác Đoàn - Hội', label: 'Công tác Đoàn – Hội' },
+];
+
+const PREF_FORMATS = [
+  { value: 'Workshop', label: 'Workshop / Thực hành' },
+  { value: 'Hội thảo / Talkshow', label: 'Hội thảo / Talkshow' },
+  { value: 'Cuộc thi / Hackathon', label: 'Cuộc thi / Hackathon' },
+  { value: 'Chiến dịch tình nguyện', label: 'Chiến dịch tình nguyện' },
+  { value: 'Thể thao / Văn nghệ', label: 'Thể thao / Văn nghệ' },
+  { value: 'Online', label: 'Online / Trực tuyến' },
+];
+
+// `users.weights` DB order: [w1_gain, w2_fit, w3_interest, w4_urgency]
+const PREF_WEIGHT_PRESETS = [
+  {
+    id: 'balanced',
+    label: 'Cân bằng (Khuyên dùng)',
+    sub: 'Kết hợp hài hòa giữa điểm ĐRL, sở thích và lịch rảnh.',
+    weights: [0.4, 0.2, 0.25, 0.15],
+  },
+  {
+    id: 'need_points',
+    label: 'Cần đủ điểm ĐRL',
+    sub: 'Ưu tiên hoạt động cộng điểm cao cho các mục đang thiếu.',
+    weights: [0.55, 0.15, 0.15, 0.15],
+  },
+  {
+    id: 'interest_first',
+    label: 'Ưu tiên sở thích',
+    sub: 'Đẩy cao hoạt động đúng gu chủ đề và hình thức bạn chọn.',
+    weights: [0.2, 0.2, 0.5, 0.1],
+  },
+  {
+    id: 'exam_week',
+    label: 'Ít thời gian / Tuần thi',
+    sub: 'Ưu tiên sự kiện Online, gần cơ sở và ít trùng lịch học.',
+    weights: [0.25, 0.45, 0.15, 0.15],
+  },
+];
+
+const onboardState = {
+  step: 1,
+  faculty: '',
+  startYear: 2025,
+  campusCoord: '10.7629, 106.6822',
+  topics: new Set(),
+  formats: new Set(),
+  presetId: 'balanced',
+};
+
+function _extractFacultyAndTopics(rawTopics) {
+  const facultyValues = new Set(PREF_FACULTIES.map((f) => f.value).filter(Boolean));
+  const presetTopicValues = new Set(PREF_TOPICS.map((t) => t.value));
+  let detectedFaculty = '';
+  const selectedTopics = new Set();
+  const customTopics = [];
+
+  (rawTopics || []).forEach((item) => {
+    const clean = String(item || '').trim();
+    if (!clean) return;
+    if (!detectedFaculty && facultyValues.has(clean)) {
+      detectedFaculty = clean;
+    } else if (presetTopicValues.has(clean)) {
+      selectedTopics.add(clean);
+    } else {
+      customTopics.push(clean);
+    }
+  });
+  return { faculty: detectedFaculty, selectedTopics, customTopics };
+}
+
+function _splitFormats(rawFormats) {
+  const presetFormatValues = new Set(PREF_FORMATS.map((f) => f.value));
+  const selectedFormats = new Set();
+  const customFormats = [];
+  (rawFormats || []).forEach((item) => {
+    const clean = String(item || '').trim();
+    if (!clean) return;
+    if (presetFormatValues.has(clean)) {
+      selectedFormats.add(clean);
+    } else {
+      customFormats.push(clean);
+    }
+  });
+  return { selectedFormats, customFormats };
+}
+
+function _renderMultiSelectChips(containerId, items, selectedSet, onToggle) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  el.innerHTML = items
+    .map((item) => {
+      const active = selectedSet.has(item.value);
+      return `<button type="button" class="pref-chip${active ? ' is-selected' : ''}" aria-pressed="${active ? 'true' : 'false'}" data-chip-val="${escapeHtml(item.value)}">${escapeHtml(item.label)}</button>`;
+    })
+    .join('');
+  el.querySelectorAll('.pref-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = btn.getAttribute('data-chip-val') || '';
+      if (selectedSet.has(val)) selectedSet.delete(val);
+      else selectedSet.add(val);
+      btn.classList.toggle('is-selected', selectedSet.has(val));
+      btn.setAttribute('aria-pressed', selectedSet.has(val) ? 'true' : 'false');
+      if (typeof onToggle === 'function') onToggle(val);
+    });
+  });
+}
+
+// --- Profile Settings Modal (`#settingsProfilePane`) ---
+const profileEditState = {
+  topics: new Set(),
+  formats: new Set(),
+};
+
+function hydrateProfileSettingsForm(u) {
+  const uInp = document.getElementById('setUsernameInput');
+  if (uInp) uInp.value = u.username || '';
+
+  const { faculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
+  const { selectedFormats, customFormats } = _splitFormats(u.preferred_formats);
+  profileEditState.topics = selectedTopics;
+  profileEditState.formats = selectedFormats;
+
+  const facSel = document.getElementById('setFacultySelect');
+  if (facSel) {
+    facSel.innerHTML = PREF_FACULTIES.map(
+      (f) => `<option value="${escapeHtml(f.value)}"${f.value === faculty ? ' selected' : ''}>${escapeHtml(f.label)}</option>`
+    ).join('');
+  }
+
+  const yrSel = document.getElementById('setStartYearSelect');
+  const currentYear = Number(u.start_year) || 2025;
+  if (yrSel) {
+    const years = PREF_COHORTS.map((c) => c.year);
+    if (!years.includes(currentYear)) years.push(currentYear);
+    years.sort((a, b) => b - a);
+    yrSel.innerHTML = years
+      .map((y) => `<option value="${y}"${y === currentYear ? ' selected' : ''}>K${String(y).slice(-2)} (${y})</option>`)
+      .join('');
+  }
+
+  const coordInp = document.getElementById('setCoordInput');
+  const currentCoord = String(u.default_coordinate || '').trim();
+  if (coordInp) coordInp.value = currentCoord;
+
+  const campusWrap = document.getElementById('setCampusQuickBtns');
+  if (campusWrap) {
+    campusWrap.innerHTML = PREF_CAMPUSES.map((c) => {
+      const active = currentCoord === c.coord;
+      return `<button type="button" class="pref-chip${active ? ' is-selected' : ''}" data-coord="${escapeHtml(c.coord)}">${escapeHtml(c.label)}</button>`;
+    }).join('');
+    campusWrap.querySelectorAll('.pref-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const coord = btn.getAttribute('data-coord') || '';
+        if (coordInp) coordInp.value = coord;
+        campusWrap.querySelectorAll('.pref-chip').forEach((b) => {
+          b.classList.toggle('is-selected', b === btn);
+        });
+      });
+    });
+  }
+
+  _renderMultiSelectChips('setTopicsChips', PREF_TOPICS, profileEditState.topics);
+  _renderMultiSelectChips('setFormatsChips', PREF_FORMATS, profileEditState.formats);
+
+  const customTopicInp = document.getElementById('setTopicsCustomInput');
+  if (customTopicInp) customTopicInp.value = customTopics.join(', ');
+  const customFmtInp = document.getElementById('setFormatsCustomInput');
+  if (customFmtInp) customFmtInp.value = customFormats.join(', ');
+}
+
+function _readSelectedChipsFromDom(containerId) {
+  const el = document.getElementById(containerId);
+  if (!el) return [];
+  return Array.from(el.querySelectorAll('.pref-chip.is-selected'))
+    .map((btn) => (btn.getAttribute('data-chip-val') || '').trim())
+    .filter(Boolean);
+}
+
+function collectProfileSettingsPayload() {
+  const usernameEl = document.getElementById('setUsernameInput');
+  const username = usernameEl ? usernameEl.value.trim() : '';
+  if (!username) {
+    throw new Error('Vui lòng nhập tên người dùng.');
+  }
+
+  const faculty = (document.getElementById('setFacultySelect')?.value || '').trim();
+  const startYearRaw = parseInt(document.getElementById('setStartYearSelect')?.value || '', 10);
+  const default_coordinate = (document.getElementById('setCoordInput')?.value || '').trim();
+
+  const domTopics = _readSelectedChipsFromDom('setTopicsChips');
+  const extraTopics = (document.getElementById('setTopicsCustomInput')?.value || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const preferred_topics = Array.from(
+    new Set([...(faculty ? [faculty] : []), ...domTopics, ...extraTopics])
+  );
+
+  const domFormats = _readSelectedChipsFromDom('setFormatsChips');
+  const extraFormats = (document.getElementById('setFormatsCustomInput')?.value || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const preferred_formats = Array.from(new Set([...domFormats, ...extraFormats]));
+
+  const payload = {
+    username,
+    default_coordinate,
+    preferred_topics,
+    preferred_formats,
+  };
+  if (Number.isFinite(startYearRaw) && startYearRaw >= 2000 && startYearRaw <= 2100) {
+    payload.start_year = startYearRaw;
+  }
+  return payload;
+}
+
+// --- First-Login Onboarding Modal (`#onboardingModal`) ---
+
+function maybeOpenFirstLoginOnboarding() {
+  const u = state.dashboard?.user;
+  if (!u) return;
+  if (sessionStorage.getItem(ONBOARD_DISMISSED_KEY) === '1') return;
+  const hasTopics = Array.isArray(u.preferred_topics) && u.preferred_topics.length > 0;
+  const hasFormats = Array.isArray(u.preferred_formats) && u.preferred_formats.length > 0;
+  if (hasTopics || hasFormats) return;
+  openOnboardingModal();
+}
+
+function openOnboardingModal() {
+  const modal = document.getElementById('onboardingModal');
+  if (!modal) return;
+  const u = state.dashboard?.user || {};
+  const { faculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
+  const { selectedFormats, customFormats } = _splitFormats(u.preferred_formats);
+
+  onboardState.step = 1;
+  onboardState.faculty = faculty;
+  onboardState.startYear = Number(u.start_year) || 2025;
+  onboardState.campusCoord = String(u.default_coordinate || '').trim() || PREF_CAMPUSES[0].coord;
+  onboardState.topics = selectedTopics;
+  onboardState.formats = selectedFormats;
+  onboardState.presetId = 'balanced';
+
+  const obCustomTopicsInp = document.getElementById('obTopicsCustomInput');
+  if (obCustomTopicsInp) obCustomTopicsInp.value = customTopics.join(', ');
+  const obCustomFormatsInp = document.getElementById('obFormatsCustomInput');
+  if (obCustomFormatsInp) obCustomFormatsInp.value = customFormats.join(', ');
+
+  const facSel = document.getElementById('obFacultySelect');
+  if (facSel) {
+    facSel.innerHTML = PREF_FACULTIES.map(
+      (f) => `<option value="${escapeHtml(f.value)}"${f.value === onboardState.faculty ? ' selected' : ''}>${escapeHtml(f.label)}</option>`
+    ).join('');
+    facSel.onchange = () => {
+      onboardState.faculty = facSel.value;
+    };
+  }
+
+  _renderOnboardCohortChips();
+  _renderOnboardCampusCards();
+  _renderMultiSelectChips('obTopicsChips', PREF_TOPICS, onboardState.topics);
+  _renderMultiSelectChips('obFormatsChips', PREF_FORMATS, onboardState.formats);
+  _renderOnboardPresetCards();
+  _syncOnboardStepUi();
+
+  modal.hidden = false;
+}
+
+function _renderOnboardCohortChips() {
+  const el = document.getElementById('obCohortChips');
+  if (!el) return;
+  el.innerHTML = PREF_COHORTS.map((c) => {
+    const active = onboardState.startYear === c.year;
+    return `<button type="button" class="pref-chip${active ? ' is-selected' : ''}" role="radio" aria-checked="${active ? 'true' : 'false'}" data-year="${c.year}">${escapeHtml(c.label)}</button>`;
+  }).join('');
+  el.querySelectorAll('.pref-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      onboardState.startYear = parseInt(btn.getAttribute('data-year') || '2025', 10);
+      _renderOnboardCohortChips();
+    });
+  });
+}
+
+function _renderOnboardCampusCards() {
+  const el = document.getElementById('obCampusCards');
+  if (!el) return;
+  el.innerHTML = PREF_CAMPUSES.map((c) => {
+    const active = onboardState.campusCoord === c.coord;
+    return `
+      <button type="button" class="onboard-choice-card${active ? ' is-selected' : ''}" role="radio"
+        aria-checked="${active ? 'true' : 'false'}" data-coord="${escapeHtml(c.coord)}">
+        <span class="onboard-choice-title">${escapeHtml(c.label)}</span>
+        <span class="onboard-choice-sub">${escapeHtml(c.sub)}</span>
+      </button>
+    `;
+  }).join('');
+  el.querySelectorAll('.onboard-choice-card').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      onboardState.campusCoord = btn.getAttribute('data-coord') || PREF_CAMPUSES[0].coord;
+      _renderOnboardCampusCards();
+    });
+  });
+}
+
+function _renderOnboardPresetCards() {
+  const el = document.getElementById('obPresetCards');
+  if (!el) return;
+  el.innerHTML = PREF_WEIGHT_PRESETS.map((p) => {
+    const active = onboardState.presetId === p.id;
+    return `
+      <button type="button" class="onboard-choice-card${active ? ' is-selected' : ''}" role="radio"
+        aria-checked="${active ? 'true' : 'false'}" data-preset="${escapeHtml(p.id)}">
+        <span class="onboard-choice-title">${escapeHtml(p.label)}</span>
+        <span class="onboard-choice-sub">${escapeHtml(p.sub)}</span>
+      </button>
+    `;
+  }).join('');
+  el.querySelectorAll('.onboard-choice-card').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      onboardState.presetId = btn.getAttribute('data-preset') || 'balanced';
+      _renderOnboardPresetCards();
+    });
+  });
+}
+
+function _syncOnboardStepUi() {
+  const s = onboardState.step;
+  [1, 2, 3].forEach((n) => {
+    const pane = document.getElementById(`onboardStep${n}`);
+    if (pane) pane.hidden = n !== s;
+    const dot = document.getElementById(`onboardStepDot${n}`);
+    if (dot) {
+      dot.classList.toggle('is-active', n === s);
+      dot.classList.toggle('is-done', n < s);
+    }
+  });
+  const secBtn = document.getElementById('onboardSecondaryBtn');
+  const priBtn = document.getElementById('onboardPrimaryBtn');
+  if (secBtn) secBtn.textContent = s === 1 ? 'Để sau' : '← Quay lại';
+  if (priBtn) priBtn.textContent = s === 3 ? 'Hoàn tất & Cá nhân hóa' : 'Tiếp tục →';
+}
+
+function dismissOnboardingModal() {
+  try {
+    sessionStorage.setItem(ONBOARD_DISMISSED_KEY, '1');
+  } catch (_) {}
+  closeModal('onboardingModal');
+}
+
+function onboardSecondaryAction() {
+  if (onboardState.step > 1) {
+    onboardState.step -= 1;
+    _syncOnboardStepUi();
+  } else {
+    dismissOnboardingModal();
+  }
+}
+
+async function onboardPrimaryAction() {
+  if (onboardState.step < 3) {
+    onboardState.step += 1;
+    _syncOnboardStepUi();
+    return;
+  }
+
+  const priBtn = document.getElementById('onboardPrimaryBtn');
+  if (priBtn) {
+    priBtn.disabled = true;
+    priBtn.textContent = 'Đang lưu...';
+  }
+
+  try {
+    const preset = PREF_WEIGHT_PRESETS.find((p) => p.id === onboardState.presetId) || PREF_WEIGHT_PRESETS[0];
+    const facultyVal = (document.getElementById('obFacultySelect')?.value || onboardState.faculty || '').trim();
+    const domTopics = _readSelectedChipsFromDom('obTopicsChips');
+    const domFormats = _readSelectedChipsFromDom('obFormatsChips');
+    const extraTopics = (document.getElementById('obTopicsCustomInput')?.value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const extraFormats = (document.getElementById('obFormatsCustomInput')?.value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const preferred_topics = Array.from(
+      new Set([...(facultyVal ? [facultyVal] : []), ...domTopics, ...extraTopics])
+    );
+    const preferred_formats = Array.from(new Set([...domFormats, ...extraFormats]));
+
+    const dash = await apiJson('/api/client/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        start_year: onboardState.startYear,
+        default_coordinate: onboardState.campusCoord,
+        preferred_topics,
+        preferred_formats,
+        weights: preset.weights,
+      }),
+    });
+    applyDashboardPayload(dash);
+    dismissOnboardingModal();
+    if (state.activeTab === 'discover') {
+      await loadDiscoverEvents();
+    }
+    showToast('Đã lưu sở thích! Gợi ý hoạt động đã được cá nhân hóa cho bạn.');
+  } catch (err) {
+    showToast(err.message || 'Không thể lưu thiết lập sở thích.');
+  } finally {
+    if (priBtn) {
+      priBtn.disabled = false;
+      priBtn.textContent = 'Hoàn tất & Cá nhân hóa';
+    }
+  }
 }
