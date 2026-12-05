@@ -44,6 +44,7 @@ function clearClientCache() {
 
 function invalidateDiscoverCache() {
   state.discoverLoadedAt = 0;
+  state.discoverLoadedIncludeEnded = null;
   try {
     sessionStorage.removeItem(CACHE_DISCOVER_KEY);
   } catch (_) {}
@@ -55,7 +56,8 @@ const state = {
   allEvents: [],
   filteredEvents: [],
   discoverPage: 1,
-  openOnly: true,
+  openOnly: false,
+  includeEnded: false,
   autoRelaxedOpenFilter: false,
   openAccordions: new Set([1, 2, 3, 4, 5]),
   activeDetailEventId: null,
@@ -64,7 +66,12 @@ const state = {
   activeEvidenceEventId: null,
   settingsMode: 'profile',
   discoverLoadedAt: 0,
+  discoverLoadedIncludeEnded: null,
+  discoverLoadedSemester: null,
   discoverLoading: null,
+  discoverLoadingIncludeEnded: null,
+  discoverLoadingSemester: null,
+  discoverRequestSeq: 0,
   discoverSemester: 'all',
   progressSemester: 'all',
   progressResult: null,
@@ -238,18 +245,20 @@ const CLIENT_TAB_PATHS = {
   overview: '/client/dashboard',
   discover: '/client/feeds',
   history: '/client/progress',
+  plan: '/client/plan',
 };
 
 function _resolveClientTabFromPath(pathname = window.location.pathname) {
   const path = String(pathname || '').replace(/\/+$/, '');
   if (path === '/client/feeds') return 'discover';
   if (path === '/client/progress') return 'history';
+  if (path === '/client/plan') return 'plan';
   return 'overview';
 }
 
 function _applyActiveTabUi(tabName) {
   state.activeTab = tabName;
-  const tabs = ['overview', 'discover', 'history'];
+  const tabs = ['overview', 'discover', 'history', 'plan'];
   tabs.forEach((t) => {
     const view = document.getElementById(`tab-${t}`);
     if (view) view.classList.toggle('active', t === tabName);
@@ -257,6 +266,7 @@ function _applyActiveTabUi(tabName) {
   document.getElementById('navTabOverview')?.classList.toggle('active', tabName === 'overview');
   document.getElementById('navTabDiscover')?.classList.toggle('active', tabName === 'discover');
   document.getElementById('navTabHistory')?.classList.toggle('active', tabName === 'history');
+  document.getElementById('navTabPlan')?.classList.toggle('active', tabName === 'plan');
 }
 
 function switchTab(tabName, opts = {}) {
@@ -272,6 +282,8 @@ function switchTab(tabName, opts = {}) {
     ensureDiscoverLoaded(); // fetches only if never loaded or older than DISCOVER_FRESH_MS
   } else if (tabName === 'history') {
     renderHistoryTab();
+  } else if (tabName === 'plan') {
+    ensurePlanInit();
   }
   if (!opts.fromPopstate) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -453,15 +465,21 @@ function applyDashboardPayload(payload, fromCache = false) {
     if (uNameEl) uNameEl.textContent = user.username || user.user_id;
     if (uMetaEl) uMetaEl.textContent = `Sinh viên · ${user.cohort || 'K25'}`;
 
-    // Sync weight sliders from DB user weights `[w1, w2, w3, w4]`
-    const w = Array.isArray(user.weights) && user.weights.length === 4 ? user.weights : [0.25, 0.25, 0.25, 0.25];
-    w.forEach((val, idx) => {
-      const pct = Math.round(Number(val || 0.25) * 100);
-      const slider = document.getElementById(`wSlider${idx}`);
-      const label = document.getElementById(`wVal${idx}`);
-      if (slider) slider.value = String(pct);
-      if (label) label.textContent = `${pct}%`;
-    });
+    // Sync weight preset dropdown from DB user weights `[Gain, Fit, Interest, Urgency]`
+    const w = Array.isArray(user.weights) && user.weights.length === 4 ? user.weights : [0.4, 0.2, 0.25, 0.15];
+    const presetSelect = document.getElementById('weightPresetSelect');
+    if (presetSelect) {
+      let bestKey = 'balanced';
+      let bestDist = Infinity;
+      Object.entries(WEIGHT_PRESETS).forEach(([key, vals]) => {
+        const dist = vals.reduce((acc, v, i) => acc + Math.abs(v - Number(w[i] || 0)), 0);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestKey = key;
+        }
+      });
+      presetSelect.value = bestKey;
+    }
   }
 
   if (payload.pet_state) {
@@ -477,7 +495,7 @@ function applyDashboardPayload(payload, fromCache = false) {
   }
   renderNotifications(notifications);
   renderPrgPrompts(prgPrompts || []);
-  renderOverviewTab(summary);
+  renderOverviewTab(summary, payload.upcoming_3days || null);
   renderPetProgress(summary, payload.subscriptions || [], prgPrompts || []);
   updatePetCompanion(summary, notifications, prgPrompts || []);
   if (state.progressSemester && state.progressSemester !== 'all') {
@@ -487,7 +505,7 @@ function applyDashboardPayload(payload, fromCache = false) {
     renderHistoryTab();
   }
 
-  // Keep subscription badges on Discover cards in sync
+  // Keep subscription badges on Discover cards in sync and hide user-completed (`done`) events
   if (state.allEvents.length > 0) {
     const subByEventId = new Map(
       (payload.subscriptions || []).map((s) => [
@@ -500,12 +518,21 @@ function applyDashboardPayload(payload, fromCache = false) {
         },
       ])
     );
-    state.allEvents = state.allEvents.map((ev) => ({
-      ...ev,
-      subscription: subByEventId.get(Number(ev.event_id)) || null,
-    }));
-    if (!fromCache) {
-      cacheWrite(CACHE_DISCOVER_KEY, state.allEvents);
+    state.allEvents = state.allEvents
+      .map((ev) => ({
+        ...ev,
+        subscription: subByEventId.get(Number(ev.event_id)) || null,
+      }))
+      .filter((ev) => !isUserCompletedEvent(ev));
+    if (
+      !fromCache &&
+      state.discoverLoadedIncludeEnded !== null &&
+      (!state.discoverLoadedSemester || state.discoverLoadedSemester === 'all')
+    ) {
+      cacheWrite(CACHE_DISCOVER_KEY, {
+        include_ended: Boolean(state.discoverLoadedIncludeEnded),
+        events: state.allEvents,
+      });
     }
     applyDiscoverFiltersAndRender(false);
   }
@@ -986,11 +1013,109 @@ async function confirmPrgCompletion(eventId) {
   await updateSubscriptionLifecycle(eventId, 'done', role);
 }
 
-function renderOverviewTab(summary) {
+function formatAgendaTimeRange(ev, dayIso) {
+  const s = parseIsoDate(ev?.event_start_datetime);
+  const e = parseIsoDate(ev?.event_end_datetime);
+  if (!s) return 'Cả ngày';
+  const startDay = `${s.getFullYear()}-${pad2(s.getMonth() + 1)}-${pad2(s.getDate())}`;
+  const endDay = e ? `${e.getFullYear()}-${pad2(e.getMonth() + 1)}-${pad2(e.getDate())}` : startDay;
+  const sTime = formatTimeVN(ev.event_start_datetime);
+  const eTime = e ? formatTimeVN(ev.event_end_datetime) : '';
+
+  if (e && startDay === endDay) {
+    if (sTime === '00:00' && eTime === '00:00') return 'Cả ngày';
+    return `${sTime} – ${eTime}`;
+  }
+  if (e && startDay !== endDay) {
+    if (dayIso === startDay) return sTime !== '00:00' ? `Từ ${sTime}` : 'Cả ngày';
+    if (dayIso === endDay) return eTime !== '00:00' ? `Đến ${eTime}` : 'Cả ngày';
+    return 'Cả ngày';
+  }
+  return sTime !== '00:00' ? sTime : 'Cả ngày';
+}
+
+function renderUpcoming3DaysAgenda(upcoming3Days) {
+  const container = document.getElementById('overviewUpcomingAgenda');
+  const rangeEl = document.getElementById('overviewUpcomingRange');
+  if (!container) return;
+
+  const weekdayLabels = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const defaultRelLabels = ['Hôm nay', 'Ngày mai', 'Ngày mốt'];
+
+  let days = Array.isArray(upcoming3Days?.days) && upcoming3Days.days.length === 3
+    ? upcoming3Days.days
+    : null;
+
+  if (!days) {
+    const base = new Date();
+    days = [0, 1, 2].map((offset) => {
+      const d = new Date(base.getFullYear(), base.getMonth(), base.getDate() + offset);
+      const iso = `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+      return { offset, date: iso, label: defaultRelLabels[offset], events: [] };
+    });
+  }
+
+  if (rangeEl && days.length === 3) {
+    const parseYmd = (iso) => {
+      const parts = String(iso || '').split('-').map(Number);
+      if (parts.length === 3 && !parts.some(Number.isNaN)) return `${pad2(parts[2])}/${pad2(parts[1])}`;
+      return '';
+    };
+    const first = parseYmd(days[0].date);
+    const last = parseYmd(days[2].date);
+    if (first && last) rangeEl.textContent = `${first} – ${last}`;
+  }
+
+  const tones = ['tone-amber', 'tone-coral', 'tone-mint', 'tone-sky'];
+  let colorIdx = 0;
+
+  container.innerHTML = days
+    .map((dayObj, idx) => {
+      const parts = String(dayObj.date || '').split('-').map(Number);
+      const dt =
+        parts.length === 3 && !parts.some(Number.isNaN)
+          ? new Date(parts[0], parts[1] - 1, parts[2])
+          : new Date(Date.now() + idx * 86400000);
+      const wk = weekdayLabels[dt.getDay()];
+      const dayNum = dt.getDate();
+      const relLabel = dayObj.label || defaultRelLabels[idx] || '';
+      const isToday = idx === 0;
+      const evs = Array.isArray(dayObj.events) ? dayObj.events : [];
+
+      const eventsHtml = evs.length
+        ? evs
+            .map((ev) => {
+              const tone = tones[colorIdx % tones.length];
+              colorIdx += 1;
+              const timeStr = formatAgendaTimeRange(ev, dayObj.date);
+              return `
+                <button type="button" class="agenda-event-pill ${tone}" onclick="openEventDetailModal(${Number(ev.event_id)})">
+                  <span class="agenda-event-title">${escapeHtml(ev.title || 'Hoạt động')}</span>
+                  <span class="agenda-event-time">${escapeHtml(timeStr)}</span>
+                </button>
+              `;
+            })
+            .join('')
+        : '<div class="agenda-empty-day">Không có sự kiện nào diễn ra</div>';
+
+      return `
+        <div class="agenda-day-row ${isToday ? 'is-today' : ''}">
+          <div class="agenda-date-col">
+            <span class="agenda-weekday">${wk}</span>
+            <span class="agenda-day-num">${dayNum}</span>
+            <span class="agenda-day-rel">${escapeHtml(relLabel)}</span>
+          </div>
+          <div class="agenda-events-col">${eventsHtml}</div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderOverviewTab(summary, upcoming3Days = null) {
   if (!summary) return;
   const total = Number(summary.total_score || 0);
   const rank = summary.rank_label || 'Chưa xếp loại';
-  const penalty = Number(summary.penalty_points || 0);
   const categories = summary.categories || [];
 
   const totalEl = document.getElementById('overviewTotalScore');
@@ -999,42 +1124,7 @@ function renderOverviewTab(summary) {
   if (rankEl) rankEl.textContent = rank;
 
   renderHorseshoeGauge(categories);
-
-  const listEl = document.getElementById('overviewCriteriaList');
-  if (listEl) {
-    listEl.innerHTML = categories
-      .map((cat) => {
-        const ach = Number(cat.achieved || 0);
-        const maxC = Math.max(1, Number(cat.max_credit || 20));
-        const pct = Math.min(100, Math.round((ach / maxC) * 100));
-        return `
-          <div class="criteria-row">
-            <div class="criteria-name">
-              <span class="cat-dot" style="background:${escapeHtml(cat.color)};"></span>
-              <span>${escapeHtml(cat.title)}</span>
-            </div>
-            <div class="criteria-bar-track">
-              <div class="criteria-bar-fill" style="width:${pct}%; background:${escapeHtml(cat.color)};"></div>
-            </div>
-            <div class="criteria-pts">
-              <strong>${ach}</strong> / ${maxC}
-            </div>
-          </div>
-        `;
-      })
-      .join('');
-  }
-
-  const penEl = document.getElementById('overviewPenaltyVal');
-  if (penEl) {
-    if (penalty < 0) {
-      penEl.textContent = `${penalty} điểm`;
-      penEl.classList.remove('zero');
-    } else {
-      penEl.textContent = '0 điểm';
-      penEl.classList.add('zero');
-    }
-  }
+  renderUpcoming3DaysAgenda(upcoming3Days || state.dashboard?.upcoming_3days || null);
 
   // Goal Banner (`MỤC TIÊU HỌC KỲ`)
   const target = total < 90 ? 90 : 100;
@@ -1069,7 +1159,12 @@ function renderOverviewTab(summary) {
    Tab 2: KHÁM PHÁ (`POST /api/client/discover`, Filters & Pagination)
    -------------------------------------------------------------------------- */
 
+function isUserCompletedEvent(ev) {
+  return String(ev?.subscription?.status || '').trim().toLowerCase() === 'done';
+}
+
 function isClientEventEnded(ev) {
+  if (typeof ev?.is_ended === 'boolean') return ev.is_ended;
   const nowMs = Date.now();
   const endDt = parseIsoDate(ev?.event_end_datetime);
   if (endDt) return endDt.getTime() < nowMs;
@@ -1088,8 +1183,8 @@ function isClientEventEnded(ev) {
 }
 
 function applyDiscoverEvents(events) {
-  const list = Array.isArray(events) ? events : [];
-  const keepEnded = Boolean(state.discoverSemester && state.discoverSemester !== 'all');
+  const list = (Array.isArray(events) ? events : []).filter((e) => !isUserCompletedEvent(e));
+  const keepEnded = Boolean(state.includeEnded || (state.discoverSemester && state.discoverSemester !== 'all'));
   state.allEvents = keepEnded ? list.slice() : list.filter((e) => !isClientEventEnded(e));
 
   // Smart fallback: if selected semester or sample DB only has past-date events, relax `openOnly` so feed isn't blank
@@ -1106,36 +1201,55 @@ function applyDiscoverEvents(events) {
 }
 
 /** Fetch (or re-fetch) the discover feed from the server and refresh the cache. */
-async function loadDiscoverEvents() {
-  if (state.discoverLoading) return state.discoverLoading;
-  const icsText = localStorage.getItem(LOCAL_ICS_KEY) || '';
+async function loadDiscoverEvents(force = false) {
   const semSel = document.getElementById('discoverSemesterSelect');
   const semVal = (semSel ? semSel.value : state.discoverSemester) || 'all';
   state.discoverSemester = semVal;
-  const payload = {};
+  const reqIncludeEnded = Boolean(state.includeEnded || (semVal && semVal !== 'all'));
+  if (
+    !force &&
+    state.discoverLoading &&
+    state.discoverLoadingIncludeEnded === reqIncludeEnded &&
+    state.discoverLoadingSemester === semVal
+  ) {
+    return state.discoverLoading;
+  }
+  const reqSeq = ++state.discoverRequestSeq;
+  const icsText = localStorage.getItem(LOCAL_ICS_KEY) || '';
+  const payload = {
+    include_ended: reqIncludeEnded,
+  };
   if (icsText.trim()) {
     payload.schedule = { ics_text: icsText };
   }
   if (semVal && semVal !== 'all') {
     payload.semester = semVal;
-    payload.include_ended = true;
   }
-  state.discoverLoading = (async () => {
+  state.discoverLoadingIncludeEnded = reqIncludeEnded;
+  state.discoverLoadingSemester = semVal;
+  const promise = (async () => {
     try {
       const res = await apiJson('/api/client/discover', {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      if (reqSeq !== state.discoverRequestSeq) return;
       if (Array.isArray(res.semesters) && res.semesters.length) {
         syncSemesterDropdownOptions(res.semesters);
       }
       const events = Array.isArray(res.events) ? res.events : [];
       state.discoverLoadedAt = Date.now();
+      state.discoverLoadedIncludeEnded = reqIncludeEnded;
+      state.discoverLoadedSemester = semVal;
       if (!semVal || semVal === 'all') {
-        cacheWrite(CACHE_DISCOVER_KEY, events);
+        cacheWrite(CACHE_DISCOVER_KEY, {
+          include_ended: reqIncludeEnded,
+          events,
+        });
       }
       applyDiscoverEvents(events);
     } catch (err) {
+      if (reqSeq !== state.discoverRequestSeq) return;
       if (!state.allEvents.length) {
         const feed = document.getElementById('discoverFeedList');
         if (feed) {
@@ -1143,17 +1257,28 @@ async function loadDiscoverEvents() {
         }
       }
     } finally {
-      state.discoverLoading = null;
+      if (reqSeq === state.discoverRequestSeq) {
+        state.discoverLoading = null;
+        state.discoverLoadingIncludeEnded = null;
+        state.discoverLoadingSemester = null;
+      }
     }
   })();
-  return state.discoverLoading;
+  state.discoverLoading = promise;
+  return promise;
 }
 
-/** Load the discover feed only when it is missing or stale; otherwise reuse in-memory data. */
+/** Load the discover feed only when it is missing, stale, or for a different `includeEnded`/semester mode. */
 async function ensureDiscoverLoaded(force = false) {
+  const semSel = document.getElementById('discoverSemesterSelect');
+  const semVal = (semSel ? semSel.value : state.discoverSemester) || 'all';
+  const reqIncludeEnded = Boolean(state.includeEnded || (semVal && semVal !== 'all'));
   const age = Date.now() - state.discoverLoadedAt;
-  if (!force && state.allEvents.length > 0 && age < DISCOVER_FRESH_MS) return;
-  await loadDiscoverEvents();
+  const modeMatches =
+    state.discoverLoadedIncludeEnded === reqIncludeEnded &&
+    (state.discoverLoadedSemester || 'all') === semVal;
+  if (!force && modeMatches && state.discoverLoadedAt > 0 && age < DISCOVER_FRESH_MS) return;
+  await loadDiscoverEvents(force);
 }
 
 function getSelectedCategories() {
@@ -1204,7 +1329,13 @@ function toggleOpenOnlyFilter() {
 async function onDiscoverSemesterChange(val) {
   state.discoverSemester = val || 'all';
   state.discoverLoadedAt = 0;
-  await loadDiscoverEvents();
+  await loadDiscoverEvents(true);
+}
+
+function onShowCompletedToggle(checked) {
+  state.includeEnded = Boolean(checked);
+  document.getElementById('showCompletedRow')?.classList.toggle('checked', state.includeEnded);
+  loadDiscoverEvents(true);
 }
 
 function resetDiscoverFilters() {
@@ -1213,7 +1344,7 @@ function resetDiscoverFilters() {
   if (semSel) semSel.value = 'all';
   state.discoverSemester = 'all';
   const sortSel = document.getElementById('discoverSortSelect');
-  if (sortSel) sortSel.value = 'ai';
+  if (sortSel) sortSel.value = 'newest';
   const searchInput = document.getElementById('discoverSearchInput');
   if (searchInput) searchInput.value = '';
   const allCb = document.getElementById('catCheckAll');
@@ -1224,17 +1355,20 @@ function resetDiscoverFilters() {
   const noConflict = document.getElementById('noConflictCheck');
   if (noConflict) noConflict.checked = false;
 
-  if (hadSemester) {
-    state.discoverLoadedAt = 0;
-    loadDiscoverEvents();
-    return;
-  }
+  const wasIncludeEnded = state.includeEnded;
+  state.includeEnded = false;
+  const showCompletedCb = document.getElementById('showCompletedCheck');
+  if (showCompletedCb) showCompletedCb.checked = false;
+  document.getElementById('showCompletedRow')?.classList.remove('checked');
 
-  const hasAnyOpen = state.allEvents.some((e) => Boolean(e.is_open));
-  state.openOnly = hasAnyOpen;
-  document.getElementById('openOnlyPill')?.classList.toggle('active', state.openOnly);
+  state.openOnly = false;
   syncCategoryCheckRowStyles();
-  applyDiscoverFiltersAndRender(true);
+  if (hadSemester || wasIncludeEnded) {
+    state.discoverLoadedAt = 0;
+    loadDiscoverEvents(true);
+  } else {
+    applyDiscoverFiltersAndRender(true);
+  }
 }
 
 function onDiscoverFilterChange() {
@@ -1250,11 +1384,12 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
   if (resetPage) state.discoverPage = 1;
 
   const query = (document.getElementById('discoverSearchInput')?.value || '').trim().toLowerCase();
-  const sortMode = document.getElementById('discoverSortSelect')?.value || 'ai';
+  const sortMode = document.getElementById('discoverSortSelect')?.value || 'newest';
   const catSet = getSelectedCategories();
   const noConflict = Boolean(document.getElementById('noConflictCheck')?.checked);
 
   let items = state.allEvents.filter((ev) => {
+    if (isUserCompletedEvent(ev)) return false;
     if (state.openOnly && !ev.is_open) return false;
     if (catSet && !catSet.has(Number(ev.category || 0))) return false;
     if (noConflict && ev.fit != null && Number(ev.fit) < 0.35) return false;
@@ -1298,6 +1433,51 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
   renderDiscoverFeed();
 }
 
+function resolveEventModeInfo(ev) {
+  const formats = Array.isArray(ev?.format)
+    ? ev.format.map((f) => String(f || '').trim().toLowerCase())
+    : [];
+  const hasOnlineTag = formats.some((f) =>
+    ['online', 'trực tuyến', 'truc tuyen'].includes(f)
+  );
+  const hasOfflineTag = formats.some((f) =>
+    ['offline', 'trực tiếp', 'truc tiep'].includes(f)
+  );
+  const hasHybridTag = formats.some((f) =>
+    ['hybrid', 'kết hợp', 'ket hop', 'online & offline', 'online/offline', 'online - offline'].includes(f)
+  );
+
+  const isOnlineFlag = Boolean(ev?.is_online);
+  const isBoth =
+    hasHybridTag ||
+    (hasOnlineTag && hasOfflineTag) ||
+    (isOnlineFlag && hasOfflineTag) ||
+    (!isOnlineFlag && hasOnlineTag);
+
+  if (isBoth) {
+    return {
+      mode: 'hybrid',
+      label: 'Online & Offline',
+      iconSvg:
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>',
+    };
+  }
+  if (isOnlineFlag || hasOnlineTag) {
+    return {
+      mode: 'online',
+      label: 'Online',
+      iconSvg:
+        '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>',
+    };
+  }
+  return {
+    mode: 'offline',
+    label: 'Offline',
+    iconSvg:
+      '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/></svg>',
+  };
+}
+
 function renderDiscoverFeed() {
   const total = state.filteredEvents.length;
   const totalPages = Math.max(1, Math.ceil(total / DISCOVER_PAGE_SIZE));
@@ -1306,9 +1486,7 @@ function renderDiscoverFeed() {
   const startIdx = (state.discoverPage - 1) * DISCOVER_PAGE_SIZE;
   const pageItems = state.filteredEvents.slice(startIdx, startIdx + DISCOVER_PAGE_SIZE);
 
-  const totalLabel = document.getElementById('discoverTotalLabel');
   const rangeLabel = document.getElementById('discoverRangeLabel');
-  if (totalLabel) totalLabel.textContent = `${total} hoạt động dành cho bạn`;
   if (rangeLabel) {
     rangeLabel.textContent =
       total === 0
@@ -1332,8 +1510,9 @@ function renderDiscoverFeed() {
       const pts = Number(ev.min_credit || 0);
       const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
       const isOnline = Boolean(ev.is_online);
-      const modeLabel = isOnline ? 'Online' : 'Offline';
-      const modeClass = isOnline ? 'online' : 'offline';
+      const isEnded = isClientEventEnded(ev);
+      const isRegClosed = isEnded || !ev.is_open;
+      const modeInfo = resolveEventModeInfo(ev);
       const sub = ev.subscription;
 
       const startStr = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime);
@@ -1355,9 +1534,15 @@ function renderDiscoverFeed() {
 
       const extLinks = [];
       if (ev.registration_url) {
-        extLinks.push(
-          `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
-        );
+        if (isRegClosed) {
+          extLinks.push(
+            `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đăng ký ↗</span>`
+          );
+        } else {
+          extLinks.push(
+            `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
+          );
+        }
       }
       if (ev.post_url) {
         extLinks.push(
@@ -1368,49 +1553,56 @@ function renderDiscoverFeed() {
         extLinks.push(`<span style="font-size:12px; color:var(--muted);">Nhấn để xem chi tiết hoạt động</span>`);
       }
 
+      const actionLabel = ev.registration_url ? 'Quan tâm' : 'Đăng ký';
       const subBtnHtml =
         sub && sub.status
           ? `<button type="button" class="event-sub-btn subscribed" onclick="event.stopPropagation(); openEventDetailModal(${eid})">✓ ${escapeHtml(statusLabelVN(sub.status))}</button>`
-          : `<button type="button" class="event-sub-btn" onclick="quickSubscribeEvent(event, ${eid})">+ ${ev.registration_url ? 'Quan tâm' : 'Đăng ký'}</button>`;
+          : isRegClosed
+          ? `<button type="button" class="event-sub-btn ended" disabled aria-disabled="true" onclick="event.stopPropagation()">${actionLabel}</button>`
+          : `<button type="button" class="event-sub-btn" onclick="quickSubscribeEvent(event, ${eid})">${actionLabel}</button>`;
 
       return `
         <article class="card event-card" onclick="openEventDetailModal(${eid})">
-          <!-- Top Bar: Organizer + DRL Pill + Online/Offline Mode Pill -->
+          <!-- Top Bar: Organizer + DRL Pill -->
           <div class="event-card-top">
             <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
             <div class="event-top-badges">
               <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
-              <span class="mode-pill ${modeClass}">${modeLabel}</span>
             </div>
           </div>
 
-          <!-- High-Attention Primary Info: Title, Description, Start Date-Time & Location -->
+          <!-- High-Attention Primary Info: Title, Description, Uniform Stacked Logistics -->
           <h3 class="event-title">${escapeHtml(ev.title)}</h3>
           ${descStr ? `<p class="event-desc">${escapeHtml(descStr)}</p>` : ''}
 
           <div class="event-primary-logistics">
-            <span class="event-logistic-item">
+            <div class="event-logistic-item">
               <span class="event-logistic-icon" aria-hidden="true">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
               </span>
               <span>${escapeHtml(startStr)}</span>
-            </span>
-            <span class="event-logistic-item">
+            </div>
+            <div class="event-logistic-item">
               <span class="event-logistic-icon pin" aria-hidden="true">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
               </span>
               <span>${escapeHtml(locStr)}</span>
-            </span>
-          </div>
-
-          <!-- Smaller Secondary Info: Registration Deadline + Topics & Formats -->
-          <div class="event-secondary-meta">
-            <div class="event-deadline-line">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
+            </div>
+            <div class="event-logistic-item">
+              <span class="event-logistic-icon" aria-hidden="true">
+                ${modeInfo.iconSvg}
+              </span>
+              <span>${escapeHtml(modeInfo.label)}</span>
+            </div>
+            <div class="event-logistic-item event-deadline-line">
+              <span class="event-logistic-icon" aria-hidden="true">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
+              </span>
               <span>${escapeHtml(regDeadlineStr)}</span>
             </div>
-            ${chipsHtml ? `<div class="event-chips-row">${chipsHtml}</div>` : ''}
           </div>
+
+          ${chipsHtml ? `<div class="event-secondary-meta"><div class="event-chips-row">${chipsHtml}</div></div>` : ''}
 
           <!-- Bottom Quick Links & Subscribe Bar -->
           <div class="event-card-footer">
@@ -1479,18 +1671,17 @@ function toggleWeightPanel() {
   if (btn) btn.textContent = panel.hidden ? 'Tùy chỉnh' : 'Thu gọn';
 }
 
-function previewWeights() {
-  for (let i = 0; i < 4; i += 1) {
-    const v = Number(document.getElementById(`wSlider${i}`)?.value || 25);
-    const lbl = document.getElementById(`wVal${i}`);
-    if (lbl) lbl.textContent = `${v}%`;
-  }
-}
+// Backend order: [Gain, Fit, Interest, Urgency]
+const WEIGHT_PRESETS = {
+  balanced: [0.4, 0.2, 0.25, 0.15],
+  need_drl: [0.55, 0.15, 0.15, 0.15],
+  interest: [0.2, 0.2, 0.5, 0.1],
+  less_time: [0.25, 0.45, 0.15, 0.15],
+};
 
 async function saveRecommendationWeights() {
-  const raw = [0, 1, 2, 3].map((i) => Number(document.getElementById(`wSlider${i}`)?.value || 0));
-  const sum = raw.reduce((a, b) => a + b, 0);
-  const weights = sum > 0 ? raw.map((x) => x / sum) : [0.25, 0.25, 0.25, 0.25];
+  const key = document.getElementById('weightPresetSelect')?.value || 'balanced';
+  const weights = WEIGHT_PRESETS[key] || WEIGHT_PRESETS.balanced;
   try {
     const dash = await apiJson('/api/client/profile', {
       method: 'PATCH',
@@ -1566,16 +1757,18 @@ function renderHistoryTab() {
 
   const activeData = state.progressResult || dash;
   const summary = activeData.summary || dash.summary;
-  const subs = activeData.subscriptions || [];
+  const subs = (activeData.subscriptions || []).filter(
+    (s) => String(s.status || '').trim().toLowerCase() === 'done'
+  );
   const categories = summary.categories || [];
 
-  // Left card score + rank + missing evidence callout
+  // Left card score + rank + missing evidence callout (completed events only)
   const hScore = document.getElementById('historyTotalScore');
   const hRank = document.getElementById('historyRankBadge');
   if (hScore) hScore.textContent = String(summary.total_score || 0);
   if (hRank) hRank.textContent = summary.rank_label || 'Chưa xếp loại';
 
-  const missingCount = Number(summary.missing_evidence_count || 0);
+  const missingCount = subs.filter((s) => Number(s.evidence_count || 0) === 0).length;
   const callout = document.getElementById('missingEvidenceCallout');
   const calloutDesc = document.getElementById('missingEvidenceDesc');
   if (callout) {
@@ -1696,13 +1889,9 @@ function renderHistoryTab() {
       .join('');
   }
 
-  // Bottom Totals Strip
-  const posEl = document.getElementById('historyPositiveSumLabel');
+  // Bottom Footer Strip (Penalty only)
   const penEl = document.getElementById('historyPenaltyLabel');
-  const finEl = document.getElementById('historyFinalTotalLabel');
-  if (posEl) posEl.textContent = `Tổng điểm các tiêu chí: ${summary.raw_positive_sum || 0}`;
   if (penEl) penEl.textContent = `Điểm trừ: ${summary.penalty_points || 0}`;
-  if (finEl) finEl.textContent = `Điểm rèn luyện: ${summary.total_score || 0} / 100`;
 }
 
 function exportEvidenceDossier() {
@@ -1775,7 +1964,13 @@ function findEventAndSubscription(eventId) {
   const eid = Number(eventId);
   const subEntry = (state.dashboard?.subscriptions || []).find((s) => Number(s.event_id) === eid) || null;
   const discoverEv = state.allEvents.find((e) => Number(e.event_id) === eid) || null;
-  const ev = discoverEv || subEntry?.event || null;
+  const upcomingEv =
+    (state.dashboard?.upcoming_3days?.events || []).find((e) => Number(e.event_id) === eid) ||
+    (state.dashboard?.upcoming_3days?.days || [])
+      .flatMap((d) => (Array.isArray(d.events) ? d.events : []))
+      .find((e) => Number(e.event_id) === eid) ||
+    null;
+  const ev = discoverEv || upcomingEv || subEntry?.event || null;
   return { ev, subEntry };
 }
 
@@ -2001,6 +2196,115 @@ async function quickSubscribeEvent(domEvent, eventId) {
   }
 }
 
+function formatMilestoneDateTime(iso) {
+  const d = parseIsoDate(iso);
+  if (!d) return '';
+  const hm = formatTimeVN(iso);
+  const datePart = formatDateVN(iso);
+  return hm !== '00:00' ? `${datePart} · ${hm}` : datePart;
+}
+
+function buildDetailTimelineHtml(ev) {
+  const nowMs = Date.now();
+  const isEnded = isClientEventEnded(ev);
+  const regStart = parseIsoDate(ev?.reg_start_datetime);
+  const regEnd = parseIsoDate(ev?.reg_end_datetime);
+  const evStart = parseIsoDate(ev?.event_start_datetime);
+  const evEnd = parseIsoDate(ev?.event_end_datetime);
+
+  const milestones = [];
+  if (regStart) {
+    milestones.push({
+      key: 'reg_start',
+      order: 1,
+      label: 'Mở đăng ký',
+      ts: regStart.getTime(),
+      value: formatMilestoneDateTime(ev.reg_start_datetime),
+    });
+  }
+
+  if (regEnd) {
+    milestones.push({
+      key: 'reg_end',
+      order: 2,
+      label: 'Hạn đăng ký',
+      ts: regEnd.getTime(),
+      value: formatMilestoneDateTime(ev.reg_end_datetime),
+    });
+  } else {
+    milestones.push({
+      key: 'reg_end',
+      order: 2,
+      label: 'Hạn đăng ký',
+      ts: null,
+      value: ev?.is_open && !isEnded ? 'Mở tự do / Không giới hạn' : 'Đã đóng đăng ký',
+      forceStatus: ev?.is_open && !isEnded ? 'neutral' : 'passed',
+    });
+  }
+
+  if (evStart) {
+    milestones.push({
+      key: 'ev_start',
+      order: 3,
+      label: 'Bắt đầu sự kiện',
+      ts: evStart.getTime(),
+      value: formatMilestoneDateTime(ev.event_start_datetime),
+    });
+  } else {
+    milestones.push({
+      key: 'ev_start',
+      order: 3,
+      label: 'Thời gian diễn ra',
+      ts: null,
+      value: 'Thời gian linh hoạt',
+      forceStatus: isEnded ? 'passed' : 'neutral',
+    });
+  }
+
+  if (evEnd) {
+    milestones.push({
+      key: 'ev_end',
+      order: 4,
+      label: 'Kết thúc sự kiện',
+      ts: evEnd.getTime(),
+      value: formatMilestoneDateTime(ev.event_end_datetime),
+    });
+  }
+
+  // Sort dated milestones chronologically while keeping undated ones at their natural phase order
+  const dated = milestones
+    .filter((m) => m.ts !== null)
+    .sort((a, b) => a.ts - b.ts || a.order - b.order);
+  const nextMilestone = dated.find((m) => m.ts >= nowMs) || null;
+
+  return milestones
+    .map((m) => {
+      let cls = 'upcoming';
+      let tagHtml = '';
+      if (m.ts !== null) {
+        if (m.ts < nowMs) {
+          cls = 'passed';
+          tagHtml = '<span class="detail-tl-tag passed">Đã qua</span>';
+        } else if (nextMilestone && m.key === nextMilestone.key) {
+          cls = 'next';
+          tagHtml = '<span class="detail-tl-tag next">Sắp tới</span>';
+        }
+      } else {
+        cls = m.forceStatus || 'neutral';
+      }
+
+      return `
+        <li class="detail-tl-item ${cls}">
+          <span class="detail-tl-track" aria-hidden="true"><span class="detail-tl-dot"></span></span>
+          <span class="detail-tl-label">${escapeHtml(m.label)}</span>
+          <span class="detail-tl-value">${escapeHtml(m.value)}</span>
+          <span class="detail-tl-status">${tagHtml}</span>
+        </li>
+      `;
+    })
+    .join('');
+}
+
 function openEventDetailModal(eventId) {
   const { ev, subEntry } = findEventAndSubscription(eventId);
   if (!ev) return;
@@ -2010,31 +2314,35 @@ function openEventDetailModal(eventId) {
   state.activeDetailImageIdx = 0;
   renderDetailImageStage();
 
+  const isEnded = isClientEventEnded(ev);
+  const isRegClosed = isEnded || !ev.is_open;
+  const modeInfo = resolveEventModeInfo(ev);
+
   document.getElementById('detailModalTitle').textContent = ev.title || 'Hoạt động';
   document.getElementById('detailModalOrg').textContent = ev.organizer || 'Nhà trường';
-
-  const modeBadge = document.getElementById('detailModalModeBadge');
-  if (modeBadge) {
-    const isOnline = Boolean(ev.is_online);
-    modeBadge.textContent = isOnline ? 'Online' : 'Offline';
-    modeBadge.className = `mode-pill ${isOnline ? 'online' : 'offline'}`;
-  }
 
   const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
   const pts = subEntry ? Number(subEntry.display_points || ev.min_credit || 0) : Number(ev.min_credit || 0);
   document.getElementById('detailModalBadge').textContent = `+${pts} điểm ĐRL · ${catText}`;
 
-  document.getElementById('detailMetaTime').textContent = formatEventDateTimeShort(
-    ev.event_start_datetime,
-    ev.event_end_datetime
-  );
-  document.getElementById('detailMetaLocation').textContent = ev.location || 'Đang cập nhật';
-  document.getElementById('detailMetaDeadline').textContent = formatDeadlineLabel(ev.reg_end_datetime, ev.is_open);
+  const timelineEl = document.getElementById('detailMetaTimeline');
+  if (timelineEl) timelineEl.innerHTML = buildDetailTimelineHtml(ev);
+
+  const modeIconEl = document.getElementById('detailMetaModeIcon');
+  const modeValEl = document.getElementById('detailMetaMode');
+  if (modeIconEl) modeIconEl.innerHTML = modeInfo.iconSvg;
+  if (modeValEl) modeValEl.textContent = modeInfo.label;
+
+  const feeValEl = document.getElementById('detailMetaFee');
+  if (feeValEl) feeValEl.textContent = String(ev.fee || '').trim() || 'Miễn phí';
+
+  document.getElementById('detailMetaLocation').textContent =
+    ev.location || (ev.is_online ? 'Trực tuyến (Online)' : 'Đang cập nhật');
 
   const audList = Array.isArray(ev.target_audience) && ev.target_audience.length
     ? ev.target_audience.join(', ')
     : 'Toàn thể sinh viên';
-  document.getElementById('detailMetaAudience').textContent = `${audList} · ${ev.fee || 'Miễn phí'}`;
+  document.getElementById('detailMetaAudience').textContent = audList;
 
   document.getElementById('detailAboutText').textContent =
     ev.description || 'Thông tin chi tiết về hoạt động được cập nhật tại đường dẫn chính thức của Ban tổ chức.';
@@ -2064,6 +2372,7 @@ function openEventDetailModal(eventId) {
         : subEntry?.role === 'volunteer'
         ? 'collaborator'
         : subEntry?.role || 'participant';
+    roleSelect.disabled = !subEntry && isRegClosed;
     roleSelect.onchange = () => {
       if (subEntry) {
         updateSubscriptionLifecycle(ev.event_id, null, roleSelect.value);
@@ -2100,39 +2409,50 @@ function openEventDetailModal(eventId) {
     }
   }
 
-  // Related Link Bar
-  const linkUrl = ev.registration_url || ev.post_url || '';
+  // Related Link Bar (prefer post_url if registration is closed; grey out registration link when closed)
+  const useClosedRegOnly = isRegClosed && ev.registration_url && !ev.post_url;
+  const linkUrl = isRegClosed ? ev.post_url || ev.registration_url || '' : ev.registration_url || ev.post_url || '';
   const linkSec = document.getElementById('detailRelatedLinkSection');
   const linkEl = document.getElementById('detailRelatedLink');
   const linkTxt = document.getElementById('detailRelatedLinkText');
   if (linkUrl && linkSec && linkEl && linkTxt) {
     linkSec.hidden = false;
-    linkEl.href = linkUrl;
+    linkEl.href = useClosedRegOnly ? '#' : linkUrl;
+    linkEl.classList.toggle('ended', Boolean(useClosedRegOnly));
+    linkEl.setAttribute('aria-disabled', useClosedRegOnly ? 'true' : 'false');
     linkTxt.textContent = linkUrl.replace(/^https?:\/\//i, '').slice(0, 68);
   } else if (linkSec) {
     linkSec.hidden = true;
   }
 
-  // Footer status & Primary CTA
+  // Footer status & Primary CTA (grey out & lock registration when ended or past registration deadline)
   const footerNote = document.getElementById('detailFooterStatus');
   const primaryBtn = document.getElementById('detailPrimaryBtn');
   if (footerNote) {
     footerNote.textContent = subEntry
       ? `Trạng thái của bạn: ${statusLabelVN(subEntry.status)}`
-      : ev.is_open
-      ? 'Đang mở đăng ký'
-      : 'Đã qua hạn đăng ký (vẫn có thể lưu lịch sử)';
+      : isEnded
+      ? 'Hoạt động đã kết thúc'
+      : !ev.is_open
+      ? 'Đã quá hạn đăng ký'
+      : 'Đang mở đăng ký';
   }
   if (primaryBtn) {
     if (!subEntry) {
-      primaryBtn.textContent = ev.registration_url ? 'Đăng ký tham gia ↗' : 'Lưu đăng ký tham gia';
-      primaryBtn.disabled = false;
+      primaryBtn.textContent = ev.registration_url ? 'Đăng ký tham gia ↗' : 'Đăng ký tham gia';
+      primaryBtn.disabled = isRegClosed;
+      primaryBtn.classList.toggle('is-disabled', isRegClosed);
+      primaryBtn.setAttribute('aria-disabled', isRegClosed ? 'true' : 'false');
     } else if (ev.registration_url && subEntry.status === 'interested') {
       primaryBtn.textContent = 'Mở form đăng ký ↗';
-      primaryBtn.disabled = false;
+      primaryBtn.disabled = isRegClosed;
+      primaryBtn.classList.toggle('is-disabled', isRegClosed);
+      primaryBtn.setAttribute('aria-disabled', isRegClosed ? 'true' : 'false');
     } else {
       primaryBtn.textContent = 'Quản lý minh chứng';
       primaryBtn.disabled = false;
+      primaryBtn.classList.remove('is-disabled');
+      primaryBtn.setAttribute('aria-disabled', 'false');
     }
   }
 
@@ -2145,8 +2465,10 @@ async function onDetailPrimaryAction() {
   const { ev, subEntry } = findEventAndSubscription(eid);
   if (!ev) return;
 
+  const isRegClosed = isClientEventEnded(ev) || !ev.is_open;
   if (subEntry) {
     if (ev.registration_url && subEntry.status === 'interested') {
+      if (isRegClosed) return;
       window.open(ev.registration_url, '_blank', 'noopener,noreferrer');
       await updateSubscriptionLifecycle(eid, 'registered');
       return;
@@ -2155,6 +2477,8 @@ async function onDetailPrimaryAction() {
     openEvidenceModal(eid);
     return;
   }
+
+  if (isRegClosed) return;
 
   const role = document.getElementById('detailRoleSelect')?.value || 'participant';
   if (ev.registration_url) {
@@ -2209,11 +2533,18 @@ async function updateSubscriptionLifecycle(eventId, status, explicitRole = null)
   });
 
   try {
+    const wasDone = String(subEntry?.status || '').trim().toLowerCase() === 'done';
     const res = await apiJson(`/api/client/subscriptions/${eid}`, {
       method: 'PATCH',
       body: JSON.stringify(body),
     });
     applyDashboardPayload(res.dashboard);
+    if (wasDone && status && status !== 'done') {
+      invalidateDiscoverCache();
+      if (state.activeTab === 'discover') {
+        await loadDiscoverEvents(true);
+      }
+    }
     if (!document.getElementById('detailModal').hidden && state.activeDetailEventId === eid) {
       openEventDetailModal(eid);
     }
@@ -2233,6 +2564,8 @@ async function updateSubscriptionLifecycle(eventId, status, explicitRole = null)
 async function removeSubscription(eventId) {
   const eid = Number(eventId);
   if (state.pendingSubEventIds.has(eid)) return;
+  const { subEntry } = findEventAndSubscription(eid);
+  const wasDone = String(subEntry?.status || '').trim().toLowerCase() === 'done';
   state.pendingSubEventIds.add(eid);
   closeModal('detailModal');
   const rollback = applyOptimisticSubscription(eid, null);
@@ -2242,6 +2575,12 @@ async function removeSubscription(eventId) {
       method: 'DELETE',
     });
     applyDashboardPayload(res.dashboard);
+    if (wasDone) {
+      invalidateDiscoverCache();
+      if (state.activeTab === 'discover') {
+        await loadDiscoverEvents(true);
+      }
+    }
     showToast('Đã xóa hoạt động khỏi lịch sử cá nhân.');
   } catch (err) {
     rollback();
@@ -2416,21 +2755,36 @@ function openSettingsModal(mode = 'profile') {
   closePopovers();
   state.settingsMode = mode;
   const isEmail = mode === 'email';
+  const isFanpage = mode === 'fanpage';
 
-  document.getElementById('settingsModalEyebrow').textContent = isEmail
+  document.getElementById('settingsModalEyebrow').textContent = isEmail || isFanpage
     ? 'ĐÓNG GÓP DỮ LIỆU HOẠT ĐỘNG'
     : 'THIẾT LẬP CÁ NHÂN';
   document.getElementById('settingsModalTitle').textContent = isEmail
     ? 'Chuyển tiếp Email hoạt động'
+    : isFanpage
+    ? 'Đóng góp Fanpage Facebook'
     : 'Hồ sơ & Lịch học cá nhân';
-  document.getElementById('settingsProfilePane').hidden = isEmail;
+  document.getElementById('settingsProfilePane').hidden = isEmail || isFanpage;
   document.getElementById('settingsEmailPane').hidden = !isEmail;
+  const fanpagePane = document.getElementById('settingsFanpagePane');
+  if (fanpagePane) fanpagePane.hidden = !isFanpage;
   document.getElementById('settingsPrimaryBtn').textContent = isEmail
     ? 'Gửi & Trích xuất sự kiện'
+    : isFanpage
+    ? 'Gửi Fanpage'
     : 'Lưu thiết lập';
   document.getElementById('settingsFooterMsg').textContent = '';
 
-  if (!isEmail && state.dashboard?.user) {
+  if (isFanpage) {
+    const statusEl = document.getElementById('clientFanpageStatusMsg');
+    if (statusEl) {
+      statusEl.hidden = true;
+      statusEl.textContent = '';
+    }
+  }
+
+  if (!isEmail && !isFanpage && state.dashboard?.user) {
     const u = state.dashboard.user;
     const uInp = document.getElementById('setUsernameInput');
     if (uInp) uInp.value = u.username || '';
@@ -2443,6 +2797,9 @@ function openSettingsModal(mode = 'profile') {
   }
 
   document.getElementById('settingsModal').hidden = false;
+  if (isFanpage) {
+    document.getElementById('clientFanpageUrlInput')?.focus();
+  }
 }
 
 function refreshIcsStatusLabel() {
@@ -2482,6 +2839,10 @@ async function submitSettingsModal() {
   if (btn) btn.disabled = true;
 
   try {
+    if (state.settingsMode === 'fanpage') {
+      await submitClientFanpage();
+      return;
+    }
     if (state.settingsMode === 'email') {
       const subject = document.getElementById('fwdSubjectInput').value.trim();
       const sender = document.getElementById('fwdSenderInput').value.trim();
@@ -2743,7 +3104,7 @@ async function syncOutlookEvents() {
 async function submitClientFanpage() {
   const urlInput = document.getElementById('clientFanpageUrlInput');
   const nameInput = document.getElementById('clientFanpageNameInput');
-  const btn = document.getElementById('clientFanpageSubmitBtn');
+  const btn = document.getElementById('settingsPrimaryBtn') || document.getElementById('clientFanpageSubmitBtn');
   const statusEl = document.getElementById('clientFanpageStatusMsg');
 
   const url = (urlInput?.value || '').trim();
@@ -2815,20 +3176,39 @@ async function bootstrapClientApp() {
   const cachedDash = cacheRead(CACHE_DASH_KEY);
   const cachedDiscover = cacheRead(CACHE_DISCOVER_KEY);
   if (cachedDash && cachedDash.data) applyDashboardPayload(cachedDash.data, true);
-  if (cachedDiscover && Array.isArray(cachedDiscover.data) && cachedDiscover.data.length) {
-    state.discoverLoadedAt = cachedDiscover.at || 0;
-    applyDiscoverEvents(cachedDiscover.data);
+  if (cachedDiscover && cachedDiscover.data) {
+    const isEnvelope =
+      !Array.isArray(cachedDiscover.data) &&
+      typeof cachedDiscover.data === 'object' &&
+      Array.isArray(cachedDiscover.data.events);
+    if (isEnvelope) {
+      const cachedIncludeEnded = Boolean(cachedDiscover.data.include_ended);
+      if (cachedIncludeEnded === Boolean(state.includeEnded)) {
+        state.discoverLoadedAt = cachedDiscover.at || 0;
+        state.discoverLoadedIncludeEnded = cachedIncludeEnded;
+        applyDiscoverEvents(cachedDiscover.data.events);
+      } else if (cachedIncludeEnded && !state.includeEnded) {
+        // Cached superset includes ended events; paint filtered active subset while marking stale for clean sync
+        applyDiscoverEvents(cachedDiscover.data.events);
+      }
+    }
   }
 
-  // 2) ... and only refetch what is stale.
+  // 2) ... and only refetch what is stale (also refetch if cached dashboard predates `upcoming_3days`).
   try {
-    const dashFresh = cachedDash && Date.now() - (cachedDash.at || 0) < DASH_FRESH_MS;
+    const dashFresh =
+      cachedDash &&
+      Boolean(cachedDash.data?.upcoming_3days) &&
+      Boolean(cachedDash.data?.pet_state) &&
+      Date.now() - (cachedDash.at || 0) < DASH_FRESH_MS;
     if (!dashFresh) {
       const dash = await apiJson('/api/client/dashboard', { method: 'GET' });
       applyDashboardPayload(dash);
     }
     if (initialTab === 'discover') {
       await ensureDiscoverLoaded();
+    } else if (initialTab === 'plan') {
+      ensurePlanInit();
     }
   } catch (err) {
     showToast(err.message || 'Không thể tải dữ liệu bảng điều khiển.');
@@ -2836,3 +3216,191 @@ async function bootstrapClientApp() {
 }
 
 window.addEventListener('DOMContentLoaded', bootstrapClientApp);
+
+/* --------------------------------------------------------------------------
+   Tab 4: KẾ HOẠCH TUẦN (`POST /api/recommendation/plan`)
+   -------------------------------------------------------------------------- */
+function ensurePlanInit() {
+  const input = document.getElementById('planWeekStart');
+  if (input && !input.value) {
+    const now = new Date();
+    const day = now.getDay();
+    const diff = day === 0 ? -6 : 1 - day; // Monday of current week
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
+    const yyyy = monday.getFullYear();
+    const mm = String(monday.getMonth() + 1).padStart(2, '0');
+    const dd = String(monday.getDate()).padStart(2, '0');
+    input.value = `${yyyy}-${mm}-${dd}`;
+  }
+}
+
+async function loadWeeklyPlan() {
+  ensurePlanInit();
+  const btn = document.getElementById('planRunBtn');
+  const container = document.getElementById('planContent');
+  if (!container) return;
+
+  const weekStart = document.getElementById('planWeekStart')?.value || '';
+  const weeklyTargetRaw = document.getElementById('planWeeklyTarget')?.value;
+  const mode = document.getElementById('planMode')?.value || 'balanced';
+  const maxCore = Number(document.getElementById('planMaxCore')?.value || 4);
+  const maxOpt = Number(document.getElementById('planMaxOpt')?.value || 2);
+  const budgetRaw = document.getElementById('planMaxBudget')?.value;
+
+  const planner = {
+    mode,
+    max_events_k: maxCore,
+    max_optional_k: maxOpt,
+  };
+  if (weekStart) planner.week_start = weekStart;
+  if (weeklyTargetRaw !== '' && weeklyTargetRaw !== null && weeklyTargetRaw !== undefined) {
+    planner.weekly_target = Number(weeklyTargetRaw);
+  }
+  if (budgetRaw !== '' && budgetRaw !== null && budgetRaw !== undefined) {
+    planner.max_budget_vnd = Number(budgetRaw);
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang lập kế hoạch...';
+  }
+  container.innerHTML = '<div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">Đang tính toán lịch gợi ý...</div>';
+
+  try {
+    const data = await apiJson('/api/recommendation/plan', {
+      method: 'POST',
+      body: JSON.stringify({ use_db_user: true, planner }),
+    });
+    renderWeeklyPlan(data?.planner_result || {});
+  } catch (err) {
+    container.innerHTML = `<div class="card" style="padding:20px; color:var(--danger);">Không thể lập kế hoạch: ${escapeHtml(err.message || 'Lỗi không xác định')}</div>`;
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Lập kế hoạch';
+    }
+  }
+}
+
+async function openPlanEventDetail(eventId) {
+  await ensureDiscoverLoaded();
+  openEventDetailModal(Number(eventId));
+}
+
+function renderWeeklyPlan(plan) {
+  const container = document.getElementById('planContent');
+  if (!container) return;
+
+  if (!plan || plan.status === 'empty_pool') {
+    container.innerHTML = '<div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">Không có hoạt động phù hợp trong tuần đã chọn.</div>';
+    return;
+  }
+
+  const core = Array.isArray(plan.core_events) ? plan.core_events : [];
+  const opt = Array.isArray(plan.optional_events) ? plan.optional_events : [];
+  const flex = Array.isArray(plan.flexible_events) ? plan.flexible_events : [];
+  const grid = plan.session_grid || {};
+  const eventById = {};
+  [...core, ...opt, ...flex].forEach((ev) => {
+    if (ev && ev.event_id) eventById[ev.event_id] = ev;
+  });
+
+  const corePts = Number(plan.core_points ?? plan.max_achievable_points ?? 0);
+  const totalPts = Number(plan.total_points ?? corePts);
+  const targetPts = Number(plan.target_points ?? 0);
+  const statusOk = plan.status === 'optimal' || plan.is_target_feasible;
+  const statusText = statusOk ? 'Đạt mục tiêu' : 'Chưa đủ mục tiêu';
+  const statusBg = statusOk ? 'var(--mint-bg, #dcfce7)' : 'var(--amber-bg, #fef3c7)';
+  const statusColor = statusOk ? 'var(--mint-text, #166534)' : 'var(--amber-text, #92400e)';
+
+  // 7x3 weekly grid: session_grid is keyed by YYYY-MM-DD -> { morning, afternoon, evening }
+  const dayNames = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  const dateKeys = Object.keys(grid).sort().slice(0, 7);
+  const sessions = [
+    { key: 'morning', label: 'Sáng' },
+    { key: 'afternoon', label: 'Chiều' },
+    { key: 'evening', label: 'Tối' },
+  ];
+  const gridRows = sessions.map((s) => {
+    const cells = (dateKeys.length ? dateKeys : dayNames).map((dk) => {
+      const slot = grid[dk]?.[s.key] || null;
+      if (!slot) return '<td style="padding:8px; border:1px solid var(--border, #e2e8f0); text-align:center; color:var(--text-muted);">—</td>';
+      const ev = eventById[slot.event_id] || slot;
+      const isOpt = slot.tier === 'optional' || ev.tier === 'optional' || ev.is_optional;
+      const borderStyle = isOpt ? '1px dashed #94a3b8' : '1px solid #0d9488';
+      const bg = isOpt ? '#f8fafc' : '#f0fdfa';
+      const crit = ev.parent_group_id || ev.criterion || '';
+      const pts = Number(ev.expected_points ?? ev.marginal_effective_points ?? ev.points ?? 0);
+      return `<td style="padding:6px; border:1px solid var(--border, #e2e8f0); vertical-align:top;">
+        <div style="padding:6px 8px; border-radius:6px; border:${borderStyle}; background:${bg}; font-size:12px;">
+          <div style="font-weight:600; color:#0f766e;">${escapeHtml(crit)} +${pts}đ</div>
+          <div style="margin-top:2px; line-height:1.3;">${escapeHtml(ev.title || ev.name || slot.event_id || '')}</div>
+        </div>
+      </td>`;
+    }).join('');
+    return `<tr><td style="padding:8px; border:1px solid var(--border, #e2e8f0); font-weight:600; white-space:nowrap;">${s.label}</td>${cells}</tr>`;
+  }).join('');
+
+  const renderEventCard = (ev, isOpt) => {
+    const pts = Number(ev.expected_points ?? ev.marginal_effective_points ?? ev.points ?? ev.drl_points ?? 0);
+    const fee = Number(ev.fee_vnd || ev.cost_vnd || 0);
+    const crit = ev.parent_group_id || ev.criterion || '';
+    const badge = isOpt ? 'Optional' : 'Core';
+    const badgeBg = isOpt ? '#f1f5f9' : '#ccfbf1';
+    const badgeColor = isOpt ? '#475569' : '#0f766e';
+    const timeStr = ev.time_label || (ev.start_datetime ? new Date(ev.start_datetime).toLocaleString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
+    const numericId = String(ev.event_id || '').replace(/^db_/, '');
+    return `<div class="card" style="padding:14px 16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px;${numericId ? ' cursor:pointer;' : ''}"${numericId ? ` onclick="openPlanEventDetail('${escapeHtml(numericId)}')"` : ''}>
+      <div>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+          <span style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; background:${badgeBg}; color:${badgeColor};">${badge}</span>
+          ${crit ? `<span style="font-size:12px; font-weight:600; color:var(--text-muted);">${escapeHtml(crit)}</span>` : ''}
+          ${ev.is_online_flexible || ev.online_mode === 'online' ? '<span style="font-size:11px; padding:2px 6px; border-radius:4px; background:#e0f2fe; color:#0369a1;">Online</span>' : ''}
+        </div>
+        <div style="font-weight:600; font-size:14px;">${escapeHtml(ev.title || ev.name || 'Hoạt động')}</div>
+        <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
+          ${timeStr ? `${escapeHtml(timeStr)} · ` : ''}${ev.location ? `${escapeHtml(ev.location)} · ` : ''}${fee > 0 ? `${fee.toLocaleString('vi-VN')}đ` : 'Miễn phí'}
+        </div>
+      </div>
+      <div style="font-weight:700; color:#0f766e; white-space:nowrap;">+${pts}đ</div>
+    </div>`;
+  };
+
+  container.innerHTML = `
+    <div class="card" style="padding:16px 20px; margin-bottom:16px;">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
+        <div style="font-weight:700; font-size:16px;">Tuần ${escapeHtml(plan.week_start || '')} → ${escapeHtml(plan.week_end || '')}</div>
+        <span style="font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; background:${statusBg}; color:${statusColor};">${statusText}</span>
+      </div>
+      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px;">
+        <div><div style="font-size:12px; color:var(--text-muted);">Điểm Core</div><div style="font-size:18px; font-weight:700;">+${corePts}đ ${targetPts > 0 ? `<span style="font-size:13px; font-weight:400; color:var(--text-muted);">/ ${targetPts}đ</span>` : ''}</div></div>
+        <div><div style="font-size:12px; color:var(--text-muted);">Tổng (Core + Optional)</div><div style="font-size:18px; font-weight:700;">+${totalPts}đ</div></div>
+        <div><div style="font-size:12px; color:var(--text-muted);">Số hoạt động</div><div style="font-size:18px; font-weight:700;">${core.length} Core + ${opt.length} Opt</div></div>
+      </div>
+    </div>
+
+    <div class="card" style="padding:16px 20px; margin-bottom:16px; overflow-x:auto;">
+      <div style="font-weight:700; margin-bottom:10px;">Lịch cố định trong tuần</div>
+      <table style="width:100%; table-layout:fixed; border-collapse:collapse; font-size:13px;">
+        <thead>
+          <tr>
+            <th style="padding:8px; border:1px solid var(--border, #e2e8f0); text-align:left;">Buổi</th>
+            ${dayNames.map((d) => `<th style="padding:8px; border:1px solid var(--border, #e2e8f0); text-align:center;">${d}</th>`).join('')}
+          </tr>
+        </thead>
+        <tbody>${gridRows}</tbody>
+      </table>
+    </div>
+
+    ${flex.length ? `<div class="card" style="padding:16px 20px; margin-bottom:16px;">
+      <div style="font-weight:700; margin-bottom:10px;">Hoạt động linh hoạt (${flex.length})</div>
+      ${flex.map((ev) => renderEventCard(ev, Boolean(ev.is_optional))).join('')}
+    </div>` : ''}
+
+    <div>
+      <div style="font-weight:700; margin-bottom:10px;">Danh sách hoạt động đề xuất (${core.length + opt.length})</div>
+      ${core.map((ev) => renderEventCard(ev, false)).join('')}
+      ${opt.map((ev) => renderEventCard(ev, true)).join('')}
+    </div>
+  `;
+}

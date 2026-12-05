@@ -124,6 +124,11 @@ def _parse_iso_utc7(val: Any) -> Optional[datetime]:
         return None
 
 
+def _is_subscription_done(sub_row: Optional[Dict[str, Any]]) -> bool:
+    """Return True when the user's `event_subscription.status` marks the event as completed (`'done'`)."""
+    return bool(sub_row and str(sub_row.get("status") or "").strip().lower() == "done")
+
+
 def _is_event_ended(ev_row: Dict[str, Any], now_dt: datetime) -> bool:
     """Return True if an event is already past its end datetime (or past its start-day/deadline fallback when end is omitted)."""
     ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
@@ -298,6 +303,7 @@ def _format_event_for_client(
 
     effective_close = reg_end or ev_end or ev_start
     is_open = True if effective_close is None else (effective_close >= now)
+    is_ended = _is_event_ended(ev_row, now)
 
     comps = (rec_info or {}).get("components") or {}
     return {
@@ -331,6 +337,7 @@ def _format_event_for_client(
         "tag_label": tag_label,
         "icon_kind": icon_kind,
         "is_open": is_open,
+        "is_ended": is_ended,
         "score_total": rec_info.get("score_total") if rec_info else None,
         "is_mmr_selected": bool(rec_info.get("is_mmr_selected")) if rec_info else False,
         "mmr_rank": rec_info.get("mmr_rank") if rec_info else None,
@@ -511,6 +518,70 @@ def _build_dashboard_payload(
     start_year = int(u_row.get("start_year") or 2025)
     cohort = f"K{str(start_year)[-2:]}"
 
+    # Upcoming 3-day schedule (Today, Tomorrow, Day after tomorrow in UTC+7)
+    today_date = now.date()
+    day_dates = [today_date + timedelta(days=offset) for offset in range(3)]
+    day_labels = ("Hôm nay", "Ngày mai", "Ngày mốt")
+    all_user_subs = db.fetch_all(
+        "SELECT * FROM event_subscription WHERE user_id = ?;",
+        (user_id,),
+        table="event_subscription",
+    )
+    subs_by_eid = {int(s["event_id"]): s for s in all_user_subs}
+
+    all_active_events = db.fetch_all(
+        "SELECT * FROM events WHERE COALESCE(is_cancelled, FALSE) = FALSE ORDER BY event_id DESC;",
+        table="events",
+    )
+    upcoming_day_buckets: List[List[Tuple[datetime, int, Dict[str, Any]]]] = [[], [], []]
+    upcoming_unique_events: Dict[int, Dict[str, Any]] = {}
+
+    for ev_row in all_active_events:
+        ev_start = _parse_iso_utc7(ev_row.get("event_start_datetime"))
+        ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
+        if ev_start is None:
+            continue
+        start_d = ev_start.date()
+        end_d = ev_end.date() if (ev_end is not None and ev_end.date() >= start_d) else start_d
+        if end_d < day_dates[0] or start_d > day_dates[2]:
+            continue
+
+        eid = int(ev_row["event_id"])
+        formatted = upcoming_unique_events.get(eid)
+        if formatted is None:
+            formatted = _format_event_for_client(
+                ev_row,
+                calc=calc,
+                sub_row=subs_by_eid.get(eid),
+                now_dt=now,
+            )
+            upcoming_unique_events[eid] = formatted
+
+        for idx, target_d in enumerate(day_dates):
+            if start_d <= target_d <= end_d:
+                upcoming_day_buckets[idx].append((ev_start, eid, formatted))
+
+    upcoming_days_payload: List[Dict[str, Any]] = []
+    for idx, target_d in enumerate(day_dates):
+        bucket = sorted(upcoming_day_buckets[idx], key=lambda item: (item[0], item[1]))
+        upcoming_days_payload.append(
+            {
+                "offset": idx,
+                "date": target_d.isoformat(),
+                "label": day_labels[idx],
+                "events": [
+                    {
+                        "event_id": item[2]["event_id"],
+                        "title": item[2]["title"],
+                        "category": item[2]["category"],
+                        "event_start_datetime": item[2]["event_start_datetime"],
+                        "event_end_datetime": item[2]["event_end_datetime"],
+                    }
+                    for item in bucket
+                ],
+            }
+        )
+
     return {
         "user": {
             "user_id": str(u_row["user_id"]),
@@ -551,6 +622,11 @@ def _build_dashboard_payload(
         },
         "prg_prompts": prg_prompts,
         "pet_state": pet_state,
+        "upcoming_3days": {
+            "reference_date": today_date.isoformat(),
+            "days": upcoming_days_payload,
+            "events": list(upcoming_unique_events.values()),
+        },
     }
 
 
@@ -646,32 +722,63 @@ async def api_discover_events(
         calc = CreditCalculator(db=db)
 
         req = dict(payload or {})
-        req["use_db_user"] = True
-        req["user_id"] = user.user_id
-        req.pop("persona_id", None)
-        if "reference_now" not in req:
-            req["reference_now"] = now.isoformat()
-        mmr_cfg = dict(req.get("mmr") or {})
-        mmr_cfg.setdefault("enabled", True)
-        mmr_cfg.setdefault("top_n", 24)
-        req["mmr"] = mmr_cfg
-
         ref_now = _parse_iso_utc7(req.get("reference_now")) or now
-        include_ended = bool(req.get("include_ended", False))
+        include_ended = bool(req.get("include_ended", req.get("include_completed", False)))
         sem_raw = str(req.get("semester") or "").strip()
         sem_filter = sem_raw if (sem_raw and sem_raw.lower() != "all") else ""
         if sem_filter:
             rows = db.fetch_all(
-                "SELECT * FROM events WHERE is_cancelled = FALSE AND semester LIKE ? ORDER BY event_id DESC;",
-                (f"%{sem_filter}%",),
+                """
+                SELECT e.*
+                FROM events e
+                WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
+                  AND e.semester LIKE ?
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM event_subscription s
+                      WHERE s.user_id = ?
+                        AND s.event_id = e.event_id
+                        AND LOWER(TRIM(COALESCE(s.status, ''))) = 'done'
+                  )
+                ORDER BY e.event_id DESC;
+                """,
+                (f"%{sem_filter}%", user.user_id),
                 table="events",
             )
         else:
             rows = db.fetch_all(
-                "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
+                """
+                SELECT e.*
+                FROM events e
+                WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM event_subscription s
+                      WHERE s.user_id = ?
+                        AND s.event_id = e.event_id
+                        AND LOWER(TRIM(COALESCE(s.status, ''))) = 'done'
+                  )
+                ORDER BY e.event_id DESC;
+                """,
+                (user.user_id,),
                 table="events",
             )
-        visible_rows = rows if (include_ended or bool(sem_filter)) else [r for r in rows if not _is_event_ended(r, ref_now)]
+
+        subs_map = {
+            int(s["event_id"]): s
+            for s in db.fetch_all(
+                "SELECT * FROM event_subscription WHERE user_id = ?;",
+                (user.user_id,),
+                table="event_subscription",
+            )
+        }
+        keep_ended = include_ended or bool(sem_filter)
+        visible_rows = [
+            r
+            for r in rows
+            if not _is_subscription_done(subs_map.get(int(r["event_id"])))
+            and (keep_ended or not _is_event_ended(r, ref_now))
+        ]
 
         rec_out: Dict[str, Any] = {}
         rec_by_db_id: Dict[int, Dict[str, Any]] = {}
@@ -702,16 +809,7 @@ async def api_discover_events(
                 rec_out = {}
                 rec_by_db_id = {}
 
-        subs_map = {
-            int(s["event_id"]): s
-            for s in db.fetch_all(
-                "SELECT * FROM event_subscription WHERE user_id = ?;",
-                (user.user_id,),
-                table="event_subscription",
-            )
-        }
-
-        # Preload user credits & rubric caps once so fallback `gain_calc` does zero extra DB queries
+        # Preload user credits & rubric caps once so `gain_calc` does zero extra DB queries
         u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
         u_credits_cached: Optional[List[int]] = None
         max_caps_cached = list(DEFAULT_MAX_CREDIT)

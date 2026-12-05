@@ -86,10 +86,13 @@ def api_auth_session_overview(
     user: Optional[User] = Depends(get_current_user_optional),
 ):
     """Return combined session status for both client user (`rss_user_session`) and admin (`rss_admin_session`)."""
+    import server
+
     admin_auth = is_admin_authenticated(request)
     return {
         "user_authenticated": bool(user),
         "user": user.to_dict() if user else None,
         "admin_configured": is_admin_configured(),
         "admin_authenticated": admin_auth,
+        "legacy_login_enabled": bool(getattr(server, "SERVER_LEGACY_LOGIN", False)),
     }

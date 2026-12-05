@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <html lang="vi">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,8 +8,9 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css" />
+  <link rel="stylesheet" href="/client.css?v=14" />
 </head>
+
 <body>
   <!-- ======================================================================
        TOP NAVIGATION BAR (Matches `testing_data/CT UI.png`)
@@ -17,8 +19,24 @@
     <div class="top-nav-inner">
       <a class="brand-link" href="/client/dashboard" onclick="switchTab('overview'); return false;">
         <span class="brand-mark" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20 6 9 17l-5-5" />
+          <svg width="28" height="28" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <!-- Ears -->
+            <path d="M8.5 14.5L6.5 6.8C6.2 5.6 7.4 4.7 8.5 5.3L15.2 9.2" fill="#FF7E5F" />
+            <path d="M27.5 14.5L29.5 6.8C29.8 5.6 28.6 4.7 27.5 5.3L20.8 9.2" fill="#FF7E5F" />
+            <path d="M9.6 12.6L8.4 7.9L12.7 10.3" fill="#FFF3EC" />
+            <path d="M26.4 12.6L27.6 7.9L23.3 10.3" fill="#FFF3EC" />
+            <!-- Head -->
+            <path d="M5.5 19.2C5.5 12.6 10.8 8.5 18 8.5C25.2 8.5 30.5 12.6 30.5 19.2C30.5 24.8 24.8 29.8 18 29.8C11.2 29.8 5.5 24.8 5.5 19.2Z" fill="#FF7E5F" />
+            <!-- Characteristic Raccoon Eye Masks -->
+            <path d="M7.6 18.6C8.1 15.6 11.4 14.4 14.5 15.6C16.1 16.2 16.8 17.7 16.5 19.5C16.2 21.1 14.5 22.1 12.2 21.9C9.4 21.7 7.3 20.4 7.6 18.6Z" fill="#C84623" />
+            <path d="M28.4 18.6C27.9 15.6 24.6 14.4 21.5 15.6C19.9 16.2 19.2 17.7 19.5 19.5C19.8 21.1 21.5 22.1 23.8 21.9C26.6 21.7 28.7 20.4 28.4 18.6Z" fill="#C84623" />
+            <!-- Eyes -->
+            <circle cx="13" cy="18.3" r="1.65" fill="#FFFDFB" />
+            <circle cx="23" cy="18.3" r="1.65" fill="#FFFDFB" />
+            <!-- Snout & Forehead Stripe -->
+            <path d="M18 17.4C15.1 17.4 13.1 20.8 13.1 23.5C13.1 26.2 15.3 28.4 18 28.4C20.7 28.4 22.9 26.2 22.9 23.5C22.9 20.8 20.9 17.4 18 17.4Z" fill="#FFF6F1" />
+            <!-- Nose -->
+            <path d="M15.8 22.6C15.8 21.8 16.6 21.4 18 21.4C19.4 21.4 20.2 21.8 20.2 22.6C20.2 23.5 19.1 24.7 18 24.7C16.9 24.7 15.8 23.5 15.8 22.6Z" fill="#9E3114" />
           </svg>
         </span>
         <span class="brand-text-wrap">
@@ -35,7 +53,10 @@
           Khám phá
         </button>
         <button type="button" id="navTabHistory" class="nav-tab-btn" onclick="switchTab('history')">
-          Lịch sử &amp; minh chứng
+          Lịch sử
+        </button>
+        <button type="button" id="navTabPlan" class="nav-tab-btn" onclick="switchTab('plan')">
+          Kế hoạch
         </button>
       </nav>
 
@@ -50,7 +71,8 @@
             <div id="navUserName" class="user-name">Sinh viên</div>
             <div id="navUserMeta" class="user-meta">Sinh viên · K25</div>
           </div>
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--muted);">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round" stroke-linejoin="round" style="color: var(--muted);">
             <path d="m6 9 6 6 6-6" />
           </svg>
         </button>
@@ -58,27 +80,40 @@
         <!-- User Dropdown -->
         <div id="userDropdown" class="popover-panel user-dropdown" hidden>
           <button type="button" class="dropdown-item" onclick="openSettingsModal('profile')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
             </svg>
             Hồ sơ &amp; Lịch cá nhân (.ics)
           </button>
           <button type="button" class="dropdown-item" onclick="openSettingsModal('email')">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <rect width="20" height="16" x="2" y="4" rx="2" />
               <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
             </svg>
             Đóng góp hoạt động qua Email
           </button>
+          <button type="button" class="dropdown-item" onclick="openSettingsModal('fanpage')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
+            </svg>
+            Đóng góp Fanpage Facebook
+          </button>
           <div class="dropdown-divider"></div>
           <a class="dropdown-item" href="/client/timetable">Xem thời khóa biểu</a>
           <a class="dropdown-item" href="/auth/google?connect=true">Kết nối Google Calendar</a>
           <a class="dropdown-item" href="/auth/google?connect=true&amp;gmail=true">Kết nối Gmail (Đồng bộ ĐRL)</a>
-          <button type="button" class="dropdown-item" id="syncGmailBtn" data-sync-btn="gmail" onclick="syncGmailEvents()">Đồng bộ Email từ Gmail</button>
-          <button type="button" class="dropdown-item" id="syncOutlookBtn" data-sync-btn="outlook" onclick="syncOutlookEvents()">Đồng bộ Email từ Outlook</button>
+          <button type="button" class="dropdown-item" id="syncGmailBtn" data-sync-btn="gmail"
+            onclick="syncGmailEvents()">Đồng bộ Email từ Gmail</button>
+          <button type="button" class="dropdown-item" id="syncOutlookBtn" data-sync-btn="outlook"
+            onclick="syncOutlookEvents()">Đồng bộ Email từ Outlook</button>
           <button type="button" class="dropdown-item danger" onclick="logoutStudent()">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
               <polyline points="16 17 21 12 16 7" />
               <line x1="21" x2="9" y1="12" y2="12" />
@@ -103,7 +138,8 @@
     <section id="tab-overview" class="tab-view" aria-labelledby="navTabOverview">
       <div class="page-header-row">
         <h1 class="page-title">Tổng quan</h1>
-        <select id="overviewSemesterSelect" class="pill-select" aria-label="Chọn học kỳ" onchange="syncSemesterSelection(this.value)">
+        <select id="overviewSemesterSelect" class="pill-select" aria-label="Chọn học kỳ"
+          onchange="syncSemesterSelection(this.value)">
           <option value="all">Tất cả học kỳ</option>
           <option value="HK1, 26-27" selected>HK1, 26-27</option>
           <option value="HK2, 25-26">HK2, 25-26</option>
@@ -112,33 +148,55 @@
       </div>
 
       <div class="overview-grid">
-        <!-- Left Card: 5-Segment Horseshoe Gauge -->
-        <div class="card overview-card">
-          <h2 class="card-heading">Điểm rèn luyện của bạn</h2>
-          <p class="card-subheading">Tạm tính theo hoạt động đã ghi nhận</p>
+        <!-- Left Column: DRL Gauge Card + Empty Card reserved for Virtual Pet -->
+        <div class="overview-left-col">
+          <div class="card overview-card">
+            <h2 class="card-heading">Điểm rèn luyện của bạn</h2>
+            <p class="card-subheading">Tạm tính theo hoạt động đã ghi nhận</p>
 
-          <div class="gauge-wrap">
-            <svg id="overviewGaugeSvg" class="gauge-svg" viewBox="0 0 240 205" role="img" aria-label="Biểu đồ điểm rèn luyện 5 tiêu chí"></svg>
-            <div class="gauge-center">
-              <div id="overviewTotalScore" class="gauge-score">0</div>
-              <div class="gauge-denom">/ 100 điểm</div>
-              <span id="overviewRankBadge" class="badge-mint">Chưa xếp loại</span>
+            <div class="gauge-wrap">
+              <svg id="overviewGaugeSvg" class="gauge-svg" viewBox="0 0 240 205" role="img"
+                aria-label="Biểu đồ điểm rèn luyện 5 tiêu chí"></svg>
+              <div class="gauge-center">
+                <div id="overviewTotalScore" class="gauge-score">0</div>
+                <div class="gauge-denom">/ 100 điểm</div>
+                <span id="overviewRankBadge" class="badge-mint">Chưa xếp loại</span>
+              </div>
+            </div>
+
+            <div class="overview-score-footer">
+              <button type="button" id="overviewGoHistoryBtn" class="btn btn-primary overview-nav-btn"
+                onclick="switchTab('history')">
+                Lịch sử
+                <span aria-hidden="true">→</span>
+              </button>
             </div>
           </div>
+
+          <!-- Reserved Empty Card for Future Virtual Pet -->
+          <div id="overviewPetCard" class="card overview-card pet-slot-card" aria-label="Khu vực thú cưng ảo"></div>
         </div>
 
-        <!-- Right Card: 5 Rubric Criteria Progress Bars + Penalty Row -->
-        <div class="card overview-card">
-          <div class="criteria-head-row">
-            <h2 class="card-heading">Điểm theo từng tiêu chí</h2>
-            <span class="criteria-col-label">ĐÃ ĐẠT / TỐI ĐA</span>
+        <!-- Right Card: Upcoming 3-Day Schedule (Today, Tomorrow, Day After Tomorrow) -->
+        <div id="overviewUpcomingCard" class="card overview-card upcoming-agenda-card">
+          <div class="criteria-head-row upcoming-head-row">
+            <div>
+              <h2 class="card-heading">Sự kiện sắp diễn ra</h2>
+              <p class="card-subheading">Lịch hoạt động trong 3 ngày tới</p>
+            </div>
+            <span id="overviewUpcomingRange" class="criteria-col-label">HÔM NAY · NGÀY MAI · NGÀY MỐT</span>
           </div>
 
-          <div id="overviewCriteriaList" class="criteria-list"></div>
+          <div id="overviewUpcomingAgenda" class="agenda-days-list">
+            <div class="empty-box" style="padding: 28px 12px;">Đang tải lịch sự kiện...</div>
+          </div>
 
-          <div class="criteria-penalty-row">
-            <span>Điểm trừ</span>
-            <span id="overviewPenaltyVal" class="penalty-val zero">0 điểm</span>
+          <div class="overview-upcoming-footer">
+            <button type="button" id="overviewGoPlanBtn" class="btn btn-primary overview-nav-btn"
+              onclick="switchTab('plan')">
+              Kế hoạch
+              <span aria-hidden="true">→</span>
+            </button>
           </div>
         </div>
       </div>
@@ -185,96 +243,6 @@
         <h1 class="page-title">Khám phá</h1>
       </div>
 
-      <!-- Email Sync Section (Gmail + Outlook) -->
-      <section class="card email-sync-card" aria-label="Đồng bộ email">
-        <div class="email-sync-info">
-          <div class="email-sync-icon" aria-hidden="true">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect width="20" height="16" x="2" y="4" rx="2" />
-              <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7" />
-            </svg>
-          </div>
-          <div>
-            <h2 class="email-sync-title">Đồng bộ email</h2>
-            <p class="email-sync-sub">Tự động quét thư mời sự kiện ĐRL từ hộp thư trường/khoa của bạn.</p>
-          </div>
-        </div>
-        <div class="email-sync-actions">
-          <button
-            type="button"
-            id="discoverSyncGmailBtn"
-            data-sync-btn="gmail"
-            class="btn btn-outline email-sync-btn email-sync-btn-gmail"
-            onclick="syncGmailEvents()"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M4 6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5v11a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5v-11Z" stroke="#EA4335" stroke-width="2"/>
-              <path d="m4.5 6.5 7.5 6 7.5-6" stroke="#EA4335" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            <span>Gmail</span>
-          </button>
-          <button
-            type="button"
-            id="discoverSyncOutlookBtn"
-            data-sync-btn="outlook"
-            class="btn btn-outline email-sync-btn email-sync-btn-outlook"
-            onclick="syncOutlookEvents()"
-          >
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="2" stroke="#0078D4" stroke-width="2"/>
-              <path d="m3.5 7 8.5 5.5L20.5 7" stroke="#0078D4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            <span>Outlook</span>
-          </button>
-          <button
-            type="button"
-            class="btn btn-outline email-sync-btn"
-            onclick="openSettingsModal('email')"
-          >
-            <span>Dán nội dung Email</span>
-          </button>
-        </div>
-      </section>
-
-      <!-- Facebook Fanpage Submission Section (`ING`) -->
-      <section class="card fanpage-submit-card" aria-label="Đóng góp Fanpage Facebook">
-        <div class="fanpage-submit-top">
-          <div class="email-sync-info">
-            <div class="email-sync-icon fanpage-submit-icon" aria-hidden="true">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" />
-              </svg>
-            </div>
-            <div>
-              <h2 class="email-sync-title">Đóng góp Fanpage Facebook</h2>
-              <p class="email-sync-sub">Gửi link Fanpage Đoàn – Hội, Khoa hoặc CLB tới Admin (ING) để hệ thống tự động theo dõi sự kiện mới.</p>
-            </div>
-          </div>
-          <form class="fanpage-submit-form" onsubmit="event.preventDefault(); submitClientFanpage();">
-            <input
-              type="text"
-              inputmode="url"
-              id="clientFanpageUrlInput"
-              class="text-input fanpage-url-input"
-              placeholder="https://www.facebook.com/DoanHoiHCMUS"
-              aria-label="Đường dẫn Fanpage Facebook"
-            />
-            <input
-              type="text"
-              id="clientFanpageNameInput"
-              class="text-input fanpage-name-input"
-              placeholder="Tên Fanpage (tùy chọn)"
-              maxlength="120"
-              aria-label="Tên Fanpage (tùy chọn)"
-            />
-            <button type="submit" id="clientFanpageSubmitBtn" class="btn btn-primary email-sync-btn">
-              Gửi Fanpage
-            </button>
-          </form>
-        </div>
-        <div id="clientFanpageStatusMsg" class="fanpage-submit-status" hidden></div>
-      </section>
-
       <div class="sidebar-layout">
         <!-- Left Filter Card -->
         <aside class="card sidebar-card" aria-label="Bộ lọc hoạt động">
@@ -298,11 +266,9 @@
           <div class="filter-group">
             <label for="discoverSortSelect" class="filter-label">Sắp xếp theo</label>
             <select id="discoverSortSelect" class="filter-select" onchange="onDiscoverFilterChange()">
-              <option value="ai">Đề xuất phù hợp (AI · MMR)</option>
               <option value="newest">Mới nhất</option>
               <option value="deadline">Hạn đăng ký gần nhất</option>
-              <option value="credit">Điểm ĐRL cao nhất</option>
-              <option value="fit">Phù hợp lịch trình nhất</option>
+              <option value="credit">Điểm rèn luyện cao nhất</option>
             </select>
           </div>
 
@@ -342,65 +308,26 @@
 
           <div class="filter-group">
             <span class="filter-label">Trạng thái</span>
-            <button type="button" id="openOnlyPill" class="status-toggle-pill active" onclick="toggleOpenOnlyFilter()">
-              Đang mở đăng ký
-            </button>
-            <label id="fitOnlyRow" class="check-row" style="margin-top: 4px;">
-              <input type="checkbox" id="noConflictCheck" onchange="onDiscoverFilterChange()" />
-              <span>Không trùng lịch cá nhân</span>
+            <label id="showCompletedRow" class="check-row">
+              <input type="checkbox" id="showCompletedCheck" onchange="onShowCompletedToggle(this.checked)" />
+              <span>Hiển thị hoạt động đã kết thúc</span>
             </label>
-          </div>
-
-          <div class="filter-divider"></div>
-
-          <!-- Collapsible Personalized Recommendation Weights (`users.weights`) -->
-          <div class="filter-group">
-            <div style="display:flex; align-items:center; justify-content:space-between;">
-              <span class="filter-label" style="margin-bottom:0;">Trọng số đề xuất</span>
-              <button type="button" class="link-btn" onclick="toggleWeightPanel()" id="toggleWeightBtn">Tùy chỉnh</button>
-            </div>
-            <div id="weightSlidersPanel" hidden style="margin-top:10px;">
-              <div class="weight-slider-row">
-                <div class="weight-slider-head"><span>Điểm thiếu (Gain)</span><strong id="wVal0">25%</strong></div>
-                <input type="range" id="wSlider0" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
-              </div>
-              <div class="weight-slider-row">
-                <div class="weight-slider-head"><span>Lịch &amp; vị trí (Fit)</span><strong id="wVal1">25%</strong></div>
-                <input type="range" id="wSlider1" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
-              </div>
-              <div class="weight-slider-row">
-                <div class="weight-slider-head"><span>Sở thích (Interest)</span><strong id="wVal2">25%</strong></div>
-                <input type="range" id="wSlider2" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
-              </div>
-              <div class="weight-slider-row">
-                <div class="weight-slider-head"><span>Độ gấp (Urgency)</span><strong id="wVal3">25%</strong></div>
-                <input type="range" id="wSlider3" min="0" max="100" step="5" value="25" oninput="previewWeights()" />
-              </div>
-              <button type="button" class="btn btn-primary btn-sm" style="width:100%; margin-top:10px;" onclick="saveRecommendationWeights()">
-                Lưu &amp; cập nhật gợi ý
-              </button>
-            </div>
           </div>
         </aside>
 
         <!-- Right Search + Event Feed + Pagination -->
         <div>
           <div class="search-box">
-            <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.3-4.3" />
             </svg>
-            <input
-              type="search"
-              id="discoverSearchInput"
-              class="search-input"
-              placeholder="Tìm tên hoạt động, đơn vị tổ chức..."
-              oninput="onDiscoverSearchInput()"
-            />
+            <input type="search" id="discoverSearchInput" class="search-input"
+              placeholder="Tìm tên hoạt động, đơn vị tổ chức..." oninput="onDiscoverSearchInput()" />
           </div>
 
           <div class="feed-meta-row">
-            <span id="discoverTotalLabel" class="feed-count-strong">0 hoạt động dành cho bạn</span>
             <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
           </div>
 
@@ -418,15 +345,7 @@
          ==================================================================== -->
     <section id="tab-history" class="tab-view" aria-labelledby="navTabHistory">
       <div class="page-header-row">
-        <h1 class="page-title">Lịch sử &amp; minh chứng</h1>
-        <button type="button" class="btn btn-primary" onclick="exportEvidenceDossier()">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="17 8 12 3 7 8" />
-            <line x1="12" x2="12" y1="3" y2="15" />
-          </svg>
-          Xuất hồ sơ minh chứng
-        </button>
+        <h1 class="page-title">Lịch sử</h1>
       </div>
 
       <div class="sidebar-layout">
@@ -464,32 +383,83 @@
         <!-- Right Search + 5-Category Accordions + Totals Strip -->
         <div>
           <div class="search-box">
-            <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="11" cy="11" r="8" />
               <path d="m21 21-4.3-4.3" />
             </svg>
-            <input
-              type="search"
-              id="historySearchInput"
-              class="search-input"
-              placeholder="Tìm hoạt động đã tham gia..."
-              oninput="renderHistoryTab()"
-            />
-          </div>
-
-          <div class="feed-meta-row">
-            <span class="feed-range-muted">Hoạt động được nhóm theo tiêu chí rèn luyện</span>
-            <span class="feed-range-muted">Điểm tạm tính</span>
+            <input type="search" id="historySearchInput" class="search-input" placeholder="Tìm hoạt động đã tham gia..."
+              oninput="renderHistoryTab()" />
           </div>
 
           <div id="historyAccordionStack" class="accordion-stack"></div>
 
           <div class="history-footer-strip">
-            <span id="historyPositiveSumLabel">Tổng điểm các tiêu chí: 0</span>
-            <div style="display:flex; align-items:center; gap:20px;">
-              <span id="historyPenaltyLabel" style="color: var(--danger); font-weight: 600;">Điểm trừ: 0</span>
-              <span id="historyFinalTotalLabel" class="history-footer-total">Điểm rèn luyện: 0 / 100</span>
+            <span id="historyPenaltyLabel" style="color: var(--danger); font-weight: 600;">Điểm trừ: 0</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ======================================================================
+         TAB 4: KẾ HOẠCH (`POST /api/recommendation/plan`)
+         ====================================================================== -->
+    <section id="tab-plan" class="tab-view" aria-labelledby="navTabPlan">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Kế hoạch tuần</h1>
+          <p class="page-subtitle">Gợi ý lịch tham gia hoạt động tối ưu theo mục tiêu điểm và thời gian rảnh của bạn.
+          </p>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns: 300px minmax(0, 1fr); gap:24px; align-items:start;">
+        <!-- Left Planner Controls -->
+        <aside class="filter-sidebar card" style="padding:18px;">
+          <div class="filter-group">
+            <label class="filter-label" for="planWeekStart">Tuần bắt đầu</label>
+            <input id="planWeekStart" type="date" class="filter-select" style="width:100%;" />
+          </div>
+          <div class="filter-group">
+            <label class="filter-label" for="planWeeklyTarget">Mục tiêu điểm tuần (tùy chọn)</label>
+            <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select" style="width:100%;"
+              placeholder="Để trống = theo thiếu học kỳ" />
+          </div>
+          <div class="filter-group">
+            <label class="filter-label" for="planMode">Chế độ tối ưu</label>
+            <select id="planMode" class="filter-select" style="width:100%;">
+              <option value="balanced">Cân bằng</option>
+              <option value="fast">Nhanh đủ điểm</option>
+              <option value="interest">Ưu tiên sở thích</option>
+            </select>
+          </div>
+          <div class="filter-group" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>
+              <label class="filter-label" for="planMaxCore">Tối đa Core</label>
+              <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select"
+                style="width:100%;" />
             </div>
+            <div>
+              <label class="filter-label" for="planMaxOpt">Thêm Optional</label>
+              <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select"
+                style="width:100%;" />
+            </div>
+          </div>
+          <div class="filter-group">
+            <label class="filter-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
+            <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select" style="width:100%;"
+              placeholder="Không giới hạn" />
+          </div>
+          <button id="planRunBtn" type="button" class="btn btn-primary" style="width:100%; margin-top:6px;"
+            onclick="loadWeeklyPlan()">
+            Lập kế hoạch
+          </button>
+        </aside>
+
+        <!-- Right Plan Output -->
+        <div id="planContent">
+          <div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">
+            Chọn tuần và nhấn <strong>Lập kế hoạch</strong> để xem lịch gợi ý cho bạn.
           </div>
         </div>
       </div>
@@ -505,8 +475,10 @@
       <div id="detailImagePane" class="modal-image-pane" hidden>
         <div class="modal-image-stage">
           <img id="detailMainImage" class="modal-main-img" alt="Ảnh poster hoạt động" />
-          <button type="button" id="detailImgPrevBtn" class="modal-img-nav prev" hidden onclick="stepDetailImage(-1)" aria-label="Ảnh trước">‹</button>
-          <button type="button" id="detailImgNextBtn" class="modal-img-nav next" hidden onclick="stepDetailImage(1)" aria-label="Ảnh tiếp theo">›</button>
+          <button type="button" id="detailImgPrevBtn" class="modal-img-nav prev" hidden onclick="stepDetailImage(-1)"
+            aria-label="Ảnh trước">‹</button>
+          <button type="button" id="detailImgNextBtn" class="modal-img-nav next" hidden onclick="stepDetailImage(1)"
+            aria-label="Ảnh tiếp theo">›</button>
           <span id="detailImgCounter" class="modal-img-counter" hidden>1 / 1</span>
         </div>
       </div>
@@ -514,18 +486,16 @@
       <!-- Right Details Column (occupies 100% width when `images_url` is null/empty) -->
       <div class="modal-detail-pane">
         <div class="modal-top">
-          <div class="modal-eyebrow-row">
-            <div style="display:inline-flex; align-items:center; gap:8px;">
-              <span id="detailModalEyebrow" class="modal-eyebrow">CHI TIẾT HOẠT ĐỘNG</span>
-              <span id="detailModalModeBadge" class="mode-pill offline">Offline</span>
-            </div>
+          <div class="modal-title-row">
+            <h2 id="detailModalTitle" class="modal-title">Tên hoạt động</h2>
             <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('detailModal')">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 6 6 18" />
+                <path d="m6 6 12 12" />
               </svg>
             </button>
           </div>
-          <h2 id="detailModalTitle" class="modal-title">Tên hoạt động</h2>
           <div class="modal-sub-row">
             <span id="detailModalOrg" class="modal-org">Đơn vị tổ chức</span>
             <span id="detailModalBadge" class="badge-mint">+5 điểm ĐRL · Mục 1</span>
@@ -533,52 +503,81 @@
         </div>
 
         <div class="modal-body">
-          <div class="detail-meta-grid">
-            <div class="detail-meta-cell">
-              <span class="detail-meta-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <rect width="18" height="18" x="3" y="4" rx="2" /><line x1="16" x2="16" y1="2" y2="6" /><line x1="8" x2="8" y1="2" y2="6" /><line x1="3" x2="21" y1="10" y2="10" />
-                </svg>
-              </span>
-              <div>
-                <div class="detail-meta-label">Thời gian</div>
-                <div id="detailMetaTime" class="detail-meta-val">Đang cập nhật</div>
+          <div class="detail-meta-box">
+            <!-- Event Timeline: Registration & Event Milestones -->
+            <div class="detail-timeline-block">
+              <div class="detail-block-title">
+                <span class="detail-meta-icon" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="18" height="18" x="3" y="4" rx="2" />
+                    <line x1="16" x2="16" y1="2" y2="6" />
+                    <line x1="8" x2="8" y1="2" y2="6" />
+                    <line x1="3" x2="21" y1="10" y2="10" />
+                  </svg>
+                </span>
+                <span>Tiến trình thời gian</span>
               </div>
+              <ol id="detailMetaTimeline" class="detail-timeline"></ol>
             </div>
 
-            <div class="detail-meta-cell">
-              <span class="detail-meta-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" /><circle cx="12" cy="10" r="3" />
-                </svg>
-              </span>
-              <div>
-                <div class="detail-meta-label">Địa điểm</div>
-                <div id="detailMetaLocation" class="detail-meta-val">Đang cập nhật</div>
-              </div>
-            </div>
+            <div class="detail-meta-divider"></div>
 
-            <div class="detail-meta-cell">
-              <span class="detail-meta-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="10" /><polyline points="12 6 12 12 16 14" />
-                </svg>
-              </span>
-              <div>
-                <div class="detail-meta-label">Hạn đăng ký</div>
-                <div id="detailMetaDeadline" class="detail-meta-val">Không giới hạn</div>
+            <!-- Structured Info Grid: Fixed rows & columns unaffected by text length -->
+            <div class="detail-info-grid">
+              <div class="detail-meta-cell">
+                <span id="detailMetaModeIcon" class="detail-meta-icon" aria-hidden="true"></span>
+                <div class="detail-meta-content">
+                  <div class="detail-meta-label">Hình thức</div>
+                  <div id="detailMetaMode" class="detail-meta-val">Offline</div>
+                </div>
               </div>
-            </div>
 
-            <div class="detail-meta-cell">
-              <span class="detail-meta-icon" aria-hidden="true">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" />
-                </svg>
-              </span>
-              <div>
-                <div class="detail-meta-label">Đối tượng &amp; Lệ phí</div>
-                <div id="detailMetaAudience" class="detail-meta-val">Toàn thể sinh viên · Miễn phí</div>
+              <div class="detail-meta-cell">
+                <span class="detail-meta-icon" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path
+                      d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z" />
+                    <path d="M13 5v2" />
+                    <path d="M13 17v2" />
+                    <path d="M13 11v2" />
+                  </svg>
+                </span>
+                <div class="detail-meta-content">
+                  <div class="detail-meta-label">Lệ phí</div>
+                  <div id="detailMetaFee" class="detail-meta-val">Miễn phí</div>
+                </div>
+              </div>
+
+              <div class="detail-meta-cell detail-meta-cell-full">
+                <span class="detail-meta-icon" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+                    <circle cx="9" cy="7" r="4" />
+                    <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+                    <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+                  </svg>
+                </span>
+                <div class="detail-meta-content">
+                  <div class="detail-meta-label">Đối tượng tham gia</div>
+                  <div id="detailMetaAudience" class="detail-meta-val">Toàn thể sinh viên</div>
+                </div>
+              </div>
+
+              <div class="detail-meta-cell detail-meta-cell-full">
+                <span class="detail-meta-icon" aria-hidden="true">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+                    <circle cx="12" cy="10" r="3" />
+                  </svg>
+                </span>
+                <div class="detail-meta-content">
+                  <div class="detail-meta-label">Địa điểm</div>
+                  <div id="detailMetaLocation" class="detail-meta-val">Đang cập nhật</div>
+                </div>
               </div>
             </div>
           </div>
@@ -595,10 +594,13 @@
           <p id="detailAwardText" class="detail-paragraph"></p>
 
           <!-- Role & Lifecycle Bar (when subscribing or already subscribed) -->
-          <div id="detailRoleRow" style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:10px 14px; background:var(--surface-subtle); border-radius:10px;">
+          <div id="detailRoleRow"
+            style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:10px 14px; background:var(--surface-subtle); border-radius:10px;">
             <div style="display:flex; align-items:center; gap:10px;">
-              <label for="detailRoleSelect" style="font-size:12.5px; font-weight:700; color:var(--text);">Vai trò tham gia:</label>
-              <select id="detailRoleSelect" class="filter-select" style="width:auto; padding:6px 30px 6px 10px; background-color:#fff;">
+              <label for="detailRoleSelect" style="font-size:12.5px; font-weight:700; color:var(--text);">Vai trò tham
+                gia:</label>
+              <select id="detailRoleSelect" class="filter-select"
+                style="width:auto; padding:6px 30px 6px 10px; background-color:var(--surface);">
                 <option value="participant">Người tham gia</option>
                 <option value="collaborator">Cộng tác viên / Tình nguyện viên</option>
                 <option value="host">Ban tổ chức (BTC)</option>
@@ -638,8 +640,10 @@
         <div class="modal-eyebrow-row">
           <span class="modal-eyebrow">QUẢN LÝ MINH CHỨNG</span>
           <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('evidenceModal')">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
             </svg>
           </button>
         </div>
@@ -653,24 +657,14 @@
       <div class="modal-body">
         <div id="evidenceFileList" class="evidence-list"></div>
 
-        <input
-          type="file"
-          id="evidenceFileInput"
-          accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
-          multiple
-          hidden
-          onchange="onEvidenceFilesSelected(this.files)"
-        />
-        <div
-          id="evidenceDropzone"
-          class="dropzone"
-          role="button"
-          tabindex="0"
+        <input type="file" id="evidenceFileInput" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+          multiple hidden onchange="onEvidenceFilesSelected(this.files)" />
+        <div id="evidenceDropzone" class="dropzone" role="button" tabindex="0"
           onclick="document.getElementById('evidenceFileInput').click()"
-          onkeydown="if(event.key==='Enter'||event.key===' ') document.getElementById('evidenceFileInput').click()"
-        >
+          onkeydown="if(event.key==='Enter'||event.key===' ') document.getElementById('evidenceFileInput').click()">
           <div style="color: var(--brand);" aria-hidden="true">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
               <polyline points="17 8 12 3 7 8" />
               <line x1="12" x2="12" y1="3" y2="15" />
@@ -700,8 +694,10 @@
         <div class="modal-eyebrow-row">
           <span id="settingsModalEyebrow" class="modal-eyebrow">THIẾT LẬP CÁ NHÂN</span>
           <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('settingsModal')">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
             </svg>
           </button>
         </div>
@@ -725,30 +721,35 @@
           </div>
           <div class="field-block">
             <label for="setTopicsInput" class="field-label">Chủ đề quan tâm (phân cách bằng dấu phẩy)</label>
-            <input id="setTopicsInput" class="text-input" placeholder="Ví dụ: tình nguyện, học thuật, AI, kỹ năng mềm" />
+            <input id="setTopicsInput" class="text-input"
+              placeholder="Ví dụ: tình nguyện, học thuật, AI, kỹ năng mềm" />
           </div>
           <div class="field-block">
             <label for="setFormatsInput" class="field-label">Hình thức yêu thích (phân cách bằng dấu phẩy)</label>
             <input id="setFormatsInput" class="text-input" placeholder="Ví dụ: workshop, seminar, chiến dịch" />
           </div>
           <div class="field-block">
-            <label for="icsFileInput" class="field-label">Tệp thời khóa biểu cá nhân (.ics — lưu cục bộ trên trình duyệt)</label>
+            <label for="icsFileInput" class="field-label">Tệp thời khóa biểu cá nhân (.ics — lưu cục bộ trên trình
+              duyệt)</label>
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
               <input type="file" id="icsFileInput" accept=".ics,text/calendar" onchange="onIcsFileLoaded(this.files)" />
               <button type="button" class="link-btn" onclick="clearLocalIcs()">Xóa lịch .ics</button>
             </div>
-            <div id="icsStatusLabel" style="font-size:12px; color:var(--muted); margin-top:4px;">Chưa tải tệp .ics nào.</div>
+            <div id="icsStatusLabel" style="font-size:12px; color:var(--muted); margin-top:4px;">Chưa tải tệp .ics nào.
+            </div>
           </div>
         </div>
 
         <!-- Forward Event Email (`EML(U)`) Panel -->
         <div id="settingsEmailPane" hidden>
           <p class="detail-paragraph" style="margin-bottom:12px;">
-            Chuyển tiếp thông báo hoạt động từ email trường/khoa để hệ thống tự động trích xuất sự kiện, phân loại tiêu chí và ước lượng điểm ĐRL.
+            Chuyển tiếp thông báo hoạt động từ email trường/khoa để hệ thống tự động trích xuất sự kiện, phân loại tiêu
+            chí và ước lượng điểm ĐRL.
           </p>
           <div class="field-block">
             <label for="fwdSubjectInput" class="field-label">Tiêu đề email</label>
-            <input id="fwdSubjectInput" class="text-input" placeholder="Ví dụ: [Đoàn Khoa CNTT] Phát động Ngày hội Văn hóa đọc" />
+            <input id="fwdSubjectInput" class="text-input"
+              placeholder="Ví dụ: [Đoàn Khoa CNTT] Phát động Ngày hội Văn hóa đọc" />
           </div>
           <div class="field-block">
             <label for="fwdSenderInput" class="field-label">Người gửi (tùy chọn)</label>
@@ -756,8 +757,39 @@
           </div>
           <div class="field-block">
             <label for="fwdBodyInput" class="field-label">Nội dung thông báo</label>
-            <textarea id="fwdBodyInput" class="textarea-input" rows="6" placeholder="Dán toàn bộ nội dung email thông báo hoạt động vào đây..."></textarea>
+            <textarea id="fwdBodyInput" class="textarea-input" rows="6"
+              placeholder="Dán toàn bộ nội dung email thông báo hoạt động vào đây..."></textarea>
           </div>
+        </div>
+
+        <!-- Contribute Facebook Fanpage (`ING`) Panel -->
+        <div id="settingsFanpagePane" hidden>
+          <p class="detail-paragraph" style="margin-bottom:12px;">
+            Gửi link Fanpage Đoàn – Hội, Khoa hoặc CLB tới Admin (ING) để hệ thống tự động theo dõi sự kiện mới.
+          </p>
+          <div class="field-block">
+            <label for="clientFanpageUrlInput" class="field-label">Đường dẫn Fanpage Facebook</label>
+            <input
+              type="text"
+              inputmode="url"
+              id="clientFanpageUrlInput"
+              class="text-input"
+              placeholder="https://www.facebook.com/DoanHoiHCMUS"
+              onkeydown="if(event.key==='Enter'){ event.preventDefault(); submitSettingsModal(); }"
+            />
+          </div>
+          <div class="field-block">
+            <label for="clientFanpageNameInput" class="field-label">Tên Fanpage (tùy chọn)</label>
+            <input
+              type="text"
+              id="clientFanpageNameInput"
+              class="text-input"
+              placeholder="Ví dụ: Đoàn Hội HCMUS"
+              maxlength="120"
+              onkeydown="if(event.key==='Enter'){ event.preventDefault(); submitSettingsModal(); }"
+            />
+          </div>
+          <div id="clientFanpageStatusMsg" class="fanpage-submit-status" hidden></div>
         </div>
       </div>
 
@@ -765,7 +797,8 @@
         <span id="settingsFooterMsg" class="modal-footer-note"></span>
         <div class="modal-footer-btns">
           <button type="button" class="btn btn-outline" onclick="closeModal('settingsModal')">Đóng</button>
-          <button type="button" id="settingsPrimaryBtn" class="btn btn-primary" onclick="submitSettingsModal()">Lưu thiết lập</button>
+          <button type="button" id="settingsPrimaryBtn" class="btn btn-primary" onclick="submitSettingsModal()">Lưu
+            thiết lập</button>
         </div>
       </div>
     </div>
@@ -780,8 +813,10 @@
         <div class="modal-eyebrow-row">
           <span class="modal-eyebrow">OUTLOOK / STUDENT EMAIL SYNC</span>
           <button type="button" class="modal-close" aria-label="Đóng" onclick="closeOutlookModal()">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 6 6 18" /><path d="m6 6 12 12" />
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
             </svg>
           </button>
         </div>
@@ -790,20 +825,25 @@
 
       <div class="modal-body">
         <p class="detail-paragraph" style="margin-bottom:12px;">
-          Sao chép mã dưới đây, bấm nút mở trang xác thực Microsoft, dán mã và chấp thuận quyền đọc email. Hệ thống sẽ tự động đồng bộ ngay khi bạn hoàn tất.
+          Sao chép mã dưới đây, bấm nút mở trang xác thực Microsoft, dán mã và chấp thuận quyền đọc email. Hệ thống sẽ
+          tự động đồng bộ ngay khi bạn hoàn tất.
         </p>
         <div class="field-block">
           <label class="field-label">Mã xác thực Microsoft (Device Code)</label>
-          <div id="outlookUserCode" style="font-family:monospace; font-size:24px; font-weight:700; letter-spacing:3px; text-align:center; padding:12px; border:1px dashed var(--border); border-radius:10px; user-select:all;">--------</div>
+          <div id="outlookUserCode"
+            style="font-family:monospace; font-size:24px; font-weight:700; letter-spacing:3px; text-align:center; padding:12px; border:1px dashed var(--border); border-radius:10px; user-select:all;">
+            --------</div>
         </div>
-        <div id="outlookPollStatus" class="modal-footer-note" style="margin-top:8px;">Đang chờ khởi tạo phiên đăng nhập...</div>
+        <div id="outlookPollStatus" class="modal-footer-note" style="margin-top:8px;">Đang chờ khởi tạo phiên đăng
+          nhập...</div>
       </div>
 
       <div class="modal-footer">
         <span class="modal-footer-note">Email riêng tư được lọc bỏ hoàn toàn trong bộ nhớ.</span>
         <div class="modal-footer-btns">
           <button type="button" class="btn btn-outline" onclick="closeOutlookModal()">Đóng</button>
-          <button type="button" id="outlookVerifyBtn" class="btn btn-primary" onclick="openOutlookVerification()">Copy mã &amp; Mở cửa sổ Microsoft</button>
+          <button type="button" id="outlookVerifyBtn" class="btn btn-primary" onclick="openOutlookVerification()">Copy
+            mã &amp; Mở cửa sổ Microsoft</button>
         </div>
       </div>
     </div>
@@ -882,6 +922,7 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js"></script>
+  <script src="/client.js?v=14"></script>
 </body>
+
 </html>
