@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=18" />
+  <link rel="stylesheet" href="/client.css?v=20" />
 </head>
 
 <body>
@@ -397,10 +397,16 @@
 
           <div class="filter-group">
             <span class="filter-label">Hình thức</span>
-            <label id="onlineOnlyRow" class="check-row">
-              <input type="checkbox" id="onlineOnlyCheck" onchange="onOnlineOnlyToggle(this.checked)" />
-              <span>Chỉ hiện hoạt động Online</span>
-            </label>
+            <div class="check-list">
+              <label id="formatOnlineRow" class="check-row">
+                <input type="checkbox" id="formatOnlineCheck" onchange="onFormatFilterToggle()" />
+                <span>Online</span>
+              </label>
+              <label id="formatOfflineRow" class="check-row">
+                <input type="checkbox" id="formatOfflineCheck" onchange="onFormatFilterToggle()" />
+                <span>Offline</span>
+              </label>
+            </div>
           </div>
 
           <!-- All-activities-only: include ended events -->
@@ -1325,7 +1331,7 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=19"></script>
+  <script src="/client.js?v=21"></script>
 </body>
 
 </html>

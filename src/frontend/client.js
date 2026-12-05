@@ -58,7 +58,8 @@ const state = {
   discoverPage: 1,
   discoverSubTab: 'all',
   openOnly: false,
-  onlineOnly: false,
+  formatOnline: false,
+  formatOffline: false,
   includeEnded: false,
   followingIncludeMissed: false,
   autoRelaxedOpenFilter: false,
@@ -1353,8 +1354,10 @@ function syncCategoryCheckRowStyles() {
   }
   const noConflict = document.getElementById('noConflictCheck');
   document.getElementById('fitOnlyRow')?.classList.toggle('checked', Boolean(noConflict?.checked));
-  const onlineCb = document.getElementById('onlineOnlyCheck');
-  document.getElementById('onlineOnlyRow')?.classList.toggle('checked', Boolean(onlineCb?.checked));
+  const onlineCb = document.getElementById('formatOnlineCheck');
+  document.getElementById('formatOnlineRow')?.classList.toggle('checked', Boolean(onlineCb?.checked));
+  const offlineCb = document.getElementById('formatOfflineCheck');
+  document.getElementById('formatOfflineRow')?.classList.toggle('checked', Boolean(offlineCb?.checked));
 }
 
 function onToggleAllCategories(checked) {
@@ -1394,10 +1397,24 @@ async function onDiscoverSemesterChange(val) {
   }
 }
 
-function onOnlineOnlyToggle(checked) {
-  state.onlineOnly = Boolean(checked);
-  document.getElementById('onlineOnlyRow')?.classList.toggle('checked', state.onlineOnly);
+function onFormatFilterToggle() {
+  state.formatOnline = Boolean(document.getElementById('formatOnlineCheck')?.checked);
+  state.formatOffline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
+  document.getElementById('formatOnlineRow')?.classList.toggle('checked', state.formatOnline);
+  document.getElementById('formatOfflineRow')?.classList.toggle('checked', state.formatOffline);
   applyDiscoverFiltersAndRender(true);
+}
+
+function matchesFormatFilter(ev) {
+  const onlineCb = document.getElementById('formatOnlineCheck');
+  const offlineCb = document.getElementById('formatOfflineCheck');
+  const wantOnline = onlineCb ? Boolean(onlineCb.checked) : Boolean(state.formatOnline);
+  const wantOffline = offlineCb ? Boolean(offlineCb.checked) : Boolean(state.formatOffline);
+  if (!wantOnline && !wantOffline) return true;
+  if (wantOnline && wantOffline) return true;
+  const mode = resolveEventModeInfo(ev).mode;
+  if (wantOnline) return mode === 'online' || mode === 'hybrid';
+  return mode === 'offline' || mode === 'hybrid';
 }
 
 function onShowCompletedToggle(checked) {
@@ -1423,10 +1440,14 @@ function resetDiscoverFilters() {
   const noConflict = document.getElementById('noConflictCheck');
   if (noConflict) noConflict.checked = false;
 
-  state.onlineOnly = false;
-  const onlineCb = document.getElementById('onlineOnlyCheck');
+  state.formatOnline = false;
+  state.formatOffline = false;
+  const onlineCb = document.getElementById('formatOnlineCheck');
   if (onlineCb) onlineCb.checked = false;
-  document.getElementById('onlineOnlyRow')?.classList.remove('checked');
+  document.getElementById('formatOnlineRow')?.classList.remove('checked');
+  const offlineCb = document.getElementById('formatOfflineCheck');
+  if (offlineCb) offlineCb.checked = false;
+  document.getElementById('formatOfflineRow')?.classList.remove('checked');
 
   const wasIncludeEnded = state.includeEnded;
   state.includeEnded = false;
@@ -1476,15 +1497,11 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
   const sortMode = document.getElementById('discoverSortSelect')?.value || 'newest';
   const catSet = getSelectedCategories();
   const noConflict = Boolean(document.getElementById('noConflictCheck')?.checked);
-  const onlineOnly = Boolean(document.getElementById('onlineOnlyCheck')?.checked || state.onlineOnly);
 
   let items = state.allEvents.filter((ev) => {
     if (isUserCompletedEvent(ev)) return false;
     if (state.openOnly && !ev.is_open) return false;
-    if (onlineOnly) {
-      const mode = resolveEventModeInfo(ev).mode;
-      if (mode !== 'online' && mode !== 'hybrid') return false;
-    }
+    if (!matchesFormatFilter(ev)) return false;
     if (catSet && !catSet.has(Number(ev.category || 0))) return false;
     if (noConflict && ev.fit != null && Number(ev.fit) < 0.35) return false;
     if (query) {
@@ -1579,6 +1596,130 @@ function resolveEventModeInfo(ev) {
   };
 }
 
+function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) {
+  const eid = Number(ev.event_id);
+  const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
+  const pts = Number(displayPoints ?? ev.min_credit ?? 0);
+  const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
+  const isOnline = Boolean(ev.is_online);
+  const isEnded = isClientEventEnded(ev);
+  const isRegClosed = isEnded || !ev.is_open;
+  const modeInfo = resolveEventModeInfo(ev);
+  const isPending = state.pendingSubEventIds.has(eid);
+
+  const startStr = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime);
+  const locStr = ev.location || (isOnline ? 'Trực tuyến (Online)' : 'Đang cập nhật');
+  const descStr = (ev.description || '').trim();
+
+  const regDeadlineStr = ev.reg_end_datetime
+    ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, ev.is_open)}`
+    : ev.is_open
+    ? 'Hạn đăng ký: Mở tự do / Không giới hạn'
+    : 'Hạn đăng ký: Đã đóng';
+
+  const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
+  const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
+  const chipsHtml = [
+    ...topics.map((t) => `<span class="event-chip topic">${escapeHtml(t)}</span>`),
+    ...formats.map((f) => `<span class="event-chip format">${escapeHtml(f)}</span>`),
+  ].join('');
+
+  const subStatus = sub?.status ? _normalizeSubStatus(sub.status) : '';
+  const isRegistered = ['registered', 'in_progress', 'done'].includes(subStatus);
+  const isInterested = subStatus === 'interested';
+  const isMissed = subStatus === 'missed';
+
+  const extLinks = [];
+  if (ev.registration_url) {
+    if (isRegistered) {
+      extLinks.push(
+        `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đã đăng ký</span>`
+      );
+    } else if (isRegClosed) {
+      extLinks.push(
+        `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đăng ký ↗</span>`
+      );
+    } else {
+      extLinks.push(
+        `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
+      );
+    }
+  }
+  if (ev.post_url) {
+    extLinks.push(
+      `<a class="event-ext-link" href="${escapeHtml(ev.post_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
+    );
+  }
+  if (!extLinks.length) {
+    extLinks.push(`<span style="font-size:12px; color:var(--muted);">Nhấn để xem chi tiết hoạt động</span>`);
+  }
+
+  const actionLabel = ev.registration_url ? 'Quan tâm' : 'Đăng ký';
+  let subBtnHtml;
+  if (isRegistered) {
+    subBtnHtml = `<button type="button" class="event-sub-btn registered" disabled aria-disabled="true" onclick="event.stopPropagation()">Đã đăng ký</button>`;
+  } else if (isInterested) {
+    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="unfollowEventFromCard(event, ${eid})">Bỏ quan tâm</button>`;
+  } else if (isMissed) {
+    subBtnHtml = `<button type="button" class="event-sub-btn ended" disabled aria-disabled="true" onclick="event.stopPropagation()">Đã bỏ lỡ</button>`;
+  } else if (isRegClosed) {
+    subBtnHtml = `<button type="button" class="event-sub-btn ended" disabled aria-disabled="true" onclick="event.stopPropagation()">${actionLabel}</button>`;
+  } else {
+    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="quickSubscribeEvent(event, ${eid})">${actionLabel}</button>`;
+  }
+
+  return `
+    <article class="card event-card" onclick="openEventDetailModal(${eid})">
+      <!-- Top Bar: Organizer + DRL Pill -->
+      <div class="event-card-top">
+        <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
+        <div class="event-top-badges">
+          <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
+        </div>
+      </div>
+
+      <!-- High-Attention Primary Info: Title, Description, Uniform Stacked Logistics -->
+      <h3 class="event-title">${escapeHtml(ev.title || 'Hoạt động')}</h3>
+      ${descStr ? `<p class="event-desc">${escapeHtml(descStr)}</p>` : ''}
+
+      <div class="event-primary-logistics">
+        <div class="event-logistic-item">
+          <span class="event-logistic-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+          </span>
+          <span>${escapeHtml(startStr)}</span>
+        </div>
+        <div class="event-logistic-item">
+          <span class="event-logistic-icon pin" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          </span>
+          <span>${escapeHtml(locStr)}</span>
+        </div>
+        <div class="event-logistic-item">
+          <span class="event-logistic-icon" aria-hidden="true">
+            ${modeInfo.iconSvg}
+          </span>
+          <span>${escapeHtml(modeInfo.label)}</span>
+        </div>
+        <div class="event-logistic-item event-deadline-line">
+          <span class="event-logistic-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
+          </span>
+          <span>${escapeHtml(regDeadlineStr)}</span>
+        </div>
+      </div>
+
+      ${chipsHtml ? `<div class="event-secondary-meta"><div class="event-chips-row">${chipsHtml}</div></div>` : ''}
+
+      <!-- Bottom Quick Links & Subscribe Bar -->
+      <div class="event-card-footer">
+        <div class="event-ext-links">${extLinks.join('')}</div>
+        ${subBtnHtml}
+      </div>
+    </article>
+  `;
+}
+
 function renderDiscoverFeed() {
   const total = state.filteredEvents.length;
   const totalPages = Math.max(1, Math.ceil(total / DISCOVER_PAGE_SIZE));
@@ -1605,114 +1746,7 @@ function renderDiscoverFeed() {
   }
 
   feedEl.innerHTML = pageItems
-    .map((ev) => {
-      const eid = Number(ev.event_id);
-      const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
-      const pts = Number(ev.min_credit || 0);
-      const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
-      const isOnline = Boolean(ev.is_online);
-      const isEnded = isClientEventEnded(ev);
-      const isRegClosed = isEnded || !ev.is_open;
-      const modeInfo = resolveEventModeInfo(ev);
-      const sub = ev.subscription;
-
-      const startStr = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime);
-      const locStr = ev.location || (isOnline ? 'Trực tuyến (Online)' : 'Đang cập nhật');
-      const descStr = (ev.description || '').trim();
-
-      const regDeadlineStr = ev.reg_end_datetime
-        ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, ev.is_open)}`
-        : ev.is_open
-        ? 'Hạn đăng ký: Mở tự do / Không giới hạn'
-        : 'Hạn đăng ký: Đã đóng';
-
-      const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
-      const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
-      const chipsHtml = [
-        ...topics.map((t) => `<span class="event-chip topic">${escapeHtml(t)}</span>`),
-        ...formats.map((f) => `<span class="event-chip format">${escapeHtml(f)}</span>`),
-      ].join('');
-
-      const extLinks = [];
-      if (ev.registration_url) {
-        if (isRegClosed) {
-          extLinks.push(
-            `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đăng ký ↗</span>`
-          );
-        } else {
-          extLinks.push(
-            `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
-          );
-        }
-      }
-      if (ev.post_url) {
-        extLinks.push(
-          `<a class="event-ext-link" href="${escapeHtml(ev.post_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
-        );
-      }
-      if (!extLinks.length) {
-        extLinks.push(`<span style="font-size:12px; color:var(--muted);">Nhấn để xem chi tiết hoạt động</span>`);
-      }
-
-      const actionLabel = ev.registration_url ? 'Quan tâm' : 'Đăng ký';
-      const subBtnHtml =
-        sub && sub.status
-          ? `<button type="button" class="event-sub-btn subscribed" onclick="event.stopPropagation(); openEventDetailModal(${eid})">✓ ${escapeHtml(statusLabelVN(sub.status))}</button>`
-          : isRegClosed
-          ? `<button type="button" class="event-sub-btn ended" disabled aria-disabled="true" onclick="event.stopPropagation()">${actionLabel}</button>`
-          : `<button type="button" class="event-sub-btn" onclick="quickSubscribeEvent(event, ${eid})">${actionLabel}</button>`;
-
-      return `
-        <article class="card event-card" onclick="openEventDetailModal(${eid})">
-          <!-- Top Bar: Organizer + DRL Pill -->
-          <div class="event-card-top">
-            <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
-            <div class="event-top-badges">
-              <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
-            </div>
-          </div>
-
-          <!-- High-Attention Primary Info: Title, Description, Uniform Stacked Logistics -->
-          <h3 class="event-title">${escapeHtml(ev.title)}</h3>
-          ${descStr ? `<p class="event-desc">${escapeHtml(descStr)}</p>` : ''}
-
-          <div class="event-primary-logistics">
-            <div class="event-logistic-item">
-              <span class="event-logistic-icon" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
-              </span>
-              <span>${escapeHtml(startStr)}</span>
-            </div>
-            <div class="event-logistic-item">
-              <span class="event-logistic-icon pin" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-              </span>
-              <span>${escapeHtml(locStr)}</span>
-            </div>
-            <div class="event-logistic-item">
-              <span class="event-logistic-icon" aria-hidden="true">
-                ${modeInfo.iconSvg}
-              </span>
-              <span>${escapeHtml(modeInfo.label)}</span>
-            </div>
-            <div class="event-logistic-item event-deadline-line">
-              <span class="event-logistic-icon" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
-              </span>
-              <span>${escapeHtml(regDeadlineStr)}</span>
-            </div>
-          </div>
-
-          ${chipsHtml ? `<div class="event-secondary-meta"><div class="event-chips-row">${chipsHtml}</div></div>` : ''}
-
-          <!-- Bottom Quick Links & Subscribe Bar -->
-          <div class="event-card-footer">
-            <div class="event-ext-links">${extLinks.join('')}</div>
-            ${subBtnHtml}
-          </div>
-        </article>
-      `;
-    })
+    .map((ev) => renderDiscoverEventCard(ev, { sub: ev.subscription }))
     .join('');
 
   renderDiscoverPagination(total, totalPages);
@@ -1841,7 +1875,11 @@ function resetFollowingFilters() {
 
 async function unfollowEventFromCard(domEvent, eventId) {
   if (domEvent) domEvent.stopPropagation();
-  await removeSubscription(eventId, 'Đã bỏ theo dõi hoạt động.');
+  const eid = Number(eventId);
+  const { subEntry } = findEventAndSubscription(eid);
+  const st = _normalizeSubStatus(subEntry?.status);
+  if (st && st !== 'interested') return;
+  await removeSubscription(eid, 'Đã bỏ quan tâm hoạt động.');
 }
 
 function renderFollowingTab() {
@@ -1866,8 +1904,6 @@ function renderFollowingTab() {
   const sortMode = (document.getElementById('discoverSortSelect')?.value || 'newest').trim();
   const query = (document.getElementById('discoverSearchInput')?.value || '').trim().toLowerCase();
   const catSet = getSelectedCategories();
-  const onlineCb = document.getElementById('onlineOnlyCheck');
-  const onlineOnly = onlineCb ? Boolean(onlineCb.checked) : Boolean(state.onlineOnly);
 
   let items = allSubs.filter((s) => {
     const st = _normalizeSubStatus(s.status);
@@ -1888,10 +1924,7 @@ function renderFollowingTab() {
 
     if (catSet && !catSet.has(Number(ev.category || 0))) return false;
 
-    if (onlineOnly) {
-      const mode = resolveEventModeInfo(ev).mode;
-      if (mode !== 'online' && mode !== 'hybrid') return false;
-    }
+    if (!matchesFormatFilter(ev)) return false;
 
     if (query) {
       const hay = `${ev.title || ''} ${ev.organizer || ''} ${ev.tag_label || ''} ${ev.location || ''} ${ev.description || ''}`.toLowerCase();
@@ -1980,110 +2013,17 @@ function renderFollowingTab() {
   }
 
   feedEl.innerHTML = items
-    .map((s) => {
-      const ev = s.event || {};
-      const eid = Number(s.event_id || ev.event_id);
-      const st = _normalizeSubStatus(s.status);
-      const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
-      const pts = Number(s.display_points ?? ev.min_credit ?? 0);
-      const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
-      const isOnline = Boolean(ev.is_online);
-      const isEnded = isClientEventEnded(ev);
-      const isRegClosed = isEnded || !ev.is_open;
-      const modeInfo = resolveEventModeInfo(ev);
-      const isPending = state.pendingSubEventIds.has(eid);
-
-      const startStr = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime);
-      const locStr = ev.location || (isOnline ? 'Trực tuyến (Online)' : 'Đang cập nhật');
-      const descStr = (ev.description || '').trim();
-
-      const regDeadlineStr = ev.reg_end_datetime
-        ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, ev.is_open)}`
-        : ev.is_open
-        ? 'Hạn đăng ký: Mở tự do / Không giới hạn'
-        : 'Hạn đăng ký: Đã đóng';
-
-      const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
-      const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
-      const chipsHtml = [
-        ...topics.map((t) => `<span class="event-chip topic">${escapeHtml(t)}</span>`),
-        ...formats.map((f) => `<span class="event-chip format">${escapeHtml(f)}</span>`),
-      ].join('');
-
-      const extLinks = [];
-      if (ev.registration_url) {
-        if (isRegClosed) {
-          extLinks.push(
-            `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đăng ký ↗</span>`
-          );
-        } else {
-          const linkLabel = st === 'interested' ? 'Đăng ký ↗' : 'Link đăng ký ↗';
-          extLinks.push(
-            `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">${linkLabel}</a>`
-          );
-        }
-      }
-      if (ev.post_url) {
-        extLinks.push(
-          `<a class="event-ext-link" href="${escapeHtml(ev.post_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
-        );
-      }
-      if (!extLinks.length) {
-        extLinks.push(`<span style="font-size:12px; color:var(--muted);">Nhấn để xem chi tiết và cập nhật trạng thái</span>`);
-      }
-
-      return `
-        <article class="card event-card" onclick="openEventDetailModal(${eid})">
-          <div class="event-card-top">
-            <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
-            <div class="event-top-badges">
-              <span class="following-status-badge ${escapeHtml(st)}">${escapeHtml(statusLabelVN(st))}</span>
-              <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
-            </div>
-          </div>
-
-          <h3 class="event-title">${escapeHtml(ev.title || 'Hoạt động')}</h3>
-          ${descStr ? `<p class="event-desc">${escapeHtml(descStr)}</p>` : ''}
-
-          <div class="event-primary-logistics">
-            <div class="event-logistic-item">
-              <span class="event-logistic-icon" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
-              </span>
-              <span>${escapeHtml(startStr)}</span>
-            </div>
-            <div class="event-logistic-item">
-              <span class="event-logistic-icon pin" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-              </span>
-              <span>${escapeHtml(locStr)}</span>
-            </div>
-            <div class="event-logistic-item">
-              <span class="event-logistic-icon" aria-hidden="true">
-                ${modeInfo.iconSvg}
-              </span>
-              <span>${escapeHtml(modeInfo.label)}</span>
-            </div>
-            <div class="event-logistic-item event-deadline-line">
-              <span class="event-logistic-icon" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
-              </span>
-              <span>${escapeHtml(regDeadlineStr)}</span>
-            </div>
-          </div>
-
-          ${chipsHtml ? `<div class="event-secondary-meta"><div class="event-chips-row">${chipsHtml}</div></div>` : ''}
-
-          <div class="event-card-footer">
-            <div class="event-ext-links">${extLinks.join('')}</div>
-            <div class="following-card-actions">
-              <button type="button" class="event-detail-btn" onclick="event.stopPropagation(); openEventDetailModal(${eid})">Chi tiết</button>
-              <button type="button" class="event-unfollow-btn" ${isPending ? 'disabled' : ''} onclick="unfollowEventFromCard(event, ${eid})">Bỏ theo dõi</button>
-            </div>
-          </div>
-        </article>
-      `;
-    })
+    .map((s) =>
+      renderDiscoverEventCard(s.event || { event_id: s.event_id }, {
+        sub: {
+          status: s.status,
+          role: s.role,
+          credit: s.credit,
+          evidence_count: s.evidence_count,
+        },
+        displayPoints: s.display_points,
+      })
+    )
     .join('');
 }
 

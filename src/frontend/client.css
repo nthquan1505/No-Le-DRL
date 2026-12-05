@@ -1611,6 +1611,15 @@ button, input, select, textarea {
   cursor: not-allowed;
 }
 
+.event-sub-btn.registered,
+.event-sub-btn.registered:hover,
+.event-sub-btn.registered:disabled {
+  background: var(--brand-soft);
+  border-color: var(--brand-banner-border);
+  color: var(--brand-hover);
+  cursor: default;
+}
+
 .event-sub-btn.subscribed {
   background: var(--success-soft);
   border-color: var(--success-border);
@@ -1684,23 +1693,25 @@ button, input, select, textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 36px;
-  padding: 0 14px;
+  gap: 6px;
+  min-width: 112px;
+  height: 38px;
+  padding: 0 18px;
   border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
+  border: 1px solid transparent;
+  background: var(--brand);
+  color: #fff;
+  font-size: 13.5px;
+  font-weight: 700;
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
 }
 
 .event-unfollow-btn:hover:not(:disabled) {
-  background: #fef2f2;
-  border-color: #fecaca;
-  color: var(--danger);
+  background: var(--brand-hover);
+  border-color: transparent;
+  color: #fff;
 }
 
 .event-unfollow-btn:disabled {
