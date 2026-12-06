@@ -60,9 +60,15 @@ from .pipeline import (
 from .prefilter import normalize_vi_ascii, reason_about_post
 from .prompts import DESCRIPTION_SUMMARIZATION_GUIDELINES, SYSTEM_INSTRUCTION
 from .url_safety import (
+    RegistrationUrlInspector,
     UrlSafetyDecision,
+    extract_filename_from_content_disposition,
+    inspect_and_expand_url,
+    is_shortener_url,
+    is_trusted_registration_host,
     validate_external_url,
     validate_fetchable_image_url,
+    validate_response_headers,
 )
 
 __all__ = [
@@ -81,6 +87,7 @@ __all__ = [
     "PersistenceAction",
     "PreFilterDecision",
     "RawIngestionItem",
+    "RegistrationUrlInspector",
     "SYSTEM_INSTRUCTION",
     "SourceChannel",
     "UrlSafetyDecision",
@@ -94,6 +101,7 @@ __all__ = [
     "extract_items",
     "extract_scraped_posts",
     "extract_single_facebook_url",
+    "extract_filename_from_content_disposition",
     "find_matching_event",
     "find_parent_event",
     "find_registration_url_in_text",
@@ -102,6 +110,9 @@ __all__ = [
     "get_public_filter_config",
     "heuristic_extract_item",
     "ingest_email_batch_to_drl",
+    "inspect_and_expand_url",
+    "is_shortener_url",
+    "is_trusted_registration_host",
     "load_seen_email_hashes",
     "merge_sources_strings",
     "normalize_vi_ascii",
@@ -114,5 +125,6 @@ __all__ = [
     "sync_outlook_via_access_token",
     "validate_external_url",
     "validate_fetchable_image_url",
+    "validate_response_headers",
     "verify_ingest_token",
 ]

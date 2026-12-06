@@ -118,5 +118,6 @@ client_secret*.json
 *.db-wal
 /drl_database.db
 !data/drl_database.seed.db
+/data/url_safety_cache.json
 
 /local-routing-demo/

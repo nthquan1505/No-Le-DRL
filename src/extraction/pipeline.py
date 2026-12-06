@@ -38,6 +38,7 @@ from .geocoder import EventGeocoder
 from .llm_client import DirectLLMExtractor
 from .media_qr import resolve_registration_url_from_posters
 from .prefilter import reason_about_post
+from .url_safety import RegistrationUrlInspector
 
 logger = logging.getLogger(__name__)
 
@@ -58,6 +59,8 @@ class ExtractionPipeline:
         on_extraction_complete: Optional[Callable[[ExtractionCompletedSignal], Any]] = None,
         signal_bus: Optional[SignalBus] = None,
         classifier_webhook_url: Optional[str] = None,
+        url_inspector: Optional[RegistrationUrlInspector] = None,
+        enable_url_inspection: Optional[bool] = None,
     ) -> None:
         self.db = db if db is not None else get_drl_db()
         self.llm_extractor = llm_extractor if llm_extractor is not None else DirectLLMExtractor()
@@ -68,6 +71,14 @@ class ExtractionPipeline:
         self.on_extraction_complete = on_extraction_complete
         self.signal_bus: SignalBus = signal_bus if signal_bus is not None else default_signal_bus
         self.classifier_webhook_url = classifier_webhook_url
+        effective_url_inspect = (
+            bool(enable_url_inspection)
+            if enable_url_inspection is not None
+            else bool(getattr(self.geocoder, "enable_network_geocoding", True))
+        )
+        self.url_inspector = url_inspector or RegistrationUrlInspector(
+            enable_network_inspection=effective_url_inspect
+        )
         self._seen_hashes: Set[str] = self._load_seen_hashes()
 
     def _load_seen_hashes(self) -> Set[str]:
@@ -170,6 +181,20 @@ class ExtractionPipeline:
                     qr_url = self.qr_resolver(draft.images_url)
                     if qr_url:
                         draft.registration_url = qr_url
+
+                # Stage 3A-bis: Tier-2A shortener expansion & HTTP header inspection
+                if draft.registration_url:
+                    url_dec = self.url_inspector.inspect(draft.registration_url)
+                    if not url_dec.is_safe:
+                        logger.warning(
+                            "Dropped unsafe registration_url for source_id=%s (%s): %s",
+                            item.source_id,
+                            url_dec.reason,
+                            draft.registration_url,
+                        )
+                        draft.registration_url = None
+                    elif url_dec.normalized_url:
+                        draft.registration_url = url_dec.normalized_url
 
                 # Stage 3B: Campus / Venue Coordinate Resolution
                 prov_source = format_provenance_source(item, draft.organizer)
