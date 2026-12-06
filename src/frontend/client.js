@@ -137,6 +137,95 @@ function safeExternalUrl(raw) {
   return '';
 }
 
+const TRUSTED_LINK_SUFFIXES = [
+  'edu.vn',
+  'forms.gle',
+  'docs.google.com',
+  'forms.office.com',
+  'myaloha.vn',
+  'lu.ma',
+  'eventbrite.com',
+  'facebook.com',
+  'fb.com',
+];
+
+const SHORTENER_LINK_HOSTS = [
+  'bit.ly',
+  'bitly.com',
+  'tinyurl.com',
+  't.co',
+  't.ly',
+  'rebrand.ly',
+  'rb.gy',
+  'cutt.ly',
+  'shorturl.at',
+  's.net.vn',
+  's.id',
+  'rg.link',
+  'goo.gl',
+  'is.gd',
+  'v.gd',
+  'ow.ly',
+  'buff.ly',
+  'by.com.vn',
+  'by.tn',
+  'bom.so',
+  'bom.to',
+  'link.hcmus.edu.vn',
+  't.sab.edu.vn',
+];
+
+function getExternalUrlTrust(raw) {
+  const cleanUrl = safeExternalUrl(raw);
+  if (!cleanUrl) return null;
+  let host = '';
+  try {
+    host = new URL(cleanUrl).hostname.replace(/\.$/, '').toLowerCase();
+  } catch (_) {
+    return null;
+  }
+  const displayHost = host.replace(/^www\./i, '');
+  if (SHORTENER_LINK_HOSTS.includes(host)) {
+    return {
+      url: cleanUrl,
+      host,
+      displayHost,
+      tier: 'shortener',
+      trustedText: '',
+      warningText: `Liên kết rút gọn (${displayHost}) — hãy kiểm tra kỹ địa chỉ đích trước khi đăng nhập hoặc nhập thông tin cá nhân.`,
+    };
+  }
+  if (TRUSTED_LINK_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))) {
+    return {
+      url: cleanUrl,
+      host,
+      displayHost,
+      tier: 'trusted',
+      trustedText: `Tên miền đáng tin cậy: ${displayHost}`,
+      warningText: '',
+    };
+  }
+  return {
+    url: cleanUrl,
+    host,
+    displayHost,
+    tier: 'external',
+    trustedText: '',
+    warningText: `Liên kết ngoài trường (${displayHost}) — hãy kiểm tra kỹ tên miền trước khi nhập thông tin cá nhân.`,
+  };
+}
+
+function confirmExternalUrlNavigation(trustInfo) {
+  if (!trustInfo || trustInfo.tier === 'trusted') return true;
+  const prefix =
+    trustInfo.tier === 'shortener'
+      ? `Liên kết rút gọn (${trustInfo.displayHost}) có thể chuyển hướng tới trang bên ngoài.`
+      : `Liên kết dẫn tới trang ngoài trường (${trustInfo.displayHost}).`;
+  return window.confirm(
+    `${prefix}\n\nĐịa chỉ: ${trustInfo.url}\n\nHãy kiểm tra kỹ tên miền trước khi đăng nhập hoặc nhập thông tin cá nhân. Bạn có muốn tiếp tục mở liên kết này không?`
+  );
+}
+
 function showToast(message) {
   const el = document.getElementById('clientToast');
   if (!el) return;
@@ -1641,10 +1730,10 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
   const isInterested = subStatus === 'interested';
   const isMissed = subStatus === 'missed';
 
-  const safeRegUrl = safeExternalUrl(ev.registration_url);
-  const safePostUrl = safeExternalUrl(ev.post_url);
+  const regTrust = getExternalUrlTrust(ev.registration_url);
+  const postTrust = getExternalUrlTrust(ev.post_url);
   const extLinks = [];
-  if (safeRegUrl) {
+  if (regTrust) {
     if (isRegistered) {
       extLinks.push(
         `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đã đăng ký</span>`
@@ -1653,15 +1742,21 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
       extLinks.push(
         `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đăng ký ↗</span>`
       );
+    } else if (regTrust.tier === 'trusted') {
+      extLinks.push(
+        `<a class="event-ext-link" href="${escapeHtml(regTrust.url)}" title="${escapeHtml(regTrust.trustedText)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
+      );
     } else {
       extLinks.push(
-        `<a class="event-ext-link" href="${escapeHtml(safeRegUrl)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
+        `<a class="event-ext-link external-warn" href="${escapeHtml(regTrust.url)}" title="${escapeHtml(regTrust.warningText)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">⚠ Đăng ký <span class="event-ext-link-host">(${escapeHtml(regTrust.displayHost)})</span> ↗</a>`
       );
     }
   }
-  if (safePostUrl) {
+  if (postTrust) {
+    const postCls = postTrust.tier === 'trusted' ? 'event-ext-link' : 'event-ext-link external-warn';
+    const postTitle = postTrust.tier === 'trusted' ? postTrust.trustedText : postTrust.warningText;
     extLinks.push(
-      `<a class="event-ext-link" href="${escapeHtml(safePostUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
+      `<a class="${postCls}" href="${escapeHtml(postTrust.url)}" title="${escapeHtml(postTitle)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
     );
   }
   if (!extLinks.length) {
@@ -2460,10 +2555,16 @@ function applyOptimisticSubscription(eventId, nextSub) {
 async function onClickRegisterLink(domEvent, eventId) {
   if (domEvent) domEvent.stopPropagation();
   const eid = Number(eventId);
-  if (state.pendingSubEventIds.has(eid)) return;
   const { ev, subEntry } = findEventAndSubscription(eid);
   if (!ev) return;
 
+  const regTrust = getExternalUrlTrust(ev.registration_url);
+  if (regTrust && !confirmExternalUrlNavigation(regTrust)) {
+    if (domEvent) domEvent.preventDefault();
+    return;
+  }
+
+  if (state.pendingSubEventIds.has(eid)) return;
   if (subEntry && subEntry.status !== 'interested') return;
 
   state.pendingSubEventIds.add(eid);
@@ -2828,17 +2929,39 @@ function openEventDetailModal(eventId) {
   const safeDetailPostUrl = safeExternalUrl(ev.post_url);
   const useClosedRegOnly = isRegClosed && safeDetailRegUrl && !safeDetailPostUrl;
   const linkUrl = isRegClosed ? safeDetailPostUrl || safeDetailRegUrl || '' : safeDetailRegUrl || safeDetailPostUrl || '';
+  const linkTrust = getExternalUrlTrust(linkUrl);
   const linkSec = document.getElementById('detailRelatedLinkSection');
   const linkEl = document.getElementById('detailRelatedLink');
   const linkTxt = document.getElementById('detailRelatedLinkText');
+  const linkNoticeEl = document.getElementById('detailRelatedLinkNotice');
   if (linkUrl && linkSec && linkEl && linkTxt) {
+    const isWarnLink = Boolean(linkTrust && linkTrust.tier !== 'trusted' && !useClosedRegOnly);
     linkSec.hidden = false;
     linkEl.href = useClosedRegOnly ? '#' : linkUrl;
     linkEl.classList.toggle('ended', Boolean(useClosedRegOnly));
+    linkEl.classList.toggle('external-warn', isWarnLink);
     linkEl.setAttribute('aria-disabled', useClosedRegOnly ? 'true' : 'false');
+    linkEl.onclick = isWarnLink
+      ? (e) => {
+          if (!confirmExternalUrlNavigation(linkTrust)) {
+            e.preventDefault();
+          }
+        }
+      : null;
     linkTxt.textContent = linkUrl.replace(/^https?:\/\//i, '').slice(0, 68);
+    if (linkNoticeEl) {
+      if (linkTrust && !useClosedRegOnly) {
+        linkNoticeEl.hidden = false;
+        linkNoticeEl.className = `related-link-trust-notice ${linkTrust.tier === 'trusted' ? 'trusted' : 'warn'}`;
+        linkNoticeEl.textContent =
+          linkTrust.tier === 'trusted' ? `✓ ${linkTrust.trustedText}` : `⚠ ${linkTrust.warningText}`;
+      } else {
+        linkNoticeEl.hidden = true;
+      }
+    }
   } else if (linkSec) {
     linkSec.hidden = true;
+    if (linkNoticeEl) linkNoticeEl.hidden = true;
   }
 
   // Footer status & Primary CTA (grey out & lock registration when ended or past registration deadline)
@@ -2881,11 +3004,13 @@ async function onDetailPrimaryAction() {
   const { ev, subEntry } = findEventAndSubscription(eid);
   if (!ev) return;
 
-  const safeRegUrl = safeExternalUrl(ev.registration_url);
+  const regTrust = getExternalUrlTrust(ev.registration_url);
+  const safeRegUrl = regTrust ? regTrust.url : '';
   const isRegClosed = isClientEventEnded(ev) || !ev.is_open;
   if (subEntry) {
     if (ev.registration_url && subEntry.status === 'interested') {
       if (isRegClosed) return;
+      if (regTrust && !confirmExternalUrlNavigation(regTrust)) return;
       if (safeRegUrl) window.open(safeRegUrl, '_blank', 'noopener,noreferrer');
       await updateSubscriptionLifecycle(eid, 'registered');
       return;
@@ -2898,6 +3023,7 @@ async function onDetailPrimaryAction() {
   if (isRegClosed) return;
 
   const role = document.getElementById('detailRoleSelect')?.value || 'participant';
+  if (regTrust && !confirmExternalUrlNavigation(regTrust)) return;
   if (safeRegUrl) {
     window.open(safeRegUrl, '_blank', 'noopener,noreferrer');
   }

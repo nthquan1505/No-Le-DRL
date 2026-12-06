@@ -37,6 +37,81 @@ function safeExternalUrl(raw) {
   return '';
 }
 
+const TRUSTED_LINK_SUFFIXES = [
+  'edu.vn',
+  'forms.gle',
+  'docs.google.com',
+  'forms.office.com',
+  'myaloha.vn',
+  'lu.ma',
+  'eventbrite.com',
+  'facebook.com',
+  'fb.com',
+];
+
+const SHORTENER_LINK_HOSTS = [
+  'bit.ly',
+  'bitly.com',
+  'tinyurl.com',
+  't.co',
+  't.ly',
+  'rebrand.ly',
+  'rb.gy',
+  'cutt.ly',
+  'shorturl.at',
+  's.net.vn',
+  's.id',
+  'rg.link',
+  'goo.gl',
+  'is.gd',
+  'v.gd',
+  'ow.ly',
+  'buff.ly',
+  'by.com.vn',
+  'by.tn',
+  'bom.so',
+  'bom.to',
+  'link.hcmus.edu.vn',
+  't.sab.edu.vn',
+];
+
+function getExternalUrlTrust(raw) {
+  const cleanUrl = safeExternalUrl(raw);
+  if (!cleanUrl) return null;
+  let host = '';
+  try {
+    host = new URL(cleanUrl).hostname.replace(/\.$/, '').toLowerCase();
+  } catch (_) {
+    return null;
+  }
+  const displayHost = host.replace(/^www\./i, '');
+  if (SHORTENER_LINK_HOSTS.includes(host)) {
+    return {
+      url: cleanUrl,
+      host,
+      displayHost,
+      tier: 'shortener',
+      warningText: `Liên kết rút gọn (${displayHost}) — kiểm tra kỹ địa chỉ đích`,
+    };
+  }
+  if (TRUSTED_LINK_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))) {
+    return {
+      url: cleanUrl,
+      host,
+      displayHost,
+      tier: 'trusted',
+      warningText: '',
+    };
+  }
+  return {
+    url: cleanUrl,
+    host,
+    displayHost,
+    tier: 'external',
+    warningText: `Liên kết ngoài trường (${displayHost}) — kiểm tra kỹ trước khi mở`,
+  };
+}
+
 function showAdminToast(message, type = 'success') {
   const stack = document.getElementById('toastStack');
   if (!stack) return;
@@ -393,17 +468,23 @@ function renderAdminEventsFeed() {
         ...formats.map((f) => `<span class="event-chip format">${escapeHtml(f)}</span>`),
       ].join('');
 
-      const safeRegUrl = safeExternalUrl(ev.registration_url);
-      const safePostUrl = safeExternalUrl(ev.post_url);
+      const regTrust = getExternalUrlTrust(ev.registration_url);
+      const postTrust = getExternalUrlTrust(ev.post_url);
       const extLinks = [];
-      if (safeRegUrl) {
-        extLinks.push(
-          `<a class="event-ext-link" href="${escapeHtml(safeRegUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Đăng ký ↗</a>`
-        );
+      if (regTrust) {
+        if (regTrust.tier === 'trusted') {
+          extLinks.push(
+            `<a class="event-ext-link" href="${escapeHtml(regTrust.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Đăng ký ↗</a>`
+          );
+        } else {
+          extLinks.push(
+            `<a class="event-ext-link external-warn" href="${escapeHtml(regTrust.url)}" title="${escapeHtml(regTrust.warningText)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">⚠ Đăng ký (${escapeHtml(regTrust.displayHost)}) ↗</a>`
+          );
+        }
       }
-      if (safePostUrl) {
+      if (postTrust) {
         extLinks.push(
-          `<a class="event-ext-link" href="${escapeHtml(safePostUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
+          `<a class="event-ext-link" href="${escapeHtml(postTrust.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
         );
       }
       if (!extLinks.length) {
@@ -561,14 +642,18 @@ function openAdminEventModal(eventId) {
     ${imgsHtml}
   `;
 
-  const safeModalPostUrl = safeExternalUrl(ev.post_url);
-  const safeModalRegUrl = safeExternalUrl(ev.registration_url);
+  const modalPostTrust = getExternalUrlTrust(ev.post_url);
+  const modalRegTrust = getExternalUrlTrust(ev.registration_url);
   const btns = [];
-  if (safeModalPostUrl) {
-    btns.push(`<a class="btn btn-outline" href="${escapeHtml(safeModalPostUrl)}" target="_blank" rel="noopener noreferrer">Nguồn bài viết ↗</a>`);
+  if (modalPostTrust) {
+    btns.push(`<a class="btn btn-outline" href="${escapeHtml(modalPostTrust.url)}" target="_blank" rel="noopener noreferrer">Nguồn bài viết ↗</a>`);
   }
-  if (safeModalRegUrl) {
-    btns.push(`<a class="btn btn-primary" href="${escapeHtml(safeModalRegUrl)}" target="_blank" rel="noopener noreferrer">Link đăng ký ↗</a>`);
+  if (modalRegTrust) {
+    if (modalRegTrust.tier === 'trusted') {
+      btns.push(`<a class="btn btn-primary" href="${escapeHtml(modalRegTrust.url)}" target="_blank" rel="noopener noreferrer">Link đăng ký ↗</a>`);
+    } else {
+      btns.push(`<a class="btn btn-warn-link" href="${escapeHtml(modalRegTrust.url)}" title="${escapeHtml(modalRegTrust.warningText)}" target="_blank" rel="noopener noreferrer">⚠ Link đăng ký (${escapeHtml(modalRegTrust.displayHost)}) ↗</a>`);
+    }
   }
   btns.push(`<button type="button" class="btn btn-danger-soft" onclick="deleteAdminEvent(${Number(ev.event_id)})">Xóa bài viết</button>`);
   btns.push(`<button type="button" class="btn btn-outline" onclick="closeAdminModal('adminEventModal')">Đóng</button>`);

@@ -1578,6 +1578,15 @@ button, input, select, textarea {
   text-decoration: none;
 }
 
+.event-ext-link.external-warn {
+  color: var(--amber-text);
+}
+
+.event-ext-link-host {
+  font-weight: 500;
+  opacity: 0.9;
+}
+
 .event-sub-btn {
   display: inline-flex;
   align-items: center;
@@ -2504,6 +2513,35 @@ button, input, select, textarea {
   color: var(--muted);
   cursor: not-allowed;
   pointer-events: none;
+}
+
+.related-link-bar.external-warn {
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border: 1px solid #f2dfb8;
+}
+
+.related-link-bar.external-warn:hover {
+  background: var(--amber-pill);
+}
+
+.related-link-trust-notice {
+  margin-top: 8px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.related-link-trust-notice.trusted {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+
+.related-link-trust-notice.warn {
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border: 1px solid #f2dfb8;
 }
 
 .modal-footer .btn-primary:disabled,
