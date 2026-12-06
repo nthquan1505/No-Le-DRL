@@ -269,12 +269,82 @@ def _list_available_semesters(db: DRLDatabaseManager) -> List[str]:
     return merged
 
 
+def _fetch_subevents_by_parent(
+    db: Any,
+    parent_ids: List[int],
+) -> Dict[int, List[Dict[str, Any]]]:
+    """Fetch non-cancelled child subevents grouped by `parent_event_id`."""
+    unique_ids = sorted({int(pid) for pid in parent_ids if pid is not None})
+    if not unique_ids:
+        return {}
+    placeholders = ", ".join("?" for _ in unique_ids)
+    rows = db.fetch_all(
+        f"""
+        SELECT event_id, parent_event_id, title, event_start_datetime, event_end_datetime,
+               reg_start_datetime, reg_end_datetime, location
+        FROM events
+        WHERE parent_event_id IN ({placeholders})
+          AND COALESCE(is_cancelled, FALSE) = FALSE
+        ORDER BY COALESCE(event_start_datetime, reg_start_datetime, ''), event_id ASC;
+        """,
+        tuple(unique_ids),
+        table="events",
+    )
+    grouped: Dict[int, List[Dict[str, Any]]] = {}
+    for row in rows:
+        pid = row.get("parent_event_id")
+        if pid is None:
+            continue
+        grouped.setdefault(int(pid), []).append(
+            {
+                "event_id": int(row["event_id"]),
+                "parent_event_id": int(pid),
+                "title": str(row.get("title") or ""),
+                "event_start_datetime": row.get("event_start_datetime"),
+                "event_end_datetime": row.get("event_end_datetime"),
+                "reg_start_datetime": row.get("reg_start_datetime"),
+                "reg_end_datetime": row.get("reg_end_datetime"),
+                "location": row.get("location"),
+            }
+        )
+    return grouped
+
+
+def _fetch_parent_descriptions(
+    db: Any,
+    rows: List[Dict[str, Any]],
+) -> Dict[int, str]:
+    """Fetch parent event descriptions for subevents that lack their own description."""
+    parent_ids = sorted(
+        {
+            int(r["parent_event_id"])
+            for r in rows
+            if r.get("parent_event_id") is not None and not str(r.get("description") or "").strip()
+        }
+    )
+    if not parent_ids:
+        return {}
+    placeholders = ", ".join("?" for _ in parent_ids)
+    parent_rows = db.fetch_all(
+        f"SELECT event_id, description FROM events WHERE event_id IN ({placeholders});",
+        tuple(parent_ids),
+        table="events",
+    )
+    return {
+        int(pr["event_id"]): str(pr.get("description") or "").strip()
+        for pr in parent_rows
+        if str(pr.get("description") or "").strip()
+    }
+
+
 def _format_event_for_client(
     ev_row: Dict[str, Any],
     *,
     calc: CreditCalculator,
     rec_info: Optional[Dict[str, Any]] = None,
     sub_row: Optional[Dict[str, Any]] = None,
+    subevents: Optional[List[Dict[str, Any]]] = None,
+    parent_description: Optional[str] = None,
     now_dt: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     now = now_dt or datetime.now(UTC7_TIMEZONE)
@@ -306,10 +376,16 @@ def _format_event_for_client(
     is_ended = _is_event_ended(ev_row, now)
 
     comps = (rec_info or {}).get("components") or {}
+    parent_eid = ev_row.get("parent_event_id")
+    desc_text = str(ev_row.get("description") or "").strip()
+    if not desc_text and parent_description:
+        desc_text = str(parent_description).strip()
     return {
         "event_id": eid,
+        "parent_event_id": int(parent_eid) if parent_eid is not None else None,
+        "subevents": list(subevents) if subevents else [],
         "title": str(ev_row.get("title") or ""),
-        "description": str(ev_row.get("description") or ""),
+        "description": desc_text,
         "organizer": organizer,
         "sources": ev_row.get("sources"),
         "is_online": bool(ev_row.get("is_online", False)),
@@ -403,6 +479,8 @@ def _query_subscriptions_with_events(
             )
         }
 
+    subevents_by_parent = _fetch_subevents_by_parent(db, list(events_by_id.keys()))
+    parent_descs = _fetch_parent_descriptions(db, list(events_by_id.values()))
     subscriptions: List[Dict[str, Any]] = []
     missing_evidence_count = 0
 
@@ -411,7 +489,15 @@ def _query_subscriptions_with_events(
         ev_row = events_by_id.get(eid)
         if not ev_row:
             continue
-        ev_client = _format_event_for_client(ev_row, calc=active_calc, sub_row=s, now_dt=now)
+        p_eid = ev_row.get("parent_event_id")
+        ev_client = _format_event_for_client(
+            ev_row,
+            calc=active_calc,
+            sub_row=s,
+            subevents=subevents_by_parent.get(eid),
+            parent_description=parent_descs.get(int(p_eid)) if p_eid is not None else None,
+            now_dt=now,
+        )
         ev_files = _parse_evidence_list(s.get("other_awards"))
         if len(ev_files) == 0:
             missing_evidence_count += 1
@@ -535,6 +621,15 @@ def _build_dashboard_payload(
     )
     upcoming_day_buckets: List[List[Tuple[datetime, int, Dict[str, Any]]]] = [[], [], []]
     upcoming_unique_events: Dict[int, Dict[str, Any]] = {}
+    upcoming_subevents_by_parent = _fetch_subevents_by_parent(
+        db,
+        [int(ev_row["event_id"]) for ev_row in all_active_events if ev_row.get("parent_event_id") is None],
+    )
+    upcoming_parent_descs = {
+        int(ev_row["event_id"]): str(ev_row.get("description") or "").strip()
+        for ev_row in all_active_events
+        if ev_row.get("parent_event_id") is None and str(ev_row.get("description") or "").strip()
+    }
 
     for ev_row in all_active_events:
         ev_start = _parse_iso_utc7(ev_row.get("event_start_datetime"))
@@ -547,12 +642,15 @@ def _build_dashboard_payload(
             continue
 
         eid = int(ev_row["event_id"])
+        p_eid = ev_row.get("parent_event_id")
         formatted = upcoming_unique_events.get(eid)
         if formatted is None:
             formatted = _format_event_for_client(
                 ev_row,
                 calc=calc,
                 sub_row=subs_by_eid.get(eid),
+                subevents=upcoming_subevents_by_parent.get(eid),
+                parent_description=upcoming_parent_descs.get(int(p_eid)) if p_eid is not None else None,
                 now_dt=now,
             )
             upcoming_unique_events[eid] = formatted
@@ -563,7 +661,15 @@ def _build_dashboard_payload(
 
     upcoming_days_payload: List[Dict[str, Any]] = []
     for idx, target_d in enumerate(day_dates):
-        bucket = sorted(upcoming_day_buckets[idx], key=lambda item: (item[0], item[1]))
+        hidden_parent_ids = {
+            int(item[2]["parent_event_id"])
+            for item in upcoming_day_buckets[idx]
+            if item[2].get("parent_event_id") is not None
+        }
+        bucket = sorted(
+            (item for item in upcoming_day_buckets[idx] if int(item[2]["event_id"]) not in hidden_parent_ids),
+            key=lambda item: (item[0], item[1]),
+        )
         upcoming_days_payload.append(
             {
                 "offset": idx,
@@ -572,6 +678,7 @@ def _build_dashboard_payload(
                 "events": [
                     {
                         "event_id": item[2]["event_id"],
+                        "parent_event_id": item[2].get("parent_event_id"),
                         "title": item[2]["title"],
                         "category": item[2]["category"],
                         "event_start_datetime": item[2]["event_start_datetime"],
@@ -732,6 +839,7 @@ async def api_discover_events(
                 SELECT e.*
                 FROM events e
                 WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
+                  AND e.parent_event_id IS NULL
                   AND e.semester LIKE ?
                   AND NOT EXISTS (
                       SELECT 1
@@ -751,6 +859,7 @@ async def api_discover_events(
                 SELECT e.*
                 FROM events e
                 WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
+                  AND e.parent_event_id IS NULL
                   AND NOT EXISTS (
                       SELECT 1
                       FROM event_subscription s
@@ -826,6 +935,10 @@ async def api_discover_events(
                     dec_mc = decode_json_list(r_row["max_credit"], list(DEFAULT_MAX_CREDIT))
                     max_caps_cached = [int(dec_mc[i]) if i < len(dec_mc) else DEFAULT_MAX_CREDIT[i] for i in range(5)]
 
+        subevents_by_parent = _fetch_subevents_by_parent(
+            db,
+            [int(r["event_id"]) for r in visible_rows if r.get("parent_event_id") is None],
+        )
         events_out: List[Dict[str, Any]] = []
         for r in visible_rows:
             eid = int(r["event_id"])
@@ -834,6 +947,7 @@ async def api_discover_events(
                 calc=calc,
                 rec_info=rec_by_db_id.get(eid),
                 sub_row=subs_map.get(eid),
+                subevents=subevents_by_parent.get(eid),
                 now_dt=ref_now,
             )
             if item["gain"] is None and u_credits_cached is not None:

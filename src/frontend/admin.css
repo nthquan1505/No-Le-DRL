@@ -340,3 +340,17 @@
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
+
+.event-ext-link.external-warn {
+  color: var(--amber-text, #946115);
+}
+
+.btn-warn-link {
+  background: var(--amber-bg, #fdf5e6);
+  color: var(--amber-text, #946115);
+  border: 1px solid #f2dfb8;
+}
+
+.btn-warn-link:hover {
+  background: var(--amber-pill, #fdf2dc);
+}

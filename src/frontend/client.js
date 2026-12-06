@@ -56,8 +56,12 @@ const state = {
   allEvents: [],
   filteredEvents: [],
   discoverPage: 1,
+  discoverSubTab: 'all',
   openOnly: false,
+  formatOnline: false,
+  formatOffline: false,
   includeEnded: false,
+  followingIncludeMissed: false,
   autoRelaxedOpenFilter: false,
   openAccordions: new Set([1, 2, 3, 4, 5]),
   activeDetailEventId: null,
@@ -119,6 +123,107 @@ function escapeHtml(val) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function safeExternalUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if ((u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password) {
+      return u.href;
+    }
+  } catch (_) {}
+  return '';
+}
+
+const TRUSTED_LINK_SUFFIXES = [
+  'edu.vn',
+  'forms.gle',
+  'docs.google.com',
+  'forms.office.com',
+  'myaloha.vn',
+  'lu.ma',
+  'eventbrite.com',
+  'facebook.com',
+  'fb.com',
+];
+
+const SHORTENER_LINK_HOSTS = [
+  'bit.ly',
+  'bitly.com',
+  'tinyurl.com',
+  't.co',
+  't.ly',
+  'rebrand.ly',
+  'rb.gy',
+  'cutt.ly',
+  'shorturl.at',
+  's.net.vn',
+  's.id',
+  'rg.link',
+  'goo.gl',
+  'is.gd',
+  'v.gd',
+  'ow.ly',
+  'buff.ly',
+  'by.com.vn',
+  'by.tn',
+  'bom.so',
+  'bom.to',
+  'link.hcmus.edu.vn',
+  't.sab.edu.vn',
+];
+
+function getExternalUrlTrust(raw) {
+  const cleanUrl = safeExternalUrl(raw);
+  if (!cleanUrl) return null;
+  let host = '';
+  try {
+    host = new URL(cleanUrl).hostname.replace(/\.$/, '').toLowerCase();
+  } catch (_) {
+    return null;
+  }
+  const displayHost = host.replace(/^www\./i, '');
+  if (SHORTENER_LINK_HOSTS.includes(host)) {
+    return {
+      url: cleanUrl,
+      host,
+      displayHost,
+      tier: 'shortener',
+      trustedText: '',
+      warningText: `Liên kết rút gọn (${displayHost}) — hãy kiểm tra kỹ địa chỉ đích trước khi đăng nhập hoặc nhập thông tin cá nhân.`,
+    };
+  }
+  if (TRUSTED_LINK_SUFFIXES.some((s) => host === s || host.endsWith(`.${s}`))) {
+    return {
+      url: cleanUrl,
+      host,
+      displayHost,
+      tier: 'trusted',
+      trustedText: `Tên miền đáng tin cậy: ${displayHost}`,
+      warningText: '',
+    };
+  }
+  return {
+    url: cleanUrl,
+    host,
+    displayHost,
+    tier: 'external',
+    trustedText: '',
+    warningText: `Liên kết ngoài trường (${displayHost}) — hãy kiểm tra kỹ tên miền trước khi nhập thông tin cá nhân.`,
+  };
+}
+
+function confirmExternalUrlNavigation(trustInfo) {
+  if (!trustInfo || trustInfo.tier === 'trusted') return true;
+  const prefix =
+    trustInfo.tier === 'shortener'
+      ? `Liên kết rút gọn (${trustInfo.displayHost}) có thể chuyển hướng tới trang bên ngoài.`
+      : `Liên kết dẫn tới trang ngoài trường (${trustInfo.displayHost}).`;
+  return window.confirm(
+    `${prefix}\n\nĐịa chỉ: ${trustInfo.url}\n\nHãy kiểm tra kỹ tên miền trước khi đăng nhập hoặc nhập thông tin cá nhân. Bạn có muốn tiếp tục mở liên kết này không?`
+  );
 }
 
 function showToast(message) {
@@ -244,29 +349,66 @@ function eventIconSvg(kind) {
 const CLIENT_TAB_PATHS = {
   overview: '/client/dashboard',
   discover: '/client/feeds',
+  following: '/client/following',
   history: '/client/progress',
   plan: '/client/plan',
+  timetable: '/client/timetable',
 };
 
 function _resolveClientTabFromPath(pathname = window.location.pathname) {
   const path = String(pathname || '').replace(/\/+$/, '');
   if (path === '/client/feeds') return 'discover';
+  if (path === '/client/following') return 'following';
   if (path === '/client/progress') return 'history';
   if (path === '/client/plan') return 'plan';
+  if (path === '/client/timetable') return 'timetable';
   return 'overview';
 }
 
 function _applyActiveTabUi(tabName) {
-  state.activeTab = tabName;
-  const tabs = ['overview', 'discover', 'history', 'plan'];
+  const isFollowingSub = tabName === 'following';
+  const mainTab = isFollowingSub ? 'discover' : tabName;
+  if (mainTab === 'discover') {
+    state.discoverSubTab = isFollowingSub ? 'following' : 'all';
+  }
+  state.activeTab = mainTab;
+
+  const tabs = ['overview', 'discover', 'history', 'plan', 'timetable'];
   tabs.forEach((t) => {
     const view = document.getElementById(`tab-${t}`);
-    if (view) view.classList.toggle('active', t === tabName);
+    if (view) view.classList.toggle('active', t === mainTab);
   });
-  document.getElementById('navTabOverview')?.classList.toggle('active', tabName === 'overview');
-  document.getElementById('navTabDiscover')?.classList.toggle('active', tabName === 'discover');
-  document.getElementById('navTabHistory')?.classList.toggle('active', tabName === 'history');
-  document.getElementById('navTabPlan')?.classList.toggle('active', tabName === 'plan');
+  document.getElementById('navTabOverview')?.classList.toggle('active', mainTab === 'overview');
+  document.getElementById('navTabDiscover')?.classList.toggle('active', mainTab === 'discover');
+  document.getElementById('navTabHistory')?.classList.toggle('active', mainTab === 'history');
+  document.getElementById('navTabPlan')?.classList.toggle('active', mainTab === 'plan');
+  document.getElementById('navTabTimetable')?.classList.toggle('active', mainTab === 'timetable');
+
+  const showFollowingSub = state.discoverSubTab === 'following';
+  document.getElementById('discoverSubViewAll')?.classList.toggle('active', !showFollowingSub);
+  document.getElementById('discoverSubViewFollowing')?.classList.toggle('active', showFollowingSub);
+  // Shared filter sidebar: show only the groups relevant to the active sub-tab
+  const folOnly = document.getElementById('followingOnlyFilters');
+  const folSummary = document.getElementById('followingSummaryBlock');
+  const discOnly = document.getElementById('discoverOnlyFilters');
+  if (folOnly) folOnly.hidden = !showFollowingSub;
+  if (folSummary) folSummary.hidden = !showFollowingSub;
+  if (discOnly) discOnly.hidden = showFollowingSub;
+  const subAllBtn = document.getElementById('discoverSubTabAll');
+  const subFolBtn = document.getElementById('discoverSubTabFollowing');
+  if (subAllBtn) {
+    subAllBtn.classList.toggle('active', !showFollowingSub);
+    subAllBtn.setAttribute('aria-selected', showFollowingSub ? 'false' : 'true');
+  }
+  if (subFolBtn) {
+    subFolBtn.classList.toggle('active', showFollowingSub);
+    subFolBtn.setAttribute('aria-selected', showFollowingSub ? 'true' : 'false');
+  }
+}
+
+function switchDiscoverSubTab(subTab, opts = {}) {
+  const targetTab = subTab === 'following' ? 'following' : 'discover';
+  switchTab(targetTab, opts);
 }
 
 function switchTab(tabName, opts = {}) {
@@ -280,10 +422,14 @@ function switchTab(tabName, opts = {}) {
   closePopovers();
   if (tabName === 'discover') {
     ensureDiscoverLoaded(); // fetches only if never loaded or older than DISCOVER_FRESH_MS
+  } else if (tabName === 'following') {
+    renderFollowingTab();
   } else if (tabName === 'history') {
     renderHistoryTab();
   } else if (tabName === 'plan') {
     ensurePlanInit();
+  } else if (tabName === 'timetable') {
+    ensureTimetableInit();
   }
   if (!opts.fromPopstate) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -341,7 +487,7 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     closePopovers();
-    ['detailModal', 'evidenceModal', 'settingsModal'].forEach(closeModal);
+    ['detailModal', 'evidenceModal', 'settingsModal', 'calendarEventModal', 'onboardingModal'].forEach(closeModal);
   }
 });
 
@@ -498,6 +644,8 @@ function applyDashboardPayload(payload, fromCache = false) {
   renderOverviewTab(summary, payload.upcoming_3days || null);
   renderPetProgress(summary, payload.subscriptions || [], prgPrompts || []);
   updatePetCompanion(summary, notifications, prgPrompts || []);
+  updateFollowingNavBadge();
+  renderFollowingTab();
   if (state.progressSemester && state.progressSemester !== 'all') {
     onProgressSemesterChange(state.progressSemester);
   } else {
@@ -1080,7 +1228,14 @@ function renderUpcoming3DaysAgenda(upcoming3Days) {
       const dayNum = dt.getDate();
       const relLabel = dayObj.label || defaultRelLabels[idx] || '';
       const isToday = idx === 0;
-      const evs = Array.isArray(dayObj.events) ? dayObj.events : [];
+      const rawEvs = Array.isArray(dayObj.events) ? dayObj.events : [];
+      const hiddenParentIds = new Set(
+        rawEvs
+          .map((ev) => ev?.parent_event_id)
+          .filter((pid) => pid !== null && pid !== undefined && Number(pid) > 0)
+          .map((pid) => Number(pid))
+      );
+      const evs = rawEvs.filter((ev) => !hiddenParentIds.has(Number(ev?.event_id)));
 
       const eventsHtml = evs.length
         ? evs
@@ -1183,7 +1338,9 @@ function isClientEventEnded(ev) {
 }
 
 function applyDiscoverEvents(events) {
-  const list = (Array.isArray(events) ? events : []).filter((e) => !isUserCompletedEvent(e));
+  const list = (Array.isArray(events) ? events : []).filter(
+    (e) => e?.parent_event_id == null && !isUserCompletedEvent(e)
+  );
   const keepEnded = Boolean(state.includeEnded || (state.discoverSemester && state.discoverSemester !== 'all'));
   state.allEvents = keepEnded ? list.slice() : list.filter((e) => !isClientEventEnded(e));
 
@@ -1298,6 +1455,10 @@ function syncCategoryCheckRowStyles() {
   }
   const noConflict = document.getElementById('noConflictCheck');
   document.getElementById('fitOnlyRow')?.classList.toggle('checked', Boolean(noConflict?.checked));
+  const onlineCb = document.getElementById('formatOnlineCheck');
+  document.getElementById('formatOnlineRow')?.classList.toggle('checked', Boolean(onlineCb?.checked));
+  const offlineCb = document.getElementById('formatOfflineCheck');
+  document.getElementById('formatOfflineRow')?.classList.toggle('checked', Boolean(offlineCb?.checked));
 }
 
 function onToggleAllCategories(checked) {
@@ -1329,7 +1490,32 @@ function toggleOpenOnlyFilter() {
 async function onDiscoverSemesterChange(val) {
   state.discoverSemester = val || 'all';
   state.discoverLoadedAt = 0;
-  await loadDiscoverEvents(true);
+  renderFollowingTab();
+  // `Đang theo dõi` filters semester client-side; only refetch the feed while it is visible
+  // (switching back to `Tất cả hoạt động` runs `ensureDiscoverLoaded`, which detects the semester change).
+  if (state.discoverSubTab !== 'following') {
+    await loadDiscoverEvents(true);
+  }
+}
+
+function onFormatFilterToggle() {
+  state.formatOnline = Boolean(document.getElementById('formatOnlineCheck')?.checked);
+  state.formatOffline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
+  document.getElementById('formatOnlineRow')?.classList.toggle('checked', state.formatOnline);
+  document.getElementById('formatOfflineRow')?.classList.toggle('checked', state.formatOffline);
+  applyDiscoverFiltersAndRender(true);
+}
+
+function matchesFormatFilter(ev) {
+  const onlineCb = document.getElementById('formatOnlineCheck');
+  const offlineCb = document.getElementById('formatOfflineCheck');
+  const wantOnline = onlineCb ? Boolean(onlineCb.checked) : Boolean(state.formatOnline);
+  const wantOffline = offlineCb ? Boolean(offlineCb.checked) : Boolean(state.formatOffline);
+  if (!wantOnline && !wantOffline) return true;
+  if (wantOnline && wantOffline) return true;
+  const mode = resolveEventModeInfo(ev).mode;
+  if (wantOnline) return mode === 'online' || mode === 'hybrid';
+  return mode === 'offline' || mode === 'hybrid';
 }
 
 function onShowCompletedToggle(checked) {
@@ -1355,18 +1541,43 @@ function resetDiscoverFilters() {
   const noConflict = document.getElementById('noConflictCheck');
   if (noConflict) noConflict.checked = false;
 
+  state.formatOnline = false;
+  state.formatOffline = false;
+  const onlineCb = document.getElementById('formatOnlineCheck');
+  if (onlineCb) onlineCb.checked = false;
+  document.getElementById('formatOnlineRow')?.classList.remove('checked');
+  const offlineCb = document.getElementById('formatOfflineCheck');
+  if (offlineCb) offlineCb.checked = false;
+  document.getElementById('formatOfflineRow')?.classList.remove('checked');
+
   const wasIncludeEnded = state.includeEnded;
   state.includeEnded = false;
   const showCompletedCb = document.getElementById('showCompletedCheck');
   if (showCompletedCb) showCompletedCb.checked = false;
   document.getElementById('showCompletedRow')?.classList.remove('checked');
 
+  // Following-only filters (shared sidebar)
+  const statusSel = document.getElementById('followingStatusSelect');
+  if (statusSel) statusSel.value = 'active';
+  state.followingIncludeMissed = false;
+  const missedCb = document.getElementById('followingIncludeMissedCheck');
+  if (missedCb) {
+    missedCb.checked = false;
+    missedCb.disabled = false;
+  }
+  const missedRow = document.getElementById('followingIncludeMissedRow');
+  if (missedRow) {
+    missedRow.style.opacity = '1';
+    missedRow.classList.remove('checked');
+  }
+
   state.openOnly = false;
   syncCategoryCheckRowStyles();
-  if (hadSemester || wasIncludeEnded) {
+  if ((hadSemester || wasIncludeEnded) && state.discoverSubTab !== 'following') {
     state.discoverLoadedAt = 0;
     loadDiscoverEvents(true);
   } else {
+    if (hadSemester || wasIncludeEnded) state.discoverLoadedAt = 0;
     applyDiscoverFiltersAndRender(true);
   }
 }
@@ -1391,6 +1602,7 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
   let items = state.allEvents.filter((ev) => {
     if (isUserCompletedEvent(ev)) return false;
     if (state.openOnly && !ev.is_open) return false;
+    if (!matchesFormatFilter(ev)) return false;
     if (catSet && !catSet.has(Number(ev.category || 0))) return false;
     if (noConflict && ev.fit != null && Number(ev.fit) < 0.35) return false;
     if (query) {
@@ -1415,6 +1627,11 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
       const db = parseIsoDate(b.reg_end_datetime || b.event_start_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
       return da - db;
     }
+    if (sortMode === 'event_start') {
+      const sa = parseIsoDate(a.event_start_datetime || a.reg_end_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const sb = parseIsoDate(b.event_start_datetime || b.reg_end_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      return sa - sb || Number(b.event_id || 0) - Number(a.event_id || 0);
+    }
     // Default `ai`: MMR-diversified top picks first, then `score_total`, then `gain`, then `event_id`
     if (a.is_mmr_selected !== b.is_mmr_selected) return a.is_mmr_selected ? -1 : 1;
     if (a.is_mmr_selected && b.is_mmr_selected) {
@@ -1431,6 +1648,8 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
 
   state.filteredEvents = items;
   renderDiscoverFeed();
+  // Shared sidebar: keep `Đang theo dõi` in sync with the same filters
+  renderFollowingTab();
 }
 
 function resolveEventModeInfo(ev) {
@@ -1478,6 +1697,138 @@ function resolveEventModeInfo(ev) {
   };
 }
 
+function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) {
+  const eid = Number(ev.event_id);
+  const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
+  const pts = Number(displayPoints ?? ev.min_credit ?? 0);
+  const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
+  const isOnline = Boolean(ev.is_online);
+  const isEnded = isClientEventEnded(ev);
+  const isRegClosed = isEnded || !ev.is_open;
+  const modeInfo = resolveEventModeInfo(ev);
+  const isPending = state.pendingSubEventIds.has(eid);
+
+  const startStr = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime);
+  const locStr = ev.location || (isOnline ? 'Trực tuyến (Online)' : 'Đang cập nhật');
+  const descStr = (ev.description || '').trim();
+
+  const regDeadlineStr = ev.reg_end_datetime
+    ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, ev.is_open)}`
+    : ev.is_open
+    ? 'Hạn đăng ký: Mở tự do / Không giới hạn'
+    : 'Hạn đăng ký: Đã đóng';
+
+  const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
+  const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
+  const chipsHtml = [
+    ...topics.map((t) => `<span class="event-chip topic">${escapeHtml(t)}</span>`),
+    ...formats.map((f) => `<span class="event-chip format">${escapeHtml(f)}</span>`),
+  ].join('');
+
+  const subStatus = sub?.status ? _normalizeSubStatus(sub.status) : '';
+  const isRegistered = ['registered', 'in_progress', 'done'].includes(subStatus);
+  const isInterested = subStatus === 'interested';
+  const isMissed = subStatus === 'missed';
+
+  const regTrust = getExternalUrlTrust(ev.registration_url);
+  const postTrust = getExternalUrlTrust(ev.post_url);
+  const extLinks = [];
+  if (regTrust) {
+    if (isRegistered) {
+      extLinks.push(
+        `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đã đăng ký</span>`
+      );
+    } else if (isRegClosed) {
+      extLinks.push(
+        `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đăng ký ↗</span>`
+      );
+    } else if (regTrust.tier === 'trusted') {
+      extLinks.push(
+        `<a class="event-ext-link" href="${escapeHtml(regTrust.url)}" title="${escapeHtml(regTrust.trustedText)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
+      );
+    } else {
+      extLinks.push(
+        `<a class="event-ext-link external-warn" href="${escapeHtml(regTrust.url)}" title="${escapeHtml(regTrust.warningText)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">⚠ Đăng ký <span class="event-ext-link-host">(${escapeHtml(regTrust.displayHost)})</span> ↗</a>`
+      );
+    }
+  }
+  if (postTrust) {
+    const postCls = postTrust.tier === 'trusted' ? 'event-ext-link' : 'event-ext-link external-warn';
+    const postTitle = postTrust.tier === 'trusted' ? postTrust.trustedText : postTrust.warningText;
+    extLinks.push(
+      `<a class="${postCls}" href="${escapeHtml(postTrust.url)}" title="${escapeHtml(postTitle)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
+    );
+  }
+  if (!extLinks.length) {
+    extLinks.push(`<span style="font-size:12px; color:var(--muted);">Nhấn để xem chi tiết hoạt động</span>`);
+  }
+
+  const actionLabel = ev.registration_url ? 'Quan tâm' : 'Đăng ký';
+  let subBtnHtml;
+  if (isRegistered) {
+    subBtnHtml = `<button type="button" class="event-sub-btn registered" disabled aria-disabled="true" onclick="event.stopPropagation()">Đã đăng ký</button>`;
+  } else if (isInterested) {
+    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="unfollowEventFromCard(event, ${eid})">Bỏ quan tâm</button>`;
+  } else if (isMissed) {
+    subBtnHtml = `<button type="button" class="event-sub-btn ended" disabled aria-disabled="true" onclick="event.stopPropagation()">Đã bỏ lỡ</button>`;
+  } else if (isRegClosed) {
+    subBtnHtml = `<button type="button" class="event-sub-btn ended" disabled aria-disabled="true" onclick="event.stopPropagation()">${actionLabel}</button>`;
+  } else {
+    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="quickSubscribeEvent(event, ${eid})">${actionLabel}</button>`;
+  }
+
+  return `
+    <article class="card event-card" onclick="openEventDetailModal(${eid})">
+      <!-- Top Bar: Organizer + DRL Pill -->
+      <div class="event-card-top">
+        <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
+        <div class="event-top-badges">
+          <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
+        </div>
+      </div>
+
+      <!-- High-Attention Primary Info: Title, Description, Uniform Stacked Logistics -->
+      <h3 class="event-title">${escapeHtml(ev.title || 'Hoạt động')}</h3>
+      ${descStr ? `<p class="event-desc">${escapeHtml(descStr)}</p>` : ''}
+
+      <div class="event-primary-logistics">
+        <div class="event-logistic-item">
+          <span class="event-logistic-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+          </span>
+          <span>${escapeHtml(startStr)}</span>
+        </div>
+        <div class="event-logistic-item">
+          <span class="event-logistic-icon pin" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+          </span>
+          <span>${escapeHtml(locStr)}</span>
+        </div>
+        <div class="event-logistic-item">
+          <span class="event-logistic-icon" aria-hidden="true">
+            ${modeInfo.iconSvg}
+          </span>
+          <span>${escapeHtml(modeInfo.label)}</span>
+        </div>
+        <div class="event-logistic-item event-deadline-line">
+          <span class="event-logistic-icon" aria-hidden="true">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
+          </span>
+          <span>${escapeHtml(regDeadlineStr)}</span>
+        </div>
+      </div>
+
+      ${chipsHtml ? `<div class="event-secondary-meta"><div class="event-chips-row">${chipsHtml}</div></div>` : ''}
+
+      <!-- Bottom Quick Links & Subscribe Bar -->
+      <div class="event-card-footer">
+        <div class="event-ext-links">${extLinks.join('')}</div>
+        ${subBtnHtml}
+      </div>
+    </article>
+  `;
+}
+
 function renderDiscoverFeed() {
   const total = state.filteredEvents.length;
   const totalPages = Math.max(1, Math.ceil(total / DISCOVER_PAGE_SIZE));
@@ -1504,114 +1855,7 @@ function renderDiscoverFeed() {
   }
 
   feedEl.innerHTML = pageItems
-    .map((ev) => {
-      const eid = Number(ev.event_id);
-      const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
-      const pts = Number(ev.min_credit || 0);
-      const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
-      const isOnline = Boolean(ev.is_online);
-      const isEnded = isClientEventEnded(ev);
-      const isRegClosed = isEnded || !ev.is_open;
-      const modeInfo = resolveEventModeInfo(ev);
-      const sub = ev.subscription;
-
-      const startStr = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime);
-      const locStr = ev.location || (isOnline ? 'Trực tuyến (Online)' : 'Đang cập nhật');
-      const descStr = (ev.description || '').trim();
-
-      const regDeadlineStr = ev.reg_end_datetime
-        ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, ev.is_open)}`
-        : ev.is_open
-        ? 'Hạn đăng ký: Mở tự do / Không giới hạn'
-        : 'Hạn đăng ký: Đã đóng';
-
-      const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
-      const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
-      const chipsHtml = [
-        ...topics.map((t) => `<span class="event-chip topic">${escapeHtml(t)}</span>`),
-        ...formats.map((f) => `<span class="event-chip format">${escapeHtml(f)}</span>`),
-      ].join('');
-
-      const extLinks = [];
-      if (ev.registration_url) {
-        if (isRegClosed) {
-          extLinks.push(
-            `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đăng ký ↗</span>`
-          );
-        } else {
-          extLinks.push(
-            `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
-          );
-        }
-      }
-      if (ev.post_url) {
-        extLinks.push(
-          `<a class="event-ext-link" href="${escapeHtml(ev.post_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
-        );
-      }
-      if (!extLinks.length) {
-        extLinks.push(`<span style="font-size:12px; color:var(--muted);">Nhấn để xem chi tiết hoạt động</span>`);
-      }
-
-      const actionLabel = ev.registration_url ? 'Quan tâm' : 'Đăng ký';
-      const subBtnHtml =
-        sub && sub.status
-          ? `<button type="button" class="event-sub-btn subscribed" onclick="event.stopPropagation(); openEventDetailModal(${eid})">✓ ${escapeHtml(statusLabelVN(sub.status))}</button>`
-          : isRegClosed
-          ? `<button type="button" class="event-sub-btn ended" disabled aria-disabled="true" onclick="event.stopPropagation()">${actionLabel}</button>`
-          : `<button type="button" class="event-sub-btn" onclick="quickSubscribeEvent(event, ${eid})">${actionLabel}</button>`;
-
-      return `
-        <article class="card event-card" onclick="openEventDetailModal(${eid})">
-          <!-- Top Bar: Organizer + DRL Pill -->
-          <div class="event-card-top">
-            <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
-            <div class="event-top-badges">
-              <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
-            </div>
-          </div>
-
-          <!-- High-Attention Primary Info: Title, Description, Uniform Stacked Logistics -->
-          <h3 class="event-title">${escapeHtml(ev.title)}</h3>
-          ${descStr ? `<p class="event-desc">${escapeHtml(descStr)}</p>` : ''}
-
-          <div class="event-primary-logistics">
-            <div class="event-logistic-item">
-              <span class="event-logistic-icon" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
-              </span>
-              <span>${escapeHtml(startStr)}</span>
-            </div>
-            <div class="event-logistic-item">
-              <span class="event-logistic-icon pin" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
-              </span>
-              <span>${escapeHtml(locStr)}</span>
-            </div>
-            <div class="event-logistic-item">
-              <span class="event-logistic-icon" aria-hidden="true">
-                ${modeInfo.iconSvg}
-              </span>
-              <span>${escapeHtml(modeInfo.label)}</span>
-            </div>
-            <div class="event-logistic-item event-deadline-line">
-              <span class="event-logistic-icon" aria-hidden="true">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></svg>
-              </span>
-              <span>${escapeHtml(regDeadlineStr)}</span>
-            </div>
-          </div>
-
-          ${chipsHtml ? `<div class="event-secondary-meta"><div class="event-chips-row">${chipsHtml}</div></div>` : ''}
-
-          <!-- Bottom Quick Links & Subscribe Bar -->
-          <div class="event-card-footer">
-            <div class="event-ext-links">${extLinks.join('')}</div>
-            ${subBtnHtml}
-          </div>
-        </article>
-      `;
-    })
+    .map((ev) => renderDiscoverEventCard(ev, { sub: ev.subscription }))
     .join('');
 
   renderDiscoverPagination(total, totalPages);
@@ -1696,6 +1940,203 @@ async function saveRecommendationWeights() {
 }
 
 /* --------------------------------------------------------------------------
+   Tab 2B: ĐANG THEO DÕI (`/client/following`)
+   -------------------------------------------------------------------------- */
+
+const ACTIVE_FOLLOWING_STATUSES = new Set(['interested', 'registered', 'in_progress']);
+
+function _normalizeSubStatus(rawStatus) {
+  return String(rawStatus || 'interested').trim().toLowerCase();
+}
+
+function updateFollowingNavBadge() {
+  const badge = document.getElementById('navFollowingBadge');
+  if (!badge) return;
+  const subs = Array.isArray(state.dashboard?.subscriptions) ? state.dashboard.subscriptions : [];
+  const activeCount = subs.filter((s) => ACTIVE_FOLLOWING_STATUSES.has(_normalizeSubStatus(s.status))).length;
+  badge.textContent = String(activeCount);
+  badge.hidden = activeCount <= 0;
+}
+
+function onFollowingIncludeMissedToggle(checked) {
+  state.followingIncludeMissed = Boolean(checked);
+  document.getElementById('followingIncludeMissedRow')?.classList.toggle('checked', state.followingIncludeMissed);
+  renderFollowingTab();
+}
+
+function onFollowingFilterChange() {
+  const statusMode = (document.getElementById('followingStatusSelect')?.value || 'active').trim();
+  const missedCb = document.getElementById('followingIncludeMissedCheck');
+  const missedRow = document.getElementById('followingIncludeMissedRow');
+  if (missedCb && missedRow) {
+    const canToggleMissed = statusMode === 'active';
+    missedCb.disabled = !canToggleMissed;
+    missedRow.style.opacity = canToggleMissed ? '1' : '0.5';
+    missedRow.classList.toggle('checked', Boolean(missedCb.checked) && canToggleMissed);
+  }
+  renderFollowingTab();
+}
+
+function resetFollowingFilters() {
+  // Filters are shared with `Tất cả hoạt động`; a single reset clears everything.
+  resetDiscoverFilters();
+}
+
+async function unfollowEventFromCard(domEvent, eventId) {
+  if (domEvent) domEvent.stopPropagation();
+  const eid = Number(eventId);
+  const { subEntry } = findEventAndSubscription(eid);
+  const st = _normalizeSubStatus(subEntry?.status);
+  if (st && st !== 'interested') return;
+  await removeSubscription(eid, 'Đã bỏ quan tâm hoạt động.');
+}
+
+function renderFollowingTab() {
+  const feedEl = document.getElementById('followingFeedList');
+  if (!feedEl) return;
+
+  if (!state.dashboard) {
+    feedEl.innerHTML = `<div class="card empty-box">Đang tải danh sách theo dõi...</div>`;
+    return;
+  }
+
+  const allSubs = (state.dashboard.subscriptions || []).filter(
+    (s) => _normalizeSubStatus(s.status) !== 'done'
+  );
+
+  // Shared sidebar controls (same as `Tất cả hoạt động`) + following-only status filters
+  const semVal = (document.getElementById('discoverSemesterSelect')?.value || 'all').trim();
+  const statusMode = (document.getElementById('followingStatusSelect')?.value || 'active').trim();
+  const includeMissed = Boolean(
+    document.getElementById('followingIncludeMissedCheck')?.checked || state.followingIncludeMissed
+  );
+  const sortMode = (document.getElementById('discoverSortSelect')?.value || 'newest').trim();
+  const query = (document.getElementById('discoverSearchInput')?.value || '').trim().toLowerCase();
+  const catSet = getSelectedCategories();
+
+  let items = allSubs.filter((s) => {
+    const st = _normalizeSubStatus(s.status);
+    const ev = s.event || {};
+
+    if (statusMode === 'active') {
+      if (!ACTIVE_FOLLOWING_STATUSES.has(st) && !(includeMissed && st === 'missed')) {
+        return false;
+      }
+    } else if (st !== statusMode) {
+      return false;
+    }
+
+    if (semVal && semVal !== 'all') {
+      const evSem = String(ev.semester || '').toLowerCase();
+      if (!evSem.includes(semVal.toLowerCase())) return false;
+    }
+
+    if (catSet && !catSet.has(Number(ev.category || 0))) return false;
+
+    if (!matchesFormatFilter(ev)) return false;
+
+    if (query) {
+      const hay = `${ev.title || ''} ${ev.organizer || ''} ${ev.tag_label || ''} ${ev.location || ''} ${ev.description || ''}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+
+    return true;
+  });
+
+  items = items.slice().sort((a, b) => {
+    const evA = a.event || {};
+    const evB = b.event || {};
+    if (sortMode === 'newest') {
+      return Number(b.event_id || 0) - Number(a.event_id || 0);
+    }
+    if (sortMode === 'credit') {
+      const pa = Number(a.display_points ?? evA.min_credit ?? 0);
+      const pb = Number(b.display_points ?? evB.min_credit ?? 0);
+      return pb - pa || Number(b.event_id || 0) - Number(a.event_id || 0);
+    }
+    if (sortMode === 'event_start') {
+      const sa = parseIsoDate(evA.event_start_datetime || evA.reg_end_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      const sb = parseIsoDate(evB.event_start_datetime || evB.reg_end_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+      return sa - sb || Number(b.event_id || 0) - Number(a.event_id || 0);
+    }
+    // Default `deadline`: open/upcoming deadlines first, then chronological
+    const endedA = isClientEventEnded(evA) ? 1 : 0;
+    const endedB = isClientEventEnded(evB) ? 1 : 0;
+    if (endedA !== endedB) return endedA - endedB;
+    const da = parseIsoDate(evA.reg_end_datetime || evA.event_start_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+    const db = parseIsoDate(evB.reg_end_datetime || evB.event_start_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+    return da - db || Number(b.event_id || 0) - Number(a.event_id || 0);
+  });
+
+  const expectedPoints = items.reduce((acc, s) => {
+    const st = _normalizeSubStatus(s.status);
+    if (st === 'missed') return acc;
+    const ev = s.event || {};
+    const pts = Number(s.display_points ?? ev.min_credit ?? 0);
+    return acc + Math.max(0, pts);
+  }, 0);
+
+  const countEl = document.getElementById('followingSummaryCount');
+  const pointsEl = document.getElementById('followingSummaryPoints');
+  const rangeEl = document.getElementById('followingRangeLabel');
+  if (countEl) countEl.textContent = String(items.length);
+  if (pointsEl) pointsEl.textContent = `Dự kiến +${expectedPoints} điểm ĐRL`;
+  if (rangeEl) {
+    rangeEl.textContent =
+      items.length === 0
+        ? 'Hiển thị 0 hoạt động'
+        : `Hiển thị ${items.length} hoạt động đang theo dõi`;
+  }
+
+  if (!allSubs.length) {
+    feedEl.innerHTML = `
+      <div class="card empty-box">
+        <div>Bạn chưa theo dõi hoạt động nào. Hãy khám phá các sự kiện phù hợp và nhấn <strong>Quan tâm</strong> hoặc <strong>Đăng ký</strong> để lưu vào đây.</div>
+        <div style="margin-top: 14px;">
+          <button type="button" class="btn btn-primary" onclick="switchDiscoverSubTab('all')">
+            Tất cả hoạt động <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </div>
+    `;
+    return;
+  }
+
+  if (!items.length) {
+    const missedCount = allSubs.filter((s) => _normalizeSubStatus(s.status) === 'missed').length;
+    if (statusMode === 'active' && !includeMissed && !query && semVal === 'all' && missedCount > 0) {
+      feedEl.innerHTML = `
+        <div class="card empty-box">
+          <div>Hiện không có hoạt động nào đang chờ tham gia (có ${missedCount} hoạt động ở mục <strong>Đã bỏ lỡ</strong>).</div>
+          <div style="margin-top: 14px;">
+            <button type="button" class="btn btn-primary" onclick="switchDiscoverSubTab('all')">
+              Tất cả hoạt động <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+    feedEl.innerHTML = `<div class="card empty-box">Không tìm thấy hoạt động đang theo dõi phù hợp với bộ lọc hiện tại.</div>`;
+    return;
+  }
+
+  feedEl.innerHTML = items
+    .map((s) =>
+      renderDiscoverEventCard(s.event || { event_id: s.event_id }, {
+        sub: {
+          status: s.status,
+          role: s.role,
+          credit: s.credit,
+          evidence_count: s.evidence_count,
+        },
+        displayPoints: s.display_points,
+      })
+    )
+    .join('');
+}
+
+/* --------------------------------------------------------------------------
    Tab 3: LỊCH SỬ & MINH CHỨNG (`ui_3_lichsu.png`)
    -------------------------------------------------------------------------- */
 
@@ -1744,6 +2185,8 @@ async function onProgressSemesterChange(val) {
       if (res.summary) {
         state.dashboard.summary = { ...state.dashboard.summary, ...res.summary };
       }
+      updateFollowingNavBadge();
+      renderFollowingTab();
     }
     renderHistoryTab();
   } catch (err) {
@@ -2086,6 +2529,8 @@ function applyOptimisticSubscription(eventId, nextSub) {
   }
 
   applyDiscoverFiltersAndRender(false);
+  updateFollowingNavBadge();
+  renderFollowingTab();
   renderHistoryTab();
   const detailEl = document.getElementById('detailModal');
   if (detailEl && !detailEl.hidden && state.activeDetailEventId === eid && nextSub) {
@@ -2098,6 +2543,8 @@ function applyOptimisticSubscription(eventId, nextSub) {
       state.dashboard.subscriptions = prevDashSubs;
     }
     applyDiscoverFiltersAndRender(false);
+    updateFollowingNavBadge();
+    renderFollowingTab();
     renderHistoryTab();
     if (detailEl && !detailEl.hidden && state.activeDetailEventId === eid) {
       openEventDetailModal(eid);
@@ -2108,10 +2555,16 @@ function applyOptimisticSubscription(eventId, nextSub) {
 async function onClickRegisterLink(domEvent, eventId) {
   if (domEvent) domEvent.stopPropagation();
   const eid = Number(eventId);
-  if (state.pendingSubEventIds.has(eid)) return;
   const { ev, subEntry } = findEventAndSubscription(eid);
   if (!ev) return;
 
+  const regTrust = getExternalUrlTrust(ev.registration_url);
+  if (regTrust && !confirmExternalUrlNavigation(regTrust)) {
+    if (domEvent) domEvent.preventDefault();
+    return;
+  }
+
+  if (state.pendingSubEventIds.has(eid)) return;
   if (subEntry && subEntry.status !== 'interested') return;
 
   state.pendingSubEventIds.add(eid);
@@ -2204,6 +2657,24 @@ function formatMilestoneDateTime(iso) {
   return hm !== '00:00' ? `${datePart} · ${hm}` : datePart;
 }
 
+function formatSubeventTimeRange(sub) {
+  const startIso = sub?.event_start_datetime;
+  const endIso = sub?.event_end_datetime;
+  const startDt = parseIsoDate(startIso);
+  const endDt = parseIsoDate(endIso);
+  if (startDt && endDt) {
+    const startDate = formatDateVN(startIso);
+    const endDate = formatDateVN(endIso);
+    if (startDate === endDate) {
+      return `${startDate} · ${formatTimeVN(startIso)} – ${formatTimeVN(endIso)}`;
+    }
+    return `${formatMilestoneDateTime(startIso)} – ${formatMilestoneDateTime(endIso)}`;
+  }
+  if (startDt) return `Bắt đầu: ${formatMilestoneDateTime(startIso)}`;
+  if (endDt) return `Kết thúc: ${formatMilestoneDateTime(endIso)}`;
+  return 'Thời gian linh hoạt';
+}
+
 function buildDetailTimelineHtml(ev) {
   const nowMs = Date.now();
   const isEnded = isClientEventEnded(ev);
@@ -2261,6 +2732,29 @@ function buildDetailTimelineHtml(ev) {
     });
   }
 
+  const subevents = Array.isArray(ev?.subevents) ? ev.subevents.slice() : [];
+  subevents.sort((a, b) => {
+    const ta = parseIsoDate(a?.event_start_datetime || a?.event_end_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+    const tb = parseIsoDate(b?.event_start_datetime || b?.event_end_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
+    return ta - tb || Number(a?.event_id || 0) - Number(b?.event_id || 0);
+  });
+  subevents.forEach((sub, idx) => {
+    const sStart = parseIsoDate(sub?.event_start_datetime);
+    const sEnd = parseIsoDate(sub?.event_end_datetime);
+    const sTitle = String(sub?.title || '').trim() || `Hoạt động thành phần #${idx + 1}`;
+    const isOngoing = Boolean(sStart && sEnd && sStart.getTime() <= nowMs && nowMs <= sEnd.getTime());
+    const refTs = sEnd ? sEnd.getTime() : sStart ? sStart.getTime() : null;
+    milestones.push({
+      key: `sub_${sub?.event_id || idx}`,
+      order: 3.5,
+      label: sTitle,
+      ts: refTs,
+      value: formatSubeventTimeRange(sub),
+      isOngoing,
+      isSubevent: true,
+    });
+  });
+
   if (evEnd) {
     milestones.push({
       key: 'ev_end',
@@ -2278,10 +2772,13 @@ function buildDetailTimelineHtml(ev) {
   const nextMilestone = dated.find((m) => m.ts >= nowMs) || null;
 
   return milestones
-    .map((m) => {
+    .map((m, idx) => {
       let cls = 'upcoming';
       let tagHtml = '';
-      if (m.ts !== null) {
+      if (m.isOngoing) {
+        cls = 'next';
+        tagHtml = '<span class="detail-tl-tag next">Đang diễn ra</span>';
+      } else if (m.ts !== null) {
         if (m.ts < nowMs) {
           cls = 'passed';
           tagHtml = '<span class="detail-tl-tag passed">Đã qua</span>';
@@ -2293,9 +2790,22 @@ function buildDetailTimelineHtml(ev) {
         cls = m.forceStatus || 'neutral';
       }
 
+      const subCls = m.isSubevent ? ' is-subevent' : '';
+      const nextM = idx < milestones.length - 1 ? milestones[idx + 1] : null;
+      let lineHtml = '';
+      if (nextM) {
+        const x1 = m.isSubevent ? 23 : 9;
+        const x2 = nextM.isSubevent ? 23 : 9;
+        const shape =
+          x1 === x2
+            ? `<line x1="${x1}" y1="0" x2="${x2}" y2="100" vector-effect="non-scaling-stroke" />`
+            : `<path d="M ${x1} 0 C ${x1} 45, ${x2} 55, ${x2} 100" vector-effect="non-scaling-stroke" />`;
+        lineHtml = `<svg class="detail-tl-line" viewBox="0 0 32 100" preserveAspectRatio="none" aria-hidden="true">${shape}</svg>`;
+      }
+
       return `
-        <li class="detail-tl-item ${cls}">
-          <span class="detail-tl-track" aria-hidden="true"><span class="detail-tl-dot"></span></span>
+        <li class="detail-tl-item ${cls}${subCls}">
+          <span class="detail-tl-track" aria-hidden="true">${lineHtml}<span class="detail-tl-dot"></span></span>
           <span class="detail-tl-label">${escapeHtml(m.label)}</span>
           <span class="detail-tl-value">${escapeHtml(m.value)}</span>
           <span class="detail-tl-status">${tagHtml}</span>
@@ -2344,8 +2854,13 @@ function openEventDetailModal(eventId) {
     : 'Toàn thể sinh viên';
   document.getElementById('detailMetaAudience').textContent = audList;
 
+  const ownDesc = String(ev.description || '').trim();
+  const parentDesc =
+    !ownDesc && ev.parent_event_id != null
+      ? String(findEventAndSubscription(ev.parent_event_id)?.ev?.description || '').trim()
+      : '';
   document.getElementById('detailAboutText').textContent =
-    ev.description || 'Thông tin chi tiết về hoạt động được cập nhật tại đường dẫn chính thức của Ban tổ chức.';
+    ownDesc || parentDesc || 'Thông tin chi tiết về hoạt động được cập nhật tại đường dẫn chính thức của Ban tổ chức.';
 
   const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
   const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
@@ -2410,19 +2925,43 @@ function openEventDetailModal(eventId) {
   }
 
   // Related Link Bar (prefer post_url if registration is closed; grey out registration link when closed)
-  const useClosedRegOnly = isRegClosed && ev.registration_url && !ev.post_url;
-  const linkUrl = isRegClosed ? ev.post_url || ev.registration_url || '' : ev.registration_url || ev.post_url || '';
+  const safeDetailRegUrl = safeExternalUrl(ev.registration_url);
+  const safeDetailPostUrl = safeExternalUrl(ev.post_url);
+  const useClosedRegOnly = isRegClosed && safeDetailRegUrl && !safeDetailPostUrl;
+  const linkUrl = isRegClosed ? safeDetailPostUrl || safeDetailRegUrl || '' : safeDetailRegUrl || safeDetailPostUrl || '';
+  const linkTrust = getExternalUrlTrust(linkUrl);
   const linkSec = document.getElementById('detailRelatedLinkSection');
   const linkEl = document.getElementById('detailRelatedLink');
   const linkTxt = document.getElementById('detailRelatedLinkText');
+  const linkNoticeEl = document.getElementById('detailRelatedLinkNotice');
   if (linkUrl && linkSec && linkEl && linkTxt) {
+    const isWarnLink = Boolean(linkTrust && linkTrust.tier !== 'trusted' && !useClosedRegOnly);
     linkSec.hidden = false;
     linkEl.href = useClosedRegOnly ? '#' : linkUrl;
     linkEl.classList.toggle('ended', Boolean(useClosedRegOnly));
+    linkEl.classList.toggle('external-warn', isWarnLink);
     linkEl.setAttribute('aria-disabled', useClosedRegOnly ? 'true' : 'false');
+    linkEl.onclick = isWarnLink
+      ? (e) => {
+          if (!confirmExternalUrlNavigation(linkTrust)) {
+            e.preventDefault();
+          }
+        }
+      : null;
     linkTxt.textContent = linkUrl.replace(/^https?:\/\//i, '').slice(0, 68);
+    if (linkNoticeEl) {
+      if (linkTrust && !useClosedRegOnly) {
+        linkNoticeEl.hidden = false;
+        linkNoticeEl.className = `related-link-trust-notice ${linkTrust.tier === 'trusted' ? 'trusted' : 'warn'}`;
+        linkNoticeEl.textContent =
+          linkTrust.tier === 'trusted' ? `✓ ${linkTrust.trustedText}` : `⚠ ${linkTrust.warningText}`;
+      } else {
+        linkNoticeEl.hidden = true;
+      }
+    }
   } else if (linkSec) {
     linkSec.hidden = true;
+    if (linkNoticeEl) linkNoticeEl.hidden = true;
   }
 
   // Footer status & Primary CTA (grey out & lock registration when ended or past registration deadline)
@@ -2465,11 +3004,14 @@ async function onDetailPrimaryAction() {
   const { ev, subEntry } = findEventAndSubscription(eid);
   if (!ev) return;
 
+  const regTrust = getExternalUrlTrust(ev.registration_url);
+  const safeRegUrl = regTrust ? regTrust.url : '';
   const isRegClosed = isClientEventEnded(ev) || !ev.is_open;
   if (subEntry) {
     if (ev.registration_url && subEntry.status === 'interested') {
       if (isRegClosed) return;
-      window.open(ev.registration_url, '_blank', 'noopener,noreferrer');
+      if (regTrust && !confirmExternalUrlNavigation(regTrust)) return;
+      if (safeRegUrl) window.open(safeRegUrl, '_blank', 'noopener,noreferrer');
       await updateSubscriptionLifecycle(eid, 'registered');
       return;
     }
@@ -2481,8 +3023,9 @@ async function onDetailPrimaryAction() {
   if (isRegClosed) return;
 
   const role = document.getElementById('detailRoleSelect')?.value || 'participant';
-  if (ev.registration_url) {
-    window.open(ev.registration_url, '_blank', 'noopener,noreferrer');
+  if (regTrust && !confirmExternalUrlNavigation(regTrust)) return;
+  if (safeRegUrl) {
+    window.open(safeRegUrl, '_blank', 'noopener,noreferrer');
   }
   state.pendingSubEventIds.add(eid);
   const rollback = applyOptimisticSubscription(eid, { status: 'registered', role });
@@ -2561,7 +3104,7 @@ async function updateSubscriptionLifecycle(eventId, status, explicitRole = null)
   }
 }
 
-async function removeSubscription(eventId) {
+async function removeSubscription(eventId, customToastMsg = null) {
   const eid = Number(eventId);
   if (state.pendingSubEventIds.has(eid)) return;
   const { subEntry } = findEventAndSubscription(eid);
@@ -2581,7 +3124,7 @@ async function removeSubscription(eventId) {
         await loadDiscoverEvents(true);
       }
     }
-    showToast('Đã xóa hoạt động khỏi lịch sử cá nhân.');
+    showToast(customToastMsg || (wasDone ? 'Đã xóa hoạt động khỏi lịch sử cá nhân.' : 'Đã bỏ theo dõi hoạt động.'));
   } catch (err) {
     rollback();
     showToast(err.message);
@@ -2764,7 +3307,7 @@ function openSettingsModal(mode = 'profile') {
     ? 'Chuyển tiếp Email hoạt động'
     : isFanpage
     ? 'Đóng góp Fanpage Facebook'
-    : 'Hồ sơ & Lịch học cá nhân';
+    : 'Hồ sơ & Sở thích cá nhân';
   document.getElementById('settingsProfilePane').hidden = isEmail || isFanpage;
   document.getElementById('settingsEmailPane').hidden = !isEmail;
   const fanpagePane = document.getElementById('settingsFanpagePane');
@@ -2785,15 +3328,7 @@ function openSettingsModal(mode = 'profile') {
   }
 
   if (!isEmail && !isFanpage && state.dashboard?.user) {
-    const u = state.dashboard.user;
-    const uInp = document.getElementById('setUsernameInput');
-    if (uInp) uInp.value = u.username || '';
-    const yInp = document.getElementById('setStartYearInput');
-    if (yInp) yInp.value = u.start_year || 2025;
-    document.getElementById('setCoordInput').value = u.default_coordinate || '';
-    document.getElementById('setTopicsInput').value = (u.preferred_topics || []).join(', ');
-    document.getElementById('setFormatsInput').value = (u.preferred_formats || []).join(', ');
-    refreshIcsStatusLabel();
+    hydrateProfileSettingsForm(state.dashboard.user);
   }
 
   document.getElementById('settingsModal').hidden = false;
@@ -2874,38 +3409,17 @@ async function submitSettingsModal() {
         showToast('Đã chuyển email tới hộp thư Admin (nội dung không phải sự kiện ĐRL mới).');
       }
     } else {
-      const usernameEl = document.getElementById('setUsernameInput');
-      const username = usernameEl ? usernameEl.value.trim() : '';
-      if (!username) {
-        throw new Error('Vui lòng nhập tên người dùng.');
-      }
-      const startYearEl = document.getElementById('setStartYearInput');
-      const start_year = startYearEl ? parseInt(startYearEl.value, 10) : NaN;
-      if (!Number.isInteger(start_year) || start_year < 2000 || start_year > 2100) {
-        throw new Error('Năm nhập học phải từ 2000 đến 2100.');
-      }
-      const default_coordinate = document.getElementById('setCoordInput').value.trim();
-      const preferred_topics = document
-        .getElementById('setTopicsInput')
-        .value.split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-      const preferred_formats = document
-        .getElementById('setFormatsInput')
-        .value.split(',')
-        .map((s) => s.trim())
-        .filter(Boolean);
-
+      const profilePayload = collectProfileSettingsPayload();
       const dash = await apiJson('/api/client/profile', {
         method: 'PATCH',
-        body: JSON.stringify({ username, start_year, default_coordinate, preferred_topics, preferred_formats }),
+        body: JSON.stringify(profilePayload),
       });
       applyDashboardPayload(dash);
       closeModal('settingsModal');
       if (state.activeTab === 'discover') {
         await loadDiscoverEvents();
       }
-      showToast('Đã cập nhật hồ sơ cá nhân.');
+      showToast('Đã cập nhật hồ sơ & sở thích cá nhân.');
     }
   } catch (err) {
     if (msg) msg.textContent = err.message;
@@ -3196,9 +3710,15 @@ async function bootstrapClientApp() {
 
   // 2) ... and only refetch what is stale (also refetch if cached dashboard predates `upcoming_3days`).
   try {
+    const hasParentEventField = Boolean(
+      cachedDash?.data?.upcoming_3days?.days?.every((d) =>
+        (d.events || []).every((e) => Object.prototype.hasOwnProperty.call(e, 'parent_event_id'))
+      )
+    );
     const dashFresh =
       cachedDash &&
       Boolean(cachedDash.data?.upcoming_3days) &&
+      hasParentEventField &&
       Boolean(cachedDash.data?.pet_state) &&
       Date.now() - (cachedDash.at || 0) < DASH_FRESH_MS;
     if (!dashFresh) {
@@ -3207,9 +3727,15 @@ async function bootstrapClientApp() {
     }
     if (initialTab === 'discover') {
       await ensureDiscoverLoaded();
+    } else if (initialTab === 'following') {
+      renderFollowingTab();
     } else if (initialTab === 'plan') {
       ensurePlanInit();
+    } else if (initialTab === 'timetable') {
+      ensureTimetableInit();
     }
+    refreshGoogleCalendarConnectionStatus();
+    maybeOpenFirstLoginOnboarding();
   } catch (err) {
     showToast(err.message || 'Không thể tải dữ liệu bảng điều khiển.');
   }
@@ -3403,4 +3929,969 @@ function renderWeeklyPlan(plan) {
       ${opt.map((ev) => renderEventCard(ev, true)).join('')}
     </div>
   `;
+}
+
+/* --------------------------------------------------------------------------
+   Tab 5: THỜI KHÓA BIỂU GOOGLE CALENDAR + CONNECTED BADGE
+   -------------------------------------------------------------------------- */
+
+const ttState = {
+  connected: false,
+  selectedDay: null, // YYYY-MM-DD
+  weekStart: null,   // YYYY-MM-DD (Monday)
+  weekEnd: null,     // YYYY-MM-DD (Sunday)
+  calendars: [],
+  events: [],
+  loading: false,
+  loadedOnce: false,
+  editingEvent: null,
+  deleteConfirmArmed: false,
+};
+
+function _toYmdLocal(d) {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function _parseYmd(ymd) {
+  const [y, m, d] = String(ymd || '').split('-').map((n) => parseInt(n, 10));
+  if (!y || !m || !d) return new Date();
+  return new Date(y, m - 1, d);
+}
+
+function _addDaysYmd(ymd, deltaDays) {
+  const dt = _parseYmd(ymd);
+  dt.setDate(dt.getDate() + deltaDays);
+  return _toYmdLocal(dt);
+}
+
+function _formatDdMm(ymd) {
+  const [, m, d] = String(ymd || '').split('-');
+  return m && d ? `${d}/${m}` : ymd;
+}
+
+function _applyGoogleCalendarConnectionUi(connected) {
+  ttState.connected = Boolean(connected);
+
+  const navBtn = document.getElementById('navCalendarStatusBtn');
+  const navDot = document.getElementById('navCalStatusDot');
+  const navText = document.getElementById('navCalStatusText');
+  const navCheck = document.getElementById('navCalCheckPath');
+  if (navBtn) {
+    navBtn.classList.toggle('is-connected', ttState.connected);
+    navBtn.classList.toggle('is-disconnected', !ttState.connected);
+    const label = ttState.connected
+      ? 'Google Calendar đã kết nối — Mở thời khóa biểu'
+      : 'Kết nối Google Calendar';
+    navBtn.setAttribute('aria-label', label);
+    navBtn.setAttribute('title', label);
+  }
+  if (navDot) navDot.hidden = !ttState.connected;
+  if (navCheck) navCheck.style.display = ttState.connected ? '' : 'none';
+  if (navText) navText.textContent = ttState.connected ? 'Đã kết nối' : 'Kết nối lịch';
+
+  // Hide login link in dropdown when connected; show connected status row instead
+  const connectLink = document.getElementById('dropdownConnectCalendarLink');
+  const connectedRow = document.getElementById('dropdownCalendarConnectedRow');
+  if (connectLink) connectLink.hidden = ttState.connected;
+  if (connectedRow) connectedRow.hidden = !ttState.connected;
+
+  // Timetable header controls
+  const ttBadge = document.getElementById('ttConnectedBadge');
+  const ttAddBtn = document.getElementById('ttAddEventBtn');
+  const ttDiscCard = document.getElementById('ttDisconnectedCard');
+  if (ttBadge) ttBadge.hidden = !ttState.connected;
+  if (ttAddBtn) ttAddBtn.hidden = !ttState.connected;
+  if (ttDiscCard && ttState.loadedOnce) ttDiscCard.hidden = ttState.connected;
+}
+
+async function refreshGoogleCalendarConnectionStatus() {
+  try {
+    const data = await apiJson('/api/client/google-status', { method: 'GET' });
+    _applyGoogleCalendarConnectionUi(Boolean(data && (data.calendar_authorized || data.connected)));
+  } catch (_) {
+    _applyGoogleCalendarConnectionUi(false);
+  }
+}
+
+function onNavCalendarPillClick() {
+  if (ttState.connected) {
+    switchTab('timetable');
+  } else {
+    window.location.href = '/auth/google?connect=true';
+  }
+}
+
+async function disconnectGoogleCalendar() {
+  try {
+    await apiJson('/api/client/google/disconnect', { method: 'POST' });
+    _applyGoogleCalendarConnectionUi(false);
+    ttState.events = [];
+    ttState.calendars = [];
+    closePopovers();
+    if (state.activeTab === 'timetable') {
+      renderTimetableWeek();
+    }
+    showToast('Đã ngắt kết nối Google Calendar.');
+  } catch (err) {
+    showToast(err.message || 'Không thể ngắt kết nối Google Calendar.');
+  }
+}
+
+function ensureTimetableInit() {
+  if (!ttState.selectedDay) {
+    ttState.selectedDay = _toYmdLocal(new Date());
+  }
+  const picker = document.getElementById('ttWeekDateInput');
+  if (picker && !picker.value) {
+    picker.value = ttState.selectedDay;
+  }
+  if (!ttState.loadedOnce) {
+    loadTimetableWeek(false);
+  } else {
+    renderTimetableWeek();
+  }
+}
+
+function stepTimetableWeek(deltaDays) {
+  const base = ttState.selectedDay || _toYmdLocal(new Date());
+  ttState.selectedDay = _addDaysYmd(base, deltaDays);
+  const picker = document.getElementById('ttWeekDateInput');
+  if (picker) picker.value = ttState.selectedDay;
+  loadTimetableWeek(true);
+}
+
+function jumpTimetableToday() {
+  ttState.selectedDay = _toYmdLocal(new Date());
+  const picker = document.getElementById('ttWeekDateInput');
+  if (picker) picker.value = ttState.selectedDay;
+  loadTimetableWeek(true);
+}
+
+function onTimetableDatePicked(val) {
+  if (!val) return;
+  ttState.selectedDay = val;
+  loadTimetableWeek(true);
+}
+
+async function loadTimetableWeek(force = false) {
+  if (ttState.loading && !force) return;
+  ttState.loading = true;
+  const errBox = document.getElementById('ttErrorBanner');
+  const grid = document.getElementById('ttWeekGrid');
+  const refreshBtn = document.getElementById('ttRefreshBtn');
+  if (errBox) {
+    errBox.hidden = true;
+    errBox.textContent = '';
+  }
+  if (refreshBtn) refreshBtn.disabled = true;
+  if (grid && !ttState.loadedOnce) {
+    grid.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">Đang tải lịch Google Calendar...</div>';
+  }
+
+  try {
+    const dayParam = ttState.selectedDay || _toYmdLocal(new Date());
+    const data = await apiJson(`/api/client/calendar/events?day=${encodeURIComponent(dayParam)}`, { method: 'GET' });
+    ttState.loadedOnce = true;
+    ttState.weekStart = data.week_start || dayParam;
+    ttState.weekEnd = data.week_end || _addDaysYmd(ttState.weekStart, 6);
+    ttState.calendars = Array.isArray(data.calendars) ? data.calendars : [];
+    ttState.events = Array.isArray(data.events) ? data.events : [];
+    _applyGoogleCalendarConnectionUi(Boolean(data.connected));
+    renderTimetableWeek();
+  } catch (err) {
+    ttState.loadedOnce = true;
+    if (errBox) {
+      errBox.textContent = err.message || 'Không thể tải lịch từ Google Calendar.';
+      errBox.hidden = false;
+    }
+    if (grid) grid.innerHTML = '';
+  } finally {
+    ttState.loading = false;
+    if (refreshBtn) refreshBtn.disabled = false;
+  }
+}
+
+function _formatEventTimeRange(ev) {
+  if (ev.all_day) return 'Cả ngày';
+  const s = new Date(ev.start);
+  const e = new Date(ev.end);
+  if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) {
+    return `${String(ev.start || '').slice(11, 16)} – ${String(ev.end || '').slice(11, 16)}`;
+  }
+  const fmt = (dt) => `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  return `${fmt(s)} – ${fmt(e)}`;
+}
+
+function renderTimetableWeek() {
+  const grid = document.getElementById('ttWeekGrid');
+  const discCard = document.getElementById('ttDisconnectedCard');
+  const rangeLabel = document.getElementById('ttWeekRangeLabel');
+  if (!grid) return;
+
+  if (ttState.weekStart && ttState.weekEnd && rangeLabel) {
+    rangeLabel.textContent = `Tuần ${_formatDdMm(ttState.weekStart)} – ${_formatDdMm(ttState.weekEnd)}`;
+  }
+
+  if (!ttState.connected) {
+    if (discCard) discCard.hidden = false;
+    grid.innerHTML = '';
+    return;
+  }
+  if (discCard) discCard.hidden = true;
+
+  const mondayYmd = ttState.weekStart || _toYmdLocal(new Date());
+  const todayYmd = _toYmdLocal(new Date());
+  const dayNames = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
+
+  const buckets = Array.from({ length: 7 }, (_, i) => ({
+    ymd: _addDaysYmd(mondayYmd, i),
+    name: dayNames[i],
+    items: [],
+  }));
+
+  ttState.events.forEach((ev, idx) => {
+    const startYmd = String(ev.start || '').slice(0, 10);
+    let endYmd = String(ev.end || '').slice(0, 10);
+    if (ev.all_day && endYmd > startYmd) {
+      endYmd = _addDaysYmd(endYmd, -1);
+    }
+    buckets.forEach((b) => {
+      if (b.ymd >= startYmd && b.ymd <= (endYmd || startYmd)) {
+        b.items.push({ ev, idx });
+      }
+    });
+  });
+
+  grid.innerHTML = buckets
+    .map((b) => {
+      const isToday = b.ymd === todayYmd;
+      const cardsHtml = b.items.length
+        ? b.items
+            .map(({ ev, idx }) => {
+              const isFree = ev.transparency === 'transparent';
+              const readonlyCls = ev.editable ? '' : ' is-readonly';
+              const clickAttr = ev.editable ? `onclick="openCalendarEventModal(${idx})"` : '';
+              const locHtml = ev.location
+                ? `<div class="tt-event-loc" title="${escapeHtml(ev.location)}">${escapeHtml(ev.location)}</div>`
+                : '';
+              return `
+                <button type="button" class="tt-event-card${isFree ? ' is-free' : ''}${readonlyCls}"
+                  ${clickAttr} aria-label="${escapeHtml(ev.summary)} (${escapeHtml(_formatEventTimeRange(ev))})">
+                  <div class="tt-event-time">${escapeHtml(_formatEventTimeRange(ev))}</div>
+                  <div class="tt-event-title">${escapeHtml(ev.summary)}</div>
+                  ${locHtml}
+                </button>
+              `;
+            })
+            .join('')
+        : '<div class="tt-day-empty">Trống</div>';
+
+      return `
+        <div class="tt-day-col${isToday ? ' is-today' : ''}">
+          <div class="tt-day-head">
+            <div>
+              <div class="tt-day-name">${b.name}${isToday ? ' · Hôm nay' : ''}</div>
+              <div class="tt-day-date">${_formatDdMm(b.ymd)}</div>
+            </div>
+            <button type="button" class="tt-day-add-btn" title="Thêm lịch ngày ${_formatDdMm(b.ymd)}"
+              aria-label="Thêm lịch ngày ${_formatDdMm(b.ymd)}"
+              onclick="openCalendarEventModal(null, '${b.ymd}')">+</button>
+          </div>
+          <div class="tt-day-body">${cardsHtml}</div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function _toDatetimeLocalInput(isoStr) {
+  if (!isoStr) return '';
+  const dt = new Date(isoStr);
+  if (Number.isNaN(dt.getTime())) return String(isoStr).slice(0, 16);
+  const yyyy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const hh = String(dt.getHours()).padStart(2, '0');
+  const mi = String(dt.getMinutes()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}T${hh}:${mi}`;
+}
+
+function toggleCalendarAllDayFields() {
+  const allDay = Boolean(document.getElementById('calEventAllDayInput')?.checked);
+  const dtBlock = document.getElementById('calDateTimeFields');
+  const adBlock = document.getElementById('calAllDayFields');
+  if (dtBlock) dtBlock.hidden = allDay;
+  if (adBlock) adBlock.hidden = !allDay;
+}
+
+function openCalendarEventModal(eventIndex = null, defaultDateYmd = null) {
+  const modal = document.getElementById('calendarEventModal');
+  if (!modal) return;
+  const errEl = document.getElementById('calEventFormError');
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+
+  ttState.deleteConfirmArmed = false;
+  const deleteBtn = document.getElementById('calEventDeleteBtn');
+  if (deleteBtn) deleteBtn.textContent = 'Xóa sự kiện';
+
+  const isEdit = eventIndex !== null && eventIndex !== undefined && ttState.events[eventIndex];
+  const ev = isEdit ? ttState.events[eventIndex] : null;
+  ttState.editingEvent = ev;
+
+  document.getElementById('calEventModalTitle').textContent = isEdit ? 'Chỉnh sửa sự kiện' : 'Thêm sự kiện mới';
+  document.getElementById('calEventSaveBtn').textContent = isEdit ? 'Lưu thay đổi' : 'Tạo sự kiện';
+  if (deleteBtn) deleteBtn.hidden = !isEdit;
+
+  document.getElementById('calEventIdInput').value = isEdit ? ev.id : '';
+  document.getElementById('calEventCalendarIdInput').value = isEdit ? (ev.calendar_id || 'primary') : 'primary';
+  document.getElementById('calEventSummaryInput').value = isEdit ? (ev.summary || '') : '';
+  document.getElementById('calEventLocationInput').value = isEdit ? (ev.location || '') : '';
+  document.getElementById('calEventDescInput').value = isEdit ? (ev.description || '') : '';
+
+  const allDayCb = document.getElementById('calEventAllDayInput');
+  const isAllDay = isEdit ? Boolean(ev.all_day) : false;
+  if (allDayCb) allDayCb.checked = isAllDay;
+
+  const targetYmd = defaultDateYmd || ttState.selectedDay || _toYmdLocal(new Date());
+  if (isEdit && isAllDay) {
+    const startD = String(ev.start || targetYmd).slice(0, 10);
+    let endD = String(ev.end || startD).slice(0, 10);
+    if (endD > startD) endD = _addDaysYmd(endD, -1);
+    document.getElementById('calEventStartDateInput').value = startD;
+    document.getElementById('calEventEndDateInput').value = endD;
+    document.getElementById('calEventStartInput').value = `${startD}T08:00`;
+    document.getElementById('calEventEndInput').value = `${startD}T09:00`;
+  } else if (isEdit) {
+    document.getElementById('calEventStartInput').value = _toDatetimeLocalInput(ev.start);
+    document.getElementById('calEventEndInput').value = _toDatetimeLocalInput(ev.end);
+    const startD = String(ev.start || targetYmd).slice(0, 10);
+    document.getElementById('calEventStartDateInput').value = startD;
+    document.getElementById('calEventEndDateInput').value = startD;
+  } else {
+    document.getElementById('calEventStartInput').value = `${targetYmd}T08:00`;
+    document.getElementById('calEventEndInput').value = `${targetYmd}T09:30`;
+    document.getElementById('calEventStartDateInput').value = targetYmd;
+    document.getElementById('calEventEndDateInput').value = targetYmd;
+  }
+  toggleCalendarAllDayFields();
+
+  const transVal = isEdit && ev.transparency === 'transparent' ? 'transparent' : 'opaque';
+  document.querySelectorAll('input[name="calTransparency"]').forEach((r) => {
+    r.checked = r.value === transVal;
+  });
+
+  // Populate editable calendar selector when creating and user has >1 writable calendar
+  const calSelectBlock = document.getElementById('calEventCalendarSelectBlock');
+  const calSelect = document.getElementById('calEventCalendarSelect');
+  const writableCals = ttState.calendars.filter((c) => c.editable);
+  if (!isEdit && calSelectBlock && calSelect && writableCals.length > 1) {
+    calSelect.innerHTML = writableCals
+      .map((c) => `<option value="${escapeHtml(c.id)}"${c.primary ? ' selected' : ''}>${escapeHtml(c.summary)}</option>`)
+      .join('');
+    calSelectBlock.hidden = false;
+  } else if (calSelectBlock) {
+    calSelectBlock.hidden = true;
+  }
+
+  modal.hidden = false;
+  setTimeout(() => document.getElementById('calEventSummaryInput')?.focus(), 40);
+}
+
+function _showCalFormError(msg) {
+  const errEl = document.getElementById('calEventFormError');
+  if (!errEl) return;
+  errEl.textContent = msg;
+  errEl.hidden = false;
+}
+
+async function submitCalendarEventForm(e) {
+  e.preventDefault();
+  const errEl = document.getElementById('calEventFormError');
+  if (errEl) errEl.hidden = true;
+
+  const eventId = document.getElementById('calEventIdInput')?.value || '';
+  const calSelectBlock = document.getElementById('calEventCalendarSelectBlock');
+  const calendarId =
+    !eventId && calSelectBlock && !calSelectBlock.hidden
+      ? document.getElementById('calEventCalendarSelect')?.value || 'primary'
+      : document.getElementById('calEventCalendarIdInput')?.value || 'primary';
+
+  const summary = (document.getElementById('calEventSummaryInput')?.value || '').trim();
+  if (!summary) {
+    _showCalFormError('Vui lòng nhập tiêu đề sự kiện.');
+    document.getElementById('calEventSummaryInput')?.focus();
+    return;
+  }
+
+  const allDay = Boolean(document.getElementById('calEventAllDayInput')?.checked);
+  let startVal = '';
+  let endVal = '';
+  if (allDay) {
+    startVal = document.getElementById('calEventStartDateInput')?.value || '';
+    endVal = document.getElementById('calEventEndDateInput')?.value || '';
+    if (!startVal || !endVal || endVal < startVal) {
+      _showCalFormError('Ngày kết thúc phải lớn hơn hoặc bằng ngày bắt đầu.');
+      return;
+    }
+  } else {
+    startVal = document.getElementById('calEventStartInput')?.value || '';
+    endVal = document.getElementById('calEventEndInput')?.value || '';
+    if (!startVal || !endVal || new Date(endVal) <= new Date(startVal)) {
+      _showCalFormError('Giờ kết thúc phải sau giờ bắt đầu.');
+      return;
+    }
+  }
+
+  const transparency =
+    document.querySelector('input[name="calTransparency"]:checked')?.value || 'opaque';
+  const payload = {
+    calendar_id: calendarId,
+    summary,
+    all_day: allDay,
+    start: startVal,
+    end: endVal,
+    location: (document.getElementById('calEventLocationInput')?.value || '').trim(),
+    description: (document.getElementById('calEventDescInput')?.value || '').trim(),
+    transparency,
+  };
+
+  const saveBtn = document.getElementById('calEventSaveBtn');
+  const origText = saveBtn ? saveBtn.textContent : '';
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Đang lưu...';
+  }
+  try {
+    if (eventId) {
+      await apiJson(`/api/client/calendar/events/${encodeURIComponent(eventId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      showToast('Đã cập nhật sự kiện trên Google Calendar.');
+    } else {
+      await apiJson('/api/client/calendar/events', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      showToast('Đã thêm sự kiện mới lên Google Calendar.');
+    }
+    closeModal('calendarEventModal');
+    await loadTimetableWeek(true);
+  } catch (err) {
+    _showCalFormError(err.message || 'Không thể lưu sự kiện. Vui lòng thử lại.');
+  } finally {
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = origText;
+    }
+  }
+}
+
+async function deleteCurrentCalendarEvent() {
+  const eventId = document.getElementById('calEventIdInput')?.value || '';
+  const calendarId = document.getElementById('calEventCalendarIdInput')?.value || 'primary';
+  const deleteBtn = document.getElementById('calEventDeleteBtn');
+  if (!eventId) return;
+
+  if (!ttState.deleteConfirmArmed) {
+    ttState.deleteConfirmArmed = true;
+    if (deleteBtn) deleteBtn.textContent = 'Bấm lại để xác nhận xóa';
+    return;
+  }
+
+  if (deleteBtn) {
+    deleteBtn.disabled = true;
+    deleteBtn.textContent = 'Đang xóa...';
+  }
+  try {
+    await apiJson(
+      `/api/client/calendar/events/${encodeURIComponent(eventId)}?calendar_id=${encodeURIComponent(calendarId)}`,
+      { method: 'DELETE' }
+    );
+    closeModal('calendarEventModal');
+    showToast('Đã xóa sự kiện khỏi Google Calendar.');
+    await loadTimetableWeek(true);
+  } catch (err) {
+    _showCalFormError(err.message || 'Không thể xóa sự kiện.');
+  } finally {
+    ttState.deleteConfirmArmed = false;
+    if (deleteBtn) {
+      deleteBtn.disabled = false;
+      deleteBtn.textContent = 'Xóa sự kiện';
+    }
+  }
+}
+
+/* --------------------------------------------------------------------------
+   ONBOARDING MODAL (FIRST LOGIN) & PROFILE PREFERENCE CHIPS
+   -------------------------------------------------------------------------- */
+
+const ONBOARD_DISMISSED_KEY = 'nole_drl_onboarding_dismissed';
+
+const PREF_FACULTIES = [
+  { value: '', label: 'Chưa chọn khoa' },
+  { value: 'Khoa Công nghệ Thông tin', label: 'Khoa Công nghệ Thông tin (CNTT)' },
+  { value: 'Khoa Toán - Tin học', label: 'Khoa Toán - Tin học' },
+  { value: 'Khoa Vật lý - Vật lý Kỹ thuật', label: 'Khoa Vật lý - Vật lý Kỹ thuật' },
+  { value: 'Khoa Hóa học', label: 'Khoa Hóa học' },
+  { value: 'Khoa Sinh học - Công nghệ Sinh học', label: 'Khoa Sinh học - Công nghệ Sinh học' },
+  { value: 'Khoa Điện tử - Viễn thông', label: 'Khoa Điện tử - Viễn thông' },
+  { value: 'Khoa Khoa học và Công nghệ Vật liệu', label: 'Khoa KH & CN Vật liệu' },
+  { value: 'Khoa Địa chất', label: 'Khoa Địa chất' },
+  { value: 'Khoa Môi trường', label: 'Khoa Môi trường' },
+  { value: 'Khoa Khoa học Liên ngành', label: 'Khoa Khoa học Liên ngành' },
+];
+
+const PREF_COHORTS = [
+  { year: 2022, label: 'K22 (2022)' },
+  { year: 2023, label: 'K23 (2023)' },
+  { year: 2024, label: 'K24 (2024)' },
+  { year: 2025, label: 'K25 (2025)' },
+  { year: 2026, label: 'K26 (2026)' },
+];
+
+const PREF_CAMPUSES = [
+  {
+    id: 'cs1_nvc',
+    coord: '10.7629, 106.6822',
+    label: 'CS1 · Nguyễn Văn Cừ',
+    sub: '227 Nguyễn Văn Cừ, Quận 5',
+  },
+  {
+    id: 'cs2_linhtrung',
+    coord: '10.8753, 106.7991',
+    label: 'CS2 · Linh Trung',
+    sub: 'Khu đô thị ĐHQG, Thủ Đức',
+  },
+];
+
+const PREF_TOPICS = [
+  { value: 'AI & Công nghệ', label: 'AI & Công nghệ' },
+  { value: 'Học thuật & NCKH', label: 'Học thuật & NCKH' },
+  { value: 'Kỹ năng mềm & Hướng nghiệp', label: 'Kỹ năng mềm & Hướng nghiệp' },
+  { value: 'Tình nguyện & Cộng đồng', label: 'Tình nguyện & Cộng đồng' },
+  { value: 'Văn nghệ & Thể thao', label: 'Văn nghệ & Thể thao' },
+  { value: 'Ngoại ngữ & Hội nhập', label: 'Ngoại ngữ & Hội nhập' },
+  { value: 'Khởi nghiệp & Đổi mới sáng tạo', label: 'Khởi nghiệp & ĐMST' },
+  { value: 'Công tác Đoàn - Hội', label: 'Công tác Đoàn – Hội' },
+];
+
+const PREF_FORMATS = [
+  { value: 'Workshop', label: 'Workshop / Thực hành' },
+  { value: 'Hội thảo / Talkshow', label: 'Hội thảo / Talkshow' },
+  { value: 'Cuộc thi / Hackathon', label: 'Cuộc thi / Hackathon' },
+  { value: 'Chiến dịch tình nguyện', label: 'Chiến dịch tình nguyện' },
+  { value: 'Thể thao / Văn nghệ', label: 'Thể thao / Văn nghệ' },
+  { value: 'Online', label: 'Online / Trực tuyến' },
+];
+
+// `users.weights` DB order: [w1_gain, w2_fit, w3_interest, w4_urgency]
+const PREF_WEIGHT_PRESETS = [
+  {
+    id: 'balanced',
+    label: 'Cân bằng (Khuyên dùng)',
+    sub: 'Kết hợp hài hòa giữa điểm ĐRL, sở thích và lịch rảnh.',
+    weights: [0.4, 0.2, 0.25, 0.15],
+  },
+  {
+    id: 'need_points',
+    label: 'Cần đủ điểm ĐRL',
+    sub: 'Ưu tiên hoạt động cộng điểm cao cho các mục đang thiếu.',
+    weights: [0.55, 0.15, 0.15, 0.15],
+  },
+  {
+    id: 'interest_first',
+    label: 'Ưu tiên sở thích',
+    sub: 'Đẩy cao hoạt động đúng gu chủ đề và hình thức bạn chọn.',
+    weights: [0.2, 0.2, 0.5, 0.1],
+  },
+  {
+    id: 'exam_week',
+    label: 'Ít thời gian / Tuần thi',
+    sub: 'Ưu tiên sự kiện Online, gần cơ sở và ít trùng lịch học.',
+    weights: [0.25, 0.45, 0.15, 0.15],
+  },
+];
+
+const onboardState = {
+  step: 1,
+  faculty: '',
+  startYear: 2025,
+  campusCoord: '10.7629, 106.6822',
+  topics: new Set(),
+  formats: new Set(),
+  presetId: 'balanced',
+};
+
+function _extractFacultyAndTopics(rawTopics) {
+  const facultyValues = new Set(PREF_FACULTIES.map((f) => f.value).filter(Boolean));
+  const presetTopicValues = new Set(PREF_TOPICS.map((t) => t.value));
+  let detectedFaculty = '';
+  const selectedTopics = new Set();
+  const customTopics = [];
+
+  (rawTopics || []).forEach((item) => {
+    const clean = String(item || '').trim();
+    if (!clean) return;
+    if (!detectedFaculty && facultyValues.has(clean)) {
+      detectedFaculty = clean;
+    } else if (presetTopicValues.has(clean)) {
+      selectedTopics.add(clean);
+    } else {
+      customTopics.push(clean);
+    }
+  });
+  return { faculty: detectedFaculty, selectedTopics, customTopics };
+}
+
+function _splitFormats(rawFormats) {
+  const presetFormatValues = new Set(PREF_FORMATS.map((f) => f.value));
+  const selectedFormats = new Set();
+  const customFormats = [];
+  (rawFormats || []).forEach((item) => {
+    const clean = String(item || '').trim();
+    if (!clean) return;
+    if (presetFormatValues.has(clean)) {
+      selectedFormats.add(clean);
+    } else {
+      customFormats.push(clean);
+    }
+  });
+  return { selectedFormats, customFormats };
+}
+
+function _renderMultiSelectChips(containerId, items, selectedSet, onToggle) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  el.innerHTML = items
+    .map((item) => {
+      const active = selectedSet.has(item.value);
+      return `<button type="button" class="pref-chip${active ? ' is-selected' : ''}" aria-pressed="${active ? 'true' : 'false'}" data-chip-val="${escapeHtml(item.value)}">${escapeHtml(item.label)}</button>`;
+    })
+    .join('');
+  el.querySelectorAll('.pref-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = btn.getAttribute('data-chip-val') || '';
+      if (selectedSet.has(val)) selectedSet.delete(val);
+      else selectedSet.add(val);
+      btn.classList.toggle('is-selected', selectedSet.has(val));
+      btn.setAttribute('aria-pressed', selectedSet.has(val) ? 'true' : 'false');
+      if (typeof onToggle === 'function') onToggle(val);
+    });
+  });
+}
+
+// --- Profile Settings Modal (`#settingsProfilePane`) ---
+const profileEditState = {
+  topics: new Set(),
+  formats: new Set(),
+};
+
+function hydrateProfileSettingsForm(u) {
+  const uInp = document.getElementById('setUsernameInput');
+  if (uInp) uInp.value = u.username || '';
+
+  const { faculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
+  const { selectedFormats, customFormats } = _splitFormats(u.preferred_formats);
+  profileEditState.topics = selectedTopics;
+  profileEditState.formats = selectedFormats;
+
+  const facSel = document.getElementById('setFacultySelect');
+  if (facSel) {
+    facSel.innerHTML = PREF_FACULTIES.map(
+      (f) => `<option value="${escapeHtml(f.value)}"${f.value === faculty ? ' selected' : ''}>${escapeHtml(f.label)}</option>`
+    ).join('');
+  }
+
+  const yrSel = document.getElementById('setStartYearSelect');
+  const currentYear = Number(u.start_year) || 2025;
+  if (yrSel) {
+    const years = PREF_COHORTS.map((c) => c.year);
+    if (!years.includes(currentYear)) years.push(currentYear);
+    years.sort((a, b) => b - a);
+    yrSel.innerHTML = years
+      .map((y) => `<option value="${y}"${y === currentYear ? ' selected' : ''}>K${String(y).slice(-2)} (${y})</option>`)
+      .join('');
+  }
+
+  const coordInp = document.getElementById('setCoordInput');
+  const currentCoord = String(u.default_coordinate || '').trim();
+  if (coordInp) coordInp.value = currentCoord;
+
+  const campusWrap = document.getElementById('setCampusQuickBtns');
+  if (campusWrap) {
+    campusWrap.innerHTML = PREF_CAMPUSES.map((c) => {
+      const active = currentCoord === c.coord;
+      return `<button type="button" class="pref-chip${active ? ' is-selected' : ''}" data-coord="${escapeHtml(c.coord)}">${escapeHtml(c.label)}</button>`;
+    }).join('');
+    campusWrap.querySelectorAll('.pref-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const coord = btn.getAttribute('data-coord') || '';
+        if (coordInp) coordInp.value = coord;
+        campusWrap.querySelectorAll('.pref-chip').forEach((b) => {
+          b.classList.toggle('is-selected', b === btn);
+        });
+      });
+    });
+  }
+
+  _renderMultiSelectChips('setTopicsChips', PREF_TOPICS, profileEditState.topics);
+  _renderMultiSelectChips('setFormatsChips', PREF_FORMATS, profileEditState.formats);
+
+  const customTopicInp = document.getElementById('setTopicsCustomInput');
+  if (customTopicInp) customTopicInp.value = customTopics.join(', ');
+  const customFmtInp = document.getElementById('setFormatsCustomInput');
+  if (customFmtInp) customFmtInp.value = customFormats.join(', ');
+}
+
+function _readSelectedChipsFromDom(containerId) {
+  const el = document.getElementById(containerId);
+  if (!el) return [];
+  return Array.from(el.querySelectorAll('.pref-chip.is-selected'))
+    .map((btn) => (btn.getAttribute('data-chip-val') || '').trim())
+    .filter(Boolean);
+}
+
+function collectProfileSettingsPayload() {
+  const usernameEl = document.getElementById('setUsernameInput');
+  const username = usernameEl ? usernameEl.value.trim() : '';
+  if (!username) {
+    throw new Error('Vui lòng nhập tên người dùng.');
+  }
+
+  const faculty = (document.getElementById('setFacultySelect')?.value || '').trim();
+  const startYearRaw = parseInt(document.getElementById('setStartYearSelect')?.value || '', 10);
+  const default_coordinate = (document.getElementById('setCoordInput')?.value || '').trim();
+
+  const domTopics = _readSelectedChipsFromDom('setTopicsChips');
+  const extraTopics = (document.getElementById('setTopicsCustomInput')?.value || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const preferred_topics = Array.from(
+    new Set([...(faculty ? [faculty] : []), ...domTopics, ...extraTopics])
+  );
+
+  const domFormats = _readSelectedChipsFromDom('setFormatsChips');
+  const extraFormats = (document.getElementById('setFormatsCustomInput')?.value || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const preferred_formats = Array.from(new Set([...domFormats, ...extraFormats]));
+
+  const payload = {
+    username,
+    default_coordinate,
+    preferred_topics,
+    preferred_formats,
+  };
+  if (Number.isFinite(startYearRaw) && startYearRaw >= 2000 && startYearRaw <= 2100) {
+    payload.start_year = startYearRaw;
+  }
+  return payload;
+}
+
+// --- First-Login Onboarding Modal (`#onboardingModal`) ---
+
+function maybeOpenFirstLoginOnboarding() {
+  const u = state.dashboard?.user;
+  if (!u) return;
+  if (sessionStorage.getItem(ONBOARD_DISMISSED_KEY) === '1') return;
+  const hasTopics = Array.isArray(u.preferred_topics) && u.preferred_topics.length > 0;
+  const hasFormats = Array.isArray(u.preferred_formats) && u.preferred_formats.length > 0;
+  if (hasTopics || hasFormats) return;
+  openOnboardingModal();
+}
+
+function openOnboardingModal() {
+  const modal = document.getElementById('onboardingModal');
+  if (!modal) return;
+  const u = state.dashboard?.user || {};
+  const { faculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
+  const { selectedFormats, customFormats } = _splitFormats(u.preferred_formats);
+
+  onboardState.step = 1;
+  onboardState.faculty = faculty;
+  onboardState.startYear = Number(u.start_year) || 2025;
+  onboardState.campusCoord = String(u.default_coordinate || '').trim() || PREF_CAMPUSES[0].coord;
+  onboardState.topics = selectedTopics;
+  onboardState.formats = selectedFormats;
+  onboardState.presetId = 'balanced';
+
+  const obCustomTopicsInp = document.getElementById('obTopicsCustomInput');
+  if (obCustomTopicsInp) obCustomTopicsInp.value = customTopics.join(', ');
+  const obCustomFormatsInp = document.getElementById('obFormatsCustomInput');
+  if (obCustomFormatsInp) obCustomFormatsInp.value = customFormats.join(', ');
+
+  const facSel = document.getElementById('obFacultySelect');
+  if (facSel) {
+    facSel.innerHTML = PREF_FACULTIES.map(
+      (f) => `<option value="${escapeHtml(f.value)}"${f.value === onboardState.faculty ? ' selected' : ''}>${escapeHtml(f.label)}</option>`
+    ).join('');
+    facSel.onchange = () => {
+      onboardState.faculty = facSel.value;
+    };
+  }
+
+  _renderOnboardCohortChips();
+  _renderOnboardCampusCards();
+  _renderMultiSelectChips('obTopicsChips', PREF_TOPICS, onboardState.topics);
+  _renderMultiSelectChips('obFormatsChips', PREF_FORMATS, onboardState.formats);
+  _renderOnboardPresetCards();
+  _syncOnboardStepUi();
+
+  modal.hidden = false;
+}
+
+function _renderOnboardCohortChips() {
+  const el = document.getElementById('obCohortChips');
+  if (!el) return;
+  el.innerHTML = PREF_COHORTS.map((c) => {
+    const active = onboardState.startYear === c.year;
+    return `<button type="button" class="pref-chip${active ? ' is-selected' : ''}" role="radio" aria-checked="${active ? 'true' : 'false'}" data-year="${c.year}">${escapeHtml(c.label)}</button>`;
+  }).join('');
+  el.querySelectorAll('.pref-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      onboardState.startYear = parseInt(btn.getAttribute('data-year') || '2025', 10);
+      _renderOnboardCohortChips();
+    });
+  });
+}
+
+function _renderOnboardCampusCards() {
+  const el = document.getElementById('obCampusCards');
+  if (!el) return;
+  el.innerHTML = PREF_CAMPUSES.map((c) => {
+    const active = onboardState.campusCoord === c.coord;
+    return `
+      <button type="button" class="onboard-choice-card${active ? ' is-selected' : ''}" role="radio"
+        aria-checked="${active ? 'true' : 'false'}" data-coord="${escapeHtml(c.coord)}">
+        <span class="onboard-choice-title">${escapeHtml(c.label)}</span>
+        <span class="onboard-choice-sub">${escapeHtml(c.sub)}</span>
+      </button>
+    `;
+  }).join('');
+  el.querySelectorAll('.onboard-choice-card').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      onboardState.campusCoord = btn.getAttribute('data-coord') || PREF_CAMPUSES[0].coord;
+      _renderOnboardCampusCards();
+    });
+  });
+}
+
+function _renderOnboardPresetCards() {
+  const el = document.getElementById('obPresetCards');
+  if (!el) return;
+  el.innerHTML = PREF_WEIGHT_PRESETS.map((p) => {
+    const active = onboardState.presetId === p.id;
+    return `
+      <button type="button" class="onboard-choice-card${active ? ' is-selected' : ''}" role="radio"
+        aria-checked="${active ? 'true' : 'false'}" data-preset="${escapeHtml(p.id)}">
+        <span class="onboard-choice-title">${escapeHtml(p.label)}</span>
+        <span class="onboard-choice-sub">${escapeHtml(p.sub)}</span>
+      </button>
+    `;
+  }).join('');
+  el.querySelectorAll('.onboard-choice-card').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      onboardState.presetId = btn.getAttribute('data-preset') || 'balanced';
+      _renderOnboardPresetCards();
+    });
+  });
+}
+
+function _syncOnboardStepUi() {
+  const s = onboardState.step;
+  [1, 2, 3].forEach((n) => {
+    const pane = document.getElementById(`onboardStep${n}`);
+    if (pane) pane.hidden = n !== s;
+    const dot = document.getElementById(`onboardStepDot${n}`);
+    if (dot) {
+      dot.classList.toggle('is-active', n === s);
+      dot.classList.toggle('is-done', n < s);
+    }
+  });
+  const secBtn = document.getElementById('onboardSecondaryBtn');
+  const priBtn = document.getElementById('onboardPrimaryBtn');
+  if (secBtn) secBtn.textContent = s === 1 ? 'Để sau' : '← Quay lại';
+  if (priBtn) priBtn.textContent = s === 3 ? 'Hoàn tất & Cá nhân hóa' : 'Tiếp tục →';
+}
+
+function dismissOnboardingModal() {
+  try {
+    sessionStorage.setItem(ONBOARD_DISMISSED_KEY, '1');
+  } catch (_) {}
+  closeModal('onboardingModal');
+}
+
+function onboardSecondaryAction() {
+  if (onboardState.step > 1) {
+    onboardState.step -= 1;
+    _syncOnboardStepUi();
+  } else {
+    dismissOnboardingModal();
+  }
+}
+
+async function onboardPrimaryAction() {
+  if (onboardState.step < 3) {
+    onboardState.step += 1;
+    _syncOnboardStepUi();
+    return;
+  }
+
+  const priBtn = document.getElementById('onboardPrimaryBtn');
+  if (priBtn) {
+    priBtn.disabled = true;
+    priBtn.textContent = 'Đang lưu...';
+  }
+
+  try {
+    const preset = PREF_WEIGHT_PRESETS.find((p) => p.id === onboardState.presetId) || PREF_WEIGHT_PRESETS[0];
+    const facultyVal = (document.getElementById('obFacultySelect')?.value || onboardState.faculty || '').trim();
+    const domTopics = _readSelectedChipsFromDom('obTopicsChips');
+    const domFormats = _readSelectedChipsFromDom('obFormatsChips');
+    const extraTopics = (document.getElementById('obTopicsCustomInput')?.value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const extraFormats = (document.getElementById('obFormatsCustomInput')?.value || '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const preferred_topics = Array.from(
+      new Set([...(facultyVal ? [facultyVal] : []), ...domTopics, ...extraTopics])
+    );
+    const preferred_formats = Array.from(new Set([...domFormats, ...extraFormats]));
+
+    const dash = await apiJson('/api/client/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        start_year: onboardState.startYear,
+        default_coordinate: onboardState.campusCoord,
+        preferred_topics,
+        preferred_formats,
+        weights: preset.weights,
+      }),
+    });
+    applyDashboardPayload(dash);
+    dismissOnboardingModal();
+    if (state.activeTab === 'discover') {
+      await loadDiscoverEvents();
+    }
+    showToast('Đã lưu sở thích! Gợi ý hoạt động đã được cá nhân hóa cho bạn.');
+  } catch (err) {
+    showToast(err.message || 'Không thể lưu thiết lập sở thích.');
+  } finally {
+    if (priBtn) {
+      priBtn.disabled = false;
+      priBtn.textContent = 'Hoàn tất & Cá nhân hóa';
+    }
+  }
 }

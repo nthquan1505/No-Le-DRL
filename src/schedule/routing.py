@@ -7,6 +7,7 @@ from math import isfinite
 import json
 import os
 from pathlib import Path
+import re
 from typing import Callable, Optional
 from urllib.error import URLError
 from urllib.parse import quote, urlencode
@@ -44,6 +45,50 @@ def _parse_lat_lng(value: Optional[str]) -> Optional[tuple[float, float]]:
     if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
         return None
     return lat, lng
+
+
+def _normalize_vn_address_tokens(value: str) -> set[str]:
+    text = _key(value)
+    text = re.sub(r"\btp\.?\s*hcm\b|\bhcm\b", "thanh pho ho chi minh", text)
+    text = re.sub(r"\bq\.?\s*(\d+)\b", r"quan \1", text)
+    text = re.sub(r"\bp\.?\s*(\d+)\b", r"phuong \1", text)
+    text = re.sub(r"\bđh\b|\bdh\b", "dai hoc", text)
+    return {tok for tok in re.findall(r"[^\W_]+", text, flags=re.UNICODE) if tok}
+
+
+def _pick_best_vietmap_match(address: str, matches: list) -> Optional[dict]:
+    valid = [item for item in matches if isinstance(item, dict) and item.get("ref_id")]
+    if not valid:
+        return None
+    if len(valid) == 1:
+        return valid[0]
+
+    target_key = _key(address)
+    exact = [
+        item for item in valid
+        if _key(item.get("display") or item.get("address") or "") == target_key
+    ]
+    if len(exact) == 1:
+        return exact[0]
+
+    query_tokens = _normalize_vn_address_tokens(address)
+    if not query_tokens:
+        return valid[0]
+
+    best_item = valid[0]
+    best_score = -1.0
+    for idx, item in enumerate(valid):
+        cand_text = " ".join(
+            str(item.get(k) or "") for k in ("display", "name", "address") if item.get(k)
+        )
+        cand_tokens = _normalize_vn_address_tokens(cand_text)
+        overlap = len(query_tokens & cand_tokens) / max(1, len(query_tokens))
+        # Tiny rank bonus keeps VietMap's own Top-1 relevance ordering on ties
+        score = overlap + max(0.0, 0.01 * (len(valid) - idx) / len(valid))
+        if score > best_score:
+            best_score = score
+            best_item = item
+    return best_item
 
 
 class CarRouting:
@@ -114,11 +159,10 @@ class CarRouting:
             matches = lookup("search", text=address, display_type=3)
             if not isinstance(matches, list) or not matches:
                 return None
-            if len(matches) > 1:
-                matches = [item for item in matches if _key(item.get("display") or item.get("address") or "") == _key(address)]
-                if len(matches) != 1:
-                    return None
-            place = lookup("place", refid=matches[0]["ref_id"])
+            chosen = _pick_best_vietmap_match(address, matches)
+            if chosen is None:
+                return None
+            place = lookup("place", refid=chosen["ref_id"])
             lat, lng = float(place["lat"]), float(place["lng"])
             return (lng, lat) if -90 <= lat <= 90 and -180 <= lng <= 180 else None
 

@@ -12,14 +12,17 @@
 ```text
 evaluation/
 ├── README.md
-├── datasets/                          # Frozen JSON datasets (dev_001_100, dedup_101_150, test_151_250)
+├── datasets/                          # Frozen JSON datasets (dev_001_100.json, dedup_101_150, test_151_250)
+│   └── build_from_posts.py            # Converts posts/sample_001..100 + posts/non_event.txt -> dev_001_100.json
 ├── regex_sanity/
 │   ├── eval_regex_sanity.py           # Zero-cost prefilter, geocoder, heuristics & read-only DB sanity traps
 │   └── REPORT.md                      # Generated pass/fail matrix & DB anomaly counts
 ├── extraction_bench/
 │   ├── eval_extraction_bench.py       # End-to-end ExtractionPipeline Precision/Recall/F1 + CSV + anomalies
+│   ├── compare_before_after.py        # Before (4267a86) vs. After (HEAD) diff benchmark on dev_001_100.json
 │   ├── results.csv                    # UTF-8-BOM CSV for Excel / Google Sheets manual review
-│   └── REPORT.md                      # Generated confusion matrix, completeness & failure table
+│   ├── REPORT.md                      # Generated confusion matrix, completeness & failure table
+│   └── BEFORE_AFTER_POSTS_REPORT.md   # Before/After comparison report on 100 labeled posts (+ 150 unlabeled shift)
 └── dedup_bench/
     ├── eval_dedup_bench.py            # Sequential NEW/DUPLICATE/UPDATE/CANCEL + notification benchmark
     ├── results.csv                    # UTF-8-BOM CSV sequence trace
@@ -28,6 +31,10 @@ evaluation/
     ├── fixtures.json                  # Shared language-agnostic email privacy & parsing fixtures
     ├── eval_email_ingestion_sanity.py # Zero-cost email_ingestion regex, HTML/URL, hash & query checks
     └── REPORT.md                      # Generated pass/fail matrix & failure diagnostics
+└── db_fp_audit/
+    ├── eval_db_fp_audit.py            # Read-only pre-filter FP audit across all rows in drl_database.db
+    ├── results.csv                    # UTF-8-BOM CSV for Excel / Google Sheets manual GT labeling
+    └── REPORT.md                      # Generated pass/flag breakdown & suspect tables
 ```
 
 *(Planned next modular subfolder after these fixes are committed: `description_clf/` + standalone `json_to_csv` helper if needed for Tân's raw dumps.)*
@@ -42,8 +49,10 @@ Run from `/Users/son/Documents/PythonAPI/everyone directory`:
 # 1. Zero-cost regex, grounding & read-only drl_database.db audit
 python3 evaluation/regex_sanity/eval_regex_sanity.py --report-only
 
-# 2. End-to-end ExtractionPipeline benchmark (offline heuristic smoke test, or real dataset + LLM)
+# 2. End-to-end ExtractionPipeline benchmark (offline heuristic smoke/dev dataset, or real dataset + LLM)
 python3 evaluation/extraction_bench/eval_extraction_bench.py --smoke --mode heuristic
+python3 evaluation/extraction_bench/eval_extraction_bench.py --input evaluation/datasets/dev_001_100.json --mode heuristic
+python3 evaluation/extraction_bench/compare_before_after.py
 python3 evaluation/extraction_bench/eval_extraction_bench.py --input evaluation/datasets/test_151_250.json --mode llm
 
 # 3. Sequential Deduplication, Update, Soft-Cancel & Notification benchmark
@@ -52,6 +61,9 @@ python3 evaluation/dedup_bench/eval_dedup_bench.py --input evaluation/datasets/d
 
 # 4. Zero-cost email_ingestion privacy, HTML/URL, hash & provider query checks
 python3 evaluation/email_ingestion_sanity/eval_email_ingestion_sanity.py --report-only
+
+# 5. Read-only false-positive audit on existing drl_database.db rows
+python3 evaluation/db_fp_audit/eval_db_fp_audit.py
 ```
 
 ---

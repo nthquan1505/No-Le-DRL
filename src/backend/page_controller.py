@@ -26,6 +26,12 @@ def serve_login_page():
     return render_view("login.html")
 
 
+@router.get("/va")
+def serve_va_page():
+    """Render the Virtual Assistant (VA DRL) conversational HTML UI."""
+    return render_view("va.html")
+
+
 @router.get("/client")
 def serve_client_root(request: Request):
     """Redirect `/client` to the default `/client/dashboard` page."""
@@ -36,6 +42,7 @@ def serve_client_root(request: Request):
 
 @router.get("/client/dashboard")
 @router.get("/client/feeds")
+@router.get("/client/following")
 @router.get("/client/plan")
 @router.get("/client/progress")
 def serve_client_page(request: Request):

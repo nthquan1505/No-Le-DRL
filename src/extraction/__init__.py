@@ -59,6 +59,18 @@ from .pipeline import (
 )
 from .prefilter import normalize_vi_ascii, reason_about_post
 from .prompts import DESCRIPTION_SUMMARIZATION_GUIDELINES, SYSTEM_INSTRUCTION
+from .url_safety import (
+    RegistrationUrlInspector,
+    UrlSafetyDecision,
+    check_urls_safe_browsing,
+    extract_filename_from_content_disposition,
+    inspect_and_expand_url,
+    is_shortener_url,
+    is_trusted_registration_host,
+    validate_external_url,
+    validate_fetchable_image_url,
+    validate_response_headers,
+)
 
 __all__ = [
     "ALLOWED_FORMATS",
@@ -76,10 +88,13 @@ __all__ = [
     "PersistenceAction",
     "PreFilterDecision",
     "RawIngestionItem",
+    "RegistrationUrlInspector",
     "SYSTEM_INSTRUCTION",
     "SourceChannel",
+    "UrlSafetyDecision",
     "build_fallback_description",
     "check_known_email_hashes",
+    "check_urls_safe_browsing",
     "clean_address_candidates",
     "clean_registration_url",
     "clean_summary_description",
@@ -88,6 +103,7 @@ __all__ = [
     "extract_items",
     "extract_scraped_posts",
     "extract_single_facebook_url",
+    "extract_filename_from_content_disposition",
     "find_matching_event",
     "find_parent_event",
     "find_registration_url_in_text",
@@ -96,6 +112,9 @@ __all__ = [
     "get_public_filter_config",
     "heuristic_extract_item",
     "ingest_email_batch_to_drl",
+    "inspect_and_expand_url",
+    "is_shortener_url",
+    "is_trusted_registration_host",
     "load_seen_email_hashes",
     "merge_sources_strings",
     "normalize_vi_ascii",
@@ -106,5 +125,8 @@ __all__ = [
     "sanitize_and_enrich_draft",
     "sync_gmail_via_access_token",
     "sync_outlook_via_access_token",
+    "validate_external_url",
+    "validate_fetchable_image_url",
+    "validate_response_headers",
     "verify_ingest_token",
 ]

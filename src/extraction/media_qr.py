@@ -8,30 +8,48 @@ from __future__ import annotations
 
 import logging
 from typing import Callable, List, Optional, Sequence
+import urllib.error
 from urllib.parse import urlparse
 import urllib.request
 
-from .heuristics import (
-    NON_REGISTRATION_FB_PATH_RE,
-    PREFERRED_REG_HOST_HINTS,
-    clean_registration_url,
-)
+from .heuristics import NON_REGISTRATION_FB_PATH_RE, PREFERRED_REG_HOST_HINTS, clean_registration_url
+from .url_safety import validate_fetchable_image_url
 
 logger = logging.getLogger(__name__)
 
 MAX_IMAGE_BYTES = 5 * 1024 * 1024  # 5 MB safety limit per poster
 DEFAULT_MAX_IMAGES = 3
 DEFAULT_DOWNLOAD_TIMEOUT = 6.0
+MAX_IMAGE_REDIRECTS = 3
+BLOCKED_IMAGE_CONTENT_TYPES = ("text/html", "application/javascript", "application/x-msdownload")
 
 ImageFetcherCallable = Callable[[str, float], Optional[bytes]]
 QrBytesDecoderCallable = Callable[[bytes], List[str]]
 
 
+class _SafeImageRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Validate every redirect target against SSRF / unsafe URL rules."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        hops = getattr(req, "_safe_redirect_hops", 0) + 1
+        if hops > MAX_IMAGE_REDIRECTS:
+            raise urllib.error.URLError("unsafe:too_many_redirects")
+        decision = validate_fetchable_image_url(newurl, resolve_dns=True)
+        if not decision.is_safe:
+            raise urllib.error.URLError(decision.reason)
+        next_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if next_req is not None:
+            next_req._safe_redirect_hops = hops
+        return next_req
+
+
 def _default_image_fetcher(url: str, timeout: float = DEFAULT_DOWNLOAD_TIMEOUT) -> Optional[bytes]:
-    if not url or not url.startswith(("http://", "https://")):
+    decision = validate_fetchable_image_url(url, resolve_dns=True)
+    if not decision.is_safe or not decision.normalized_url:
+        logger.debug("Poster URL rejected by safety check (%s): %s", decision.reason, url)
         return None
     req = urllib.request.Request(
-        url,
+        decision.normalized_url,
         headers={
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -40,7 +58,11 @@ def _default_image_fetcher(url: str, timeout: float = DEFAULT_DOWNLOAD_TIMEOUT) 
         },
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        opener = urllib.request.build_opener(_SafeImageRedirectHandler())
+        with opener.open(req, timeout=timeout) as resp:
+            content_type = (resp.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+            if content_type and any(content_type.startswith(b) for b in BLOCKED_IMAGE_CONTENT_TYPES):
+                return None
             content_len = resp.headers.get("Content-Length")
             if content_len and content_len.isdigit() and int(content_len) > MAX_IMAGE_BYTES:
                 return None
