@@ -493,7 +493,13 @@ def parse_event_category(raw: Any) -> Tuple[Optional[int], Optional[str]]:
 
 
 def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
-    """Infer semester label in `'HK1, 25-26'` format from an ISO timestamp or datetime."""
+    """Infer semester label in `'HK1, 25-26'` format from an ISO timestamp or datetime.
+
+    HCMUS semester calendar boundaries (evaluated in UTC+7):
+      - HK1 (`YY-(YY+1)`): Sep 16 – Dec 31 (second half of Sep through Dec)
+      - HK2 (`(YY-1)-YY`): Jan 1 – May 15 (Jan through middle of May)
+      - HK3 (`(YY-1)-YY`): May 16 – Sep 15 (second half of May through middle of Sep)
+    """
     if value is None:
         return None
     dt: Optional[datetime] = None
@@ -509,15 +515,16 @@ def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
             return None
     if dt is None:
         return None
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(UTC7_TIMEZONE)
+
     y = dt.year
     m = dt.month
-    if m >= 9:
+    d = dt.day
+    if (m == 9 and d >= 16) or m in (10, 11, 12):
         term = "HK1"
         y1, y2 = y % 100, (y + 1) % 100
-    elif m == 1:
-        term = "HK1"
-        y1, y2 = (y - 1) % 100, y % 100
-    elif 2 <= m <= 6:
+    elif m in (1, 2, 3, 4) or (m == 5 and d <= 15):
         term = "HK2"
         y1, y2 = (y - 1) % 100, y % 100
     else:
@@ -887,6 +894,10 @@ class DRLDatabaseManager:
             conn = psycopg.connect(
                 self.db_url,
                 connect_timeout=timeout_sec,
+                keepalives=1,
+                keepalives_idle=30,
+                keepalives_interval=10,
+                keepalives_count=3,
                 row_factory=dict_row,
                 autocommit=False,
             )
@@ -1061,14 +1072,25 @@ class DRLDatabaseManager:
                             "could not serialize",
                             "connection is closed",
                             "server closed the connection",
+                            "consuming input failed",
                             "terminating connection",
                             "connection timeout",
-                            "SSL SYSCALL error".lower(),
+                            "connection reset",
+                            "broken pipe",
+                            "eof detected",
+                            "failed to resolve host",
+                            "getaddrinfo",
+                            "could not translate host name",
+                            "name or service not known",
+                            "temporary failure in name resolution",
+                            "network is unreachable",
+                            "connection refused",
+                            "ssl syscall error",
                         )
                     )
                     if is_transient and attempt < self.max_retries:
                         self.close_connection()
-                        backoff = 0.1 * (2 ** (attempt - 1))
+                        backoff = 0.25 * (2 ** (attempt - 1))
                         logger.warning(
                             "PostgreSQL transient error (attempt %d/%d), retrying in %.2fs: %s",
                             attempt,

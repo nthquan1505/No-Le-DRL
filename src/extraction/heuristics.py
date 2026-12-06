@@ -62,17 +62,19 @@ PREFERRED_REG_HOST_HINTS: Tuple[str, ...] = (
     "forms.gle",
     "docs.google.com/forms",
     "forms.office.com",
+    "azota.vn",
+    "myaloha.vn",
     "bit.ly",
     "tinyurl",
     "linktr.ee",
-    "myaloha.vn",
+    "scan.page",
     "quickom",
     "eventbrite",
     "lu.ma",
 )
 
 NON_REGISTRATION_FB_PATH_RE = re.compile(
-    r"^/(?:[^/]+/)?(?:posts|photos|videos|reel|permalink\.php|story\.php|hashtag)/?",
+    r"^/(?:[^/]+/)?(?:posts|photos|videos|reels?|permalink\.php|story\.php|hashtag)/?",
     re.IGNORECASE,
 )
 
@@ -203,66 +205,72 @@ def _parse_date_time_from_snippet(
     default_hour: int = 0,
     default_minute: int = 0,
 ) -> Tuple[Optional[str], Optional[str]]:
-    """Parse `(start_iso, end_iso)` from a Vietnamese schedule line."""
-    m_date = DATE_DMY_RE.search(snippet)
-    if not m_date:
-        return None, None
+    """Parse `(start_iso, end_iso)` from a Vietnamese schedule line, skipping historical trivia years."""
+    max_year = max(2027, ref_dt.year + 2)
+    for m_date in DATE_DMY_RE.finditer(snippet):
+        day = int(m_date.group(1))
+        month = int(m_date.group(2))
+        raw_year = m_date.group(3)
+        if raw_year:
+            year = int(raw_year)
+            if year < 100:
+                year += 2000 if year <= 40 else 1900
+        else:
+            year = _infer_year(day, month, ref_dt)
 
-    day = int(m_date.group(1))
-    month = int(m_date.group(2))
-    raw_year = m_date.group(3)
-    if raw_year:
-        year = int(raw_year)
-        if year < 100:
-            year += 2000
-    else:
-        year = _infer_year(day, month, ref_dt)
+        if not (2015 <= year <= max_year and 1 <= month <= 12 and 1 <= day <= 31):
+            continue
 
-    if not (1 <= month <= 12 and 1 <= day <= 31):
-        return None, None
+        # Remove the matched date substring before scanning for hours/minutes
+        without_date = snippet[: m_date.start()] + " " + snippet[m_date.end() :]
 
-    # Remove the matched date substring before scanning for hours/minutes
-    without_date = snippet[: m_date.start()] + " " + snippet[m_date.end() :]
+        m_range = TIME_RANGE_RE.search(without_date)
+        if m_range:
+            sh, sm = int(m_range.group(1)), int(m_range.group(2) or 0)
+            eh, em = int(m_range.group(3)), int(m_range.group(4) or 0)
+            try:
+                s_dt = datetime(year, month, day, min(sh, 23), min(sm, 59), tzinfo=UTC7)
+                e_dt = datetime(year, month, day, min(eh, 23), min(em, 59), tzinfo=UTC7)
+                if e_dt <= s_dt:
+                    return s_dt.isoformat(), None
+                return s_dt.isoformat(), e_dt.isoformat()
+            except ValueError:
+                continue
 
-    m_range = TIME_RANGE_RE.search(without_date)
-    if m_range:
-        sh, sm = int(m_range.group(1)), int(m_range.group(2) or 0)
-        eh, em = int(m_range.group(3)), int(m_range.group(4) or 0)
+        m_time = TIME_HM_RE.search(without_date)
+        hour, minute = default_hour, default_minute
+        if m_time:
+            cand_h = int(m_time.group(1))
+            cand_m = int(m_time.group(2) or 0)
+            meridiem = (m_time.group(3) or "").lower()
+            if meridiem in ("pm", "chiều", "tối") and cand_h < 12:
+                cand_h += 12
+            if 0 <= cand_h <= 23 and 0 <= cand_m <= 59:
+                hour, minute = cand_h, cand_m
+
         try:
-            s_dt = datetime(year, month, day, min(sh, 23), min(sm, 59), tzinfo=UTC7)
-            e_dt = datetime(year, month, day, min(eh, 23), min(em, 59), tzinfo=UTC7)
-            if e_dt <= s_dt:
-                return s_dt.isoformat(), None
-            return s_dt.isoformat(), e_dt.isoformat()
+            dt = datetime(year, month, day, hour, minute, tzinfo=UTC7)
+            return dt.isoformat(), None
         except ValueError:
-            return None, None
+            continue
 
-    m_time = TIME_HM_RE.search(without_date)
-    hour, minute = default_hour, default_minute
-    if m_time:
-        cand_h = int(m_time.group(1))
-        cand_m = int(m_time.group(2) or 0)
-        meridiem = (m_time.group(3) or "").lower()
-        if meridiem in ("pm", "chiều", "tối") and cand_h < 12:
-            cand_h += 12
-        if 0 <= cand_h <= 23 and 0 <= cand_m <= 59:
-            hour, minute = cand_h, cand_m
-
-    try:
-        dt = datetime(year, month, day, hour, minute, tzinfo=UTC7)
-        return dt.isoformat(), None
-    except ValueError:
-        return None, None
+    return None, None
 
 
-def normalize_iso_datetime(val: Any) -> Optional[str]:
-    """Normalize an ISO string or datetime to `+07:00` ISO-8601, or `None` if invalid."""
+def normalize_iso_datetime(val: Any, ref_dt: Optional[datetime] = None) -> Optional[str]:
+    """Normalize an ISO string or datetime to `+07:00` ISO-8601, rejecting out-of-bounds historical years."""
     if val is None:
         return None
     s = str(val).strip()
     if not s or s.lower() in ("null", "none", "n/a", "tba", "tbd"):
         return None
-    return to_iso_utc7(s)
+    iso = to_iso_utc7(s)
+    if iso and len(iso) >= 4 and iso[:4].isdigit():
+        yr = int(iso[:4])
+        max_yr = max(2028, (ref_dt.year + 2) if ref_dt else 2030)
+        if yr < 2015 or yr > max_yr:
+            return None
+    return iso
 
 
 # ---------------------------------------------------------------------------
@@ -383,18 +391,24 @@ FORMAT_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
 )
 
 LITERAL_KEYWORD_PATTERNS: Tuple[re.Pattern[str], ...] = (
-    re.compile(r"\b(?:workshop|seminar|webinar|talkshow|tọa đàm|hội thảo|cuộc thi|hội thi|ngày hội|hackathon)\b", re.I),
-    re.compile(r"\b(?:tình nguyện|thiện nguyện|hiến máu|mùa hè xanh|xuân tình nguyện|chủ nhật xanh|gây quỹ)\b", re.I),
-    re.compile(r"\b(?:điểm rèn luyện|giấy chứng nhận|học thuật|nghiên cứu khoa học|hướng nghiệp|kỹ năng mềm)\b", re.I),
+    re.compile(r"\b(?:workshop|seminar|webinar|talkshow|tọa đàm|hội thảo|cuộc thi|hội thi|ngày hội|hackathon|tập huấn|diễn đàn|triển lãm|hội thao|giải đấu|giải chạy|cắm trại)\b", re.I),
+    re.compile(r"\b(?:tình nguyện|thiện nguyện|hiến máu|hiến máu nhân đạo|mùa hè xanh|xuân tình nguyện|chủ nhật xanh|gây quỹ|quyên góp|tiếp sức mùa thi)\b", re.I),
+    re.compile(r"\b(?:điểm rèn luyện|giấy chứng nhận|sinh viên 5 tốt|học bổng|học thuật|nghiên cứu khoa học|khởi nghiệp|đổi mới sáng tạo|hướng nghiệp|kỹ năng mềm|kỹ năng số)\b", re.I),
+    re.compile(r"\b(?:trí tuệ nhân tạo|AI|machine learning|data science|lập trình|an toàn thông tin|vi mạch|môi trường|tiếng anh|tham quan thực tế)\b", re.I),
     re.compile(r"\b(?:trực tuyến|trực tiếp|cộng tác viên|ban tổ chức|sinh viên)\b", re.I),
 )
 
+KEYWORD_STOPWORDS_RE = re.compile(
+    r"^(?:thông\s*báo|chi\s*tiết|đăng\s*ký\s*ngay|link\s*đăng\s*ký|các\s*bạn\s*sinh\s*viên|thân\s*chào|kính\s*chào|\d+(?:[/\-.:]\d+)*)$",
+    re.I,
+)
+
 CANCEL_ASCII_RE = re.compile(
-    r"(?:\btam\s+hoan\b|\bhoan\s+to\s+chuc\b|\bhuy\s+to\s+chuc\b|\bhuy\s+su\s+kien\b|\bthong\s+bao\s+huy\b|\bthong\s+bao\s+hoan\b|\bcancelled\b|\bcanceled\b)",
+    r"(?:\btam\s+hoan\b|\bhoan\s+to\s+chuc\b|\bhuy\s+to\s+chuc\b|\bhuy\s+su\s+kien\b|\bhuy\s+chuong\s+trinh\b|\bngung\s+to\s+chuc\b|\bthong\s+bao\s+huy\b|\bthong\s+bao\s+hoan\b|\bpostponed\b|\bcancelled\b|\bcanceled\b)",
     re.I,
 )
 UPDATE_ASCII_RE = re.compile(
-    r"(?:\bgia\s+han\s+dang\s+ky\b|\bkeo\s+dai\s+thoi\s+gian\s+dang\s+ky\b|\bdoi\s+lich\b|\bdoi\s+thoi\s+gian\b|\bthay\s+doi\s+dia\s+diem\b|\bthay\s+doi\s+thoi\s+gian\b|\bcap\s+nhat\s+dia\s+diem\b|\brescheduled\b)",
+    r"(?:\bgia\s+han\s+(?:dang\s+ky|thoi\s+gian|nop|form|don|han\s+chot)\b|\bkeo\s+dai\s+thoi\s+gian\s+dang\s+ky\b|\bdoi\s+(?:lich|thoi\s+gian|ngay|gio|dia\s+diem)\b|\blui\s+lich\b|\bthay\s+doi\s+(?:dia\s+diem|thoi\s+gian|lich|ngay|gio)\b|\bcap\s+nhat\s+(?:dia\s+diem|thoi\s+gian|lich|ngay|gio)\b|\brescheduled\b)",
     re.I,
 )
 
@@ -462,26 +476,29 @@ def extract_verbatim_keywords(text: str, existing: Optional[Sequence[str]] = Non
     """Keep verbatim keywords that appear in `text` and backfill from regex matches if sparse."""
     norm_text = unicodedata.normalize("NFC", text or "")
     low_text = norm_text.lower()
+    collapsed_low_text = re.sub(r"\s+", " ", low_text)
 
     results: List[str] = []
     seen: set[str] = set()
 
     for kw in existing or []:
-        clean_kw = unicodedata.normalize("NFC", str(kw or "")).strip()
-        if not clean_kw:
+        clean_kw = re.sub(r"\s+", " ", unicodedata.normalize("NFC", str(kw or ""))).strip(" ,;:-–#•*")
+        if len(clean_kw) < 2:
             continue
         low_kw = clean_kw.lower()
         if "http://" in low_kw or "https://" in low_kw or RAW_URL_RE.search(clean_kw):
             continue
-        if low_kw in low_text and low_kw not in seen:
+        if KEYWORD_STOPWORDS_RE.match(clean_kw):
+            continue
+        if (low_kw in low_text or low_kw in collapsed_low_text) and low_kw not in seen:
             seen.add(low_kw)
             results.append(clean_kw)
 
     if len(results) < 5:
         for pat in LITERAL_KEYWORD_PATTERNS:
             for m in pat.finditer(norm_text):
-                phrase = m.group(0).strip()
-                if phrase.lower() not in seen:
+                phrase = re.sub(r"\s+", " ", m.group(0)).strip()
+                if phrase.lower() not in seen and not KEYWORD_STOPWORDS_RE.match(phrase):
                     seen.add(phrase.lower())
                     results.append(phrase)
                     if len(results) >= 10:
@@ -722,10 +739,10 @@ def sanitize_and_enrich_draft(
     if not desc:
         desc = build_fallback_description(full_text, title=title)
 
-    raw_reg_start = normalize_iso_datetime(raw_data.get("reg_start_datetime"))
-    raw_reg_end = normalize_iso_datetime(raw_data.get("reg_end_datetime")) or fallback["reg_end_datetime"]
-    ev_start = normalize_iso_datetime(raw_data.get("event_start_datetime")) or fallback["event_start_datetime"]
-    ev_end = normalize_iso_datetime(raw_data.get("event_end_datetime")) or fallback["event_end_datetime"]
+    raw_reg_start = normalize_iso_datetime(raw_data.get("reg_start_datetime"), ref_dt=ref_dt)
+    raw_reg_end = normalize_iso_datetime(raw_data.get("reg_end_datetime"), ref_dt=ref_dt) or fallback["reg_end_datetime"]
+    ev_start = normalize_iso_datetime(raw_data.get("event_start_datetime"), ref_dt=ref_dt) or fallback["event_start_datetime"]
+    ev_end = normalize_iso_datetime(raw_data.get("event_end_datetime"), ref_dt=ref_dt) or fallback["event_end_datetime"]
 
     reg_start = raw_reg_start
     reg_end = raw_reg_end
