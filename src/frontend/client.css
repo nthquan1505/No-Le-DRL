@@ -1470,6 +1470,20 @@ button, input, select, textarea {
   overflow: hidden;
 }
 
+.event-update-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--brand-hover);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.event-update-notice svg {
+  flex: 0 0 auto;
+}
+
 .event-primary-logistics {
   display: flex;
   flex-direction: column;
@@ -2175,6 +2189,22 @@ button, input, select, textarea {
 .modal-top {
   padding: 24px 28px 18px;
   border-bottom: 1px solid var(--border);
+}
+
+.detail-updated-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 28px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.detail-updated-banner[hidden] {
+  display: none;
 }
 
 .modal-eyebrow-row {

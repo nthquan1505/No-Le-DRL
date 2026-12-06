@@ -405,6 +405,7 @@ def _format_event_for_client(
         "post_url": ev_row.get("post_url"),
         "images_url": decode_json_list(ev_row.get("images_url"), []),
         "created_at": ev_row.get("created_at"),
+        "updated_at": ev_row.get("updated_at"),
         "semester": str(ev_row["semester"]).strip() if ev_row.get("semester") is not None and str(ev_row["semester"]).strip() else None,
         "category": cat_int,
         "category_raw": str(raw_cat_val).strip() if raw_cat_val is not None and str(raw_cat_val).strip() else None,

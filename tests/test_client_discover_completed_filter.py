@@ -70,19 +70,26 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
         reg_end_iso: str | None = None,
         is_cancelled: bool = False,
         category: int = 1,
+        created_at: str | None = None,
+        updated_at: str | None = None,
     ) -> int:
+        event_data = {
+            "title": title,
+            "description": f"Mô tả cho {title}",
+            "category": category,
+            "min_credit": 5,
+            "event_start_datetime": start_iso,
+            "event_end_datetime": end_iso,
+            "reg_end_datetime": reg_end_iso,
+            "is_cancelled": is_cancelled,
+        }
+        if created_at is not None:
+            event_data["created_at"] = created_at
+        if updated_at is not None:
+            event_data["updated_at"] = updated_at
         eid = self.db.insert_record(
             "events",
-            {
-                "title": title,
-                "description": f"Mô tả cho {title}",
-                "category": category,
-                "min_credit": 5,
-                "event_start_datetime": start_iso,
-                "event_end_datetime": end_iso,
-                "reg_end_datetime": reg_end_iso,
-                "is_cancelled": is_cancelled,
-            },
+            event_data,
             raise_on_error=True,
         )
         assert eid is not None
@@ -110,6 +117,14 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
             )
             for i in range(25)
         }
+        event_with_update_times = self._insert_event(
+            "Recently Updated Event",
+            start_iso="2026-12-10T08:00:00+07:00",
+            end_iso="2026-12-10T11:00:00+07:00",
+            created_at="2026-12-01T10:00:00+07:00",
+            updated_at="2026-12-03T10:00:00+07:00",
+        )
+        active_bulk_ids.add(event_with_update_times)
         ended_bulk_ids = {
             self._insert_event(
                 f"Ended Bulk {i}",
@@ -171,6 +186,9 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
                 self.assertNotIn(ev_active_done_u1, ids_active)
                 self.assertNotIn(ev_cancelled, ids_active)
                 self.assertTrue(all(e["is_ended"] is False for e in body_active["events"]))
+                updated_event = next(e for e in body_active["events"] if e["event_id"] == event_with_update_times)
+                self.assertEqual(updated_event["created_at"], "2026-12-01T10:00:00+07:00")
+                self.assertEqual(updated_event["updated_at"], "2026-12-03T10:00:00+07:00")
 
                 # 2. `include_ended = True`: ALL matching active + ended events from DB, STILL excluding U1's `done`
                 res_all = client.post(

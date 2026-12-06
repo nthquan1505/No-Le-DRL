@@ -1711,6 +1711,7 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
   const startStr = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime);
   const locStr = ev.location || (isOnline ? 'Trực tuyến (Online)' : 'Đang cập nhật');
   const descStr = (ev.description || '').trim();
+  const showUpdateNotice = isEventUpdatedWithin72HoursOfFirstSeen(ev);
 
   const regDeadlineStr = ev.reg_end_datetime
     ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, ev.is_open)}`
@@ -1790,6 +1791,17 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
       <!-- High-Attention Primary Info: Title, Description, Uniform Stacked Logistics -->
       <h3 class="event-title">${escapeHtml(ev.title || 'Hoạt động')}</h3>
       ${descStr ? `<p class="event-desc">${escapeHtml(descStr)}</p>` : ''}
+      ${showUpdateNotice ? `
+        <div class="event-update-notice" role="status">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4" />
+            <path d="M12 8h.01" />
+          </svg>
+          <span>Có cập nhật mới</span>
+        </div>
+      ` : ''}
 
       <div class="event-primary-logistics">
         <div class="event-logistic-item">
@@ -2474,6 +2486,16 @@ function renderDetailImageStage() {
   }
 }
 
+function isEventUpdatedWithin72HoursOfFirstSeen(ev) {
+  const createdAt = Date.parse(ev?.created_at || '');
+  const updatedAt = Date.parse(ev?.updated_at || '');
+  const elapsedMs = updatedAt - createdAt;
+  return Number.isFinite(createdAt) &&
+    Number.isFinite(updatedAt) &&
+    elapsedMs > 0 &&
+    elapsedMs <= 72 * 60 * 60 * 1000;
+}
+
 function stepDetailImage(delta) {
   if (!state.activeDetailImages.length) return;
   state.activeDetailImageIdx =
@@ -2830,6 +2852,10 @@ function openEventDetailModal(eventId) {
 
   document.getElementById('detailModalTitle').textContent = ev.title || 'Hoạt động';
   document.getElementById('detailModalOrg').textContent = ev.organizer || 'Nhà trường';
+  const updatedBanner = document.getElementById('detailUpdatedBanner');
+  if (updatedBanner) {
+    updatedBanner.hidden = !isEventUpdatedWithin72HoursOfFirstSeen(ev);
+  }
 
   const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
   const pts = subEntry ? Number(subEntry.display_points || ev.min_credit || 0) : Number(ev.min_credit || 0);
