@@ -156,6 +156,16 @@ class ExtractionPipeline:
             self.llm_extractor.extract_batch(candidate_items) if candidate_items else []
         )
 
+        # Stage 3 Pre-check: Batched Tier-2A expansion & Tier-2B Safe Browsing check
+        batch_reg_urls = [
+            d.registration_url
+            for d in drafts
+            if d.is_actionable_event and d.registration_url
+        ]
+        prefetched_url_decisions = (
+            self.url_inspector.inspect_batch(batch_reg_urls) if batch_reg_urls else {}
+        )
+
         # Stage 3 + Stage 4: Local QR Decode, Coordinate Geocoding & DB Persistence
         for pos, idx in enumerate(candidate_indices):
             item = candidate_items[pos]
@@ -182,9 +192,11 @@ class ExtractionPipeline:
                     if qr_url:
                         draft.registration_url = qr_url
 
-                # Stage 3A-bis: Tier-2A shortener expansion & HTTP header inspection
+                # Stage 3A-bis: Tier-2A shortener expansion, header inspection & Tier-2B Safe Browsing
                 if draft.registration_url:
-                    url_dec = self.url_inspector.inspect(draft.registration_url)
+                    url_dec = prefetched_url_decisions.get(draft.registration_url)
+                    if url_dec is None:
+                        url_dec = self.url_inspector.inspect(draft.registration_url)
                     if not url_dec.is_safe:
                         logger.warning(
                             "Dropped unsafe registration_url for source_id=%s (%s): %s",

@@ -1,3 +1,5 @@
+import json
+import os
 from pathlib import Path
 import socket
 import tempfile
@@ -15,6 +17,7 @@ from src.extraction import (
     RawIngestionItem,
     RegistrationUrlInspector,
     UrlSafetyDecision,
+    check_urls_safe_browsing,
     clean_registration_url,
     extract_filename_from_content_disposition,
     find_registration_url_in_text,
@@ -384,6 +387,263 @@ class TestTier2AUrlInspection(unittest.TestCase):
                 )
                 self.assertEqual(ev_good["registration_url"], "https://forms.gle/RealTarget2026")
                 self.assertIsNone(ev_bad["registration_url"])
+        finally:
+            DRLDatabaseManager.reset_instance()
+
+
+class TestTier2BSafeBrowsing(unittest.TestCase):
+    def test_unconfigured_key_skips_network_call(self):
+        post_calls = []
+
+        def fake_post(url, payload, timeout):
+            post_calls.append((url, payload))
+            return (200, "{}")
+
+        with patch.dict(os.environ, {"SAFE_BROWSING_API_KEY": ""}, clear=False):
+            res = check_urls_safe_browsing(
+                ["https://forms.gle/Clean2026"],
+                api_key="",
+                http_post=fake_post,
+            )
+        self.assertEqual(post_calls, [])
+        self.assertTrue(res["https://forms.gle/Clean2026"].is_safe)
+        self.assertEqual(res["https://forms.gle/Clean2026"].reason, "ok:safe_browsing_unconfigured")
+
+    def test_safe_browsing_clean_and_threat_matches(self):
+        captured = []
+
+        def fake_post(url, payload, timeout):
+            captured.append((url, payload))
+            return (
+                200,
+                json.dumps(
+                    {
+                        "matches": [
+                            {
+                                "threatType": "SOCIAL_ENGINEERING",
+                                "platformType": "ANY_PLATFORM",
+                                "threat": {"url": "https://forms.gle/Phish99"},
+                            },
+                            {
+                                "threatType": "MALWARE",
+                                "platformType": "ANY_PLATFORM",
+                                "threat": {"url": "https://evil.org/drop"},
+                            },
+                        ]
+                    }
+                ),
+            )
+
+        res = check_urls_safe_browsing(
+            [
+                "https://forms.gle/Clean1",
+                "https://forms.gle/Phish99",
+                "https://evil.org/drop",
+            ],
+            api_key="test-sb-key",
+            http_post=fake_post,
+        )
+        self.assertEqual(len(captured), 1)
+        self.assertIn("key=test-sb-key", captured[0][0])
+        self.assertTrue(res["https://forms.gle/Clean1"].is_safe)
+        self.assertEqual(res["https://forms.gle/Clean1"].reason, "ok:safe_browsing_clean")
+        self.assertFalse(res["https://forms.gle/Phish99"].is_safe)
+        self.assertEqual(res["https://forms.gle/Phish99"].reason, "unsafe:safe_browsing (SOCIAL_ENGINEERING)")
+        self.assertFalse(res["https://evil.org/drop"].is_safe)
+        self.assertEqual(res["https://evil.org/drop"].reason, "unsafe:safe_browsing (MALWARE)")
+
+    def test_safe_browsing_http_error_or_timeout_fails_open_without_marking_sb_checked(self):
+        def err_post(url, payload, timeout):
+            return (429, '{"error":"quota"}')
+
+        res_429 = check_urls_safe_browsing(["https://forms.gle/A"], api_key="k", http_post=err_post)
+        self.assertTrue(res_429["https://forms.gle/A"].is_safe)
+        self.assertEqual(res_429["https://forms.gle/A"].reason, "ok:safe_browsing_unavailable")
+
+        def timeout_post(url, payload, timeout):
+            raise TimeoutError("timed out")
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cache_file = Path(tmp_dir) / "cache.json"
+            inspector = RegistrationUrlInspector(
+                cache_path=cache_file,
+                enable_network_inspection=True,
+                resolve_dns=False,
+                http_probe=lambda u, m, t: (200, {"Content-Type": "text/html"}),
+                safe_browsing_api_key="k",
+                safe_browsing_post=timeout_post,
+            )
+            dec = inspector.inspect("https://partner.example.org/register")
+            self.assertTrue(dec.is_safe)
+            raw_cache = json.loads(cache_file.read_text(encoding="utf-8"))
+            self.assertFalse(raw_cache["https://partner.example.org/register"]["sb_checked"])
+
+    def test_inspect_batch_expands_shortener_batches_safe_browsing_and_upgrades_cache(self):
+        sb_calls = []
+
+        def fake_probe(url, method, timeout):
+            if url == "https://bit.ly/ws2026":
+                return (302, {"Location": "https://docs.google.com/forms/d/e/GoodTarget/viewform"})
+            return (200, {"Content-Type": "text/html"})
+
+        def fake_sb_post(url, payload, timeout):
+            entries = [e["url"] for e in payload["threatInfo"]["threatEntries"]]
+            sb_calls.append(entries)
+            matches = []
+            if "https://forms.gle/EvilPhishForm" in entries:
+                matches.append(
+                    {
+                        "threatType": "SOCIAL_ENGINEERING",
+                        "threat": {"url": "https://forms.gle/EvilPhishForm"},
+                    }
+                )
+            return (200, json.dumps({"matches": matches}))
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            cache_file = Path(tmp_dir) / "cache.json"
+
+            # Phase 1: Cache non-trusted host without API key (sb_checked=False)
+            inspector_no_key = RegistrationUrlInspector(
+                cache_path=cache_file,
+                enable_network_inspection=True,
+                resolve_dns=False,
+                http_probe=fake_probe,
+                safe_browsing_api_key="",
+            )
+            d0 = inspector_no_key.inspect("https://partner.org/no-key-first")
+            self.assertTrue(d0.is_safe)
+            self.assertFalse(json.loads(cache_file.read_text(encoding="utf-8"))["https://partner.org/no-key-first"]["sb_checked"])
+
+            # Phase 2: Run inspect_batch with Safe Browsing key enabled
+            inspector_with_key = RegistrationUrlInspector(
+                cache_path=cache_file,
+                enable_network_inspection=True,
+                resolve_dns=False,
+                http_probe=fake_probe,
+                safe_browsing_api_key="sb-key",
+                safe_browsing_post=fake_sb_post,
+            )
+            batch_res = inspector_with_key.inspect_batch(
+                [
+                    "https://bit.ly/ws2026",
+                    "https://forms.gle/EvilPhishForm",
+                    "https://partner.org/no-key-first",
+                ]
+            )
+            # All 3 targets sent in a single batched Safe Browsing request
+            self.assertEqual(len(sb_calls), 1)
+            self.assertEqual(
+                set(sb_calls[0]),
+                {
+                    "https://docs.google.com/forms/d/e/GoodTarget/viewform",
+                    "https://forms.gle/EvilPhishForm",
+                    "https://partner.org/no-key-first",
+                },
+            )
+            self.assertTrue(batch_res["https://bit.ly/ws2026"].is_safe)
+            self.assertEqual(
+                batch_res["https://bit.ly/ws2026"].normalized_url,
+                "https://docs.google.com/forms/d/e/GoodTarget/viewform",
+            )
+            self.assertFalse(batch_res["https://forms.gle/EvilPhishForm"].is_safe)
+            self.assertTrue(batch_res["https://partner.org/no-key-first"].is_safe)
+
+            # Phase 3: Re-running inspect_batch makes 0 Safe Browsing calls due to sb_checked=True cache
+            inspector_reloaded = RegistrationUrlInspector(
+                cache_path=cache_file,
+                enable_network_inspection=True,
+                resolve_dns=False,
+                http_probe=fake_probe,
+                safe_browsing_api_key="sb-key",
+                safe_browsing_post=fake_sb_post,
+            )
+            batch_res_2 = inspector_reloaded.inspect_batch(
+                ["https://bit.ly/ws2026", "https://forms.gle/EvilPhishForm"]
+            )
+            self.assertEqual(len(sb_calls), 1)
+            self.assertTrue(batch_res_2["https://bit.ly/ws2026"].is_safe)
+            self.assertFalse(batch_res_2["https://forms.gle/EvilPhishForm"].is_safe)
+
+    def test_pipeline_batches_safe_browsing_and_drops_flagged_form(self):
+        sb_calls = []
+
+        def fake_sb_post(url, payload, timeout):
+            entries = [e["url"] for e in payload["threatInfo"]["threatEntries"]]
+            sb_calls.append(entries)
+            matches = []
+            if "https://forms.gle/PhishingEventForm" in entries:
+                matches.append(
+                    {
+                        "threatType": "SOCIAL_ENGINEERING",
+                        "threat": {"url": "https://forms.gle/PhishingEventForm"},
+                    }
+                )
+            return (200, json.dumps({"matches": matches}))
+
+        DRLDatabaseManager.reset_instance()
+        try:
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_path = Path(tmp_dir)
+                db = DRLDatabaseManager(db_path=tmp_path / "sb_pipe.db")
+                inspector = RegistrationUrlInspector(
+                    cache_path=tmp_path / "url_cache.json",
+                    enable_network_inspection=True,
+                    resolve_dns=False,
+                    http_probe=lambda u, m, t: (200, {"Content-Type": "text/html"}),
+                    safe_browsing_api_key="sb-pipe-key",
+                    safe_browsing_post=fake_sb_post,
+                )
+                pipeline = ExtractionPipeline(
+                    db=db,
+                    llm_extractor=DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key=""),
+                    geocoder=EventGeocoder(cache_path=None, enable_network_geocoding=False),
+                    enable_qr_scan=False,
+                    url_inspector=inspector,
+                )
+
+                clean_item = RawIngestionItem(
+                    source_type="facebook",
+                    source_id="sb_clean",
+                    source_name="fit.hcmus",
+                    content=(
+                        "Khoa CNTT mo don dang ky Workshop Clean Form 2026.\n"
+                        "Thoi gian: 14:00 ngay 20/11/2026 tai 227 Nguyen Van Cu.\n"
+                        "Link dang ky: https://forms.gle/CleanEventForm"
+                    ),
+                    published_at="2026-11-01T09:00:00+07:00",
+                )
+                phish_item = RawIngestionItem(
+                    source_type="facebook",
+                    source_id="sb_phish",
+                    source_name="fit.hcmus",
+                    content=(
+                        "Khoa CNTT mo don dang ky Workshop Phishing Check 2026.\n"
+                        "Thoi gian: 14:00 ngay 23/11/2026 tai 227 Nguyen Van Cu.\n"
+                        "Link dang ky: https://forms.gle/PhishingEventForm"
+                    ),
+                    published_at="2026-11-01T09:00:00+07:00",
+                )
+
+                summary = pipeline.extract_items([clean_item, phish_item], skip_seen=False)
+                self.assertEqual(summary.created, 2)
+                self.assertEqual(len(sb_calls), 1)
+                self.assertEqual(
+                    set(sb_calls[0]),
+                    {"https://forms.gle/CleanEventForm", "https://forms.gle/PhishingEventForm"},
+                )
+
+                ev_clean = db.fetch_one(
+                    "SELECT registration_url FROM events WHERE event_id = ?;",
+                    (summary.results[0].event_id,),
+                    table="events",
+                )
+                ev_phish = db.fetch_one(
+                    "SELECT registration_url FROM events WHERE event_id = ?;",
+                    (summary.results[1].event_id,),
+                    table="events",
+                )
+                self.assertEqual(ev_clean["registration_url"], "https://forms.gle/CleanEventForm")
+                self.assertIsNone(ev_phish["registration_url"])
         finally:
             DRLDatabaseManager.reset_instance()
 

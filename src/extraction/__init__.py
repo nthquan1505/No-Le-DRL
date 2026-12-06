@@ -62,6 +62,7 @@ from .prompts import DESCRIPTION_SUMMARIZATION_GUIDELINES, SYSTEM_INSTRUCTION
 from .url_safety import (
     RegistrationUrlInspector,
     UrlSafetyDecision,
+    check_urls_safe_browsing,
     extract_filename_from_content_disposition,
     inspect_and_expand_url,
     is_shortener_url,
@@ -93,6 +94,7 @@ __all__ = [
     "UrlSafetyDecision",
     "build_fallback_description",
     "check_known_email_hashes",
+    "check_urls_safe_browsing",
     "clean_address_candidates",
     "clean_registration_url",
     "clean_summary_description",
