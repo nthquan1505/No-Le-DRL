@@ -59,6 +59,11 @@ from .pipeline import (
 )
 from .prefilter import normalize_vi_ascii, reason_about_post
 from .prompts import DESCRIPTION_SUMMARIZATION_GUIDELINES, SYSTEM_INSTRUCTION
+from .url_safety import (
+    UrlSafetyDecision,
+    validate_external_url,
+    validate_fetchable_image_url,
+)
 
 __all__ = [
     "ALLOWED_FORMATS",
@@ -78,6 +83,7 @@ __all__ = [
     "RawIngestionItem",
     "SYSTEM_INSTRUCTION",
     "SourceChannel",
+    "UrlSafetyDecision",
     "build_fallback_description",
     "check_known_email_hashes",
     "clean_address_candidates",
@@ -106,5 +112,7 @@ __all__ = [
     "sanitize_and_enrich_draft",
     "sync_gmail_via_access_token",
     "sync_outlook_via_access_token",
+    "validate_external_url",
+    "validate_fetchable_image_url",
     "verify_ingest_token",
 ]

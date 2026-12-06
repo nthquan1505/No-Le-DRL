@@ -125,6 +125,18 @@ function escapeHtml(val) {
     .replace(/'/g, '&#39;');
 }
 
+function safeExternalUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if ((u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password) {
+      return u.href;
+    }
+  } catch (_) {}
+  return '';
+}
+
 function showToast(message) {
   const el = document.getElementById('clientToast');
   if (!el) return;
@@ -1629,8 +1641,10 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
   const isInterested = subStatus === 'interested';
   const isMissed = subStatus === 'missed';
 
+  const safeRegUrl = safeExternalUrl(ev.registration_url);
+  const safePostUrl = safeExternalUrl(ev.post_url);
   const extLinks = [];
-  if (ev.registration_url) {
+  if (safeRegUrl) {
     if (isRegistered) {
       extLinks.push(
         `<span class="event-ext-link ended" aria-disabled="true" onclick="event.stopPropagation()">Đã đăng ký</span>`
@@ -1641,13 +1655,13 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
       );
     } else {
       extLinks.push(
-        `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
+        `<a class="event-ext-link" href="${escapeHtml(safeRegUrl)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
       );
     }
   }
-  if (ev.post_url) {
+  if (safePostUrl) {
     extLinks.push(
-      `<a class="event-ext-link" href="${escapeHtml(ev.post_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
+      `<a class="event-ext-link" href="${escapeHtml(safePostUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
     );
   }
   if (!extLinks.length) {
@@ -2810,8 +2824,10 @@ function openEventDetailModal(eventId) {
   }
 
   // Related Link Bar (prefer post_url if registration is closed; grey out registration link when closed)
-  const useClosedRegOnly = isRegClosed && ev.registration_url && !ev.post_url;
-  const linkUrl = isRegClosed ? ev.post_url || ev.registration_url || '' : ev.registration_url || ev.post_url || '';
+  const safeDetailRegUrl = safeExternalUrl(ev.registration_url);
+  const safeDetailPostUrl = safeExternalUrl(ev.post_url);
+  const useClosedRegOnly = isRegClosed && safeDetailRegUrl && !safeDetailPostUrl;
+  const linkUrl = isRegClosed ? safeDetailPostUrl || safeDetailRegUrl || '' : safeDetailRegUrl || safeDetailPostUrl || '';
   const linkSec = document.getElementById('detailRelatedLinkSection');
   const linkEl = document.getElementById('detailRelatedLink');
   const linkTxt = document.getElementById('detailRelatedLinkText');
@@ -2865,11 +2881,12 @@ async function onDetailPrimaryAction() {
   const { ev, subEntry } = findEventAndSubscription(eid);
   if (!ev) return;
 
+  const safeRegUrl = safeExternalUrl(ev.registration_url);
   const isRegClosed = isClientEventEnded(ev) || !ev.is_open;
   if (subEntry) {
     if (ev.registration_url && subEntry.status === 'interested') {
       if (isRegClosed) return;
-      window.open(ev.registration_url, '_blank', 'noopener,noreferrer');
+      if (safeRegUrl) window.open(safeRegUrl, '_blank', 'noopener,noreferrer');
       await updateSubscriptionLifecycle(eid, 'registered');
       return;
     }
@@ -2881,8 +2898,8 @@ async function onDetailPrimaryAction() {
   if (isRegClosed) return;
 
   const role = document.getElementById('detailRoleSelect')?.value || 'participant';
-  if (ev.registration_url) {
-    window.open(ev.registration_url, '_blank', 'noopener,noreferrer');
+  if (safeRegUrl) {
+    window.open(safeRegUrl, '_blank', 'noopener,noreferrer');
   }
   state.pendingSubEventIds.add(eid);
   const rollback = applyOptimisticSubscription(eid, { status: 'registered', role });

@@ -29,6 +29,7 @@ from .contracts import (
     coerce_utc7_datetime,
 )
 from .prefilter import normalize_vi_ascii, reason_about_post
+from .url_safety import validate_external_url
 
 # ---------------------------------------------------------------------------
 # URL Cleaning & Registration Link Extraction
@@ -76,9 +77,9 @@ NON_REGISTRATION_FB_PATH_RE = re.compile(
 )
 
 
-def clean_registration_url(raw_url: Any) -> Optional[str]:
-    """Unwrap Facebook redirect links, strip tracking params, and reject non-URL placeholders."""
-    if raw_url is None:
+def clean_registration_url(raw_url: Any, _depth: int = 0) -> Optional[str]:
+    """Unwrap Facebook redirect links, strip tracking params, and enforce Tier-1 URL safety."""
+    if raw_url is None or _depth > 2:
         return None
     text = str(raw_url).strip().rstrip(".,;:!?)>\"'")
     if text.lower() in PLACEHOLDER_URL_VALUES:
@@ -94,7 +95,7 @@ def clean_registration_url(raw_url: Any) -> Optional[str]:
         qs = parse_qs(parsed.query)
         inner = qs.get("u", [None])[0]
         if inner:
-            return clean_registration_url(unquote(inner))
+            return clean_registration_url(unquote(inner), _depth=_depth + 1)
 
     # Strip tracking query parameters while keeping functional ones (e.g. Google Form viewform)
     if parsed.query:
@@ -108,7 +109,10 @@ def clean_registration_url(raw_url: Any) -> Optional[str]:
         parsed = parsed._replace(query=new_query)
 
     cleaned = urlunparse(parsed).strip()
-    return cleaned if cleaned.startswith(("http://", "https://")) else None
+    if not cleaned.startswith(("http://", "https://")):
+        return None
+    safety = validate_external_url(cleaned, check_dangerous_ext=True)
+    return safety.normalized_url if safety.is_safe else None
 
 
 def find_registration_url_in_text(text: str, self_post_url: Optional[str] = None) -> Optional[str]:

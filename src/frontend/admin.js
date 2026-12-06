@@ -25,6 +25,18 @@ function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
+function safeExternalUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    const u = new URL(s);
+    if ((u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password) {
+      return u.href;
+    }
+  } catch (_) {}
+  return '';
+}
+
 function showAdminToast(message, type = 'success') {
   const stack = document.getElementById('toastStack');
   if (!stack) return;
@@ -381,15 +393,17 @@ function renderAdminEventsFeed() {
         ...formats.map((f) => `<span class="event-chip format">${escapeHtml(f)}</span>`),
       ].join('');
 
+      const safeRegUrl = safeExternalUrl(ev.registration_url);
+      const safePostUrl = safeExternalUrl(ev.post_url);
       const extLinks = [];
-      if (ev.registration_url) {
+      if (safeRegUrl) {
         extLinks.push(
-          `<a class="event-ext-link" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Đăng ký ↗</a>`
+          `<a class="event-ext-link" href="${escapeHtml(safeRegUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Đăng ký ↗</a>`
         );
       }
-      if (ev.post_url) {
+      if (safePostUrl) {
         extLinks.push(
-          `<a class="event-ext-link" href="${escapeHtml(ev.post_url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
+          `<a class="event-ext-link" href="${escapeHtml(safePostUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">Nguồn bài viết ↗</a>`
         );
       }
       if (!extLinks.length) {
@@ -547,12 +561,14 @@ function openAdminEventModal(eventId) {
     ${imgsHtml}
   `;
 
+  const safeModalPostUrl = safeExternalUrl(ev.post_url);
+  const safeModalRegUrl = safeExternalUrl(ev.registration_url);
   const btns = [];
-  if (ev.post_url) {
-    btns.push(`<a class="btn btn-outline" href="${escapeHtml(ev.post_url)}" target="_blank" rel="noopener noreferrer">Nguồn bài viết ↗</a>`);
+  if (safeModalPostUrl) {
+    btns.push(`<a class="btn btn-outline" href="${escapeHtml(safeModalPostUrl)}" target="_blank" rel="noopener noreferrer">Nguồn bài viết ↗</a>`);
   }
-  if (ev.registration_url) {
-    btns.push(`<a class="btn btn-primary" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer">Link đăng ký ↗</a>`);
+  if (safeModalRegUrl) {
+    btns.push(`<a class="btn btn-primary" href="${escapeHtml(safeModalRegUrl)}" target="_blank" rel="noopener noreferrer">Link đăng ký ↗</a>`);
   }
   btns.push(`<button type="button" class="btn btn-danger-soft" onclick="deleteAdminEvent(${Number(ev.event_id)})">Xóa bài viết</button>`);
   btns.push(`<button type="button" class="btn btn-outline" onclick="closeAdminModal('adminEventModal')">Đóng</button>`);
@@ -616,7 +632,7 @@ async function loadFanpages() {
           <tr>
             <td>
               <div class="fp-name">${escapeHtml(fp.name || fp.slug)}</div>
-              <a class="fp-url" href="${escapeHtml(fp.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(fp.url)}</a>
+              ${safeExternalUrl(fp.url) ? `<a class="fp-url" href="${escapeHtml(safeExternalUrl(fp.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(fp.url)}</a>` : `<span class="fp-url">${escapeHtml(fp.url)}</span>`}
             </td>
             <td>
               <span class="badge-mint">${ongoing} đang diễn ra</span>
