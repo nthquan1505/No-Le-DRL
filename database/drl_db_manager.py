@@ -872,6 +872,10 @@ class DRLDatabaseManager:
             conn = psycopg.connect(
                 self.db_url,
                 connect_timeout=timeout_sec,
+                keepalives=1,
+                keepalives_idle=30,
+                keepalives_interval=10,
+                keepalives_count=3,
                 row_factory=dict_row,
                 autocommit=False,
             )
@@ -1046,14 +1050,25 @@ class DRLDatabaseManager:
                             "could not serialize",
                             "connection is closed",
                             "server closed the connection",
+                            "consuming input failed",
                             "terminating connection",
                             "connection timeout",
-                            "SSL SYSCALL error".lower(),
+                            "connection reset",
+                            "broken pipe",
+                            "eof detected",
+                            "failed to resolve host",
+                            "getaddrinfo",
+                            "could not translate host name",
+                            "name or service not known",
+                            "temporary failure in name resolution",
+                            "network is unreachable",
+                            "connection refused",
+                            "ssl syscall error",
                         )
                     )
                     if is_transient and attempt < self.max_retries:
                         self.close_connection()
-                        backoff = 0.1 * (2 ** (attempt - 1))
+                        backoff = 0.25 * (2 ** (attempt - 1))
                         logger.warning(
                             "PostgreSQL transient error (attempt %d/%d), retrying in %.2fs: %s",
                             attempt,

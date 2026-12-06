@@ -564,6 +564,7 @@ async def test_facebook_proxy(proxy_url: Optional[str] = None) -> Dict[str, Any]
     2. Opens https://www.facebook.com to check accessibility
     Returns dict with test status, outbound IP, latency, and any error message.
     """
+    import socket
     import time
 
     proxy_cfg = _build_playwright_proxy(proxy_url)
@@ -576,6 +577,28 @@ async def test_facebook_proxy(proxy_url: Optional[str] = None) -> Dict[str, Any]
         }
 
     start_time = time.time()
+    if proxy_cfg and proxy_cfg.get("server"):
+        parsed_srv = urlparse(proxy_cfg["server"])
+        p_host = parsed_srv.hostname
+        p_port = parsed_srv.port or (1080 if parsed_srv.scheme.startswith("socks") else 8080)
+        if p_host:
+            try:
+                with socket.create_connection((p_host, p_port), timeout=3.5):
+                    pass
+            except OSError as sock_err:
+                elapsed_ms = round((time.time() - start_time) * 1000, 1)
+                return {
+                    "success": False,
+                    "proxy_server": proxy_cfg.get("server"),
+                    "public_ip": None,
+                    "latency_ms": elapsed_ms,
+                    "error": (
+                        f"Proxy server {p_host}:{p_port} is unreachable over TCP ({sock_err}). "
+                        "Check: (1) Tailscale is running & connected on BOTH this machine and your phone, "
+                        "(2) Every Proxy Settings -> HTTP Proxy -> Host is set to 0.0.0.0 (not 127.0.0.1 or Wi-Fi IP), "
+                        "and (3) the HTTP/HTTPS port matches (Every Proxy defaults to 8080 unless changed to 8000)."
+                    ),
+                }
     try:
         async with async_playwright() as p:
             browser = await _launch_browser(p, proxy_url_override=proxy_url)
