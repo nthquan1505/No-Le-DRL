@@ -471,7 +471,13 @@ def parse_event_category(raw: Any) -> Tuple[Optional[int], Optional[str]]:
 
 
 def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
-    """Infer semester label in `'HK1, 25-26'` format from an ISO timestamp or datetime."""
+    """Infer semester label in `'HK1, 25-26'` format from an ISO timestamp or datetime.
+
+    HCMUS semester calendar boundaries (evaluated in UTC+7):
+      - HK1 (`YY-(YY+1)`): Sep 16 – Dec 31 (second half of Sep through Dec)
+      - HK2 (`(YY-1)-YY`): Jan 1 – May 15 (Jan through middle of May)
+      - HK3 (`(YY-1)-YY`): May 16 – Sep 15 (second half of May through middle of Sep)
+    """
     if value is None:
         return None
     dt: Optional[datetime] = None
@@ -487,15 +493,16 @@ def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
             return None
     if dt is None:
         return None
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(UTC7_TIMEZONE)
+
     y = dt.year
     m = dt.month
-    if m >= 9:
+    d = dt.day
+    if (m == 9 and d >= 16) or m in (10, 11, 12):
         term = "HK1"
         y1, y2 = y % 100, (y + 1) % 100
-    elif m == 1:
-        term = "HK1"
-        y1, y2 = (y - 1) % 100, y % 100
-    elif 2 <= m <= 6:
+    elif m in (1, 2, 3, 4) or (m == 5 and d <= 15):
         term = "HK2"
         y1, y2 = (y - 1) % 100, y % 100
     else:

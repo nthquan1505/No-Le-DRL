@@ -20,15 +20,22 @@ from config import (
 )
 from database import clean_fanpage_name, is_valid_fanpage_name
 
-# Keys in Facebook Relay/GraphQL JSON that represent comments, shares, or unrelated widgets
+# Keys in Facebook Relay/GraphQL JSON that represent comments, shares, adjacent media, or unrelated widgets
 SKIP_JSON_KEYS = {
     "attached_story",
+    "attached_comment",
     "feedback",
     "comments",
     "display_comments",
     "comment_rendering_instance",
+    "comment_list_renderer",
     "comet_ufi_summary_and_actions_renderer",
     "related_videos",
+    "lasso_blue_feed",
+    "tahoe_sidepane_renderer",
+    "prevMedia",
+    "nextMedia",
+    "default_mediaset",
     "suggested_pages",
     "sideFeed",
 }
@@ -54,7 +61,7 @@ def _extract_post_id_from_url(url: str) -> Optional[str]:
     if m:
         return m.group(1)
 
-    m = re.search(r"/(?:videos|reel)/(?:[^/]+/)?(\d+)", url)
+    m = re.search(r"/(?:videos|reels?)/(?:[^/]+/)?(\d+)", url)
     if m:
         return m.group(1)
 
@@ -134,10 +141,47 @@ def _find_attached_story(obj: Any) -> Optional[Dict[str, Any]]:
     return None
 
 
-def _find_post_permalink(obj: Any) -> Optional[str]:
-    """Find a Facebook post permalink URL inside metadata/context_layout (preferring URLs with a post ID)."""
+def _is_true_post_permalink(url: Optional[str]) -> bool:
+    """Return True if `url` is a canonical post permalink (not a single `/photo`, `/photos/`, or `/reel/` view)."""
+    if not url or "facebook.com" not in url.lower():
+        return False
+    low = url.lower()
+    if any(k in low for k in ("/photos/", "/photo.php", "/photo/", "/photo?", "/reel/", "/reels/", "/videos/")):
+        return False
+    return any(p in low for p in ("/posts/", "/permalink/", "permalink.php", "story.php")) and bool(
+        _extract_post_id_from_url(url)
+    )
+
+
+def _find_true_post_permalink(obj: Any) -> Optional[str]:
+    """Recursively find a canonical `/posts/` or `/permalink/` URL inside a Story node."""
     if isinstance(obj, dict):
-        for k in ("wwwURL", "url"):
+        for k in ("wwwURL", "url", "permalink_url", "shareable_url"):
+            val = obj.get(k)
+            if isinstance(val, str) and _is_true_post_permalink(val):
+                return val
+        for k, v in obj.items():
+            if k in SKIP_JSON_KEYS:
+                continue
+            res = _find_true_post_permalink(v)
+            if res:
+                return res
+    elif isinstance(obj, list):
+        for item in obj:
+            res = _find_true_post_permalink(item)
+            if res:
+                return res
+    return None
+
+
+def _find_post_permalink(obj: Any) -> Optional[str]:
+    """Find a Facebook post permalink URL inside metadata/context_layout (preferring `/posts/` URLs first)."""
+    true_post = _find_true_post_permalink(obj)
+    if true_post:
+        return true_post
+
+    if isinstance(obj, dict):
+        for k in ("wwwURL", "url", "permalink_url"):
             val = obj.get(k)
             if isinstance(val, str) and _extract_post_id_from_url(val):
                 return val
@@ -234,7 +278,7 @@ def _belongs_to_fanpage(actors: Any, permalink: Optional[str], page_slug: str) -
         if parts and parts[0].lower() == "people":
             if not is_numeric_or_profile and parts[-1].lower() != page_slug:
                 return False
-        if len(parts) >= 2 and parts[1].lower() in ("posts", "videos", "photos"):
+        if len(parts) >= 2 and parts[1].lower() in ("posts", "videos", "photos", "reel", "reels"):
             owner_slug = parts[0].lower()
             if owner_slug != page_slug and not is_numeric_or_profile:
                 return False
@@ -320,9 +364,17 @@ def _extract_comet_story_unit(
         or ""
     ).strip()
 
-    # 2. Extract post permalink URL (preferring URLs that contain a canonical post ID)
+    # 2. Extract post permalink URL (strictly preferring canonical `/posts/` permalinks over `/photos/` or `/reel/`)
+    true_permalink = (
+        (content_story.get("wwwURL") if _is_true_post_permalink(content_story.get("wwwURL")) else None)
+        or (content_story.get("url") if _is_true_post_permalink(content_story.get("url")) else None)
+        or (data.get("wwwURL") if _is_true_post_permalink(data.get("wwwURL")) else None)
+        or _find_true_post_permalink(context_layout)
+        or _find_true_post_permalink(comet.get("timestamp"))
+    )
     permalink = (
-        content_story.get("wwwURL")
+        true_permalink
+        or content_story.get("wwwURL")
         or content_story.get("url")
         or data.get("wwwURL")
         or _find_post_permalink(context_layout)
@@ -386,15 +438,22 @@ def _extract_comet_story_unit(
     if not post_id or (not message_text and not media_set):
         return
 
-    clean_url = (
-        _clean_post_url(permalink, page_url)
-        if isinstance(permalink, str) and "facebook.com" in permalink and _extract_post_id_from_url(permalink)
-        else (
-            _clean_post_url(page_url, page_url)
-            if _extract_post_id_from_url(page_url)
-            else f"{page_url.rstrip('/')}/posts/{post_id}"
+    if (
+        not _is_true_post_permalink(permalink)
+        and post_id.startswith("pfbid")
+        and not _extract_post_id_from_url(page_url)
+    ):
+        clean_url = f"{page_url.rstrip('/')}/posts/{post_id}"
+    else:
+        clean_url = (
+            _clean_post_url(permalink, page_url)
+            if isinstance(permalink, str) and "facebook.com" in permalink and _extract_post_id_from_url(permalink)
+            else (
+                _clean_post_url(page_url, page_url)
+                if _extract_post_id_from_url(page_url)
+                else f"{page_url.rstrip('/')}/posts/{post_id}"
+            )
         )
-    )
 
     # Final check that the resolved permalink is not pointing to another user/page
     if not _belongs_to_fanpage(actors, clean_url, page_slug):
@@ -760,7 +819,7 @@ async def _extract_dom_fallback_posts(
                               .slice(0, 4)
                               .join('\\n');
                     const linkEl = article.querySelector(
-                        'a[href*="/posts/"], a[href*="permalink.php"], a[href*="story.php"], a[href*="/reel/"], a[href*="/videos/"], a[href*="/photo"]'
+                        'a[href*="/posts/"], a[href*="permalink.php"], a[href*="story.php"], a[href*="/reel"], a[href*="/videos/"], a[href*="/photo"]'
                     );
                     const authorEl = article.querySelector('h2 a, h3 a, h4 a, strong a');
                     const imgs = Array.from(article.querySelectorAll('img[src]'))
@@ -915,7 +974,7 @@ async def scrape_multiple_fanpages(
 
 
 _POST_URL_RE = re.compile(
-    r"(/posts/|/permalink/|/permalink\.php|/story\.php|/reel/|/videos/|/photos/|/photo(?:\.php|\?|/)|/share/)",
+    r"(/posts/|/permalink/|/permalink\.php|/story\.php|/reels?/|/videos/|/photos/|/photo(?:\.php|\?|/)|/share/)",
     flags=re.IGNORECASE,
 )
 
@@ -959,7 +1018,7 @@ def _derive_fanpage_url_from_url(url: Optional[str]) -> Optional[str]:
         return f"https://www.facebook.com/{parts[0]}/{parts[1]}/{parts[2]}"
 
     reserved = {
-        "share", "reel", "watch", "photo", "photo.php", "photos",
+        "share", "reel", "reels", "watch", "photo", "photo.php", "photos",
         "videos", "events", "groups", "story.php", "permalink.php",
     }
     if first in reserved:
@@ -968,34 +1027,253 @@ def _derive_fanpage_url_from_url(url: Optional[str]) -> Optional[str]:
     return f"https://www.facebook.com/{parts[0]}"
 
 
-def _is_true_post_permalink(url: Optional[str]) -> bool:
-    """Return True if `url` is a canonical post permalink (not a single `/photo` or `/photos/` view)."""
-    if not url or "facebook.com" not in url.lower():
-        return False
-    low = url.lower()
-    if "/photos/" in low or "/photo.php" in low or "/photo/" in low or "/photo?" in low:
-        return False
-    return any(p in low for p in ("/posts/", "/permalink/", "permalink.php", "story.php")) and bool(_extract_post_id_from_url(url))
+def _extract_actor_or_owner_meta(node: Any) -> Tuple[Optional[str], Optional[str]]:
+    """Extract `(author_name, author_url)` from a Story, Photo, or Video/Reel Relay node."""
+    if not isinstance(node, dict):
+        return None, None
+
+    candidates: List[Dict[str, Any]] = []
+    actors = node.get("actors")
+    if isinstance(actors, list) and actors and isinstance(actors[0], dict):
+        candidates.append(actors[0])
+    for key in ("owner", "video_owner"):
+        sub = node.get(key)
+        if isinstance(sub, dict):
+            candidates.append(sub)
+
+    sfv = node.get("short_form_video_context")
+    if isinstance(sfv, dict):
+        vid = sfv.get("video")
+        if isinstance(vid, dict) and isinstance(vid.get("owner"), dict):
+            candidates.append(vid["owner"])
+        if isinstance(sfv.get("video_owner"), dict):
+            candidates.append(sfv["video_owner"])
+
+    name: Optional[str] = None
+    url: Optional[str] = None
+    fallback_id: Optional[str] = None
+    for cand in candidates:
+        if not name:
+            raw_n = cand.get("name")
+            if isinstance(raw_n, str) and raw_n.strip():
+                name = raw_n.strip()
+        if not url:
+            raw_u = cand.get("url") or cand.get("wwwURL")
+            if isinstance(raw_u, str) and "facebook.com" in raw_u:
+                url = raw_u.strip()
+        if not fallback_id:
+            raw_id = cand.get("id")
+            if raw_id is not None and str(raw_id).isdigit():
+                fallback_id = str(raw_id)
+
+    if not url and fallback_id:
+        url = f"https://www.facebook.com/profile.php?id={fallback_id}"
+    return name, url
+
+
+def _merge_media_or_reel_candidate(
+    collected: Dict[str, Dict[str, Any]],
+    *,
+    post_id: str,
+    post_url: str,
+    content: str,
+    media_urls: Set[str],
+    creation_time: Any,
+    author_name: Optional[str],
+    author_url: Optional[str],
+) -> None:
+    """Merge extracted Photo/Reel/Video fields across split Relay payload chunks for the same `post_id`."""
+    if not post_id:
+        return
+    existing = collected.get(post_id)
+    prev_content = (existing.get("content") or "").strip() if existing else ""
+    new_content = (content or "").strip()
+    best_content = new_content if len(new_content) >= len(prev_content) else prev_content
+
+    merged_media = list(existing.get("media_urls") or []) if existing else []
+    for u in media_urls:
+        if u not in merged_media:
+            merged_media.append(u)
+
+    if not best_content and not merged_media and existing is None:
+        return
+
+    published_dt = existing.get("published_at") if existing else None
+    if isinstance(creation_time, (int, float)) and creation_time > 1000000000:
+        published_dt = datetime.fromtimestamp(creation_time, tz=LOCAL_TIMEZONE)
+    elif published_dt is None:
+        published_dt = datetime.now(LOCAL_TIMEZONE)
+
+    existing_url = existing.get("post_url") if existing else None
+    best_url = (
+        post_url
+        if _is_true_post_permalink(post_url) or not existing_url
+        else (existing_url if _is_true_post_permalink(existing_url) else post_url)
+    )
+
+    collected[post_id] = {
+        "post_id": post_id,
+        "post_url": best_url,
+        "content": best_content,
+        "media_urls": merged_media,
+        "published_at": published_dt,
+        "author_name": author_name or (existing.get("author_name") if existing else None),
+        "author_url": author_url or (existing.get("author_url") if existing else None),
+    }
+
+
+def _extract_media_or_reel_nodes(
+    data: Any,
+    target_url: str,
+    expected_ids: Set[str],
+    collected: Dict[str, Dict[str, Any]],
+) -> None:
+    """Extract full untruncated caption text, media, timestamps, and author metadata from
+    Facebook `/photos/`, `/photo.php`, `/reel/`, `/reels/`, and `/videos/` Relay JSON payloads.
+    """
+    if isinstance(data, dict):
+        node_id = str(data.get("id") or "").strip()
+        is_photo_node = bool(
+            data.get("__typename") == "Photo"
+            or data.get("__isMedia") == "Photo"
+            or (
+                node_id.isdigit()
+                and ("__isMedia" in data or "message_preferred_body" in data)
+                and any(k in data for k in ("message", "message_preferred_body", "creation_story", "container_story", "image"))
+            )
+        )
+        is_video_wrapper = isinstance(data.get("video"), dict) and str(data["video"].get("id") or "").isdigit()
+        is_video_node = data.get("__typename") == "Video" and node_id.isdigit()
+
+        if is_video_wrapper:
+            vnode = data["video"]
+            vid = str(vnode.get("id") or "").strip()
+            if not expected_ids or vid in expected_ids:
+                cs = vnode.get("creation_story") if isinstance(vnode.get("creation_story"), dict) else {}
+                msg_text = (
+                    _extract_story_message(cs)
+                    or _extract_story_message(vnode)
+                    or (
+                        vnode["savable_description"]["text"].strip()
+                        if isinstance(vnode.get("savable_description"), dict)
+                        and isinstance(vnode["savable_description"].get("text"), str)
+                        else ""
+                    )
+                )
+                ctime = (
+                    cs.get("creation_time")
+                    or vnode.get("publish_time")
+                    or vnode.get("created_time")
+                    or _find_first_key(cs, "creation_time")
+                )
+                a_name, a_url = _extract_actor_or_owner_meta(cs)
+                if not a_name or not a_url:
+                    v_name, v_url = _extract_actor_or_owner_meta(vnode)
+                    a_name = a_name or v_name
+                    a_url = a_url or v_url
+
+                media_set: Set[str] = set()
+                _collect_media_urls(vnode, media_set, allow_shared=True)
+                fft = vnode.get("first_frame_thumbnail")
+                if isinstance(fft, str) and fft.startswith("http"):
+                    media_set.add(fft)
+
+                true_post_u = _find_true_post_permalink(cs)
+                clean_u = _clean_post_url(true_post_u, target_url) if true_post_u else _clean_post_url(target_url, target_url)
+                _merge_media_or_reel_candidate(
+                    collected,
+                    post_id=vid,
+                    post_url=clean_u,
+                    content=msg_text,
+                    media_urls=media_set,
+                    creation_time=ctime,
+                    author_name=a_name,
+                    author_url=a_url,
+                )
+
+        elif is_photo_node or is_video_node:
+            if not expected_ids or node_id in expected_ids:
+                cs = data.get("creation_story") if isinstance(data.get("creation_story"), dict) else {}
+                cts = data.get("container_story") if isinstance(data.get("container_story"), dict) else {}
+                mpb = data.get("message_preferred_body")
+                msg_text = (
+                    (mpb.get("text").strip() if isinstance(mpb, dict) and isinstance(mpb.get("text"), str) and mpb.get("text").strip() else "")
+                    or _extract_story_message(data)
+                    or _extract_story_message(cs)
+                    or _extract_story_message(cts)
+                )
+                ctime = (
+                    data.get("created_time")
+                    or data.get("publish_time")
+                    or cs.get("creation_time")
+                    or cts.get("creation_time")
+                    or _find_first_key(cs, "creation_time")
+                )
+                a_name, a_url = _extract_actor_or_owner_meta(cs)
+                if not a_name or not a_url:
+                    c_name, c_url = _extract_actor_or_owner_meta(cts)
+                    a_name = a_name or c_name
+                    a_url = a_url or c_url
+                if not a_name or not a_url:
+                    d_name, d_url = _extract_actor_or_owner_meta(data)
+                    a_name = a_name or d_name
+                    a_url = a_url or d_url
+
+                media_set = set()
+                _collect_media_urls(data, media_set, allow_shared=True)
+                fft = data.get("first_frame_thumbnail")
+                if isinstance(fft, str) and fft.startswith("http"):
+                    media_set.add(fft)
+
+                true_post_u = _find_true_post_permalink(cts) or _find_true_post_permalink(cs)
+                clean_u = _clean_post_url(true_post_u, target_url) if true_post_u else _clean_post_url(target_url, target_url)
+                _merge_media_or_reel_candidate(
+                    collected,
+                    post_id=node_id,
+                    post_url=clean_u,
+                    content=msg_text,
+                    media_urls=media_set,
+                    creation_time=ctime,
+                    author_name=a_name,
+                    author_url=a_url,
+                )
+
+        for k, v in data.items():
+            if k in SKIP_JSON_KEYS:
+                continue
+            _extract_media_or_reel_nodes(v, target_url, expected_ids, collected)
+
+    elif isinstance(data, list):
+        for item in data:
+            _extract_media_or_reel_nodes(item, target_url, expected_ids, collected)
 
 
 def _find_parent_or_shared_urls(
     obj: Any,
     parent_post_urls: List[str],
     shared_post_urls: List[str],
+    expected_ids: Optional[Set[str]] = None,
 ) -> None:
     """Walk Relay/GraphQL JSON to extract:
-      - `parent_post_urls`: `container_story` / `creation_story` post permalinks when viewing a single photo/video
+      - `parent_post_urls`: `container_story` / `creation_story` `/posts/` permalinks for the target photo/reel/video
       - `shared_post_urls`: `attached_story` permalinks when viewing a group share or user repost
     """
     if isinstance(obj, dict):
+        node_id = str(obj.get("id") or "").strip()
+        is_media_entity = bool(
+            "__isMedia" in obj or obj.get("__typename") in ("Photo", "Video")
+        )
+        if is_media_entity and expected_ids and node_id.isdigit() and node_id not in expected_ids:
+            return
+
         for container_key in ("container_story", "creation_story"):
             cs = obj.get(container_key)
             if isinstance(cs, dict) and cs:
                 cand = (
-                    cs.get("wwwURL")
-                    or cs.get("url")
-                    or cs.get("permalink_url")
-                    or _find_post_permalink(cs.get("comet_sections"))
+                    (cs.get("wwwURL") if _is_true_post_permalink(cs.get("wwwURL")) else None)
+                    or (cs.get("url") if _is_true_post_permalink(cs.get("url")) else None)
+                    or (cs.get("permalink_url") if _is_true_post_permalink(cs.get("permalink_url")) else None)
+                    or _find_true_post_permalink(cs.get("comet_sections"))
                 )
                 if isinstance(cand, str) and _is_true_post_permalink(cand):
                     cleaned = _clean_post_url(cand, cand)
@@ -1016,12 +1294,12 @@ def _find_parent_or_shared_urls(
                     shared_post_urls.append(cleaned)
 
         for k, v in obj.items():
-            if k in ("feedback", "comments", "display_comments", "comment_rendering_instance", "related_videos", "suggested_pages"):
+            if k in SKIP_JSON_KEYS and k != "attached_story":
                 continue
-            _find_parent_or_shared_urls(v, parent_post_urls, shared_post_urls)
+            _find_parent_or_shared_urls(v, parent_post_urls, shared_post_urls, expected_ids=expected_ids)
     elif isinstance(obj, list):
         for item in obj:
-            _find_parent_or_shared_urls(item, parent_post_urls, shared_post_urls)
+            _find_parent_or_shared_urls(item, parent_post_urls, shared_post_urls, expected_ids=expected_ids)
 
 
 async def scrape_single_post(
@@ -1032,20 +1310,24 @@ async def scrape_single_post(
     _depth: int = 0,
 ) -> Dict[str, Any]:
     """
-    Scrape a single public Facebook post URL without logging in.
-    Automatically unwraps:
-      - Photo URLs (`/photos/...`, `photo.php?fbid=...`, sub-photo views) -> original parent `/posts/...` URL
-      - Group/profile share posts (`attached_story`) -> original shared fanpage post URL
+    Scrape a single public Facebook post/photo/reel/video URL without logging in.
+    Automatically:
+      - Unwraps `/photos/...`, `photo.php?fbid=...`, `/reel/...`, `/reels/...`, `/videos/...` -> parent `/posts/...` URL when one exists
+      - Extracts full untruncated raw caption text directly from Photo & Reel/Video Relay nodes when no `/posts/...` parent exists
+      - Unwraps group/profile share posts (`attached_story`) -> original shared fanpage post URL
     Returns dict with post_id, post_url, content, media_urls, published_at, fanpage_url, fanpage_name.
     """
-    import hashlib
-
     target_url = post_url.strip()
     if not target_url.startswith(("http://", "https://")):
         target_url = "https://" + target_url
 
     visited = set(_visited or set())
     visited.add(_clean_post_url(target_url, target_url))
+
+    seed_ids: Set[str] = set()
+    initial_pid = _extract_post_id_from_url(target_url)
+    if initial_pid:
+        seed_ids.add(initial_pid)
 
     collected_posts: Dict[str, Dict] = {}
     parent_post_urls: List[str] = []
@@ -1070,7 +1352,10 @@ async def scrape_single_post(
                         try:
                             data = json.loads(line)
                             _walk_graphql_for_posts(data, final_url, "", collected_posts)
-                            _find_parent_or_shared_urls(data, parent_post_urls, shared_post_urls)
+                            _extract_media_or_reel_nodes(data, final_url, seed_ids, collected_posts)
+                            _find_parent_or_shared_urls(
+                                data, parent_post_urls, shared_post_urls, expected_ids=seed_ids
+                            )
                         except json.JSONDecodeError:
                             continue
                 except Exception:
@@ -1082,6 +1367,9 @@ async def scrape_single_post(
             await page.goto(target_url, wait_until="domcontentloaded", timeout=PAGE_TIMEOUT_MS)
             await page.wait_for_timeout(2500)
             final_url = page.url or target_url
+            final_pid = _extract_post_id_from_url(final_url)
+            if final_pid:
+                seed_ids.add(final_pid)
             visited.add(_clean_post_url(final_url, target_url))
 
             await _dismiss_login_popup(page)
@@ -1099,7 +1387,10 @@ async def scrape_single_post(
                         try:
                             data = json.loads(raw_script)
                             _walk_graphql_for_posts(data, final_url, "", collected_posts)
-                            _find_parent_or_shared_urls(data, parent_post_urls, shared_post_urls)
+                            _extract_media_or_reel_nodes(data, final_url, seed_ids, collected_posts)
+                            _find_parent_or_shared_urls(
+                                data, parent_post_urls, shared_post_urls, expected_ids=seed_ids
+                            )
                         except Exception:
                             continue
 
@@ -1113,9 +1404,15 @@ async def scrape_single_post(
                                 const el = document.querySelector(`meta[property="${prop}"], meta[name="${prop}"]`);
                                 return el ? (el.getAttribute('content') || '').trim() : '';
                             };
+                            const hrefLow = (window.location.href || '').toLowerCase();
+                            const isMediaOrReelView = ['/photos/', '/photo.php', '/photo/', '/photo?', '/reel/', '/reels/', '/videos/']
+                                .some(tok => hrefLow.includes(tok));
                             const msgEl = document.querySelector('div[data-ad-preview="message"], div[data-ad-comet-preview="message"]');
-                            const articleEl = document.querySelector('div[role="article"]');
-                            const authorLink = articleEl ? articleEl.querySelector('h2 a[href*="facebook.com"], h3 a[href*="facebook.com"], strong a[href*="facebook.com"]') : null;
+                            // On photo/reel views, div[role="article"] is a user comment rather than the post body!
+                            const articleEl = isMediaOrReelView ? null : document.querySelector('div[role="article"]');
+                            const authorLink = (articleEl || document).querySelector(
+                                'h2 a[href*="facebook.com"], h3 a[href*="facebook.com"], strong a[href*="facebook.com"]'
+                            );
                             const canonicalEl = document.querySelector('link[rel="canonical"]');
                             const h1Texts = Array.from(document.querySelectorAll('h1'))
                                 .map(el => (el.innerText || '').trim())
@@ -1123,6 +1420,7 @@ async def scrape_single_post(
                             return {
                                 og_title: meta('og:title'),
                                 og_description: meta('og:description'),
+                                meta_description: meta('description'),
                                 og_image: meta('og:image'),
                                 canonical: canonicalEl ? (canonicalEl.getAttribute('href') || '').trim() : '',
                                 msg_text: msgEl ? (msgEl.innerText || '').trim() : '',
@@ -1144,18 +1442,20 @@ async def scrape_single_post(
 
     expected_ids = {
         pid for pid in (
-            _extract_post_id_from_url(target_url),
-            _extract_post_id_from_url(final_url),
+            *seed_ids,
             _extract_post_id_from_url(dom_fallback.get("canonical", "")),
         ) if pid
     }
 
     chosen: Optional[Dict[str, Any]] = None
     if collected_posts:
-        for pid in expected_ids:
-            if pid in collected_posts and (collected_posts[pid].get("content") or "").strip():
-                chosen = collected_posts[pid]
-                break
+        matching_with_text = [
+            collected_posts[pid]
+            for pid in expected_ids
+            if pid in collected_posts and (collected_posts[pid].get("content") or "").strip()
+        ]
+        if matching_with_text:
+            chosen = max(matching_with_text, key=lambda x: len(x.get("content", "")))
         if chosen is None:
             non_empty_posts = [v for v in collected_posts.values() if (v.get("content") or "").strip()]
             if non_empty_posts:
@@ -1166,9 +1466,14 @@ async def scrape_single_post(
                         chosen = collected_posts[pid]
                         break
 
+    og_or_meta_desc = dom_fallback.get("og_description") or ""
+    meta_desc = dom_fallback.get("meta_description") or ""
+    if len(meta_desc) > len(og_or_meta_desc):
+        og_or_meta_desc = meta_desc
+
     fallback_text = (
         dom_fallback.get("msg_text")
-        or dom_fallback.get("og_description")
+        or og_or_meta_desc
         or dom_fallback.get("article_text")
         or ""
     ).strip()
@@ -1187,22 +1492,22 @@ async def scrape_single_post(
             "author_url": dom_fallback.get("author_href") or None,
         }
     else:
-        if not (chosen.get("content") or "").strip() and fallback_text:
+        if len(fallback_text) > len((chosen.get("content") or "").strip()):
             chosen["content"] = fallback_text
         if not chosen.get("media_urls") and fallback_media:
             chosen["media_urls"] = fallback_media
 
     if unwrap_shares_and_photos and _depth < 2:
-        is_photo_view = any(
+        is_media_or_reel_view = any(
             k in u.lower()
             for u in (target_url, final_url, chosen.get("post_url") or "")
-            for k in ("/photos/", "/photo.php", "/photo/", "/photo?")
+            for k in ("/photos/", "/photo.php", "/photo/", "/photo?", "/reel/", "/reels/", "/videos/")
         )
         is_group_view = "/groups/" in target_url.lower() or "/groups/" in final_url.lower()
         outer_len = len((chosen.get("content") or "").strip())
 
         hop_target: Optional[str] = None
-        if is_photo_view or outer_len < 80:
+        if is_media_or_reel_view or outer_len < 80:
             for pu in parent_post_urls:
                 if pu not in visited and _extract_post_id_from_url(pu) not in expected_ids:
                     hop_target = pu
@@ -1223,8 +1528,10 @@ async def scrape_single_post(
                     _depth=_depth + 1,
                 )
                 if unwrapped and ((unwrapped.get("content") or "").strip() or unwrapped.get("media_urls")):
-                    if not (unwrapped.get("content") or "").strip() and (chosen.get("content") or "").strip():
+                    if len((chosen.get("content") or "").strip()) > len((unwrapped.get("content") or "").strip()):
                         unwrapped["content"] = chosen["content"]
+                    if not unwrapped.get("media_urls") and chosen.get("media_urls"):
+                        unwrapped["media_urls"] = chosen["media_urls"]
                     unwrapped["unwrapped_from"] = target_url
                     return unwrapped
             except Exception:

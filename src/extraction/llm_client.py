@@ -30,9 +30,14 @@ logger = logging.getLogger(__name__)
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
 
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
-FALLBACK_GEMINI_MODELS: Tuple[str, ...] = ("gemini-2.5-flash", "gemini-2.0-flash")
+DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
+FALLBACK_GEMINI_MODELS: Tuple[str, ...] = (
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+)
 DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_CUSTOM_LLM_MODEL = "event-extractor"
 DEFAULT_BATCH_SIZE = 5
 
 HttpPostCallable = Callable[[str, Dict[str, str], Dict[str, Any], float], Tuple[int, Dict[str, str], str]]
@@ -73,17 +78,20 @@ def _strip_json_fences(raw_text: str) -> str:
 
 
 class GeminiKeyPool:
-    """Round-robin pool of Gemini API keys with automatic rate-limit cooldowns."""
+    """Round-robin pool of API keys with per-(key, model) rate-limit cooldowns and global invalid-key cooldowns."""
 
     def __init__(
         self,
         keys: Optional[Sequence[str]] = None,
         clock: Callable[[], float] = time.monotonic,
+        env_prefix: str = "GEMINI_API_KEY",
     ) -> None:
         self.keys: List[str] = []
         self._index: int = 0
         self._cooldown_until: Dict[str, float] = {}
+        self._model_cooldown_until: Dict[Tuple[str, str], float] = {}
         self._clock = clock
+        self._env_prefix = env_prefix
         if keys is not None:
             self.add_keys(keys)
         else:
@@ -100,16 +108,17 @@ class GeminiKeyPool:
                     self.keys.append(clean)
 
     def load_from_env(self) -> None:
+        prefix = self._env_prefix
         for idx in range(1, 11):
-            self.add_keys(os.environ.get(f"GEMINI_API_KEY_{idx}"))
-        self.add_keys(os.environ.get("GEMINI_API_KEYS"))
-        self.add_keys(os.environ.get("GEMINI_API_KEY"))
+            self.add_keys(os.environ.get(f"{prefix}_{idx}"))
+        self.add_keys(os.environ.get(f"{prefix}S"))
+        self.add_keys(os.environ.get(prefix))
 
     @property
     def has_keys(self) -> bool:
         return len(self.keys) > 0
 
-    def next_available_key(self) -> Optional[str]:
+    def next_available_key(self, model: Optional[str] = None) -> Optional[str]:
         if not self.keys:
             return None
         now = self._clock()
@@ -117,27 +126,42 @@ class GeminiKeyPool:
         for offset in range(n):
             idx = (self._index + offset) % n
             key = self.keys[idx]
-            if self._cooldown_until.get(key, 0.0) <= now:
-                self._index = (idx + 1) % n
-                return key
+            if self._cooldown_until.get(key, 0.0) > now:
+                continue
+            if model and self._model_cooldown_until.get((key, model), 0.0) > now:
+                continue
+            self._index = (idx + 1) % n
+            return key
         return None
 
-    def mark_rate_limited(self, key: str, retry_after_seconds: float = 60.0) -> None:
-        self._cooldown_until[key] = self._clock() + max(1.0, retry_after_seconds)
+    def mark_rate_limited(
+        self,
+        key: str,
+        retry_after_seconds: float = 60.0,
+        model: Optional[str] = None,
+    ) -> None:
+        until = self._clock() + max(1.0, retry_after_seconds)
+        if model:
+            self._model_cooldown_until[(key, model)] = until
+        else:
+            self._cooldown_until[key] = until
 
     def mark_invalid(self, key: str, cooldown_seconds: float = 86400.0) -> None:
         self._cooldown_until[key] = self._clock() + max(60.0, cooldown_seconds)
 
 
 class DirectLLMExtractor:
-    """Batch-capable Direct REST extractor (Gemini -> Groq -> Deterministic Heuristic)."""
+    """Batch-capable Direct REST extractor (Custom OpenAI endpoint -> Gemini -> Groq -> Deterministic Heuristic)."""
 
     def __init__(
         self,
         key_pool: Optional[GeminiKeyPool] = None,
         gemini_model: Optional[str] = None,
         groq_api_key: Optional[str] = None,
+        groq_key_pool: Optional[GeminiKeyPool] = None,
         groq_model: Optional[str] = None,
+        custom_llm_url: Optional[str] = None,
+        custom_llm_model: Optional[str] = None,
         batch_size: Optional[int] = None,
         timeout_seconds: float = 50.0,
         http_post: Optional[HttpPostCallable] = None,
@@ -148,16 +172,29 @@ class DirectLLMExtractor:
             or os.environ.get("GEMINI_MODEL", "").strip()
             or DEFAULT_GEMINI_MODEL
         )
-        self.groq_api_key = (
-            groq_api_key
-            if groq_api_key is not None
-            else os.environ.get("GROQ_API_KEY", "").strip()
-        )
+        if groq_key_pool is not None:
+            self.groq_key_pool = groq_key_pool
+        elif groq_api_key is not None:
+            self.groq_key_pool = GeminiKeyPool(keys=[groq_api_key] if groq_api_key.strip() else [])
+        else:
+            self.groq_key_pool = GeminiKeyPool(env_prefix="GROQ_API_KEY")
+        self.groq_api_key = self.groq_key_pool.keys[0] if self.groq_key_pool.keys else ""
         self.groq_model = (
             groq_model
             or os.environ.get("GROQ_MODEL", "").strip()
             or DEFAULT_GROQ_MODEL
         )
+        self.custom_llm_url = (
+            custom_llm_url
+            if custom_llm_url is not None
+            else os.environ.get("CUSTOM_LLM_URL", "").strip()
+        )
+        self.custom_llm_model = (
+            custom_llm_model
+            or os.environ.get("CUSTOM_LLM_MODEL", "").strip()
+            or DEFAULT_CUSTOM_LLM_MODEL
+        )
+        self._unavailable_models: set[str] = set()
         env_batch = os.environ.get("GEMINI_BATCH_SIZE", "").strip()
         self.batch_size = max(
             1,
@@ -179,6 +216,12 @@ class DirectLLMExtractor:
     def _extract_chunk(self, chunk: Sequence[RawIngestionItem]) -> List[ExtractedEventDraft]:
         user_prompt = build_batch_prompt(chunk)
 
+        # 0. Optional Custom OpenAI-compatible tunnel/local endpoint (CUSTOM_LLM_URL)
+        if self.custom_llm_url:
+            custom_rows = self._try_custom_llm(user_prompt)
+            if custom_rows is not None:
+                return self._align_and_sanitize(chunk, custom_rows, method="groq")
+
         # 1. Primary: Direct Gemini REST API with server-side `responseSchema`
         parsed_rows = self._try_gemini(user_prompt)
         if parsed_rows is not None:
@@ -193,9 +236,10 @@ class DirectLLMExtractor:
         return [heuristic_extract_item(item) for item in chunk]
 
     def _candidate_gemini_models(self) -> List[str]:
-        models = [self.gemini_model]
-        for m in FALLBACK_GEMINI_MODELS:
-            if m not in models:
+        models: List[str] = []
+        tuned = os.environ.get("GEMINI_TUNED_MODEL", "").strip()
+        for m in (tuned, self.gemini_model, *FALLBACK_GEMINI_MODELS):
+            if m and m not in models and m not in self._unavailable_models:
                 models.append(m)
         return models
 
@@ -217,7 +261,7 @@ class DirectLLMExtractor:
             # Try up to the number of configured keys per model
             max_attempts = max(1, len(self.key_pool.keys))
             for _ in range(max_attempts):
-                key = self.key_pool.next_available_key()
+                key = self.key_pool.next_available_key(model=model)
                 if not key:
                     break
                 url = f"{GEMINI_API_BASE}/{model}:generateContent"
@@ -240,7 +284,7 @@ class DirectLLMExtractor:
                 if status == 429:
                     retry_hdr = resp_headers.get("retry-after", "")
                     wait_s = float(retry_hdr) if retry_hdr.isdigit() else 60.0
-                    self.key_pool.mark_rate_limited(key, wait_s)
+                    self.key_pool.mark_rate_limited(key, wait_s, model=model)
                     continue
 
                 if status in (401, 403):
@@ -248,8 +292,13 @@ class DirectLLMExtractor:
                     continue
 
                 if status == 404:
-                    # Model name unavailable; move to next candidate model
+                    # Model name unavailable; cache and move to next candidate model
+                    self._unavailable_models.add(model)
                     break
+
+                if status in (500, 502, 503, 504):
+                    logger.warning("Gemini transient HTTP %s on model=%s: %s", status, model, body[:200])
+                    continue
 
                 logger.warning("Gemini HTTP %s on model=%s: %s", status, model, body[:200])
                 break
@@ -285,45 +334,94 @@ class DirectLLMExtractor:
             return None
         return None
 
-    def _try_groq(self, user_prompt: str) -> Optional[List[Dict[str, Any]]]:
-        if not self.groq_api_key:
-            return None
-
-        groq_prompt = (
+    def _try_openai_compatible(
+        self,
+        endpoint_url: str,
+        model: str,
+        user_prompt: str,
+        api_key: Optional[str] = None,
+    ) -> Tuple[int, Dict[str, str], Optional[List[Dict[str, Any]]]]:
+        compat_prompt = (
             user_prompt
             + '\n\nTrả về JSON object dạng {"items": [ ... ]} chứa mảng kết quả cho từng `source_id`.'
         )
         payload: Dict[str, Any] = {
-            "model": self.groq_model,
+            "model": model,
             "temperature": 0.1,
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": SYSTEM_INSTRUCTION},
-                {"role": "user", "content": groq_prompt},
+                {"role": "user", "content": compat_prompt},
             ],
         }
-        headers = {
-            "Authorization": f"Bearer {self.groq_api_key}",
-            "User-Agent": "No-Le-DRL-Extractor/2.0",
-        }
+        headers: Dict[str, str] = {"User-Agent": "No-Le-DRL-Extractor/2.0"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+
+        status, resp_headers, body = self._http_post(endpoint_url, headers, payload, self.timeout_seconds)
+        if status != 200:
+            logger.warning("OpenAI-compat (%s) HTTP %s: %s", endpoint_url, status, body[:200])
+            return status, resp_headers, None
+
+        envelope = json.loads(body)
+        content = (((envelope.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
+        parsed = json.loads(_strip_json_fences(content))
+        if isinstance(parsed, list):
+            return 200, resp_headers, [x for x in parsed if isinstance(x, dict)]
+        if isinstance(parsed, dict):
+            for key in ("items", "events", "results", "data"):
+                if isinstance(parsed.get(key), list):
+                    return 200, resp_headers, [x for x in parsed[key] if isinstance(x, dict)]
+        return 200, resp_headers, None
+
+    def _try_custom_llm(self, user_prompt: str) -> Optional[List[Dict[str, Any]]]:
+        if not self.custom_llm_url:
+            return None
+        custom_key = os.environ.get("CUSTOM_LLM_API_KEY", "").strip() or None
         try:
-            status, _, body = self._http_post(GROQ_CHAT_URL, headers, payload, self.timeout_seconds)
-            if status != 200:
-                logger.warning("Groq HTTP %s: %s", status, body[:200])
-                return None
-            envelope = json.loads(body)
-            content = (
-                ((envelope.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            _, _, rows = self._try_openai_compatible(
+                self.custom_llm_url,
+                self.custom_llm_model,
+                user_prompt,
+                api_key=custom_key,
             )
-            parsed = json.loads(_strip_json_fences(content))
-            if isinstance(parsed, list):
-                return [x for x in parsed if isinstance(x, dict)]
-            if isinstance(parsed, dict):
-                for key in ("items", "events", "results", "data"):
-                    if isinstance(parsed.get(key), list):
-                        return [x for x in parsed[key] if isinstance(x, dict)]
+            return rows
         except Exception as exc:
-            logger.warning("Groq extraction failed: %s", exc)
+            logger.warning("Custom LLM extraction failed (%s): %s", self.custom_llm_url, exc)
+            return None
+
+    def _try_groq(self, user_prompt: str) -> Optional[List[Dict[str, Any]]]:
+        if not self.groq_key_pool.has_keys:
+            return None
+
+        max_attempts = max(1, len(self.groq_key_pool.keys))
+        for _ in range(max_attempts):
+            gkey = self.groq_key_pool.next_available_key(model=self.groq_model)
+            if not gkey:
+                break
+            try:
+                status, resp_headers, rows = self._try_openai_compatible(
+                    GROQ_CHAT_URL,
+                    self.groq_model,
+                    user_prompt,
+                    api_key=gkey,
+                )
+                if rows is not None:
+                    return rows
+                if status == 429:
+                    retry_hdr = resp_headers.get("retry-after", "")
+                    wait_s = float(retry_hdr) if retry_hdr.isdigit() else 60.0
+                    self.groq_key_pool.mark_rate_limited(gkey, wait_s, model=self.groq_model)
+                    continue
+                if status in (401, 403):
+                    self.groq_key_pool.mark_invalid(gkey)
+                    continue
+                if status in (500, 502, 503, 504):
+                    continue
+                break
+            except Exception as exc:
+                logger.warning("Groq extraction failed: %s", exc)
+                continue
         return None
 
     @staticmethod
