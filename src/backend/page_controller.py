@@ -26,6 +26,12 @@ def serve_login_page():
     return render_view("login.html")
 
 
+@router.get("/va")
+def serve_va_page():
+    """Render the Virtual Assistant (VA DRL) conversational HTML UI."""
+    return render_view("va.html")
+
+
 @router.get("/client")
 def serve_client_root(request: Request):
     """Redirect `/client` to the default `/client/dashboard` page."""
@@ -36,6 +42,8 @@ def serve_client_root(request: Request):
 
 @router.get("/client/dashboard")
 @router.get("/client/feeds")
+@router.get("/client/following")
+@router.get("/client/plan")
 @router.get("/client/progress")
 def serve_client_page(request: Request):
     """Render the Rèn luyện Student Dashboard, Feeds, or Progress page (requires active user session)."""
@@ -82,3 +90,16 @@ def serve_admin_js():
     if not target.is_file():
         raise HTTPException(status_code=404, detail="admin.js not found")
     return FileResponse(target, media_type="application/javascript; charset=utf-8")
+
+
+@router.get("/assets/pet/{filename}", include_in_schema=False)
+def serve_pet_asset(filename: str):
+    """Serve sliced virtual pet sprite frames and state manifest safely."""
+    if "/" in filename or "\\" in filename or ".." in filename:
+        raise HTTPException(status_code=400, detail="Invalid asset filename")
+    pet_dir = (VIEW_DIR / "assets" / "pet").resolve()
+    target = (pet_dir / filename).resolve()
+    if target.parent != pet_dir or not target.is_file():
+        raise HTTPException(status_code=404, detail="Pet asset not found")
+    media_type = "application/json; charset=utf-8" if filename.endswith(".json") else "image/png"
+    return FileResponse(target, media_type=media_type)

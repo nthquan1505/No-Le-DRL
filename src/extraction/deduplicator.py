@@ -9,9 +9,10 @@ Implements the exact `EXT` database contract from `SYSTEM_ARCHITECTURE.md`:
 
 from __future__ import annotations
 
+from datetime import date
 import difflib
 import re
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from database import DRLDatabaseManager, now_iso_utc7
 
@@ -24,8 +25,56 @@ TITLE_TAG_STRIP_RE = re.compile(
 )
 CAMPUS_NUMBER_RE = re.compile(r"\bco\s+so\s+0?\d+\b", re.IGNORECASE)
 SERIES_EPISODE_RE = re.compile(
-    r"\b(so|tap|phan|ky|chang|tuan|episode|ep|part|round|vong)\s*[\[\(#]?\s*(\d+)\s*[\]\)]?\b",
+    r"\b(so|tap|phan|ky|chang|tuan|ngay|buoi|dot|episode|ep|part|round|vong|stage|phase|day|week)\s*[\[\(#]?\s*(\d+)\s*[\]\)]?\b",
     re.IGNORECASE,
+)
+SUBEVENT_NUMBERED_RE = re.compile(
+    r"\b(vong|round|chang|stage|phase|tuan|week|ngay|day|buoi|dot)\s*[\[\(#]?\s*(\d+)\s*[\]\)]?\b",
+    re.IGNORECASE,
+)
+SUBEVENT_NAMED_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
+    ("stage:so_loai", re.compile(r"\b(?:vong\s+so\s+loai|so\s+loai|so\s+khao)\b", re.I)),
+    ("stage:vong_loai", re.compile(r"\bvong\s+loai\b", re.I)),
+    ("stage:vong_bang", re.compile(r"\bvong\s+bang\b", re.I)),
+    ("stage:ban_ket", re.compile(r"\b(?:vong\s+ban\s+ket|ban\s+ket|semi\s*final)\b", re.I)),
+    ("stage:chung_ket", re.compile(r"\b(?:vong\s+chung\s+ket|chung\s+ket|chung\s+khao|grand\s+final|final\s+round)\b", re.I)),
+    ("sub:minigame", re.compile(r"\bmini\s*[- ]?\s*game\b", re.I)),
+    ("sub:side_event", re.compile(r"\b(?:side\s*event|sub\s*event|su\s+kien\s+dong\s+hanh|hoat\s+dong\s+dong\s+hanh)\b", re.I)),
+    ("sub:kickoff", re.compile(r"\b(?:tien\s+su\s+kien|pre\s*[- ]?event|kick\s*[- ]?off|le\s+phat\s+dong)\b", re.I)),
+    ("sub:training", re.compile(r"\b(?:info\s*session|buoi\s+gioi\s+thieu|huong\s+dan\s+du\s+thi|training|tap\s+huan)\b", re.I)),
+)
+SUBEVENT_STRIP_RE = re.compile(
+    r"\b(?:"
+    r"(?:vong|round|chang|stage|phase|tuan|week|ngay|day|buoi|dot)\s*[\[\(#]?\s*\d+\s*[\]\)]?"
+    r"|vong\s+so\s+loai|so\s+loai|so\s+khao|vong\s+loai|vong\s+bang"
+    r"|vong\s+ban\s+ket|ban\s+ket|semi\s*final|vong\s+chung\s+ket|chung\s+ket|chung\s+khao|grand\s+final|final\s+round"
+    r"|mini\s*[- ]?\s*game|side\s*event|sub\s*event|su\s+kien\s+dong\s+hanh|hoat\s+dong\s+dong\s+hanh"
+    r"|tien\s+su\s+kien|pre\s*[- ]?event|kick\s*[- ]?off|le\s+phat\s+dong"
+    r"|info\s*session|buoi\s+gioi\s+thieu|huong\s+dan\s+du\s+thi|training|tap\s+huan"
+    r")\b",
+    re.IGNORECASE,
+)
+CONTAINER_EVENT_RE = re.compile(
+    r"\b(?:cuoc\s+thi|contest|competition|hackathon|game\s*jam|giai\s+dau|hoi\s+thao|chien\s+dich|ngay\s+hoi|tuan\s+le|chuoi)\b",
+    re.IGNORECASE,
+)
+SUB_ACTIVITY_RE = re.compile(
+    r"\b(?:workshop|talkshow|toa\s+dam|seminar|giao\s+luu|chuyen\s+de|trai\s+nghiem|mini\s*[- ]?\s*game)\b",
+    re.IGNORECASE,
+)
+_NUMBERED_KIND_ALIASES: Dict[str, str] = {
+    "round": "vong",
+    "stage": "chang",
+    "phase": "chang",
+    "week": "tuan",
+    "day": "ngay",
+}
+_GENERIC_TITLE_STOPWORDS: frozenset[str] = frozenset(
+    {
+        "cuoc", "thi", "hoi", "thao", "ngay", "workshop", "talkshow", "seminar",
+        "toa", "dam", "chuong", "trinh", "su", "kien", "sinh", "vien", "nam",
+        "clb", "doan", "khoa", "truong", "dai", "hoc", "hcmus",
+    }
 )
 
 
@@ -34,8 +83,24 @@ def _extract_series_episodes(title: str) -> Dict[str, set[int]]:
     cleaned = CAMPUS_NUMBER_RE.sub(" ", ascii_t)
     episodes: Dict[str, set[int]] = {}
     for m in SERIES_EPISODE_RE.finditer(cleaned):
-        episodes.setdefault(m.group(1).lower(), set()).add(int(m.group(2)))
+        raw_kind = m.group(1).lower()
+        kind = _NUMBERED_KIND_ALIASES.get(raw_kind, raw_kind)
+        episodes.setdefault(kind, set()).add(int(m.group(2)))
     return episodes
+
+
+def _extract_subevent_markers(title: str) -> Set[str]:
+    """Extract canonical sub-event / stage / round markers from a title."""
+    ascii_t = CAMPUS_NUMBER_RE.sub(" ", normalize_vi_ascii(title or ""))
+    markers: Set[str] = set()
+    for m in SUBEVENT_NUMBERED_RE.finditer(ascii_t):
+        raw_kind = m.group(1).lower()
+        kind = _NUMBERED_KIND_ALIASES.get(raw_kind, raw_kind)
+        markers.add(f"{kind}:{int(m.group(2))}")
+    for tag, pat in SUBEVENT_NAMED_PATTERNS:
+        if pat.search(ascii_t):
+            markers.add(tag)
+    return markers
 
 
 def _canonical_title_for_match(title: str) -> str:
@@ -45,10 +110,25 @@ def _canonical_title_for_match(title: str) -> str:
     return re.sub(r"\s+", " ", cleaned).strip()
 
 
+def _canonical_base_title_for_series(title: str) -> str:
+    ascii_t = CAMPUS_NUMBER_RE.sub(" ", normalize_vi_ascii(title or ""))
+    stripped = TITLE_TAG_STRIP_RE.sub(" ", ascii_t)
+    stripped = SUBEVENT_STRIP_RE.sub(" ", stripped)
+    cleaned = re.sub(r"[^a-z0-9\s]", " ", stripped)
+    return re.sub(r"\s+", " ", cleaned).strip()
+
+
 def compute_title_similarity(title_a: str, title_b: str) -> float:
     """Combine SequenceMatcher ratio and token containment for resilient Vietnamese title matching."""
+    sub_a = _extract_subevent_markers(title_a)
+    sub_b = _extract_subevent_markers(title_b)
+    if sub_a != sub_b:
+        return 0.0
+
     ep_a = _extract_series_episodes(title_a)
     ep_b = _extract_series_episodes(title_b)
+    if bool(ep_a) != bool(ep_b):
+        return 0.0
     shared_kinds = set(ep_a) & set(ep_b)
     if shared_kinds and any(ep_a[k] != ep_b[k] for k in shared_kinds):
         return 0.0
@@ -119,6 +199,211 @@ def _event_date_prefix(iso_str: Optional[str]) -> Optional[str]:
     return None
 
 
+def _parse_iso_date(iso_str: Optional[str]) -> Optional[date]:
+    prefix = _event_date_prefix(iso_str)
+    if not prefix:
+        return None
+    try:
+        return date.fromisoformat(prefix)
+    except ValueError:
+        return None
+
+
+def _date_span_days(start_iso: Optional[str], end_iso: Optional[str]) -> int:
+    d_start = _parse_iso_date(start_iso)
+    d_end = _parse_iso_date(end_iso)
+    if d_start and d_end and d_end >= d_start:
+        return (d_end - d_start).days
+    return 0
+
+
+def _compute_base_series_similarity(title_a: str, title_b: str) -> Tuple[float, int]:
+    """Compute `(similarity_or_containment, distinctive_shared_tokens)` after stripping sub-event markers."""
+    ba = _canonical_base_title_for_series(title_a)
+    bb = _canonical_base_title_for_series(title_b)
+    if not ba or not bb:
+        return 0.0, 0
+    tokens_a = {t for t in ba.split() if len(t) > 1}
+    tokens_b = {t for t in bb.split() if len(t) > 1}
+    if not tokens_a or not tokens_b:
+        return 0.0, 0
+    distinct_shared = {t for t in (tokens_a & tokens_b) if t not in _GENERIC_TITLE_STOPWORDS}
+    if ba == bb:
+        return 1.0, len(distinct_shared)
+    seq_ratio = 0.5 * (
+        difflib.SequenceMatcher(None, ba, bb).ratio()
+        + difflib.SequenceMatcher(None, bb, ba).ratio()
+    )
+    inter_sz = len(tokens_a & tokens_b)
+    union_sz = len(tokens_a | tokens_b)
+    jaccard = inter_sz / union_sz if union_sz else 0.0
+    min_sz = min(len(tokens_a), len(tokens_b))
+    containment = (inter_sz / min_sz) if min_sz >= 2 else 0.0
+    return max(seq_ratio, jaccard, containment * 0.95), len(distinct_shared)
+
+
+def _is_container_parent_vs_subevent(parent_row: Mapping[str, Any], draft: ExtractedEventDraft) -> bool:
+    """Return True when `parent_row` is a multi-day/container event and `draft` is a distinct sub-activity."""
+    if draft.classification != "new_or_active_event":
+        return False
+    parent_title = str(parent_row.get("title") or "")
+    parent_ascii = normalize_vi_ascii(parent_title)
+    draft_ascii = normalize_vi_ascii(draft.title or "")
+
+    parent_span = _date_span_days(parent_row.get("event_start_datetime"), parent_row.get("event_end_datetime"))
+    draft_span = _date_span_days(draft.event_start_datetime, draft.event_end_datetime)
+
+    is_parent_container = parent_span >= 2 or bool(CONTAINER_EVENT_RE.search(parent_ascii))
+    if not is_parent_container:
+        return False
+
+    # Sub-event should be shorter than a multi-day parent or explicitly name a sub-activity (workshop/talkshow/etc.)
+    has_extra_sub_activity = bool(SUB_ACTIVITY_RE.search(draft_ascii)) and not bool(SUB_ACTIVITY_RE.search(parent_ascii))
+    if parent_span >= 2 and draft_span >= parent_span and not has_extra_sub_activity:
+        return False
+
+    p_tokens = {t for t in _canonical_title_for_match(parent_title).split() if len(t) > 1}
+    d_tokens = {t for t in _canonical_title_for_match(draft.title).split() if len(t) > 1}
+    extra_draft_tokens = d_tokens - p_tokens
+    if not extra_draft_tokens:
+        return False
+
+    # Require either an explicit sub-activity keyword or >=2 extra tokens on a shorter sub-event within a multi-day span
+    if has_extra_sub_activity or (parent_span >= 2 and draft_span < parent_span and len(extra_draft_tokens) >= 2):
+        base_sim, distinct_shared = _compute_base_series_similarity(parent_title, draft.title)
+        return base_sim >= 0.65 and distinct_shared >= 1
+    return False
+
+
+def _is_distinct_subevent(candidate_row: Mapping[str, Any], draft: ExtractedEventDraft) -> bool:
+    """Return True when `candidate_row` and `draft` represent different sub-events or a parent vs sub-event."""
+    row_title = str(candidate_row.get("title") or "")
+    sub_row = _extract_subevent_markers(row_title)
+    sub_draft = _extract_subevent_markers(draft.title)
+    if sub_row != sub_draft:
+        return True
+
+    ep_row = _extract_series_episodes(row_title)
+    ep_draft = _extract_series_episodes(draft.title)
+    if bool(ep_row) != bool(ep_draft):
+        return True
+    shared_kinds = set(ep_row) & set(ep_draft)
+    if shared_kinds and any(ep_row[k] != ep_draft[k] for k in shared_kinds):
+        return True
+
+    if _is_container_parent_vs_subevent(candidate_row, draft):
+        return True
+    return False
+
+
+def _dates_compatible_for_series(parent_row: Mapping[str, Any], draft_start_iso: Optional[str], draft_sem: Optional[str]) -> bool:
+    d_draft = _parse_iso_date(draft_start_iso)
+    d_p_start = _parse_iso_date(parent_row.get("event_start_datetime"))
+    d_p_end = _parse_iso_date(parent_row.get("event_end_datetime"))
+    if d_draft and d_p_start:
+        window_end = d_p_end if (d_p_end and d_p_end >= d_p_start) else d_p_start
+        if (d_p_start.toordinal() - 7) <= d_draft.toordinal() <= (window_end.toordinal() + 7):
+            return True
+        return abs((d_draft - d_p_start).days) <= 45
+    row_sem = str(parent_row.get("semester") or "").strip()
+    if draft_sem and row_sem and draft_sem != row_sem:
+        return False
+    return True
+
+
+def find_parent_event(
+    db: DRLDatabaseManager,
+    draft: ExtractedEventDraft,
+    candidate_limit: int = 200,
+) -> Optional[int]:
+    """Find an overarching `parent_event_id` (root event) when `draft` is a sub-event/round of an ongoing event."""
+    candidates = db.fetch_all(
+        "SELECT * FROM events WHERE parent_event_id IS NULL AND is_cancelled = 0 ORDER BY event_id DESC LIMIT ?;",
+        (candidate_limit,),
+        table="events",
+    )
+    if not candidates:
+        return None
+
+    draft_sub_markers = _extract_subevent_markers(draft.title)
+    best_true_parent_id: Optional[int] = None
+    best_true_score = 0.0
+    best_sibling_root_id: Optional[int] = None
+    best_sibling_score = 0.0
+
+    for row in candidates:
+        if not _dates_compatible_for_series(row, draft.event_start_datetime, draft.semester):
+            continue
+        row_title = str(row.get("title") or "")
+        row_sub_markers = _extract_subevent_markers(row_title)
+        base_sim, distinct_shared = _compute_base_series_similarity(row_title, draft.title)
+        shared_reg_url = bool(
+            draft.registration_url
+            and row.get("registration_url")
+            and draft.registration_url == row.get("registration_url")
+        )
+
+        # Priority 1: Candidate is an overarching parent without sub-event markers
+        if not row_sub_markers:
+            is_sub_of_row = (
+                (bool(draft_sub_markers) and ((base_sim >= 0.68 and distinct_shared >= 1) or (shared_reg_url and base_sim >= 0.45)))
+                or _is_container_parent_vs_subevent(row, draft)
+            )
+            if is_sub_of_row and base_sim > best_true_score:
+                best_true_score = base_sim
+                best_true_parent_id = int(row["event_id"])
+
+        # Priority 2: Sibling sub-event arrived before the overarching parent post -> group under the earliest/root sibling
+        elif draft_sub_markers and draft_sub_markers != row_sub_markers:
+            if (base_sim >= 0.80 and distinct_shared >= 1) or (shared_reg_url and base_sim >= 0.55):
+                if base_sim > best_sibling_score:
+                    best_sibling_score = base_sim
+                    best_sibling_root_id = int(row["event_id"])
+
+    return best_true_parent_id if best_true_parent_id is not None else best_sibling_root_id
+
+
+def _relink_orphan_subevents_to_parent(
+    db: DRLDatabaseManager,
+    new_parent_id: int,
+    parent_draft: ExtractedEventDraft,
+    candidate_limit: int = 200,
+) -> None:
+    """If sub-events arrived before their overarching parent, attach them to `new_parent_id`."""
+    if _extract_subevent_markers(parent_draft.title):
+        return
+    parent_span = _date_span_days(parent_draft.event_start_datetime, parent_draft.event_end_datetime)
+    is_container = parent_span >= 2 or bool(CONTAINER_EVENT_RE.search(normalize_vi_ascii(parent_draft.title or "")))
+    if not is_container:
+        return
+
+    candidates = db.fetch_all(
+        "SELECT * FROM events WHERE event_id != ? AND parent_event_id IS NULL ORDER BY event_id DESC LIMIT ?;",
+        (new_parent_id, candidate_limit),
+        table="events",
+    )
+    pseudo_parent_row: Dict[str, Any] = {
+        "event_id": new_parent_id,
+        "title": parent_draft.title,
+        "event_start_datetime": parent_draft.event_start_datetime,
+        "event_end_datetime": parent_draft.event_end_datetime,
+        "registration_url": parent_draft.registration_url,
+        "semester": parent_draft.semester,
+    }
+    for row in candidates:
+        rid = int(row["event_id"])
+        row_title = str(row.get("title") or "")
+        row_sub = _extract_subevent_markers(row_title)
+        if not row_sub:
+            continue
+        if not _dates_compatible_for_series(pseudo_parent_row, row.get("event_start_datetime"), row.get("semester")):
+            continue
+        base_sim, distinct_shared = _compute_base_series_similarity(parent_draft.title, row_title)
+        if base_sim >= 0.68 and distinct_shared >= 1:
+            db.update_records("events", {"parent_event_id": new_parent_id}, {"event_id": rid})
+            db.update_records("events", {"parent_event_id": new_parent_id}, {"parent_event_id": rid})
+
+
 def find_matching_event(
     db: DRLDatabaseManager,
     draft: ExtractedEventDraft,
@@ -143,10 +428,12 @@ def find_matching_event(
     if not candidates:
         return None
 
-    # 2. Exact registration_url match (when title shows reasonable overlap or update/cancel)
+    # 2. Exact registration_url match (when title shows reasonable overlap or update/cancel, excluding distinct sub-events)
     if draft.registration_url:
         for row in candidates:
             if row.get("registration_url") and row["registration_url"] == draft.registration_url:
+                if _is_distinct_subevent(row, draft):
+                    continue
                 sim = compute_title_similarity(draft.title, str(row.get("title") or ""))
                 if sim >= 0.55 or draft.classification in ("event_update", "event_cancellation"):
                     return row
@@ -157,6 +444,8 @@ def find_matching_event(
     best_score = 0.0
 
     for row in candidates:
+        if _is_distinct_subevent(row, draft):
+            continue
         sim = compute_title_similarity(draft.title, str(row.get("title") or ""))
         row_date = _event_date_prefix(row.get("event_start_datetime"))
 
@@ -216,10 +505,14 @@ def persist_extracted_draft(
 
     # Case B: Brand-new event (or standalone update whose original post wasn't captured yet)
     if existing is None:
+        if draft.parent_event_id is None:
+            draft.parent_event_id = find_parent_event(db, draft)
         payload = draft.to_event_db_payload(is_cancelled=False)
-        new_id = db.insert_record("events", payload, raise_on_error=True)
+        new_id = int(db.insert_record("events", payload, raise_on_error=True))
+        if draft.parent_event_id is None:
+            _relink_orphan_subevents_to_parent(db, new_id, draft)
         _refresh_fanpage_event_count(db, item.fanpage_id, delta=1)
-        return "created", int(new_id), ["*"], 0
+        return "created", new_id, ["*"], 0
 
     event_id = int(existing["event_id"])
     merged_sources = merge_sources_strings(str(existing.get("sources") or ""), draft.sources)

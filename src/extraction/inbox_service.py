@@ -22,6 +22,9 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 
 import requests
 
+from config import LOCAL_TIMEZONE
+from database import EmailMessage, EventRecord, append_inbox_message_log, ensure_local_tz
+
 from .contracts import RawIngestionItem
 from .pipeline import ExtractionPipeline, get_extraction_pipeline
 
@@ -147,12 +150,16 @@ def ingest_email_batch_to_drl(
     pipeline: Optional[ExtractionPipeline] = None,
     seen_hashes_path: Path = DEFAULT_EMAIL_SEEN_HASHES_PATH,
     skip_seen: bool = True,
+    inbox_log_path: Optional[Path] = None,
+    log_to_inbox: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Run one batched `ExtractionPipeline.extract_items()` pass on submitted emails into `drl_database.db`."""
     active_pipeline = pipeline if pipeline is not None else get_extraction_pipeline()
+    should_log_inbox = log_to_inbox if log_to_inbox is not None else (pipeline is None or inbox_log_path is not None)
 
     raw_items: List[RawIngestionItem] = []
     submitted_hashes: List[Optional[str]] = []
+    item_meta: List[Dict[str, Any]] = []
 
     for entry in emails or []:
         content = str(entry.get("content") or "").strip()
@@ -164,21 +171,34 @@ def ingest_email_batch_to_drl(
             or str(entry.get("client_id") or "anonymous").strip()
             or "anonymous"
         )
-        sender = str(entry.get("sender") or "").strip() or effective_client
+        raw_sender = str(entry.get("sender") or "").strip()
+        sender = raw_sender or effective_client
         client_hash = str(entry.get("content_hash") or "").strip() or None
         msg_id = str(entry.get("message_id") or "").strip() or client_hash or None
-        media = list(entry.get("media_urls") or entry.get("images_url") or [])
+        media = [str(u).strip() for u in (entry.get("media_urls") or entry.get("images_url") or []) if str(u).strip()]
+        subject = str(entry.get("subject") or "").strip()
+        received_raw = entry.get("received_at")
 
         raw_item = RawIngestionItem.from_email(
             content=content,
-            subject=str(entry.get("subject") or ""),
+            subject=subject,
             sender=sender,
             message_id=msg_id,
-            received_at=entry.get("received_at"),
+            received_at=received_raw,
             images_url=media,
         )
         raw_items.append(raw_item)
         submitted_hashes.append(client_hash)
+        item_meta.append(
+            {
+                "client_id": effective_client,
+                "sender": raw_sender or effective_client,
+                "subject": subject,
+                "content": content,
+                "media": media,
+                "received_at": received_raw,
+            }
+        )
 
     if not raw_items:
         return {
@@ -198,7 +218,7 @@ def ingest_email_batch_to_drl(
     formatted_results: List[Dict[str, Any]] = []
     hashes_to_record: List[str] = []
 
-    for raw_item, client_hash, res in zip(raw_items, submitted_hashes, summary.results):
+    for raw_item, client_hash, meta, res in zip(raw_items, submitted_hashes, item_meta, summary.results):
         ev_row: Optional[Dict[str, Any]] = None
         if res.event_id is not None:
             ev_row = active_pipeline.db.fetch_one(
@@ -212,6 +232,29 @@ def ingest_email_batch_to_drl(
             if client_hash:
                 hashes_to_record.append(client_hash)
             hashes_to_record.append(raw_item.content_hash)
+
+        inbox_msg_dict: Optional[Dict[str, Any]] = None
+        if should_log_inbox and res.action != "skipped_seen":
+            rec_dt = ensure_local_tz(meta["received_at"]) or datetime.now(LOCAL_TIMEZONE)
+            ev_dict = EventRecord.from_db_row(ev_row).to_dict() if ev_row else {}
+            changes = {f: "updated" for f in (res.changed_fields or [])}
+            msg_row = EmailMessage(
+                message_id=str(res.source_id or raw_item.source_id),
+                client_id=meta["client_id"],
+                subject=meta["subject"],
+                sender=meta["sender"],
+                content=meta["content"],
+                media_urls_json=json.dumps(meta["media"], ensure_ascii=False),
+                received_at=rec_dt,
+                ingested_at=datetime.now(LOCAL_TIMEZONE),
+                status=res.action,
+                is_event=is_event and res.event_id is not None,
+                event_id=res.event_id,
+                changes_json=json.dumps(changes, ensure_ascii=False),
+                analysis_json=json.dumps(ev_dict, ensure_ascii=False),
+            )
+            append_inbox_message_log(msg_row, log_path=inbox_log_path)
+            inbox_msg_dict = msg_row.to_dict()
 
         formatted_results.append(
             {
@@ -229,6 +272,7 @@ def ingest_email_batch_to_drl(
                 "notifications_created": res.notifications_created,
                 "event_id": res.event_id,
                 "event": ev_row,
+                "inbox_message": inbox_msg_dict,
                 "content_hash": client_hash or raw_item.content_hash,
                 "error": res.error,
             }
@@ -259,6 +303,8 @@ def sync_gmail_via_access_token(
     seen_hashes_path: Path = DEFAULT_EMAIL_SEEN_HASHES_PATH,
     http_get: Optional[Callable[..., Any]] = None,
     max_results: Optional[int] = None,
+    inbox_log_path: Optional[Path] = None,
+    log_to_inbox: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Fetch Gmail messages via user OAuth token, filter in-memory, and ingest unseen DRL events."""
     if str(EMAIL_INGESTION_DIR) not in sys.path:
@@ -383,6 +429,8 @@ def sync_gmail_via_access_token(
         caller_client_id=client_id,
         pipeline=pipeline,
         seen_hashes_path=seen_hashes_path,
+        inbox_log_path=inbox_log_path,
+        log_to_inbox=log_to_inbox,
     )
     return {
         "fetched": len(message_refs),
@@ -432,6 +480,8 @@ def sync_outlook_via_access_token(
     seen_hashes_path: Path = DEFAULT_EMAIL_SEEN_HASHES_PATH,
     http_get: Optional[Callable[..., Any]] = None,
     max_results: Optional[int] = None,
+    inbox_log_path: Optional[Path] = None,
+    log_to_inbox: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Fetch Outlook Graph messages with an OAuth access token, filter in-memory, and ingest unseen DRL events."""
     if str(EMAIL_INGESTION_DIR) not in sys.path:
@@ -585,6 +635,8 @@ def sync_outlook_via_access_token(
         caller_client_id=client_id,
         pipeline=pipeline,
         seen_hashes_path=seen_hashes_path,
+        inbox_log_path=inbox_log_path,
+        log_to_inbox=log_to_inbox,
     )
     return {
         "fetched": len(messages),

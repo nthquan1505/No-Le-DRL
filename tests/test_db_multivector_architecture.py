@@ -319,12 +319,16 @@ class TestDBMultiVectorArchitecture(unittest.TestCase):
         ta = parse_target_audience_list(["Khóa 2024", "K25"])
         self.assertEqual(ta.cohorts, ["K24", "K25"])
 
-        # Category write-back (C1 -> 1)
+        # Category write-back (TEXT: C1 -> '1', and fine-grained sub-category '1.6' -> '1.6')
         ok = write_classification_category_to_db(id_a, "C1", db=self.db)
         self.assertTrue(ok)
         self.assertEqual(fetch_events_from_db(db=self.db, only_unclassified=True), [])
         updated_row = self.db.fetch_one("SELECT category FROM events WHERE event_id = ?;", (id_a,))
-        self.assertEqual(updated_row["category"], 1)
+        self.assertEqual(updated_row["category"], "1")
+        ok_sub = write_classification_category_to_db(id_a, "C1", predicted_criterion_ref="1.6", db=self.db)
+        self.assertTrue(ok_sub)
+        updated_sub_row = self.db.fetch_one("SELECT category FROM events WHERE event_id = ?;", (id_a,))
+        self.assertEqual(updated_sub_row["category"], "1.6")
 
         # User + rubric + subscription hydration
         self.db.insert_record(

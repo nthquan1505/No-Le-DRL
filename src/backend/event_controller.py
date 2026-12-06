@@ -7,7 +7,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocke
 from fastapi.responses import FileResponse, JSONResponse
 
 from config import FEEDS_DIR, SCRAPE_TIMEZONE
+from events import sync_all_event_folders
 from scheduler import parse_scrape_hours, run_scrape_cycle
+from src.backend.recommendation_controller import invalidate_prototype_event_cache
 from src.backend.runtime import (
     manager,
     process_single_post_url,
@@ -21,6 +23,7 @@ from src.model import (
     ExtractPostRequest,
     SubscribeRequest,
     build_feeds_directory_tree,
+    delete_event_by_id,
     get_all_recent_posts,
     get_inbox_messages,
     get_or_create_user,
@@ -106,6 +109,7 @@ def api_list_unified_events(
     category: Optional[str] = Query(None, description="Filter by category tag"),
     format: Optional[str] = Query(None, description="Filter by format tag"),
     is_online: Optional[bool] = Query(None, description="Filter by online/offline mode"),
+    semester: Optional[str] = Query(None, description="Filter by semester (e.g. 'HK1, 25-26')"),
     q: Optional[str] = Query(None, description="Search title, description, organizer, or location"),
     limit: int = Query(100, ge=1, le=500),
 ):
@@ -117,6 +121,7 @@ def api_list_unified_events(
         category=category,
         format_tag=format,
         is_online=is_online,
+        semester=semester,
         q=q,
         limit=limit,
     )
@@ -124,6 +129,24 @@ def api_list_unified_events(
         "count": len(items),
         "events": items,
     }
+
+
+@router.delete("/api/events/{event_id}")
+async def api_delete_unified_event(event_id: int):
+    """Delete an extracted post/event by ID (Admin only)."""
+    deleted = await asyncio.to_thread(delete_event_by_id, event_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Event not found.")
+    invalidate_prototype_event_cache(event_id)
+    await asyncio.to_thread(sync_all_event_folders)
+    await manager.broadcast_to_all(
+        {
+            "event": "status",
+            "message": f"Deleted post/event #{event_id}: {deleted.title}",
+            "refresh_tree": True,
+        }
+    )
+    return {"ok": True, "deleted": deleted.to_dict()}
 
 
 @router.get("/api/fanpages")

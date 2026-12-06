@@ -59,7 +59,7 @@ TABLE_JSON_LIST_FIELDS: Dict[str, Tuple[str, ...]] = {
     "rubric": ("max_credit",),
 }
 
-BOOLEAN_FIELDS = frozenset({"is_online", "is_cancelled", "is_read"})
+BOOLEAN_FIELDS = frozenset({"is_online", "is_cancelled", "is_read", "focus_mode"})
 
 ALLOWED_TABLES = frozenset(
     {
@@ -71,6 +71,8 @@ ALLOWED_TABLES = frozenset(
         "rubric",
         "rec_user_profile",
         "rec_behavior_log",
+        "user_pet_state",
+        "google_oauth_tokens",
     }
 )
 
@@ -83,6 +85,8 @@ TABLE_PRIMARY_KEYS: Dict[str, Tuple[str, ...]] = {
     "notifications": ("notification_id",),
     "rec_user_profile": ("user_id",),
     "rec_behavior_log": ("log_id",),
+    "user_pet_state": ("user_id",),
+    "google_oauth_tokens": ("user_id",),
 }
 
 IDENTITY_PK_TABLES: Dict[str, str] = {
@@ -99,6 +103,8 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("is_cancelled", "BOOLEAN NOT NULL DEFAULT 0 CHECK (is_cancelled IN (0, 1))"),
         ("coordinate", "TEXT"),
         ("registration_url", "TEXT"),
+        ("semester", "TEXT"),
+        ("parent_event_id", "INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE"),
     ),
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
@@ -120,6 +126,10 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "rubric": (
         ("school_name", "TEXT"),
     ),
+    "user_pet_state": (
+        ("pos_x", "REAL"),
+        ("pos_y", "REAL"),
+    ),
 }
 
 # Expected columns for safe in-place schema migration on existing PostgreSQL databases
@@ -128,6 +138,8 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("is_cancelled", "BOOLEAN NOT NULL DEFAULT FALSE"),
         ("coordinate", "TEXT"),
         ("registration_url", "TEXT"),
+        ("semester", "TEXT"),
+        ("parent_event_id", "INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE"),
     ),
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
@@ -148,6 +160,10 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
     ),
     "rubric": (
         ("school_name", "TEXT"),
+    ),
+    "user_pet_state": (
+        ("pos_x", "DOUBLE PRECISION"),
+        ("pos_y", "DOUBLE PRECISION"),
     ),
 }
 
@@ -182,8 +198,10 @@ CREATE TABLE IF NOT EXISTS events (
     sources TEXT,
     post_url TEXT,
     images_url TEXT NOT NULL DEFAULT '[]',
-    category INTEGER CHECK (category IS NULL OR (category >= 1 AND category <= 5)),
-    min_credit INTEGER
+    category TEXT,
+    min_credit INTEGER,
+    semester TEXT,
+    parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -256,8 +274,30 @@ CREATE TABLE IF NOT EXISTS rec_behavior_log (
     created_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS user_pet_state (
+    user_id TEXT PRIMARY KEY,
+    focus_mode BOOLEAN NOT NULL DEFAULT 0 CHECK (focus_mode IN (0, 1)),
+    last_mood TEXT NOT NULL DEFAULT 'idle',
+    pos_x REAL,
+    pos_y REAL,
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS google_oauth_tokens (
+    user_id TEXT PRIMARY KEY,
+    access_token_enc TEXT NOT NULL,
+    refresh_token_enc TEXT,
+    expires_at REAL NOT NULL,
+    scopes TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = 0;
+CREATE INDEX IF NOT EXISTS idx_events_semester ON events (semester);
+CREATE INDEX IF NOT EXISTS idx_events_parent_event_id ON events (parent_event_id);
 CREATE INDEX IF NOT EXISTS idx_users_school_id ON users (school_id);
 CREATE INDEX IF NOT EXISTS idx_event_subscription_event_id ON event_subscription (event_id);
 CREATE INDEX IF NOT EXISTS idx_event_subscription_done_uncredited ON event_subscription (status, credit);
@@ -299,8 +339,10 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         sources TEXT,
         post_url TEXT,
         images_url TEXT NOT NULL DEFAULT '[]',
-        category INTEGER CHECK (category IS NULL OR (category >= 1 AND category <= 5)),
-        min_credit INTEGER
+        category TEXT,
+        min_credit INTEGER,
+        semester TEXT,
+        parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE
     )
     """,
     """
@@ -374,8 +416,31 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         created_at TEXT NOT NULL
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS user_pet_state (
+        user_id TEXT PRIMARY KEY,
+        focus_mode BOOLEAN NOT NULL DEFAULT FALSE,
+        last_mood TEXT NOT NULL DEFAULT 'idle',
+        pos_x DOUBLE PRECISION,
+        pos_y DOUBLE PRECISION,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS google_oauth_tokens (
+        user_id TEXT PRIMARY KEY REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
+        access_token_enc TEXT NOT NULL,
+        refresh_token_enc TEXT,
+        expires_at DOUBLE PRECISION NOT NULL,
+        scopes TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+    )
+    """,
     "CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = FALSE",
     "CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = FALSE",
+    "CREATE INDEX IF NOT EXISTS idx_events_semester ON events (semester)",
+    "CREATE INDEX IF NOT EXISTS idx_events_parent_event_id ON events (parent_event_id)",
     "CREATE INDEX IF NOT EXISTS idx_users_school_id ON users (school_id)",
     "CREATE INDEX IF NOT EXISTS idx_event_subscription_event_id ON event_subscription (event_id)",
     "CREATE INDEX IF NOT EXISTS idx_event_subscription_done_uncredited ON event_subscription (status, credit)",
@@ -393,6 +458,72 @@ _INSERT_TABLE_RE = re.compile(r"^\s*INSERT\s+INTO\s+([a-zA-Z_][a-zA-Z0-9_]*)\b",
 def now_iso_utc7() -> str:
     """Return the current timestamp in ISO-8601 format with UTC+7 (Asia/Ho_Chi_Minh) offset."""
     return datetime.now(UTC7_TIMEZONE).isoformat()
+
+
+_CATEGORY_SUB_RE = re.compile(r"^(?:c|mục\s*)?([1-5])\.(\d+[a-zA-Z]?)$", re.IGNORECASE)
+_CATEGORY_MAJ_RE = re.compile(r"^(?:c|mục\s*)?([1-5])$", re.IGNORECASE)
+
+
+def parse_event_category(raw: Any) -> Tuple[Optional[int], Optional[str]]:
+    """Parse `events.category` (TEXT or legacy int) into `(major_cat_1_to_5, sub_criterion_ref)`.
+
+    Examples:
+      - `'1.6'` / `'C1.6'` -> `(1, '1.6')`
+      - `'3'` / `'C3'` / `3` -> `(3, None)`
+      - `'6.4'` -> `(None, '6.4')`
+      - `None` / `''` -> `(None, None)`
+    """
+    if raw is None or isinstance(raw, bool):
+        return None, None
+    if isinstance(raw, int):
+        return (raw, None) if 1 <= raw <= 5 else (None, None)
+    s = str(raw).strip()
+    if not s:
+        return None, None
+    if s == "6.4":
+        return None, "6.4"
+    m_sub = _CATEGORY_SUB_RE.match(s)
+    if m_sub:
+        maj = int(m_sub.group(1))
+        return maj, f"{maj}.{m_sub.group(2)}"
+    m_maj = _CATEGORY_MAJ_RE.match(s)
+    if m_maj:
+        return int(m_maj.group(1)), None
+    return None, None
+
+
+def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
+    """Infer semester label in `'HK1, 25-26'` format from an ISO timestamp or datetime."""
+    if value is None:
+        return None
+    dt: Optional[datetime] = None
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        s = str(value).strip()
+        if not s:
+            return None
+        try:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if dt is None:
+        return None
+    y = dt.year
+    m = dt.month
+    if m >= 9:
+        term = "HK1"
+        y1, y2 = y % 100, (y + 1) % 100
+    elif m == 1:
+        term = "HK1"
+        y1, y2 = (y - 1) % 100, y % 100
+    elif 2 <= m <= 6:
+        term = "HK2"
+        y1, y2 = (y - 1) % 100, y % 100
+    else:
+        term = "HK3"
+        y1, y2 = (y - 1) % 100, y % 100
+    return f"{term}, {y1:02d}-{y2:02d}"
 
 
 def to_iso_utc7(value: Union[datetime, str, None]) -> Optional[str]:
@@ -747,10 +878,12 @@ class DRLDatabaseManager:
                 "Run: pip install \"psycopg[binary]>=3.2.0\""
             ) from exc
 
+    POSTGRES_HEALTHCHECK_TTL_SEC: float = 30.0
+
     def _create_connection(self) -> Any:
         if self.is_postgres:
             psycopg, dict_row = self._import_psycopg()
-            timeout_sec = max(5, int(round(self.busy_timeout_ms / 1000.0)))
+            timeout_sec = max(15, int(round(self.busy_timeout_ms / 1000.0)))
             conn = psycopg.connect(
                 self.db_url,
                 connect_timeout=timeout_sec,
@@ -788,13 +921,19 @@ class DRLDatabaseManager:
                 info = getattr(conn, "info", None)
                 if info is not None and getattr(info, "transaction_status", 0) == 3:  # INERROR
                     conn.rollback()
+                last_ok = float(getattr(self._local, "last_verified_at", 0.0) or 0.0)
+                if last_ok > 0.0 and (time.monotonic() - last_ok) < self.POSTGRES_HEALTHCHECK_TTL_SEC:
+                    return True
             conn.execute("SELECT 1;")
             if self.is_postgres:
                 info = getattr(conn, "info", None)
                 if info is not None and getattr(info, "transaction_status", 0) == 2:  # INTRANS from SELECT 1
                     conn.rollback()
+                self._local.last_verified_at = time.monotonic()
             return True
         except Exception:
+            if self.is_postgres:
+                self._local.last_verified_at = 0.0
             return False
 
     def get_connection(self) -> Any:
@@ -808,6 +947,8 @@ class DRLDatabaseManager:
                     pass
             conn = self._create_connection()
             self._local.conn = conn
+            if self.is_postgres:
+                self._local.last_verified_at = time.monotonic()
         elif self.is_sqlite:
             conn.execute("PRAGMA foreign_keys = ON;")
         return conn
@@ -815,6 +956,7 @@ class DRLDatabaseManager:
     def close_connection(self) -> None:
         """Close the current thread's database connection if open."""
         conn: Optional[Any] = getattr(self._local, "conn", None)
+        self._local.last_verified_at = 0.0
         if conn is not None:
             try:
                 conn.close()
@@ -840,6 +982,8 @@ class DRLDatabaseManager:
         try:
             yield exposed_conn
             conn.commit()
+            if self.is_postgres:
+                self._local.last_verified_at = time.monotonic()
         except Exception:
             try:
                 conn.rollback()
@@ -883,6 +1027,8 @@ class DRLDatabaseManager:
                     info = getattr(conn, "info", None)
                     if info is not None and getattr(info, "transaction_status", 0) == 2:
                         conn.commit()
+                if self.is_postgres:
+                    self._local.last_verified_at = time.monotonic()
                 return result
             except sqlite3.OperationalError as exc:
                 last_error = exc
@@ -975,6 +1121,25 @@ class DRLDatabaseManager:
                                 )
                 for stmt in SCHEMA_STATEMENTS_POSTGRES:
                     conn.execute(stmt)
+                if "events" in existing_tables:
+                    cat_col = conn.execute(
+                        "SELECT data_type FROM information_schema.columns "
+                        "WHERE table_schema = current_schema() AND table_name = 'events' AND column_name = 'category';"
+                    ).fetchone()
+                    if cat_col and str(cat_col.get("data_type") or "").lower() in ("integer", "smallint", "bigint"):
+                        cat_checks = conn.execute(
+                            "SELECT conname, pg_get_constraintdef(oid) AS condef "
+                            "FROM pg_constraint "
+                            "WHERE conrelid = 'events'::regclass AND contype = 'c';"
+                        ).fetchall()
+                        for chk in cat_checks:
+                            if "category" in str(chk.get("condef") or ""):
+                                conn.execute(
+                                    f"ALTER TABLE events DROP CONSTRAINT IF EXISTS \"{chk['conname']}\";"
+                                )
+                        conn.execute(
+                            "ALTER TABLE events ALTER COLUMN category TYPE TEXT USING category::TEXT;"
+                        )
                 if "event_subscription" in existing_tables:
                     status_checks = conn.execute(
                         "SELECT conname, pg_get_constraintdef(oid) AS condef "
@@ -1286,6 +1451,12 @@ class DRLDatabaseManager:
             if is_insert:
                 payload["created_at"] = to_iso_utc7(payload.get("created_at")) or now_str
             payload["updated_at"] = to_iso_utc7(payload.get("updated_at")) or now_str
+            if "category" in payload and payload["category"] is not None:
+                cat_s = str(payload["category"]).strip()
+                payload["category"] = cat_s if cat_s else None
+            if "semester" in payload and payload["semester"] is not None:
+                sem_s = str(payload["semester"]).strip()
+                payload["semester"] = sem_s if sem_s else None
             for dt_col in (
                 "reg_start_datetime",
                 "reg_end_datetime",

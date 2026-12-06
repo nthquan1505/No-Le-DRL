@@ -196,7 +196,10 @@ def classify_event(event_data: Dict[str, Any], raw_text: str = "") -> Dict[str, 
     }
 
 
-def reclassify_all_events(event_ids: Optional[List[int]] = None) -> Dict[str, Any]:
+def reclassify_all_events(
+    event_ids: Optional[List[int]] = None,
+    only_unclassified: bool = False,
+) -> Dict[str, Any]:
     """Run the 2-stage kNN `[CLF]` pipeline across active `events` rows in `drl_database.db`."""
     db = init_db()
     if event_ids:
@@ -206,19 +209,42 @@ def reclassify_all_events(event_ids: Optional[List[int]] = None) -> Dict[str, An
             [int(eid) for eid in event_ids],
         )
 
+    effective_only_unclassified = bool(only_unclassified) or bool(event_ids)
+    if effective_only_unclassified and not event_ids:
+        unclassified_rows = db.fetch_all(
+            "SELECT event_id FROM events WHERE is_cancelled = FALSE AND category IS NULL;",
+            table="events",
+        )
+        if not unclassified_rows:
+            return {
+                "scanned": 0,
+                "updated": 0,
+                "status_counts": {
+                    "PREDICTED": 0,
+                    "NEEDS_REVIEW": 0,
+                    "NO_MATCH": 0,
+                    "SKIPPED_NOT_EVENT": 0,
+                },
+            }
+
     project_root = Path(__file__).resolve().parent.parent
     cfg_path = project_root / "configs" / "classification_config.yaml"
     from src.classification.pipeline.classification_pipeline import ClassificationPipeline
     from src.embedder import is_e5_runtime_available
 
     if not is_e5_runtime_available():
-        rows = db.fetch_all("SELECT event_id FROM events WHERE is_cancelled = FALSE;", table="events")
+        sql = (
+            "SELECT event_id FROM events WHERE is_cancelled = FALSE AND category IS NULL;"
+            if effective_only_unclassified
+            else "SELECT event_id FROM events WHERE is_cancelled = FALSE;"
+        )
+        rows = db.fetch_all(sql, table="events")
         return {"scanned": len(rows), "updated": 0, "note": "E5 runtime unavailable"}
 
     pipeline = ClassificationPipeline(cfg_path, project_root=project_root)
     res = pipeline.run_from_database(
         db=db,
-        only_unclassified=bool(event_ids),
+        only_unclassified=effective_only_unclassified,
         exclude_cancelled=True,
         write_back_db=True,
         write_output_files=False,

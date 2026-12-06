@@ -105,6 +105,10 @@ if [ -f "pyproject.toml" ]; then
     echo ">> Ensuring package & [ml] extras are up to date..."
     pip install -q --no-build-isolation -e ".[ml]" || pip install -q -e ".[ml]"
 fi
+if python -c "import playwright" >/dev/null 2>&1; then
+    echo ">> Ensuring Playwright Chromium browser matches installed Playwright version..."
+    python -m playwright install chromium || echo ">> [WARNING] playwright install chromium failed; continuing startup."
+fi
 
 # 7. Start / Restart the FastAPI web server service
 echo ">> Starting service..."

@@ -203,11 +203,15 @@ async def api_sync_outlook_for_client(request: Request):
         )
 
     try:
-        return await asyncio.to_thread(
+        res = await asyncio.to_thread(
             sync_outlook_via_access_token,
             token["access_token"],
             client_id=str(user.user_id),
         )
+        from src.backend.inbox_controller import broadcast_inbox_batch_outcome
+
+        await broadcast_inbox_batch_outcome(res)
+        return res
     except requests.HTTPError as exc:
         code = getattr(exc.response, "status_code", 502)
         if code == 401:

@@ -266,6 +266,7 @@ class ClassificationPipeline:
                         ok_upd = write_classification_category_to_db(
                             int(raw_event["event_id"]),
                             cls_payload.get("predicted_group_id"),
+                            predicted_criterion_ref=cls_payload.get("predicted_criterion_ref"),
                             db=db,
                             db_path=assets.events_path,
                         )

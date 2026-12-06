@@ -5,6 +5,7 @@ from typing import Any, Dict, Optional, Union
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from events import sync_all_event_folders
 from src.backend.runtime import manager
 from src.model import (
     BatchEmailIngestRequest,
@@ -21,11 +22,22 @@ from src.extraction.inbox_service import (
 router = APIRouter(tags=["inbox"])
 
 
-async def _broadcast_batch_outcome(batch_result: Dict[str, Any]) -> None:
-    await manager.broadcast_to_all({"event": "inbox_updated", "refresh_tree": True})
+async def broadcast_inbox_batch_outcome(batch_result: Dict[str, Any]) -> None:
+    mutated = (
+        int(batch_result.get("created") or 0)
+        + int(batch_result.get("updated") or 0)
+        + int(batch_result.get("cancelled") or 0)
+    )
+    if mutated > 0:
+        await asyncio.to_thread(sync_all_event_folders)
+    if int(batch_result.get("processed") or 0) > 0 or mutated > 0:
+        await manager.broadcast_to_all({"event": "inbox_updated", "refresh_tree": True})
     for res in batch_result.get("results") or []:
         if (res.get("is_updated") or res.get("is_cancelled")) and res.get("event"):
             await manager.broadcast_event_updated(res["event"], res.get("changed_fields"))
+
+
+_broadcast_batch_outcome = broadcast_inbox_batch_outcome
 
 
 @router.get("/api/inbox/filter-config")

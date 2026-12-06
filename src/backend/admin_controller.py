@@ -2,17 +2,27 @@
 import asyncio
 from contextlib import closing
 from datetime import datetime
+import json
 import os
 from pathlib import Path
 import sqlite3
 import tempfile
-from typing import List, Optional
+from typing import Any, List, Optional, Tuple
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 
 from config import DRL_DB_PATH, FEEDS_DIR, LOCAL_TIMEZONE, SCROLL_COUNT
+from database.drl_db_manager import (
+    BOOLEAN_FIELDS,
+    SCHEMA_SQL_SQLITE,
+    TABLE_JSON_LIST_FIELDS,
+    TABLE_PRIMARY_KEYS,
+    encode_json_list,
+    now_iso_utc7,
+)
 from events import analyze_fanpage_posts, purge_fanpage_events, reclassify_all_events, sync_all_event_folders
 from scraper import is_facebook_post_url, scrape_fanpage
+from src.backend.recommendation_controller import invalidate_prototype_event_cache
 from src.backend.runtime import manager, process_single_post_url, trigger_unified_scrape
 from src.model import (
     AddFanpageRequest,
@@ -23,6 +33,7 @@ from src.model import (
     UpdateFanpageRequest,
     add_fanpage,
     count_fanpage_events_file,
+    delete_event_by_id,
     end_admin_session,
     ensure_local_tz,
     get_all_events,
@@ -75,16 +86,105 @@ def admin_logout(response: Response):
     return {"ok": True, "authenticated": False}
 
 
+_SNAPSHOT_EXPORT_TABLES: Tuple[str, ...] = (
+    "rubric",
+    "fanpages",
+    "users",
+    "events",
+    "event_subscription",
+    "notifications",
+    "rec_user_profile",
+    "rec_behavior_log",
+    "user_pet_state",
+)
+
+
+def _serialize_sqlite_cell(
+    table: str,
+    col: str,
+    val: Any,
+    *,
+    notnull: bool = False,
+    dflt_value: Any = None,
+) -> Any:
+    if val is None:
+        if not notnull:
+            return None
+        if dflt_value is not None:
+            raw_def = str(dflt_value).strip()
+            if len(raw_def) >= 2 and raw_def[0] == "'" and raw_def[-1] == "'":
+                return raw_def[1:-1]
+            try:
+                return int(raw_def)
+            except ValueError:
+                return raw_def
+        if col in TABLE_JSON_LIST_FIELDS.get(table, ()):
+            return "[]"
+        if col in BOOLEAN_FIELDS:
+            return 0
+        if col.endswith("_at"):
+            return now_iso_utc7()
+        return ""
+    if col in TABLE_JSON_LIST_FIELDS.get(table, ()) and not isinstance(val, str):
+        return encode_json_list(val)
+    if col in BOOLEAN_FIELDS:
+        return 1 if bool(val) else 0
+    if isinstance(val, bool):
+        return 1 if val else 0
+    if isinstance(val, (list, dict)):
+        return json.dumps(val, ensure_ascii=False)
+    if isinstance(val, datetime):
+        return val.isoformat()
+    return val
+
+
 def _create_drl_db_snapshot_bytes() -> bytes:
-    """Create a consistent SQLite online backup of `drl_database.db`, read its bytes, and clean up the temp file."""
-    init_db()
-    if not DRL_DB_PATH.is_file():
-        raise FileNotFoundError("drl_database.db does not exist on the server.")
+    """Export a consistent `.db` SQLite snapshot from active PostgreSQL (Neon) or local SQLite."""
+    src_db = init_db()
     fd, tmp_str = tempfile.mkstemp(prefix="drl_snapshot_", suffix=".db")
     os.close(fd)
     tmp_path = Path(tmp_str)
     try:
-        with closing(sqlite3.connect(str(DRL_DB_PATH))) as src_conn, closing(
+        if src_db.is_postgres:
+            with closing(sqlite3.connect(str(tmp_path))) as dst_conn:
+                dst_conn.executescript(SCHEMA_SQL_SQLITE)
+                dst_conn.execute("PRAGMA foreign_keys = OFF;")
+                for table in _SNAPSHOT_EXPORT_TABLES:
+                    col_rows = dst_conn.execute(f"PRAGMA table_info({table});").fetchall()
+                    col_specs = [(str(r[1]), bool(r[3]), r[4]) for r in col_rows]
+                    if not col_specs:
+                        continue
+                    sqlite_cols = [c[0] for c in col_specs]
+                    pk_order = ", ".join(TABLE_PRIMARY_KEYS.get(table, (sqlite_cols[0],)))
+                    try:
+                        rows = src_db.fetch_all(
+                            f"SELECT * FROM {table} ORDER BY {pk_order} ASC;",
+                            table=table,
+                            raise_on_error=True,
+                        )
+                    except Exception:
+                        continue
+                    if not rows:
+                        continue
+                    placeholders = ", ".join("?" for _ in sqlite_cols)
+                    col_list_sql = ", ".join(sqlite_cols)
+                    insert_sql = f"INSERT OR REPLACE INTO {table} ({col_list_sql}) VALUES ({placeholders});"
+                    batch_params = [
+                        tuple(
+                            _serialize_sqlite_cell(table, c_name, row.get(c_name), notnull=c_nn, dflt_value=c_def)
+                            for c_name, c_nn, c_def in col_specs
+                        )
+                        for row in rows
+                    ]
+                    dst_conn.executemany(insert_sql, batch_params)
+                dst_conn.execute("PRAGMA foreign_keys = ON;")
+                dst_conn.commit()
+            return tmp_path.read_bytes()
+
+        sqlite_src_path = Path(src_db.db_path) if getattr(src_db, "db_path", None) else Path(DRL_DB_PATH)
+        if not sqlite_src_path.is_file():
+            raise FileNotFoundError("drl_database.db does not exist on the server.")
+        with closing(sqlite3.connect(str(sqlite_src_path))) as src_conn, closing(
             sqlite3.connect(str(tmp_path))
         ) as dst_conn:
             src_conn.backup(dst_conn)
@@ -122,9 +222,14 @@ def admin_verify_token():
 
 @router.post("/api/admin/classify", dependencies=[Depends(require_admin)])
 async def admin_classify_events(body: Optional[ClassifyRequest] = None):
-    """Run the classification module on all (or selected) events in the database."""
+    """Run the classification module on all, selected, or unclassified (`category IS NULL`) events."""
     event_ids = body.event_ids if body else None
-    result = await asyncio.to_thread(reclassify_all_events, event_ids)
+    only_unclassified = bool(body.only_unclassified) if body else False
+    result = await asyncio.to_thread(
+        reclassify_all_events,
+        event_ids,
+        only_unclassified=only_unclassified,
+    )
     await asyncio.to_thread(sync_all_event_folders)
     return {"status": "ok", **result}
 
@@ -420,6 +525,24 @@ async def admin_update_fanpage(fanpage_id: int, body: UpdateFanpageRequest):
         {"event": "status", "message": f"Updated fanpage: {updated.name or updated.slug}", "refresh_tree": True}
     )
     return {"fanpage": updated.to_dict()}
+
+
+@router.delete("/api/admin/events/{event_id}", dependencies=[Depends(require_admin)])
+async def admin_delete_event(event_id: int):
+    """Delete an extracted post/event by ID and refresh distributed feeds & recommendation caches."""
+    deleted = await asyncio.to_thread(delete_event_by_id, event_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Event not found.")
+    invalidate_prototype_event_cache(event_id)
+    await asyncio.to_thread(sync_all_event_folders)
+    await manager.broadcast_to_all(
+        {
+            "event": "status",
+            "message": f"Deleted post/event #{event_id}: {deleted.title}",
+            "refresh_tree": True,
+        }
+    )
+    return {"ok": True, "deleted": deleted.to_dict()}
 
 
 @router.delete("/api/admin/fanpages", dependencies=[Depends(require_admin)])

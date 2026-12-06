@@ -87,6 +87,32 @@ class TestPreFilter(unittest.TestCase):
         )
         self.assertFalse(reason_about_post(attendance_check).is_candidate)
 
+        pipe_recap = (
+            "CHEM-SPORT 2026 | RECAP LỄ KHAI MẠC HỘI THAO KHOA HÓA HỌC NĂM 2026 🎉\n"
+            "Sau bao ngày chờ đợi, Lễ khai mạc Hội thao Chem-sport 2026 đã cũng đã chính thức diễn ra vào sáng ngày 28/11."
+        )
+        self.assertFalse(reason_about_post(pipe_recap).is_candidate)
+
+        matchday_summary = (
+            "[CHEM - SPORT 2026] - TỔNG KẾT NGÀY THI ĐẤU VÒNG BẢNG 28/11 - GIẢI BÓNG ĐÁ THUỘC KHUÔN KHỔ HỘI THAO CHEM-SPORT 2026\n"
+            "Tiếp nối sức nóng từ ngày mở màn, ngày thi đấu vòng bảng của giải bóng đá đã diễn ra kịch tính."
+        )
+        self.assertFalse(reason_about_post(matchday_summary).is_candidate)
+
+        after_final_note = (
+            "LET IT SHINE 2026 ❄️ - AFTER THE FINAL NOTE\n"
+            "Winter Aria đã khép lại thành công tốt đẹp, đánh dấu cột mốc 10 năm đáng tự hào của Let IT Shine."
+        )
+        self.assertFalse(reason_about_post(after_final_note).is_candidate)
+
+        # Genuine registration for a closing & awards ceremony (active CTA + registration form) MUST still qualify
+        closing_ceremony_invite = (
+            "[MỞ ĐƠN ĐĂNG KÝ THAM DỰ LỄ TỔNG KẾT CHIẾN DỊCH XUÂN TÌNH NGUYỆN 2026]\n"
+            "Thời gian: 18h00 ngày 15/12/2026 tại Hội trường I.\n"
+            "Link đăng ký: https://forms.gle/closingCeremony2026"
+        )
+        self.assertTrue(reason_about_post(closing_ceremony_invite).is_candidate)
+
     def test_qualifies_events_scholarship_seminars_and_lifecycle_notices(self) -> None:
         workshop = "🔥 [WORKSHOP: VIẾT VÀ CHẤM ĐIỂM CV] Thời gian: 14h00 ngày 22/11/2026. Link đăng ký: https://forms.gle/abc"
         self.assertTrue(reason_about_post(workshop).is_candidate)
@@ -146,6 +172,44 @@ class TestDirectLLMAndHeuristics(unittest.TestCase):
         self.assertNotIn("forms.gle", fb_desc)
         self.assertNotIn("Thời gian:", fb_desc)
         self.assertIn("nến thơm thủ công", fb_desc)
+
+        from src.extraction.heuristics import clean_title
+
+        self.assertEqual(
+            clean_title("🔥 [XTN 2027] ĐỘI HÌNH CLB SINH VIÊN 5 TỐT", ""),
+            "[XTN 2027] ĐỘI HÌNH CLB SINH VIÊN 5 TỐT",
+        )
+        self.assertEqual(
+            clean_title("📢 [THÔNG BÁO] HỘI THẢO AI 2026", ""),
+            "HỘI THẢO AI 2026",
+        )
+        # Missing/greeting title falls back to "<Organizer> - <Event type/activity>"
+        self.assertEqual(
+            clean_title(
+                "Các bạn sinh viên ơi!",
+                "Các bạn sinh viên ơi!\nNhanh tay đăng ký tham gia cùng tụi mình nhé.",
+                organizer="CLB ITUS",
+                event_type_hint="Workshop",
+            ),
+            "CLB ITUS - Workshop",
+        )
+
+        # Verify Gemini thought parts do not break JSON extraction
+        thought_envelope = {
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {"thought": True, "text": "Analyzing whether this is a recap..."},
+                            {"text": json.dumps([{"source_id": "s1", "classification": "not_event"}])},
+                        ]
+                    }
+                }
+            ]
+        }
+        parsed_rows = DirectLLMExtractor._parse_gemini_response(json.dumps(thought_envelope))
+        self.assertIsNotNone(parsed_rows)
+        self.assertEqual(parsed_rows[0]["classification"], "not_event")
 
     def test_gemini_key_rotation_429_failover_and_schema_payload(self) -> None:
         calls: List[Tuple[str, str, Dict[str, Any]]] = []
@@ -593,6 +657,149 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
         finally:
             unsub_cls()
             unsub_cls_done()
+
+    def test_parent_and_subevents_not_deduped_and_credits_capped_once(self) -> None:
+        from src.credit_calculation import CreditCalculator, update_missing_min_credits
+
+        llm = DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key="")
+        geocoder = EventGeocoder(cache_path=None, enable_network_geocoding=False)
+        pipeline = ExtractionPipeline(
+            db=self.db,
+            llm_extractor=llm,
+            geocoder=geocoder,
+            enable_qr_scan=False,
+        )
+
+        # 1. Ingest a month-long parent game contest
+        parent_res = pipeline.extract_email(
+            subject="Cuộc thi Làm Game US-GameJam 2026",
+            sender="doankhoacntt@hcmus.edu.vn",
+            content=(
+                "Đoàn Khoa CNTT phát động Cuộc thi Làm Game US-GameJam 2026 kéo dài suốt tháng 11.\n"
+                "Thời gian: từ ngày 01/11/2026 đến ngày 30/11/2026 tại Cơ sở 1, 227 Nguyễn Văn Cừ.\n"
+                "Link đăng ký: https://forms.gle/usgamejam2026"
+            ),
+            received_at="2026-10-25T09:00:00+07:00",
+        )
+        self.assertEqual(parent_res.action, "created")
+        parent_id = parent_res.event_id
+        assert parent_id is not None
+
+        # 2. Ingest Round 1 (even sharing the same registration_url) -> created separately + linked to parent_id
+        sub1_res = pipeline.extract_email(
+            subject="Cuộc thi Làm Game US-GameJam 2026 - Vòng 1: Ý tưởng",
+            sender="doankhoacntt@hcmus.edu.vn",
+            content=(
+                "Mở cổng nộp bài Cuộc thi Làm Game US-GameJam 2026 - Vòng 1: Ý tưởng.\n"
+                "Thời gian: 08h00 - 17h00 ngày 05/11/2026 tại Hội trường I, 227 Nguyễn Văn Cừ.\n"
+                "Link đăng ký: https://forms.gle/usgamejam2026"
+            ),
+            received_at="2026-11-01T09:00:00+07:00",
+        )
+        self.assertEqual(sub1_res.action, "created")
+        sub1_id = sub1_res.event_id
+        assert sub1_id is not None and sub1_id != parent_id
+
+        # 3. Ingest Minigame Tuần 2 and companion Workshop -> created separately + linked to parent_id
+        sub2_res = pipeline.extract_email(
+            subject="Cuộc thi Làm Game US-GameJam 2026 - Minigame Tuần 2",
+            sender="doankhoacntt@hcmus.edu.vn",
+            content=(
+                "Tham gia Minigame Tuần 2 thuộc khuôn khổ Cuộc thi Làm Game US-GameJam 2026.\n"
+                "Thời gian: 19h00 ngày 12/11/2026 trên Fanpage.\n"
+                "Link đăng ký: https://forms.gle/usgamejam_mini2"
+            ),
+            received_at="2026-11-10T09:00:00+07:00",
+        )
+        self.assertEqual(sub2_res.action, "created")
+        sub2_id = sub2_res.event_id
+        assert sub2_id is not None and sub2_id not in (parent_id, sub1_id)
+
+        sub3_res = pipeline.extract_email(
+            subject="Cuộc thi Làm Game US-GameJam 2026 - Workshop Thiết kế Level",
+            sender="doankhoacntt@hcmus.edu.vn",
+            content=(
+                "Thân mời sinh viên tham dự Workshop Thiết kế Level nằm trong khuôn khổ Cuộc thi Làm Game US-GameJam 2026.\n"
+                "Thời gian: 08h30 - 11h30 ngày 18/11/2026 tại Phòng F201, 227 Nguyễn Văn Cừ.\n"
+                "Link đăng ký: https://forms.gle/usgamejam_ws"
+            ),
+            received_at="2026-11-14T09:00:00+07:00",
+        )
+        self.assertEqual(sub3_res.action, "created")
+        sub3_id = sub3_res.event_id
+        assert sub3_id is not None
+
+        for sid in (sub1_id, sub2_id, sub3_id):
+            s_row = self.db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (sid,), table="events")
+            assert s_row is not None
+            self.assertEqual(s_row["parent_event_id"], parent_id)
+
+        # 4. Updating Round 1 updates ONLY Round 1 (not Parent) and notifies Round 1 subscribers
+        self.db.insert_record(
+            "event_subscription",
+            {
+                "user_id": self.user_id,
+                "event_id": sub1_id,
+                "role": "participant",
+                "status": "registered",
+            },
+        )
+        upd_sub1 = pipeline.extract_email(
+            subject="[THÔNG BÁO ĐỔI ĐỊA ĐIỂM] Cuộc thi Làm Game US-GameJam 2026 - Vòng 1: Ý tưởng",
+            sender="doankhoacntt@hcmus.edu.vn",
+            content=(
+                "BTC thông báo thay đổi địa điểm tổ chức Cuộc thi Làm Game US-GameJam 2026 - Vòng 1: Ý tưởng:\n"
+                "Địa điểm: Nhà điều hành Cơ sở 2 ĐH Khoa học Tự nhiên (Linh Trung)"
+            ),
+            received_at="2026-11-03T10:00:00+07:00",
+        )
+        self.assertEqual(upd_sub1.action, "updated")
+        self.assertEqual(upd_sub1.event_id, sub1_id)
+        self.assertEqual(upd_sub1.notifications_created, 1)
+
+        # 5. Classify & populate min_credit, then verify CRD caps credit to 1 event across the whole family
+        for eid in (parent_id, sub1_id, sub2_id, sub3_id):
+            self.db.update_records("events", {"category": "1.6"}, {"event_id": eid})
+        update_missing_min_credits(db=self.db)
+
+        calc = CreditCalculator(db=self.db)
+        c1 = calc.complete_and_score_subscription(self.user_id, sub1_id, role="participant")
+        first_pts = int(c1["credit"])
+        self.assertGreater(first_pts, 0)
+        self.assertEqual(c1["delta_applied"], first_pts)
+
+        # Attending Minigame Tuần 2 and Parent as participant adds 0 duplicate points
+        c2 = calc.complete_and_score_subscription(self.user_id, sub2_id, role="participant")
+        self.assertEqual(c2["credit"], 0)
+        self.assertEqual(c2["delta_applied"], 0)
+
+        c_parent = calc.complete_and_score_subscription(self.user_id, parent_id, role="participant")
+        self.assertEqual(c_parent["credit"], 0)
+        self.assertEqual(c_parent["delta_applied"], 0)
+
+        # Recommendation gain for uncompleted Workshop sub-event is now 0.0 (already credited in family)
+        gain_sub3, details_sub3 = calc.gain_calc_with_details(sub3_id, self.user_id, role="participant")
+        self.assertEqual(gain_sub3, 0.0)
+        self.assertEqual(details_sub3.get("reason"), "already_credited_in_parent_event_group")
+
+        # Also test batch `finalize_completed_subscriptions` on sub3_id -> awards 0 duplicate credit
+        self.db.insert_record(
+            "event_subscription",
+            {
+                "user_id": self.user_id,
+                "event_id": sub3_id,
+                "role": "participant",
+                "status": "done",
+                "credit": None,
+            },
+        )
+        fin = calc.finalize_completed_subscriptions(user_id=self.user_id)
+        self.assertEqual(len(fin), 1)
+        self.assertEqual(fin[0]["credit"], 0)
+
+        u_row = self.db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (self.user_id,), table="users")
+        assert u_row is not None
+        self.assertEqual(u_row["credits"][0], first_pts)
 
 
 if __name__ == "__main__":

@@ -1,10 +1,6 @@
 import os
 import sys
 import base64
-from google.auth.transport.requests import Request
-from google.oauth2.credentials import Credentials
-from google_auth_oauthlib.flow import InstalledAppFlow
-from googleapiclient.discovery import build
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 ROOT_DIR = os.path.dirname(BASE_DIR)
@@ -126,6 +122,16 @@ class GmailProvider(MailProvider):
     provider_name = "gmail"
 
     def authenticate(self, credentials=None, restrictions=None):
+        try:
+            from google.auth.transport.requests import Request
+            from google.oauth2.credentials import Credentials
+            from google_auth_oauthlib.flow import InstalledAppFlow
+            from googleapiclient.discovery import build
+        except ImportError as exc:
+            raise RuntimeError(
+                "Desktop Gmail CLI requires google-auth-oauthlib and google-api-python-client."
+            ) from exc
+
         scopes = restrictions or SCOPES
         creds_file = (credentials or {}).get("credentials_path", CREDENTIALS_PATH)
         token_file = (credentials or {}).get("token_path", TOKEN_PATH)

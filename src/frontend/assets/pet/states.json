@@ -1,0 +1,46 @@
+{
+  "idle": [
+    "frame_r0_c0.png",
+    "frame_r0_c1.png",
+    "frame_r0_c2.png",
+    "frame_r0_c3.png",
+    "frame_r0_c4.png"
+  ],
+  "urgent": [
+    "frame_r0_c5.png",
+    "frame_r0_c6.png",
+    "frame_r0_c7.png",
+    "frame_r1_c0.png",
+    "frame_r1_c1.png",
+    "frame_r1_c2.png",
+    "frame_r1_c3.png"
+  ],
+  "recommend": [
+    "frame_r1_c4.png",
+    "frame_r1_c5.png",
+    "frame_r1_c6.png",
+    "frame_r1_c7.png"
+  ],
+  "celebrate": [
+    "frame_r2_c0.png",
+    "frame_r2_c1.png",
+    "frame_r2_c2.png",
+    "frame_r2_c3.png"
+  ],
+  "conflict": [
+    "frame_r2_c4.png",
+    "frame_r2_c5.png",
+    "frame_r2_c6.png",
+    "frame_r2_c7.png",
+    "frame_r3_c0.png",
+    "frame_r3_c1.png",
+    "frame_r3_c2.png",
+    "frame_r3_c3.png"
+  ],
+  "focus": [
+    "frame_r3_c4.png",
+    "frame_r3_c5.png",
+    "frame_r3_c6.png",
+    "frame_r3_c7.png"
+  ]
+}

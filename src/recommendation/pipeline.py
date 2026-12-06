@@ -450,6 +450,11 @@ def _ordered_union(seq_a: Sequence[str], seq_b: Sequence[str]) -> List[str]:
     return out
 
 
+_GLOBAL_ROUTE_MEMO: Dict[Tuple[str, str, str], Any] = {}
+_GOOGLE_CAL_CACHE: Dict[Tuple[Any, ...], Tuple[float, Any]] = {}
+_GOOGLE_CAL_TTL_SECONDS: float = 300.0
+
+
 def _ensure_chip_vectors_cached(
     interest_chips: Sequence[str],
     embedder: BaseEmbedder,
@@ -589,30 +594,68 @@ def _build_schedule_engine(
             padding = timedelta(minutes=max(0, schedule_context.default_travel_buffer_min))
             first = (min(start for start, _ in windows) - padding).date()
             last = (max(end for _, end in windows) + padding).date()
-            try:
-                from src.schedule.oauth import load_calendar_service
-
-                schedule_context = read_all_calendars(
-                    load_calendar_service(calendar_token),
-                    schedule_context,
-                    time_min=datetime.combine(first, clock_time.min, schedule._tz),
-                    time_max=datetime.combine(last + timedelta(days=1), clock_time.min, schedule._tz),
-                    exam_event_ids=options.get("calendar_exam_event_ids", ()),
-                    exclude_event_ids=options.get("calendar_excluded_event_ids", ()),
+            exam_ids = tuple(options.get("calendar_exam_event_ids", ()))
+            excl_ids = tuple(options.get("calendar_excluded_event_ids", ()))
+            cal_cache_key = None
+            if isinstance(calendar_token, Mapping) and calendar_token.get("access_token"):
+                cal_cache_key = (
+                    str(calendar_token["access_token"])[-24:],
+                    first.isoformat(),
+                    last.isoformat(),
+                    exam_ids,
+                    excl_ids,
+                )
+            now_mono = time.monotonic()
+            cached_cal = _GOOGLE_CAL_CACHE.get(cal_cache_key) if cal_cache_key is not None else None
+            if cached_cal is not None and (now_mono - cached_cal[0]) < _GOOGLE_CAL_TTL_SECONDS:
+                cached_busy, cached_flex = cached_cal[1]
+                schedule_context = Module4ScheduleContext(
+                    busy_intervals=[*schedule_context.busy_intervals, *cached_busy],
+                    exam_weeks=list(schedule_context.exam_weeks),
+                    default_travel_buffer_min=schedule_context.default_travel_buffer_min,
+                    weekly_slots=list(schedule_context.weekly_slots),
+                    flexible_intervals=[*schedule_context.flexible_intervals, *cached_flex],
                 )
                 calendar_status = "synced"
-            except (CalendarReadError, ImportError):
-                calendar_status = "unavailable"
+            else:
+                try:
+                    from src.schedule.oauth import load_calendar_service
+
+                    before_busy_len = len(schedule_context.busy_intervals)
+                    before_flex_len = len(schedule_context.flexible_intervals)
+                    schedule_context = read_all_calendars(
+                        load_calendar_service(calendar_token),
+                        schedule_context,
+                        time_min=datetime.combine(first, clock_time.min, schedule._tz),
+                        time_max=datetime.combine(last + timedelta(days=1), clock_time.min, schedule._tz),
+                        exam_event_ids=exam_ids,
+                        exclude_event_ids=excl_ids,
+                    )
+                    if cal_cache_key is not None:
+                        if len(_GOOGLE_CAL_CACHE) > 64:
+                            _GOOGLE_CAL_CACHE.clear()
+                        _GOOGLE_CAL_CACHE[cal_cache_key] = (
+                            now_mono,
+                            (
+                                list(schedule_context.busy_intervals[before_busy_len:]),
+                                list(schedule_context.flexible_intervals[before_flex_len:]),
+                            ),
+                        )
+                    calendar_status = "synced"
+                except (CalendarReadError, ImportError):
+                    calendar_status = "unavailable"
 
     raw_router = CarRouting.from_environment()
-    route_memo: Dict[Any, Any] = {}
+    router_sig = str(getattr(raw_router, "cache_signature", "default"))
 
     def _memoized_route(origin: str, destination: str) -> Any:
-        key = (origin, destination)
-        if key not in route_memo:
+        key = (router_sig, origin, destination)
+        if key not in _GLOBAL_ROUTE_MEMO:
+            if len(_GLOBAL_ROUTE_MEMO) > 2048:
+                _GLOBAL_ROUTE_MEMO.clear()
             resolve = getattr(raw_router, "estimate", raw_router)
-            route_memo[key] = resolve(origin, destination)
-        return route_memo[key]
+            _GLOBAL_ROUTE_MEMO[key] = resolve(origin, destination)
+        return _GLOBAL_ROUTE_MEMO[key]
 
     home_address = (
         str(
@@ -731,7 +774,10 @@ def run_recommendation_demo(
             chip_vec_cache=resolved_chip_cache,
         )
         if u_free_text is None and clean_free_text:
-            u_free_text = l2_normalize(embedder.encode_query(clean_free_text))
+            ft_key = f"__free_text__:{clean_free_text}"
+            if ft_key not in resolved_chip_cache:
+                resolved_chip_cache[ft_key] = l2_normalize(embedder.encode_query(clean_free_text))
+            u_free_text = resolved_chip_cache[ft_key]
 
         if profile_state.profile.user_vec is not None:
             user_vec: Optional[List[float]] = list(profile_state.profile.user_vec)
@@ -761,11 +807,13 @@ def run_recommendation_demo(
         declared_weights = weights
         weight_attribution = {}
         u_learned = None
-        u_free_text = (
-            l2_normalize(embedder.encode_query(clean_free_text))
-            if clean_free_text
-            else None
-        )
+        if clean_free_text:
+            ft_key = f"__free_text__:{clean_free_text}"
+            if ft_key not in resolved_chip_cache:
+                resolved_chip_cache[ft_key] = l2_normalize(embedder.encode_query(clean_free_text))
+            u_free_text = resolved_chip_cache[ft_key]
+        else:
+            u_free_text = None
         user_vec = build_demo_user_vector(
             interest_chips,
             clean_free_text,
@@ -1372,7 +1420,10 @@ def run_weekly_planner(
             chip_vec_cache=resolved_chip_cache,
         )
         if u_free_text is None and clean_free_text:
-            u_free_text = l2_normalize(embedder.encode_query(clean_free_text))
+            ft_key = f"__free_text__:{clean_free_text}"
+            if ft_key not in resolved_chip_cache:
+                resolved_chip_cache[ft_key] = l2_normalize(embedder.encode_query(clean_free_text))
+            u_free_text = resolved_chip_cache[ft_key]
 
         if profile_state.profile.user_vec is not None:
             user_vec: Optional[List[float]] = list(profile_state.profile.user_vec)
@@ -1408,11 +1459,13 @@ def run_weekly_planner(
             config=cfg,
         )
         u_learned = None
-        u_free_text = (
-            l2_normalize(embedder.encode_query(clean_free_text))
-            if clean_free_text
-            else None
-        )
+        if clean_free_text:
+            ft_key = f"__free_text__:{clean_free_text}"
+            if ft_key not in resolved_chip_cache:
+                resolved_chip_cache[ft_key] = l2_normalize(embedder.encode_query(clean_free_text))
+            u_free_text = resolved_chip_cache[ft_key]
+        else:
+            u_free_text = None
         user_vec = build_demo_user_vector(
             interest_chips,
             clean_free_text,

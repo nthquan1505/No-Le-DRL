@@ -23,7 +23,7 @@ from pathlib import Path
 import re
 import shutil
 from typing import Any, Dict, List, Optional, Tuple
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlparse
 import uuid
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
@@ -32,14 +32,16 @@ from fastapi.responses import FileResponse
 from config import FEEDS_DIR
 from database import (
     DRLDatabaseManager,
+    add_fanpage,
     decode_json_list,
     encode_json_list,
     get_drl_db,
+    normalize_fb_url,
     now_iso_utc7,
 )
-from database.drl_db_manager import UTC7_TIMEZONE
+from database.drl_db_manager import UTC7_TIMEZONE, parse_event_category
 from src.backend.recommendation_controller import get_prototype_service
-from src.backend.runtime import manager
+from src.backend.runtime import manager, trigger_unified_scrape
 from src.credit_calculation.credit_calculator import (
     DEFAULT_MAX_CREDIT,
     CreditCalculator,
@@ -120,6 +122,29 @@ def _parse_iso_utc7(val: Any) -> Optional[datetime]:
         return dt.replace(tzinfo=UTC7_TIMEZONE) if dt.tzinfo is None else dt.astimezone(UTC7_TIMEZONE)
     except ValueError:
         return None
+
+
+def _is_subscription_done(sub_row: Optional[Dict[str, Any]]) -> bool:
+    """Return True when the user's `event_subscription.status` marks the event as completed (`'done'`)."""
+    return bool(sub_row and str(sub_row.get("status") or "").strip().lower() == "done")
+
+
+def _is_event_ended(ev_row: Dict[str, Any], now_dt: datetime) -> bool:
+    """Return True if an event is already past its end datetime (or past its start-day/deadline fallback when end is omitted)."""
+    ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
+    if ev_end is not None:
+        return ev_end < now_dt
+
+    ev_start = _parse_iso_utc7(ev_row.get("event_start_datetime"))
+    reg_end = _parse_iso_utc7(ev_row.get("reg_end_datetime"))
+    fallback_candidates: List[datetime] = []
+    if ev_start is not None:
+        fallback_candidates.append(ev_start.replace(hour=23, minute=59, second=59, microsecond=999999))
+    if reg_end is not None:
+        fallback_candidates.append(reg_end)
+    if fallback_candidates:
+        return max(fallback_candidates) < now_dt
+    return False
 
 
 def _safe_segment(val: str) -> str:
@@ -214,19 +239,123 @@ def sync_user_lifecycle_and_notifications(
     return check_user_progress(user_id, db=db, now_dt=now_dt, finalize_credits=True).prompts
 
 
+_DEFAULT_SEMESTERS: Tuple[str, ...] = (
+    "HK1, 26-27",
+    "HK2, 25-26",
+    "HK1, 25-26",
+)
+
+
+def _semester_sort_key(label: str) -> Tuple[int, int, str]:
+    m = re.match(r"^\s*HK\s*(\d+)\s*,\s*(\d{2,4})\s*[-–/]\s*(\d{2,4})\s*$", label, re.IGNORECASE)
+    if m:
+        term_no = int(m.group(1))
+        y1 = int(m.group(2)) % 100
+        return (y1, term_no, label)
+    return (-1, -1, label)
+
+
+def _list_available_semesters(db: DRLDatabaseManager) -> List[str]:
+    rows = db.fetch_all(
+        "SELECT DISTINCT semester FROM events WHERE semester IS NOT NULL AND TRIM(semester) <> '';",
+        fallback=[],
+    )
+    found = {
+        str(r["semester"]).strip()
+        for r in rows
+        if isinstance(r, dict) and r.get("semester") is not None and str(r["semester"]).strip()
+    }
+    merged = sorted(found | set(_DEFAULT_SEMESTERS), key=_semester_sort_key, reverse=True)
+    return merged
+
+
+def _fetch_subevents_by_parent(
+    db: Any,
+    parent_ids: List[int],
+) -> Dict[int, List[Dict[str, Any]]]:
+    """Fetch non-cancelled child subevents grouped by `parent_event_id`."""
+    unique_ids = sorted({int(pid) for pid in parent_ids if pid is not None})
+    if not unique_ids:
+        return {}
+    placeholders = ", ".join("?" for _ in unique_ids)
+    rows = db.fetch_all(
+        f"""
+        SELECT event_id, parent_event_id, title, event_start_datetime, event_end_datetime,
+               reg_start_datetime, reg_end_datetime, location
+        FROM events
+        WHERE parent_event_id IN ({placeholders})
+          AND COALESCE(is_cancelled, FALSE) = FALSE
+        ORDER BY COALESCE(event_start_datetime, reg_start_datetime, ''), event_id ASC;
+        """,
+        tuple(unique_ids),
+        table="events",
+    )
+    grouped: Dict[int, List[Dict[str, Any]]] = {}
+    for row in rows:
+        pid = row.get("parent_event_id")
+        if pid is None:
+            continue
+        grouped.setdefault(int(pid), []).append(
+            {
+                "event_id": int(row["event_id"]),
+                "parent_event_id": int(pid),
+                "title": str(row.get("title") or ""),
+                "event_start_datetime": row.get("event_start_datetime"),
+                "event_end_datetime": row.get("event_end_datetime"),
+                "reg_start_datetime": row.get("reg_start_datetime"),
+                "reg_end_datetime": row.get("reg_end_datetime"),
+                "location": row.get("location"),
+            }
+        )
+    return grouped
+
+
+def _fetch_parent_descriptions(
+    db: Any,
+    rows: List[Dict[str, Any]],
+) -> Dict[int, str]:
+    """Fetch parent event descriptions for subevents that lack their own description."""
+    parent_ids = sorted(
+        {
+            int(r["parent_event_id"])
+            for r in rows
+            if r.get("parent_event_id") is not None and not str(r.get("description") or "").strip()
+        }
+    )
+    if not parent_ids:
+        return {}
+    placeholders = ", ".join("?" for _ in parent_ids)
+    parent_rows = db.fetch_all(
+        f"SELECT event_id, description FROM events WHERE event_id IN ({placeholders});",
+        tuple(parent_ids),
+        table="events",
+    )
+    return {
+        int(pr["event_id"]): str(pr.get("description") or "").strip()
+        for pr in parent_rows
+        if str(pr.get("description") or "").strip()
+    }
+
+
 def _format_event_for_client(
     ev_row: Dict[str, Any],
     *,
     calc: CreditCalculator,
     rec_info: Optional[Dict[str, Any]] = None,
     sub_row: Optional[Dict[str, Any]] = None,
+    subevents: Optional[List[Dict[str, Any]]] = None,
+    parent_description: Optional[str] = None,
     now_dt: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     now = now_dt or datetime.now(UTC7_TIMEZONE)
     eid = int(ev_row["event_id"])
+    raw_cat_val = ev_row.get("category")
+    db_maj_cat, db_sub_cat = parse_event_category(raw_cat_val)
     inferred_ref, inferred_cat = infer_rubric_item(ev_row)
-    cat_int = int(ev_row["category"]) if ev_row.get("category") in (1, 2, 3, 4, 5) else inferred_cat
-    if rec_info and rec_info.get("rubric_item_id"):
+    cat_int = db_maj_cat if db_maj_cat is not None else inferred_cat
+    if db_sub_cat:
+        inferred_ref = db_sub_cat
+    elif rec_info and rec_info.get("rubric_item_id"):
         inferred_ref = str(rec_info["rubric_item_id"])
     if not inferred_ref and cat_int:
         inferred_ref = {1: "1.9", 2: "2.3", 3: "3.5", 4: "4.3", 5: "5.2"}.get(cat_int)
@@ -244,12 +373,19 @@ def _format_event_for_client(
 
     effective_close = reg_end or ev_end or ev_start
     is_open = True if effective_close is None else (effective_close >= now)
+    is_ended = _is_event_ended(ev_row, now)
 
     comps = (rec_info or {}).get("components") or {}
+    parent_eid = ev_row.get("parent_event_id")
+    desc_text = str(ev_row.get("description") or "").strip()
+    if not desc_text and parent_description:
+        desc_text = str(parent_description).strip()
     return {
         "event_id": eid,
+        "parent_event_id": int(parent_eid) if parent_eid is not None else None,
+        "subevents": list(subevents) if subevents else [],
         "title": str(ev_row.get("title") or ""),
-        "description": str(ev_row.get("description") or ""),
+        "description": desc_text,
         "organizer": organizer,
         "sources": ev_row.get("sources"),
         "is_online": bool(ev_row.get("is_online", False)),
@@ -269,12 +405,15 @@ def _format_event_for_client(
         "post_url": ev_row.get("post_url"),
         "images_url": decode_json_list(ev_row.get("images_url"), []),
         "created_at": ev_row.get("created_at"),
+        "semester": str(ev_row["semester"]).strip() if ev_row.get("semester") is not None and str(ev_row["semester"]).strip() else None,
         "category": cat_int,
+        "category_raw": str(raw_cat_val).strip() if raw_cat_val is not None and str(raw_cat_val).strip() else None,
         "rubric_item_id": inferred_ref,
         "min_credit": est_points,
         "tag_label": tag_label,
         "icon_kind": icon_kind,
         "is_open": is_open,
+        "is_ended": is_ended,
         "score_total": rec_info.get("score_total") if rec_info else None,
         "is_mmr_selected": bool(rec_info.get("is_mmr_selected")) if rec_info else False,
         "mmr_rank": rec_info.get("mmr_rank") if rec_info else None,
@@ -297,7 +436,103 @@ def _format_event_for_client(
     }
 
 
-def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, Any]:
+def _query_subscriptions_with_events(
+    db: DRLDatabaseManager,
+    user_id: str,
+    *,
+    semester: Optional[str] = None,
+    calc: Optional[CreditCalculator] = None,
+    now_dt: Optional[datetime] = None,
+) -> Tuple[List[Dict[str, Any]], int]:
+    now = now_dt or datetime.now(UTC7_TIMEZONE)
+    active_calc = calc or CreditCalculator(db=db)
+    sem_filter = (semester or "").strip()
+    if sem_filter and sem_filter.lower() != "all":
+        subs_raw = db.fetch_all(
+            """
+            SELECT es.*
+            FROM event_subscription es
+            JOIN events e ON e.event_id = es.event_id
+            WHERE es.user_id = ? AND e.semester LIKE ?
+            ORDER BY es.event_id DESC;
+            """,
+            (user_id, f"%{sem_filter}%"),
+            table="event_subscription",
+        )
+    else:
+        subs_raw = db.fetch_all(
+            "SELECT * FROM event_subscription WHERE user_id = ? ORDER BY event_id DESC;",
+            (user_id,),
+            table="event_subscription",
+        )
+
+    events_by_id: Dict[int, Dict[str, Any]] = {}
+    if subs_raw:
+        sub_eids = sorted({int(s["event_id"]) for s in subs_raw})
+        placeholders = ", ".join("?" for _ in sub_eids)
+        events_by_id = {
+            int(r["event_id"]): r
+            for r in db.fetch_all(
+                f"SELECT * FROM events WHERE event_id IN ({placeholders});",
+                tuple(sub_eids),
+                table="events",
+            )
+        }
+
+    subevents_by_parent = _fetch_subevents_by_parent(db, list(events_by_id.keys()))
+    parent_descs = _fetch_parent_descriptions(db, list(events_by_id.values()))
+    subscriptions: List[Dict[str, Any]] = []
+    missing_evidence_count = 0
+
+    for s in subs_raw:
+        eid = int(s["event_id"])
+        ev_row = events_by_id.get(eid)
+        if not ev_row:
+            continue
+        p_eid = ev_row.get("parent_event_id")
+        ev_client = _format_event_for_client(
+            ev_row,
+            calc=active_calc,
+            sub_row=s,
+            subevents=subevents_by_parent.get(eid),
+            parent_description=parent_descs.get(int(p_eid)) if p_eid is not None else None,
+            now_dt=now,
+        )
+        ev_files = _parse_evidence_list(s.get("other_awards"))
+        if len(ev_files) == 0:
+            missing_evidence_count += 1
+        role = normalize_role(s.get("role"))
+        est_role_pts = (
+            int(s["credit"])
+            if s.get("credit") is not None
+            else active_calc.credit_calc(ev_row, role=role)
+        )
+        subscriptions.append(
+            {
+                "user_id": user_id,
+                "event_id": eid,
+                "status": str(s.get("status") or "interested"),
+                "role": role,
+                "gain": s.get("gain"),
+                "fit": s.get("fit"),
+                "interested": s.get("interested"),
+                "urgency": s.get("urgency"),
+                "credit": s.get("credit"),
+                "display_points": est_role_pts,
+                "evidence_files": ev_files,
+                "evidence_count": len(ev_files),
+                "event": ev_client,
+            }
+        )
+    return subscriptions, missing_evidence_count
+
+
+def _build_dashboard_payload(
+    db: DRLDatabaseManager,
+    user_id: str,
+    *,
+    semester: Optional[str] = None,
+) -> Dict[str, Any]:
     now = datetime.now(UTC7_TIMEZONE)
     prg_prompts = sync_user_lifecycle_and_notifications(db, user_id, now_dt=now)
 
@@ -323,47 +558,13 @@ def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, 
         weights.append(0.25)
 
     calc = CreditCalculator(db=db)
-    subs_raw = db.fetch_all(
-        "SELECT * FROM event_subscription WHERE user_id = ? ORDER BY event_id DESC;",
-        (user_id,),
-        table="event_subscription",
+    subscriptions, missing_evidence_count = _query_subscriptions_with_events(
+        db,
+        user_id,
+        semester=semester,
+        calc=calc,
+        now_dt=now,
     )
-
-    subscriptions: List[Dict[str, Any]] = []
-    missing_evidence_count = 0
-
-    for s in subs_raw:
-        eid = int(s["event_id"])
-        ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (eid,), table="events")
-        if not ev_row:
-            continue
-        ev_client = _format_event_for_client(ev_row, calc=calc, sub_row=s, now_dt=now)
-        ev_files = _parse_evidence_list(s.get("other_awards"))
-        if len(ev_files) == 0:
-            missing_evidence_count += 1
-        role = normalize_role(s.get("role"))
-        est_role_pts = (
-            int(s["credit"])
-            if s.get("credit") is not None
-            else calc.credit_calc(ev_row, role=role)
-        )
-        subscriptions.append(
-            {
-                "user_id": user_id,
-                "event_id": eid,
-                "status": str(s.get("status") or "interested"),
-                "role": role,
-                "gain": s.get("gain"),
-                "fit": s.get("fit"),
-                "interested": s.get("interested"),
-                "urgency": s.get("urgency"),
-                "credit": s.get("credit"),
-                "display_points": est_role_pts,
-                "evidence_files": ev_files,
-                "evidence_count": len(ev_files),
-                "event": ev_client,
-            }
-        )
 
     categories_summary: List[Dict[str, Any]] = []
     for idx, meta in enumerate(RUBRIC_CATEGORY_META):
@@ -387,8 +588,106 @@ def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, 
     )
     unread_count = sum(1 for n in notifs if not bool(n.get("is_read", False)))
 
+    pet_row = db.fetch_one(
+        "SELECT focus_mode, last_mood, pos_x, pos_y, updated_at FROM user_pet_state WHERE user_id = ?;",
+        (user_id,),
+        table="user_pet_state",
+    )
+    pet_state = {
+        "focus_mode": bool(pet_row.get("focus_mode", False)) if pet_row else False,
+        "last_mood": str(pet_row.get("last_mood") or "idle") if pet_row else "idle",
+        "pos_x": float(pet_row["pos_x"]) if pet_row and pet_row.get("pos_x") is not None else None,
+        "pos_y": float(pet_row["pos_y"]) if pet_row and pet_row.get("pos_y") is not None else None,
+        "updated_at": pet_row.get("updated_at") if pet_row else None,
+    }
+
     start_year = int(u_row.get("start_year") or 2025)
     cohort = f"K{str(start_year)[-2:]}"
+
+    # Upcoming 3-day schedule (Today, Tomorrow, Day after tomorrow in UTC+7)
+    today_date = now.date()
+    day_dates = [today_date + timedelta(days=offset) for offset in range(3)]
+    day_labels = ("Hôm nay", "Ngày mai", "Ngày mốt")
+    all_user_subs = db.fetch_all(
+        "SELECT * FROM event_subscription WHERE user_id = ?;",
+        (user_id,),
+        table="event_subscription",
+    )
+    subs_by_eid = {int(s["event_id"]): s for s in all_user_subs}
+
+    all_active_events = db.fetch_all(
+        "SELECT * FROM events WHERE COALESCE(is_cancelled, FALSE) = FALSE ORDER BY event_id DESC;",
+        table="events",
+    )
+    upcoming_day_buckets: List[List[Tuple[datetime, int, Dict[str, Any]]]] = [[], [], []]
+    upcoming_unique_events: Dict[int, Dict[str, Any]] = {}
+    upcoming_subevents_by_parent = _fetch_subevents_by_parent(
+        db,
+        [int(ev_row["event_id"]) for ev_row in all_active_events if ev_row.get("parent_event_id") is None],
+    )
+    upcoming_parent_descs = {
+        int(ev_row["event_id"]): str(ev_row.get("description") or "").strip()
+        for ev_row in all_active_events
+        if ev_row.get("parent_event_id") is None and str(ev_row.get("description") or "").strip()
+    }
+
+    for ev_row in all_active_events:
+        ev_start = _parse_iso_utc7(ev_row.get("event_start_datetime"))
+        ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
+        if ev_start is None:
+            continue
+        start_d = ev_start.date()
+        end_d = ev_end.date() if (ev_end is not None and ev_end.date() >= start_d) else start_d
+        if end_d < day_dates[0] or start_d > day_dates[2]:
+            continue
+
+        eid = int(ev_row["event_id"])
+        p_eid = ev_row.get("parent_event_id")
+        formatted = upcoming_unique_events.get(eid)
+        if formatted is None:
+            formatted = _format_event_for_client(
+                ev_row,
+                calc=calc,
+                sub_row=subs_by_eid.get(eid),
+                subevents=upcoming_subevents_by_parent.get(eid),
+                parent_description=upcoming_parent_descs.get(int(p_eid)) if p_eid is not None else None,
+                now_dt=now,
+            )
+            upcoming_unique_events[eid] = formatted
+
+        for idx, target_d in enumerate(day_dates):
+            if start_d <= target_d <= end_d:
+                upcoming_day_buckets[idx].append((ev_start, eid, formatted))
+
+    upcoming_days_payload: List[Dict[str, Any]] = []
+    for idx, target_d in enumerate(day_dates):
+        hidden_parent_ids = {
+            int(item[2]["parent_event_id"])
+            for item in upcoming_day_buckets[idx]
+            if item[2].get("parent_event_id") is not None
+        }
+        bucket = sorted(
+            (item for item in upcoming_day_buckets[idx] if int(item[2]["event_id"]) not in hidden_parent_ids),
+            key=lambda item: (item[0], item[1]),
+        )
+        upcoming_days_payload.append(
+            {
+                "offset": idx,
+                "date": target_d.isoformat(),
+                "label": day_labels[idx],
+                "events": [
+                    {
+                        "event_id": item[2]["event_id"],
+                        "parent_event_id": item[2].get("parent_event_id"),
+                        "title": item[2]["title"],
+                        "category": item[2]["category"],
+                        "event_start_datetime": item[2]["event_start_datetime"],
+                        "event_end_datetime": item[2]["event_end_datetime"],
+                    }
+                    for item in bucket
+                ],
+            }
+        )
 
     return {
         "user": {
@@ -422,19 +721,91 @@ def _build_dashboard_payload(db: DRLDatabaseManager, user_id: str) -> Dict[str, 
             "categories": categories_summary,
         },
         "subscriptions": subscriptions,
+        "semesters": _list_available_semesters(db),
+        "selected_semester": (semester or "").strip() or "all",
         "notifications": {
             "unread_count": unread_count,
             "items": notifs,
         },
         "prg_prompts": prg_prompts,
+        "pet_state": pet_state,
+        "upcoming_3days": {
+            "reference_date": today_date.isoformat(),
+            "days": upcoming_days_payload,
+            "events": list(upcoming_unique_events.values()),
+        },
     }
 
 
 @router.get("/api/client/dashboard")
-async def api_get_client_dashboard(user: User = Depends(require_current_user)):
+async def api_get_client_dashboard(
+    semester: Optional[str] = Query(None, description="Optional semester filter for subscriptions (e.g. 'HK1, 25-26')"),
+    user: User = Depends(require_current_user),
+):
     """Load student overview, rubric progress, subscriptions, notifications, and PRG prompts."""
     db = get_drl_db()
-    return await asyncio.to_thread(_build_dashboard_payload, db, user.user_id)
+    return await asyncio.to_thread(_build_dashboard_payload, db, user.user_id, semester=semester)
+
+
+@router.get("/api/client/subscriptions")
+async def api_query_client_subscriptions(
+    semester: Optional[str] = Query(None, description="Semester filter for event_subscription JOIN events (e.g. 'HK1, 25-26')"),
+    user: User = Depends(require_current_user),
+):
+    """Query `event_subscription` where `user_id = user.user_id` and `events.semester LIKE %semester%`."""
+    def _query() -> Dict[str, Any]:
+        db = get_drl_db()
+        sem_clean = (semester or "").strip()
+        subs, missing_ev = _query_subscriptions_with_events(db, user.user_id, semester=sem_clean or None)
+
+        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        max_caps = list(DEFAULT_MAX_CREDIT)
+        if u_row and u_row.get("school_id") is not None:
+            r_row = db.fetch_one("SELECT max_credit FROM rubric WHERE school_id = ?;", (int(u_row["school_id"]),), table="rubric")
+            if r_row and r_row.get("max_credit"):
+                decoded_mc = decode_json_list(r_row["max_credit"], list(DEFAULT_MAX_CREDIT))
+                max_caps = [int(decoded_mc[i]) if i < len(decoded_mc) else DEFAULT_MAX_CREDIT[i] for i in range(5)]
+
+        if sem_clean and sem_clean.lower() != "all":
+            cat_totals = [0, 0, 0, 0, 0]
+            for s in subs:
+                if s.get("status") == "done":
+                    c_idx = int((s.get("event") or {}).get("category") or 1) - 1
+                    if 0 <= c_idx < 5:
+                        cat_totals[c_idx] += max(0, int(s.get("display_points") or 0))
+            achieved_by_cat = [min(max_caps[i], cat_totals[i]) for i in range(5)]
+        else:
+            raw_credits = decode_json_list(u_row.get("credits"), [0, 0, 0, 0, 0]) if u_row else [0, 0, 0, 0, 0]
+            achieved_by_cat = [min(max_caps[i], max(0, int(raw_credits[i]) if i < len(raw_credits) else 0)) for i in range(5)]
+
+        categories_summary = [
+            {
+                **meta,
+                "achieved": achieved_by_cat[idx],
+                "max_credit": max_caps[idx],
+            }
+            for idx, meta in enumerate(RUBRIC_CATEGORY_META)
+        ]
+        raw_sum = sum(achieved_by_cat)
+        total_score = min(100, max(0, raw_sum))
+        return {
+            "ok": True,
+            "selected_semester": sem_clean if (sem_clean and sem_clean.lower() != "all") else "all",
+            "semesters": _list_available_semesters(db),
+            "count": len(subs),
+            "subscriptions": subs,
+            "summary": {
+                "total_score": total_score,
+                "raw_positive_sum": raw_sum,
+                "penalty_points": 0,
+                "max_total": 100,
+                "rank_label": _rank_label_for_score(total_score),
+                "missing_evidence_count": missing_ev,
+                "categories": categories_summary,
+            },
+        }
+
+    return await asyncio.to_thread(_query)
 
 
 @router.post("/api/client/discover")
@@ -458,43 +829,49 @@ async def api_discover_events(
         calc = CreditCalculator(db=db)
 
         req = dict(payload or {})
-        req["use_db_user"] = True
-        req["user_id"] = user.user_id
-        req.pop("persona_id", None)
-        if "reference_now" not in req:
-            req["reference_now"] = now.isoformat()
-        mmr_cfg = dict(req.get("mmr") or {})
-        mmr_cfg.setdefault("enabled", True)
-        mmr_cfg.setdefault("top_n", 24)
-        req["mmr"] = mmr_cfg
-
-        rec_out: Dict[str, Any] = {}
-        rec_by_db_id: Dict[int, Dict[str, Any]] = {}
-        try:
-            svc = get_prototype_service()
-            rec_out = svc.run_recommendation(req, calendar_token=calendar_token)
-            mmr_ranks: Dict[str, int] = {
-                str(ev["event_id"]): idx
-                for idx, ev in enumerate(rec_out.get("selected_events") or [], start=1)
-            }
-            selected_by_id: Dict[str, Dict[str, Any]] = {
-                str(ev["event_id"]): ev
-                for ev in (rec_out.get("selected_events") or [])
-            }
-            for item in rec_out.get("ranked_events") or []:
-                eid_str = str(item.get("event_id") or "")
-                if eid_str.startswith("db_") and eid_str[3:].isdigit():
-                    db_id = int(eid_str[3:])
-                    enriched = dict(item)
-                    enriched["is_mmr_selected"] = eid_str in mmr_ranks
-                    enriched["mmr_rank"] = mmr_ranks.get(eid_str)
-                    sel_item = selected_by_id.get(eid_str)
-                    if sel_item and "explanation" in sel_item:
-                        enriched["explanation"] = sel_item.get("explanation")
-                    rec_by_db_id[db_id] = enriched
-        except Exception:
-            rec_out = {}
-            rec_by_db_id = {}
+        ref_now = _parse_iso_utc7(req.get("reference_now")) or now
+        include_ended = bool(req.get("include_ended", req.get("include_completed", False)))
+        sem_raw = str(req.get("semester") or "").strip()
+        sem_filter = sem_raw if (sem_raw and sem_raw.lower() != "all") else ""
+        if sem_filter:
+            rows = db.fetch_all(
+                """
+                SELECT e.*
+                FROM events e
+                WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
+                  AND e.parent_event_id IS NULL
+                  AND e.semester LIKE ?
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM event_subscription s
+                      WHERE s.user_id = ?
+                        AND s.event_id = e.event_id
+                        AND LOWER(TRIM(COALESCE(s.status, ''))) = 'done'
+                  )
+                ORDER BY e.event_id DESC;
+                """,
+                (f"%{sem_filter}%", user.user_id),
+                table="events",
+            )
+        else:
+            rows = db.fetch_all(
+                """
+                SELECT e.*
+                FROM events e
+                WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
+                  AND e.parent_event_id IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM event_subscription s
+                      WHERE s.user_id = ?
+                        AND s.event_id = e.event_id
+                        AND LOWER(TRIM(COALESCE(s.status, ''))) = 'done'
+                  )
+                ORDER BY e.event_id DESC;
+                """,
+                (user.user_id,),
+                table="events",
+            )
 
         subs_map = {
             int(s["event_id"]): s
@@ -504,30 +881,91 @@ async def api_discover_events(
                 table="event_subscription",
             )
         }
-        rows = db.fetch_all(
-            "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
-            table="events",
-        )
+        keep_ended = include_ended or bool(sem_filter)
+        visible_rows = [
+            r
+            for r in rows
+            if not _is_subscription_done(subs_map.get(int(r["event_id"])))
+            and (keep_ended or not _is_event_ended(r, ref_now))
+        ]
 
-        # Fallback gain calculation when an event was filtered out of P5 (e.g. past test date)
+        rec_out: Dict[str, Any] = {}
+        rec_by_db_id: Dict[int, Dict[str, Any]] = {}
+        if visible_rows:
+            try:
+                svc = get_prototype_service()
+                rec_out = svc.run_recommendation(req, calendar_token=calendar_token)
+                mmr_ranks: Dict[str, int] = {
+                    str(ev["event_id"]): idx
+                    for idx, ev in enumerate(rec_out.get("selected_events") or [], start=1)
+                }
+                selected_by_id: Dict[str, Dict[str, Any]] = {
+                    str(ev["event_id"]): ev
+                    for ev in (rec_out.get("selected_events") or [])
+                }
+                for item in rec_out.get("ranked_events") or []:
+                    eid_str = str(item.get("event_id") or "")
+                    if eid_str.startswith("db_") and eid_str[3:].isdigit():
+                        db_id = int(eid_str[3:])
+                        enriched = dict(item)
+                        enriched["is_mmr_selected"] = eid_str in mmr_ranks
+                        enriched["mmr_rank"] = mmr_ranks.get(eid_str)
+                        sel_item = selected_by_id.get(eid_str)
+                        if sel_item and "explanation" in sel_item:
+                            enriched["explanation"] = sel_item.get("explanation")
+                        rec_by_db_id[db_id] = enriched
+            except Exception:
+                rec_out = {}
+                rec_by_db_id = {}
+
+        # Preload user credits & rubric caps once so `gain_calc` does zero extra DB queries
         u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        u_credits_cached: Optional[List[int]] = None
+        max_caps_cached = list(DEFAULT_MAX_CREDIT)
+        if u_row is not None:
+            raw_uc = decode_json_list(u_row.get("credits"), [0, 0, 0, 0, 0])
+            u_credits_cached = [int(raw_uc[i]) if i < len(raw_uc) else 0 for i in range(5)]
+            if u_row.get("school_id") is not None:
+                r_row = db.fetch_one(
+                    "SELECT max_credit FROM rubric WHERE school_id = ?;",
+                    (int(u_row["school_id"]),),
+                    table="rubric",
+                )
+                if r_row and r_row.get("max_credit"):
+                    dec_mc = decode_json_list(r_row["max_credit"], list(DEFAULT_MAX_CREDIT))
+                    max_caps_cached = [int(dec_mc[i]) if i < len(dec_mc) else DEFAULT_MAX_CREDIT[i] for i in range(5)]
+
+        subevents_by_parent = _fetch_subevents_by_parent(
+            db,
+            [int(r["event_id"]) for r in visible_rows if r.get("parent_event_id") is None],
+        )
         events_out: List[Dict[str, Any]] = []
-        for r in rows:
+        for r in visible_rows:
             eid = int(r["event_id"])
             item = _format_event_for_client(
                 r,
                 calc=calc,
                 rec_info=rec_by_db_id.get(eid),
                 sub_row=subs_map.get(eid),
-                now_dt=now,
+                subevents=subevents_by_parent.get(eid),
+                now_dt=ref_now,
             )
-            if item["gain"] is None and u_row is not None:
-                item["gain"] = round(calc.gain_calc(r, u_row), 4)
+            if item["gain"] is None and u_credits_cached is not None:
+                item["gain"] = round(
+                    calc.gain_calc(
+                        r,
+                        user_credits=u_credits_cached,
+                        max_credit=max_caps_cached,
+                    ),
+                    4,
+                )
             events_out.append(item)
 
         return {
             "count": len(events_out),
             "events": events_out,
+            "semesters": _list_available_semesters(db),
+            "selected_semester": sem_filter or "all",
             "explanation_banner": (rec_out.get("explanation") or {}).get("banner") if rec_out else None,
             "why_not_summary": rec_out.get("why_not_summary") if rec_out else None,
             "calendar_status": (rec_out.get("demo_module4_state") or {}).get("calendar_status") if rec_out else None,
@@ -627,11 +1065,14 @@ async def api_subscribe_event(
             initial_status = str(body["status"])
 
         role = normalize_role(body.get("role") or (existing.get("role") if existing else "participant"))
-        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
-        calc = CreditCalculator(db=db)
         gain_val = _clamp01(body.get("gain"))
-        if gain_val is None and u_row is not None:
-            gain_val = round(calc.gain_calc(ev, u_row), 6)
+        if gain_val is None and existing and existing.get("gain") is not None:
+            gain_val = _clamp01(existing.get("gain"))
+        if gain_val is None:
+            u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+            if u_row is not None:
+                calc = CreditCalculator(db=db)
+                gain_val = round(calc.gain_calc(ev, u_row), 6)
 
         record = {
             "user_id": user.user_id,
@@ -725,7 +1166,8 @@ async def api_update_subscription_lifecycle(
                 old_credit = int(existing.get("credit") or 0)
                 new_credit = int(est.credit)
                 updates["credit"] = new_credit
-                cat = ev_row.get("category") if isinstance(ev_row.get("category"), int) else est.category
+                ev_maj_cat, _ = parse_event_category(ev_row.get("category"))
+                cat = ev_maj_cat if ev_maj_cat is not None else est.category
                 _adjust_user_category_credit(db, user.user_id, cat, new_credit - old_credit)
 
         if updates:
@@ -766,7 +1208,8 @@ async def api_remove_subscription(
             cat = None
             if ev_row:
                 _, inferred_cat = infer_rubric_item(ev_row)
-                cat = ev_row.get("category") if isinstance(ev_row.get("category"), int) else inferred_cat
+                ev_maj_cat, _ = parse_event_category(ev_row.get("category"))
+                cat = ev_maj_cat if ev_maj_cat is not None else inferred_cat
             _adjust_user_category_credit(db, user.user_id, cat, -int(existing["credit"]))
 
         db.delete_records("event_subscription", {"user_id": user.user_id, "event_id": int(event_id)})
@@ -951,6 +1394,77 @@ async def api_mark_notifications_read(
     return await asyncio.to_thread(_mark)
 
 
+@router.post("/api/client/pet/state")
+async def api_update_pet_state(
+    body: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Persist virtual pet preferences (Focus Mode, mood, draggable position) to the database."""
+    allowed_moods = {"idle", "urgent", "recommend", "celebrate", "conflict", "focus"}
+
+    def _clamp_ratio(val: Any) -> Optional[float]:
+        if val is None:
+            return None
+        try:
+            f = float(val)
+        except (TypeError, ValueError):
+            return None
+        return round(min(1.0, max(0.0, f)), 5)
+
+    def _save() -> Dict[str, Any]:
+        db = get_drl_db()
+        existing = db.fetch_one(
+            "SELECT focus_mode, last_mood, pos_x, pos_y FROM user_pet_state WHERE user_id = ?;",
+            (user.user_id,),
+            table="user_pet_state",
+        )
+        focus_mode = (
+            bool(body["focus_mode"])
+            if "focus_mode" in body
+            else (bool(existing.get("focus_mode", False)) if existing else False)
+        )
+        raw_mood = str(body.get("last_mood") or (existing.get("last_mood") if existing else "idle") or "idle")
+        last_mood = raw_mood if raw_mood in allowed_moods else "idle"
+        pos_x = (
+            _clamp_ratio(body["pos_x"])
+            if "pos_x" in body
+            else (_clamp_ratio(existing.get("pos_x")) if existing else None)
+        )
+        pos_y = (
+            _clamp_ratio(body["pos_y"])
+            if "pos_y" in body
+            else (_clamp_ratio(existing.get("pos_y")) if existing else None)
+        )
+        now_str = now_iso_utc7()
+
+        with db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO user_pet_state (user_id, focus_mode, last_mood, pos_x, pos_y, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT (user_id) DO UPDATE SET
+                    focus_mode = excluded.focus_mode,
+                    last_mood = excluded.last_mood,
+                    pos_x = excluded.pos_x,
+                    pos_y = excluded.pos_y,
+                    updated_at = excluded.updated_at;
+                """,
+                (user.user_id, 1 if focus_mode else 0, last_mood, pos_x, pos_y, now_str),
+            )
+        return {
+            "ok": True,
+            "pet_state": {
+                "focus_mode": focus_mode,
+                "last_mood": last_mood,
+                "pos_x": pos_x,
+                "pos_y": pos_y,
+                "updated_at": now_str,
+            },
+        }
+
+    return await asyncio.to_thread(_save)
+
+
 @router.post("/api/client/inbox")
 async def api_client_forward_email(
     body: Dict[str, Any] = Body(default_factory=dict),
@@ -961,7 +1475,11 @@ async def api_client_forward_email(
     if not content:
         raise HTTPException(status_code=400, detail="Nội dung email không được để trống.")
     subject = str(body.get("subject") or "").strip() or None
-    sender = str(body.get("sender") or "").strip() or None
+    sender = (
+        str(body.get("sender") or "").strip()
+        or getattr(user, "email", None)
+        or str(user.username or user.user_id)
+    )
     message_id = str(body.get("message_id") or "").strip() or None
 
     from events import ingest_email_message
@@ -978,4 +1496,141 @@ async def api_client_forward_email(
     if result.get("is_updated") and result.get("event"):
         await manager.broadcast_event_updated(result["event"], result.get("changes"))
     return {"ok": True, "result": result}
+
+
+_RESERVED_FB_NON_FANPAGE_SEGMENTS = frozenset(
+    {
+        "share",
+        "reel",
+        "reels",
+        "watch",
+        "photo",
+        "photo.php",
+        "photos",
+        "videos",
+        "events",
+        "groups",
+        "story.php",
+        "permalink.php",
+        "login",
+        "login.php",
+        "marketplace",
+        "gaming",
+        "recover",
+        "help",
+        "settings",
+        "messages",
+        "notifications",
+        "friends",
+        "bookmarks",
+    }
+)
+
+
+def _validate_submitted_facebook_fanpage_url(raw_url: str) -> str:
+    """Validate that `raw_url` points to a Facebook fanpage and return its canonical URL."""
+    candidate = str(raw_url or "").strip()
+    if not candidate:
+        raise HTTPException(status_code=400, detail="Vui lòng nhập đường dẫn Fanpage Facebook.")
+
+    if not candidate.lower().startswith(("http://", "https://")):
+        low = candidate.lower()
+        if low.startswith(("facebook.com/", "www.facebook.com/", "m.facebook.com/", "web.facebook.com/", "fb.com/", "www.fb.com/")):
+            candidate = "https://" + candidate
+        else:
+            raise HTTPException(
+                status_code=400,
+                detail="Vui lòng nhập đường dẫn Facebook hợp lệ (ví dụ: https://www.facebook.com/DoanHoiHCMUS).",
+            )
+
+    parsed = urlparse(candidate)
+    host = (parsed.netloc or "").lower().split(":", 1)[0]
+    is_fb_host = host in ("facebook.com", "fb.com") or host.endswith((".facebook.com", ".fb.com"))
+    if not is_fb_host:
+        raise HTTPException(
+            status_code=400,
+            detail="Chỉ chấp nhận đường dẫn thuộc tên miền facebook.com hoặc fb.com.",
+        )
+
+    path = parsed.path.strip("/")
+    if not path:
+        raise HTTPException(
+            status_code=400,
+            detail="Thiếu định danh trang Fanpage trong đường dẫn Facebook.",
+        )
+
+    if path.lower() == "profile.php":
+        pid = (parse_qs(parsed.query).get("id") or [""])[0].strip()
+        if not pid:
+            raise HTTPException(
+                status_code=400,
+                detail="Đường dẫn profile.php thiếu tham số id của Fanpage.",
+            )
+    else:
+        parts = [p for p in path.split("/") if p]
+        if not parts:
+            raise HTTPException(
+                status_code=400,
+                detail="Đường dẫn Fanpage Facebook không hợp lệ.",
+            )
+        if parts[0].lower() in _RESERVED_FB_NON_FANPAGE_SEGMENTS:
+            raise HTTPException(
+                status_code=400,
+                detail="Đường dẫn này là bài viết/sự kiện/nhóm lẻ, không phải trang chính của Fanpage Facebook.",
+            )
+
+    try:
+        canonical_url, _ = normalize_fb_url(candidate)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Đường dẫn Fanpage Facebook không hợp lệ: {exc}",
+        ) from exc
+    return canonical_url
+
+
+@router.post("/api/client/fanpages")
+async def api_client_submit_fanpage(
+    body: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Allow a student to submit a Facebook Fanpage URL to Admin `ING` (`fanpages` table)."""
+    canonical_url = _validate_submitted_facebook_fanpage_url(str(body.get("url") or ""))
+    raw_name = str(body.get("name") or "").strip() or None
+
+    try:
+        fp, created = await asyncio.to_thread(add_fanpage, canonical_url, raw_name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    display_name = fp.name or fp.slug
+    if not created:
+        return {
+            "ok": True,
+            "created": False,
+            "already_exists": True,
+            "scrape_mode": "already_tracked",
+            "fanpage": fp.to_dict(),
+            "message": f'Fanpage "{display_name}" đã tồn tại trong danh sách theo dõi.',
+        }
+
+    scrape_res = await trigger_unified_scrape(fp.slug)
+    scrape_mode = scrape_res.get("mode", "queued_for_actions")
+    await manager.broadcast_to_all(
+        {
+            "event": "fanpage_submitted",
+            "message": f"[ING] Sinh viên {user.username or user.user_id} đóng góp Fanpage mới: {display_name} ({fp.url})",
+            "fanpage": fp.to_dict(),
+            "submitted_by": user.username or user.user_id,
+            "refresh_tree": True,
+        }
+    )
+    return {
+        "ok": True,
+        "created": True,
+        "already_exists": False,
+        "scrape_mode": scrape_mode,
+        "fanpage": fp.to_dict(),
+        "message": f'Đã thêm Fanpage "{display_name}" và gửi tới Admin (ING) để thu thập hoạt động!',
+    }
 

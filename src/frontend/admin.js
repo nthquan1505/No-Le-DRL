@@ -128,7 +128,10 @@ function computeIsEventOpen(ev) {
 }
 
 function resolveRubricCategory(ev) {
-  if (ev.rubric_category != null) return Number(ev.rubric_category);
+  if (ev.rubric_category != null) {
+    const m = /^(?:c|mục\s*)?([1-5])(?:\.\w+)?$/i.exec(String(ev.rubric_category).trim());
+    if (m) return Number(m[1]);
+  }
   if (Array.isArray(ev.category)) {
     for (const tag of ev.category) {
       const m = /^C(\d)$/i.exec(String(tag || '').trim());
@@ -174,9 +177,25 @@ async function logoutAdmin() {
 
 async function loadAdminEvents() {
   const feedEl = document.getElementById('adminEventsFeedList');
+  const semSel = document.getElementById('adminEventSemesterSelect');
+  const semVal = (semSel ? semSel.value : 'all') || 'all';
   try {
-    const data = await adminApiJson('/api/events?limit=500');
-    adminState.events = (data.events || []).map((ev) => ({
+    const semQuery = semVal !== 'all' ? `&semester=${encodeURIComponent(semVal)}` : '';
+    const data = await adminApiJson(`/api/events?limit=500${semQuery}`);
+    const rawEvents = data.events || [];
+    if (semSel && semVal === 'all') {
+      const sems = new Set(['HK1, 26-27', 'HK2, 25-26', 'HK1, 25-26']);
+      rawEvents.forEach((e) => {
+        if (e.semester && String(e.semester).trim()) sems.add(String(e.semester).trim());
+      });
+      const prev = semSel.value || 'all';
+      semSel.innerHTML = [
+        `<option value="all">Tất cả học kỳ</option>`,
+        ...Array.from(sems).map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`),
+      ].join('');
+      semSel.value = prev;
+    }
+    adminState.events = rawEvents.map((ev) => ({
       ...ev,
       _rubricCategory: resolveRubricCategory(ev),
       _isOpen: computeIsEventOpen(ev),
@@ -187,6 +206,10 @@ async function loadAdminEvents() {
       feedEl.innerHTML = `<div class="card empty-box">Không thể tải danh sách sự kiện: ${escapeHtml(err.message)}</div>`;
     }
   }
+}
+
+function onAdminSemesterChange() {
+  loadAdminEvents();
 }
 
 function onToggleAdminAllCategories(checked) {
@@ -227,6 +250,9 @@ function toggleAdminOpenOnly() {
 }
 
 function resetAdminEventFilters() {
+  const semSel = document.getElementById('adminEventSemesterSelect');
+  const hadSem = semSel && semSel.value !== 'all';
+  if (semSel) semSel.value = 'all';
   const sortSel = document.getElementById('adminEventSortSelect');
   const srcSel = document.getElementById('adminEventSourceSelect');
   const searchIn = document.getElementById('adminEventSearchInput');
@@ -237,6 +263,10 @@ function resetAdminEventFilters() {
   document.getElementById('adminOpenOnlyPill')?.classList.remove('active');
   const allCb = document.getElementById('adminCatCheckAll');
   if (allCb) allCb.checked = true;
+  if (hadSem) {
+    loadAdminEvents();
+    return;
+  }
   onToggleAdminAllCategories(true);
 }
 
@@ -404,9 +434,14 @@ function renderAdminEventsFeed() {
 
           <div class="event-card-footer">
             <div class="event-ext-links">${extLinks.join('')}</div>
-            <button type="button" class="event-sub-btn" onclick="event.stopPropagation(); openAdminEventModal(${eid})">
-              Xem chi tiết
-            </button>
+            <div class="admin-card-actions">
+              <button type="button" class="event-sub-btn" onclick="event.stopPropagation(); openAdminEventModal(${eid})">
+                Xem chi tiết
+              </button>
+              <button type="button" class="btn btn-danger-soft btn-sm" id="adminDeleteEventBtn_${eid}" onclick="event.stopPropagation(); deleteAdminEvent(${eid})">
+                Xóa bài
+              </button>
+            </div>
           </div>
         </article>
       `;
@@ -519,10 +554,40 @@ function openAdminEventModal(eventId) {
   if (ev.registration_url) {
     btns.push(`<a class="btn btn-primary" href="${escapeHtml(ev.registration_url)}" target="_blank" rel="noopener noreferrer">Link đăng ký ↗</a>`);
   }
+  btns.push(`<button type="button" class="btn btn-danger-soft" onclick="deleteAdminEvent(${Number(ev.event_id)})">Xóa bài viết</button>`);
   btns.push(`<button type="button" class="btn btn-outline" onclick="closeAdminModal('adminEventModal')">Đóng</button>`);
   document.getElementById('adminModalFooterBtns').innerHTML = btns.join('');
 
   openAdminModal('adminEventModal');
+}
+
+async function deleteAdminEvent(eventId) {
+  const eid = Number(eventId);
+  const ev = adminState.events.find((e) => Number(e.event_id) === eid);
+  const label = ev?.title ? `"${ev.title}"` : `#${eid}`;
+  if (!confirm(`Bạn có chắc chắn muốn xóa bài viết / sự kiện ${label}?`)) return;
+
+  const cardBtn = document.getElementById(`adminDeleteEventBtn_${eid}`);
+  if (cardBtn) {
+    cardBtn.disabled = true;
+    cardBtn.textContent = 'Đang xóa...';
+  }
+  try {
+    await adminApiJson(`/api/admin/events/${encodeURIComponent(String(eid))}`, {
+      method: 'DELETE',
+    });
+    closeAdminModal('adminEventModal');
+    adminState.events = adminState.events.filter((e) => Number(e.event_id) !== eid);
+    applyAdminEventFilters(false);
+    showAdminToast(`Đã xóa bài viết ${label}.`);
+    loadFanpages();
+  } catch (err) {
+    showAdminToast(err.message, 'error');
+    if (cardBtn) {
+      cardBtn.disabled = false;
+      cardBtn.textContent = 'Xóa bài';
+    }
+  }
 }
 
 /* ==========================================================================
@@ -825,7 +890,11 @@ function connectAdminWebSocket() {
       try {
         const msg = JSON.parse(evt.data);
         if (msg.message) setAdminStatus(msg.message);
-        if (msg.event === 'inbox_updated') {
+        if (msg.event === 'fanpage_submitted') {
+          showAdminToast(msg.message || 'Sinh viên vừa đóng góp Fanpage mới!');
+          loadFanpages();
+          loadAdminEvents();
+        } else if (msg.event === 'inbox_updated') {
           loadInboxMessages();
           loadAdminEvents();
         } else if (msg.refresh_tree || msg.event === 'new_posts' || msg.event === 'events_updated') {
@@ -836,6 +905,107 @@ function connectAdminWebSocket() {
     };
   } catch (e) {
     if (text) text.textContent = 'Offline';
+  }
+}
+
+async function classifyUnclassifiedEvents() {
+  const btn = document.getElementById('classifyUnclassifiedBtn');
+  const origText = btn ? btn.textContent : 'Phân loại sự kiện (CLF)';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang chạy CLF...';
+  }
+  setAdminStatus('Đang truy vấn các sự kiện có category = null và chạy CLF...');
+  try {
+    const res = await adminApiJson('/api/admin/classify', {
+      method: 'POST',
+      body: JSON.stringify({ only_unclassified: true }),
+    });
+    const scanned = Number(res.scanned || 0);
+    const updated = Number(res.updated || 0);
+    const sc = res.status_counts || {};
+    const detailParts = [];
+    if (sc.PREDICTED) detailParts.push(`PREDICTED: ${sc.PREDICTED}`);
+    if (sc.NEEDS_REVIEW) detailParts.push(`NEEDS_REVIEW: ${sc.NEEDS_REVIEW}`);
+    if (sc.NO_MATCH) detailParts.push(`NO_MATCH: ${sc.NO_MATCH}`);
+    if (sc.SKIPPED_NOT_EVENT) detailParts.push(`SKIPPED: ${sc.SKIPPED_NOT_EVENT}`);
+    const detailSuffix = detailParts.length ? ` (${detailParts.join(', ')})` : '';
+    let msg;
+    if (res.note) {
+      msg = `Đã quét ${scanned} sự kiện (category = null): ${res.note}.`;
+    } else if (scanned === 0) {
+      msg = 'Không có sự kiện nào có category = null cần phân loại.';
+    } else {
+      msg = `Đã chạy CLF trên ${scanned} sự kiện (category = null): cập nhật ${updated} sự kiện${detailSuffix}.`;
+    }
+    setAdminStatus(msg);
+    showAdminToast(msg, res.note ? 'error' : 'success');
+    if (updated > 0) {
+      await loadAdminEvents();
+    }
+  } catch (err) {
+    setAdminStatus(`Lỗi chạy CLF: ${err.message}`);
+    showAdminToast(err.message || 'Không thể chạy phân loại CLF.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origText;
+    }
+  }
+}
+
+async function downloadCurrentDatabase() {
+  const btn = document.getElementById('downloadDbBtn');
+  const origHtml = btn ? btn.innerHTML : '';
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang xuất DB...';
+  }
+  setAdminStatus('Đang trích xuất bản sao cơ sở dữ liệu hiện tại...');
+  try {
+    const adminToken = sessionStorage.getItem('adminToken') || '';
+    const res = await fetch('/api/admin/download-drl-db', {
+      method: 'GET',
+      credentials: 'same-origin',
+      headers: {
+        'ngrok-skip-browser-warning': 'true',
+        ...(adminToken ? { 'X-Admin-Token': adminToken } : {}),
+      },
+    });
+    if (res.status === 401) {
+      window.location.href = '/login';
+      return;
+    }
+    if (!res.ok) {
+      let detail = res.statusText || 'Không thể tải DB';
+      try {
+        const errJson = await res.json();
+        detail = errJson.detail || errJson.message || detail;
+      } catch (_) {}
+      throw new Error(detail);
+    }
+    const blob = await res.blob();
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `drl_database_${stamp}.db`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    setAdminStatus('Đã xuất và tải xuống cơ sở dữ liệu thành công.');
+    showAdminToast('Đã tải xuống bản sao DB hiện tại!');
+  } catch (err) {
+    setAdminStatus(`Lỗi tải DB: ${err.message}`);
+    showAdminToast(err.message || 'Không thể tải cơ sở dữ liệu.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = origHtml;
+    }
   }
 }
 

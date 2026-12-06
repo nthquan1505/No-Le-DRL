@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Quản trị viên — Rèn luyện</title>
+  <title>Quản trị viên — No lệ ĐRL</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -23,7 +23,7 @@
           </svg>
         </span>
         <span class="brand-text-wrap">
-          <span class="brand-title">Rèn luyện</span>
+          <span class="brand-title">No lệ ĐRL</span>
           <span class="brand-subtitle">ADMIN CONSOLE</span>
         </span>
       </a>
@@ -81,8 +81,27 @@
          TAB 1: DANH SÁCH SỰ KIỆN (Same card as user feed, no recommendation)
          ==================================================================== -->
     <section id="tab-events" class="tab-view active" aria-labelledby="navTabEvents">
-      <div class="page-header-row">
-        <h1 class="page-title">Danh sách sự kiện</h1>
+      <div class="page-header-row" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+        <h1 class="page-title" style="margin:0;">Danh sách sự kiện</h1>
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button
+            type="button"
+            id="classifyUnclassifiedBtn"
+            class="btn btn-primary"
+            title="Truy vấn các sự kiện có category = null và chạy mô hình phân loại (CLF)"
+            onclick="classifyUnclassifiedEvents()"
+          >
+            Phân loại sự kiện (CLF)
+          </button>
+          <button type="button" id="downloadDbBtn" class="btn btn-outline" onclick="downloadCurrentDatabase()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-3px; margin-right:6px;">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+            Tải Database (.db)
+          </button>
+        </div>
       </div>
 
       <div class="sidebar-layout">
@@ -92,6 +111,18 @@
             <h2 class="sidebar-title">Bộ lọc</h2>
             <button type="button" class="link-btn" onclick="resetAdminEventFilters()">Đặt lại</button>
           </div>
+
+          <div class="filter-group">
+            <label for="adminEventSemesterSelect" class="filter-label">Học kỳ</label>
+            <select id="adminEventSemesterSelect" class="filter-select" onchange="onAdminSemesterChange()">
+              <option value="all" selected>Tất cả học kỳ</option>
+              <option value="HK1, 26-27">HK1, 26-27</option>
+              <option value="HK2, 25-26">HK2, 25-26</option>
+              <option value="HK1, 25-26">HK1, 25-26</option>
+            </select>
+          </div>
+
+          <div class="filter-divider"></div>
 
           <div class="filter-group">
             <label for="adminEventSortSelect" class="filter-label">Sắp xếp theo</label>

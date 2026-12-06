@@ -32,6 +32,7 @@ from .models import (
 )
 
 _POST_CACHE_LOCK = threading.RLock()
+_INBOX_LOG_LOCK = threading.RLock()
 _POST_CACHE_PATH: Path = FEEDS_DIR / "_scraped_posts_cache.json"
 _INBOX_LOG_PATH: Path = FEEDS_DIR / "inbox" / "messages.json"
 _FANPAGE_SUBS_PATH: Path = FEEDS_DIR / "_fanpage_subscriptions.json"
@@ -629,48 +630,57 @@ def get_subscribers_for_fanpage(fanpage_id: int) -> List[str]:
     return [cid for cid, fids in subs_map.items() if int(fanpage_id) in [int(x) for x in fids]]
 
 
-def append_inbox_message_log(msg: EmailMessage) -> None:
+def append_inbox_message_log(msg: EmailMessage, *, log_path: Optional[Path] = None) -> None:
     """Persist email inbox extraction log to `feeds/inbox/messages.json` (no extra SQLite DB)."""
-    existing: List[Dict[str, Any]] = []
-    if _INBOX_LOG_PATH.is_file():
+    target_path = log_path or _INBOX_LOG_PATH
+    with _INBOX_LOG_LOCK:
+        existing: List[Dict[str, Any]] = []
+        if target_path.is_file():
+            try:
+                doc = json.loads(target_path.read_text(encoding="utf-8"))
+                if isinstance(doc, dict) and isinstance(doc.get("messages"), list):
+                    existing = doc["messages"]
+            except Exception:
+                existing = []
+        entry = msg.to_dict()
+        entry["id"] = len(existing) + 1
+        filtered = [m for m in existing if m.get("message_id") != entry.get("message_id")]
+        merged = [entry, *filtered][:200]
         try:
-            doc = json.loads(_INBOX_LOG_PATH.read_text(encoding="utf-8"))
-            if isinstance(doc, dict) and isinstance(doc.get("messages"), list):
-                existing = doc["messages"]
+            target_path.parent.mkdir(parents=True, exist_ok=True)
+            target_path.write_text(
+                json.dumps(
+                    {
+                        "folder": "inbox",
+                        "description": "Client email inbox entries and extraction outcomes",
+                        "updated_at": local_now_iso(),
+                        "count": len(merged),
+                        "messages": merged,
+                    },
+                    ensure_ascii=False,
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
         except Exception:
-            existing = []
-    entry = msg.to_dict()
-    entry["id"] = len(existing) + 1
-    filtered = [m for m in existing if m.get("message_id") != entry.get("message_id")]
-    merged = [entry, *filtered][:200]
-    try:
-        _INBOX_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
-        _INBOX_LOG_PATH.write_text(
-            json.dumps(
-                {
-                    "folder": "inbox",
-                    "description": "Client email inbox entries and extraction outcomes",
-                    "updated_at": local_now_iso(),
-                    "count": len(merged),
-                    "messages": merged,
-                },
-                ensure_ascii=False,
-                indent=2,
-            ),
-            encoding="utf-8",
-        )
-    except Exception:
-        pass
+            pass
 
 
-def get_inbox_messages(client_id: Optional[str] = None, limit: int = 50) -> List[EmailMessage]:
-    if not _INBOX_LOG_PATH.is_file():
-        return []
-    try:
-        doc = json.loads(_INBOX_LOG_PATH.read_text(encoding="utf-8"))
-        raw_list = doc.get("messages") if isinstance(doc, dict) else []
-    except Exception:
-        raw_list = []
+def get_inbox_messages(
+    client_id: Optional[str] = None,
+    limit: int = 50,
+    *,
+    log_path: Optional[Path] = None,
+) -> List[EmailMessage]:
+    target_path = log_path or _INBOX_LOG_PATH
+    with _INBOX_LOG_LOCK:
+        if not target_path.is_file():
+            return []
+        try:
+            doc = json.loads(target_path.read_text(encoding="utf-8"))
+            raw_list = doc.get("messages") if isinstance(doc, dict) else []
+        except Exception:
+            raw_list = []
     out: List[EmailMessage] = []
     for m in raw_list or []:
         if client_id and str(m.get("client_id") or "") != client_id.strip():
@@ -704,14 +714,23 @@ def get_all_events(
     source_type: Optional[str] = None,
     client_id: Optional[str] = None,
     fanpage_id: Optional[int] = None,
+    semester: Optional[str] = None,
     limit: int = 100,
 ) -> List[EventRecord]:
     """Query active events from `drl_database.db` (`events` table)."""
     db = init_db()
-    rows = db.fetch_all(
-        "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
-        table="events",
-    )
+    sem_filter = (semester or "").strip()
+    if sem_filter and sem_filter.lower() != "all":
+        rows = db.fetch_all(
+            "SELECT * FROM events WHERE is_cancelled = FALSE AND semester LIKE ? ORDER BY event_id DESC;",
+            (f"%{sem_filter}%",),
+            table="events",
+        )
+    else:
+        rows = db.fetch_all(
+            "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
+            table="events",
+        )
     fp_slug: Optional[str] = None
     fp_name: Optional[str] = None
     if fanpage_id is not None:
@@ -751,6 +770,51 @@ def get_event_by_id(event_id: int) -> Optional[EventRecord]:
     db = init_db()
     row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
     return EventRecord.from_db_row(row) if row else None
+
+
+def delete_event_by_id(event_id: int) -> Optional[EventRecord]:
+    """Hard-delete an extracted post/event by `event_id` and sync dependent tables/caches."""
+    db = init_db()
+    eid = int(event_id)
+    row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (eid,), table="events")
+    if not row:
+        return None
+
+    ev = EventRecord.from_db_row(row)
+    db.delete_records("event_subscription", {"event_id": eid})
+    db.update_records("notifications", {"event_id": None}, {"event_id": eid})
+    db.delete_records("events", {"event_id": eid})
+
+    if not ev.is_cancelled:
+        src_low = (ev.sources or "").lower()
+        purl_low = (ev.post_url or "").lower()
+        for fp_row in db.fetch_all("SELECT * FROM fanpages;", table="fanpages"):
+            fp_obj = Fanpage.from_db_row(fp_row)
+            fp_slug = (fp_obj.slug or "").lower()
+            fp_name = (fp_obj.fanpage_name or "").lower()
+            matched = (
+                (fp_slug and (fp_slug in src_low or fp_slug in purl_low))
+                or (fp_name and fp_name in src_low)
+            )
+            if matched:
+                cur_cnt = int(fp_row.get("number_of_events") or 0)
+                if cur_cnt > 0:
+                    db.update_records(
+                        "fanpages",
+                        {"number_of_events": max(0, cur_cnt - 1)},
+                        {"fanpage_id": fp_obj.fanpage_id},
+                    )
+
+    if ev.post_url:
+        target_url = ev.post_url.strip().rstrip("/")
+        cached = _load_post_cache()
+        filtered_cache = [
+            p for p in cached if str(p.get("post_url") or "").strip().rstrip("/") != target_url
+        ]
+        if len(filtered_cache) != len(cached):
+            _save_post_cache(filtered_cache)
+
+    return ev
 
 
 def subscribe_user_to_event(

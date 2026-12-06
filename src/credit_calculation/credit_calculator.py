@@ -27,6 +27,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Seque
 import unicodedata
 
 from database import DRLDatabaseManager, decode_json_list, encode_json_list, get_drl_db
+from database.drl_db_manager import parse_event_category
 from src.credit_calculation.interface import (
     CreditCalculatorProtocol,
     LedgerEntry,
@@ -775,11 +776,14 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
             return resolved, cat
 
     meta = event.get("metadata") if isinstance(event.get("metadata"), Mapping) else {}
+    raw_db_cat_scalar = event.get("category") if not isinstance(event.get("category"), (list, tuple, dict)) else None
+    _, db_sub_cat = parse_event_category(raw_db_cat_scalar if raw_db_cat_scalar is not None else meta.get("db_category"))
     explicit_sub = (
         event.get("rubric_item_id")
         or event.get("sub_code")
         or event.get("predicted_criterion_ref")
         or meta.get("rubric_item_id")
+        or db_sub_cat
     )
     if explicit_sub:
         resolved = rules.resolve_category_to_criterion(str(explicit_sub))
@@ -813,9 +817,13 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
     ):
         return "6.4", None
 
-    # Check DB integer category (1..5) stored by CLF(S)
-    raw_cat = event.get("category") if isinstance(event.get("category"), int) else meta.get("db_category")
-    assigned_cat: Optional[int] = raw_cat if isinstance(raw_cat, int) and not isinstance(raw_cat, bool) and 1 <= raw_cat <= 5 else None
+    # Check DB category (TEXT `'1.6'` / `'1'..'5'` or legacy int `1..5`) stored by CLF(S)
+    raw_cat = (
+        event.get("category")
+        if not isinstance(event.get("category"), (list, tuple, dict)) and event.get("category") is not None
+        else meta.get("db_category")
+    )
+    assigned_cat, _ = parse_event_category(raw_cat)
 
     is_contest = any(
         _has_phrase(full_padded, p)
@@ -1258,6 +1266,17 @@ class CreditCalculator(CreditCalculatorProtocol):
             return dict(self._classification_override[numeric_eid])
         if not self._is_default_production_db() or self._cls_repo is None:
             return None
+        if hasattr(self._cls_repo, "get_cached_classification"):
+            cached_rec = self._cls_repo.get_cached_classification(numeric_eid)
+            if not cached_rec:
+                return None
+            cls_obj = cached_rec.get("classification")
+            if not isinstance(cls_obj, Mapping):
+                return None
+            if event_title and cached_rec.get("title"):
+                if normalize_vi(str(event_title)) != normalize_vi(str(cached_rec.get("title"))):
+                    return None
+            return dict(cls_obj)
         rec = self._cls_repo.get_event_record(numeric_eid)
         if rec is None or not rec.classification:
             return None
@@ -1313,10 +1332,11 @@ class CreditCalculator(CreditCalculatorProtocol):
         if isinstance(event_or_id, Mapping):
             ev = dict(event_or_id)
             num_eid = self._parse_numeric_id(ev.get("event_id") or ev.get("post_id"))
-            if "classification" not in ev and num_eid is not None:
+            if "classification" not in ev and not ev.get("_cls_checked") and num_eid is not None:
                 cls_found = self._lookup_stored_classification(num_eid, ev.get("title"))
                 if cls_found:
                     ev["classification"] = cls_found
+                ev["_cls_checked"] = True
             return ev
 
         num_id = self._parse_numeric_id(event_or_id)
@@ -1530,11 +1550,13 @@ class CreditCalculator(CreditCalculatorProtocol):
             out_eid = None
 
         if bool(ev.get("is_cancelled", False)):
-            raw_c = ev.get("category") if isinstance(ev.get("category"), int) else None
+            raw_c, raw_sub_c = parse_event_category(
+                ev.get("category") if not isinstance(ev.get("category"), (list, tuple, dict)) else None
+            )
             return CreditEstimate(
                 event_id=out_eid,
                 category=raw_c,
-                rubric_item_id=None,
+                rubric_item_id=raw_sub_c,
                 role=resolved_role_label or "participant",
                 is_credit_eligible=False,
                 expected_points=0.0,
@@ -1553,17 +1575,20 @@ class CreditCalculator(CreditCalculatorProtocol):
 
         # Fast-path DB group-level min_credit contract (`db_category` + `db_min_credit` with no rubric_item_id)
         db_cat_raw = meta.get("db_category")
-        if db_cat_raw is None and isinstance(ev.get("category"), int):
+        if db_cat_raw is None and not isinstance(ev.get("category"), (list, tuple, dict)):
             db_cat_raw = ev.get("category")
+        db_cat_int, db_sub_ref = parse_event_category(db_cat_raw)
+        if db_sub_ref and not eff_rubric_param:
+            eff_rubric_param = db_sub_ref
         raw_db_min = ev.get("min_credit") if ev.get("min_credit") is not None else meta.get("db_min_credit")
         if (
             isinstance(target, EventNormalized)
             and not eff_rubric_param
             and not (isinstance(ev.get("classification"), Mapping) and ev["classification"].get("predicted_criterion_ref"))
-            and db_cat_raw is not None
+            and db_cat_int is not None
             and raw_db_min is not None
         ):
-            cat_int = int(db_cat_raw)
+            cat_int = db_cat_int
             grp = CATEGORY_TO_GROUP_ID.get(cat_int)
             raw_pts = max(0.0, float(raw_db_min))
             eff_pts, capped_by = self._apply_caps(
@@ -1595,7 +1620,7 @@ class CreditCalculator(CreditCalculatorProtocol):
         if role_state == "UNKNOWN":
             return CreditEstimate(
                 event_id=out_eid,
-                category=db_cat_raw if isinstance(db_cat_raw, int) else None,
+                category=db_cat_int,
                 rubric_item_id=eff_rubric_param,
                 role=resolved_role_label,
                 is_credit_eligible=False,
@@ -2080,6 +2105,7 @@ class CreditCalculator(CreditCalculatorProtocol):
             rel_map.update({str(k): float(v) for k, v in source_reliability.items()})
 
         used_db_min_credit: Optional[int] = int(db_min_credit) if db_min_credit is not None else None
+        family_capped_zero = False
 
         if isinstance(ev_arg, (CreditEstimate, SchemaCreditEstimate)):
             credit_obj = ev_arg
@@ -2117,6 +2143,22 @@ class CreditCalculator(CreditCalculatorProtocol):
             cat_int = credit_obj.category
             p_eff = credit_obj.effective_points
             is_elig = credit_obj.is_credit_eligible
+            if ev_loaded is not None and p_eff > 0.0:
+                uid_str = (
+                    str(u_arg.get("user_id") or "").strip()
+                    if isinstance(u_arg, Mapping)
+                    else (str(u_arg).strip() if isinstance(u_arg, str) else "")
+                )
+                ev_num_id = self._parse_numeric_id(ev_loaded.get("event_id"))
+                parent_num_id = self._parse_numeric_id(ev_loaded.get("parent_event_id"))
+                if uid_str and ev_num_id is not None:
+                    already_family = self._get_family_credited_points_readonly(uid_str, ev_num_id, parent_num_id)
+                    if already_family > 0:
+                        rem_family = max(0.0, float(credit_obj.credit) - float(already_family))
+                        p_eff = min(p_eff, rem_family)
+                        if p_eff <= 0.0:
+                            is_elig = False
+                            family_capped_zero = True
 
         if (not is_elig) or p_eff <= 0.0 or cat_int is None or not (1 <= cat_int <= 5):
             return 0.0, {
@@ -2138,7 +2180,7 @@ class CreditCalculator(CreditCalculatorProtocol):
                 "db_min_credit": used_db_min_credit,
                 "rule_version": self.rule_version,
                 "engine": "src.credit_calculation.credit_calculator.CreditCalculator",
-                "reason": "no_positive_credit_points",
+                "reason": "already_credited_in_parent_event_group" if family_capped_zero else "no_positive_credit_points",
             }
 
         if credit_obj.source == "rule_fallback":
@@ -2244,7 +2286,8 @@ class CreditCalculator(CreditCalculatorProtocol):
                 ev["classification"] = stored_cls
 
             # Wait for CLF to populate `events.category` unless backfilling or explicitly NO_MATCH/6.4
-            has_cat = isinstance(ev.get("category"), int) and 1 <= ev["category"] <= 5
+            ev_maj_cat, ev_sub_cat = parse_event_category(ev.get("category"))
+            has_cat = (ev_maj_cat is not None) or (ev_sub_cat is not None)
             cls_ref = (stored_cls or {}).get("predicted_criterion_ref") if stored_cls else None
             cls_st = str((stored_cls or {}).get("status") or "").upper()
             if not has_cat and not backfill_null_category:
@@ -2253,8 +2296,11 @@ class CreditCalculator(CreditCalculatorProtocol):
 
             est = self.estimate_event_credit(ev, role="participant", use_cached_min_credit=False)
             updates: Dict[str, Any] = {"min_credit": est.credit}
-            if backfill_null_category and ev.get("category") is None and est.category is not None:
-                updates["category"] = est.category
+            if backfill_null_category and ev.get("category") is None:
+                if est.rubric_item_id:
+                    updates["category"] = str(est.rubric_item_id)
+                elif est.category is not None:
+                    updates["category"] = str(est.category)
             changed = self.db.update_records("events", updates, {"event_id": eid})
             if changed > 0:
                 updated += 1
@@ -2277,6 +2323,53 @@ class CreditCalculator(CreditCalculatorProtocol):
         )
         return int(min(float(self.total_max), capped_sum))
 
+    def _resolve_family_credited_points_in_tx(
+        self,
+        conn: Any,
+        user_id: str,
+        event_id: int,
+        parent_event_id: Optional[int],
+    ) -> int:
+        """Sum already-awarded credits across parent & sibling sub-events (excluding `event_id`)."""
+        root_id = int(parent_event_id) if parent_event_id is not None else int(event_id)
+        ph = "%s" if self.db.is_postgres else "?"
+        row = conn.execute(
+            f"SELECT COALESCE(SUM(COALESCE(es.credit, 0)), 0) AS family_sum "
+            f"FROM event_subscription es "
+            f"JOIN events e ON e.event_id = es.event_id "
+            f"WHERE es.user_id = {ph} "
+            f"AND es.status = 'done' "
+            f"AND es.credit IS NOT NULL "
+            f"AND (e.event_id = {ph} OR e.parent_event_id = {ph}) "
+            f"AND e.event_id != {ph};",
+            (str(user_id), root_id, root_id, int(event_id)),
+        ).fetchone()
+        if row is None:
+            return 0
+        return max(0, int(row["family_sum"] or 0))
+
+    def _get_family_credited_points_readonly(
+        self,
+        user_id: str,
+        event_id: int,
+        parent_event_id: Optional[int],
+    ) -> int:
+        root_id = int(parent_event_id) if parent_event_id is not None else int(event_id)
+        row = self.db.fetch_one(
+            "SELECT COALESCE(SUM(COALESCE(es.credit, 0)), 0) AS family_sum "
+            "FROM event_subscription es "
+            "JOIN events e ON e.event_id = es.event_id "
+            "WHERE es.user_id = ? "
+            "AND es.status = 'done' "
+            "AND es.credit IS NOT NULL "
+            "AND (e.event_id = ? OR e.parent_event_id = ?) "
+            "AND e.event_id != ?;",
+            (str(user_id), root_id, root_id, int(event_id)),
+        )
+        if row is None:
+            return 0
+        return max(0, int(row.get("family_sum") or 0))
+
     def complete_and_score_subscription(
         self,
         user_id: str,
@@ -2288,8 +2381,8 @@ class CreditCalculator(CreditCalculatorProtocol):
         """Workflow Step 3: record actual completed `role`, compute `real_credit = credit_calc(event_id, role)`,
         save `event_subscription.credit`, and update `users.credits[category - 1]` and total score.
 
-        Safe if called again after changing role: adjusts cleanly by `(real_credit - previous_credit)`
-        without double-counting.
+        Caps total awarded credit across a `parent_event_id` family so attending multiple sub-events
+        of the same parent event does not accumulate duplicate credits, while still allowing role upgrades.
         """
         canon_role, role_state = normalize_role_strict(role)
         if role_state == "UNKNOWN":
@@ -2301,7 +2394,9 @@ class CreditCalculator(CreditCalculatorProtocol):
 
         est = self.estimate_event_credit(ev, role=canon_role, use_cached_min_credit=False)
         real_credit = est.credit
-        cat = ev.get("category") if isinstance(ev.get("category"), int) else est.category
+        ev_maj_cat, _ = parse_event_category(ev.get("category"))
+        cat = ev_maj_cat if ev_maj_cat is not None else est.category
+        parent_ev_id = self._parse_numeric_id(ev.get("parent_event_id"))
 
         with self.db.transaction() as conn:
             ph = "%s" if self.db.is_postgres else "?"
@@ -2314,10 +2409,20 @@ class CreditCalculator(CreditCalculatorProtocol):
                 if existing_sub is not None and existing_sub["credit"] is not None
                 else 0
             )
+            other_family_credited = self._resolve_family_credited_points_in_tx(
+                conn,
+                str(user_id),
+                int(event_id),
+                parent_ev_id,
+            )
+            if real_credit >= prev_credit:
+                awarded_credit = max(prev_credit, real_credit - other_family_credited)
+            else:
+                awarded_credit = max(0, real_credit - other_family_credited)
 
             if existing_sub is None:
                 cols = "user_id, event_id, role, status, credit"
-                vals: Tuple[Any, ...] = (str(user_id), int(event_id), canon_role, "done", real_credit)
+                vals: Tuple[Any, ...] = (str(user_id), int(event_id), canon_role, "done", awarded_credit)
                 phs = ", ".join([ph] * 5)
                 if other_awards is not None:
                     cols += ", other_awards"
@@ -2329,13 +2434,13 @@ class CreditCalculator(CreditCalculatorProtocol):
                     conn.execute(
                         f"UPDATE event_subscription SET role = {ph}, status = 'done', credit = {ph}, other_awards = {ph} "
                         f"WHERE user_id = {ph} AND event_id = {ph};",
-                        (canon_role, real_credit, other_awards, str(user_id), int(event_id)),
+                        (canon_role, awarded_credit, other_awards, str(user_id), int(event_id)),
                     )
                 else:
                     conn.execute(
                         f"UPDATE event_subscription SET role = {ph}, status = 'done', credit = {ph} "
                         f"WHERE user_id = {ph} AND event_id = {ph};",
-                        (canon_role, real_credit, str(user_id), int(event_id)),
+                        (canon_role, awarded_credit, str(user_id), int(event_id)),
                     )
 
             delta_applied: int = 0
@@ -2353,7 +2458,7 @@ class CreditCalculator(CreditCalculatorProtocol):
 
                     idx = cat - 1
                     before_cat = u_ints[idx]
-                    delta = real_credit - prev_credit
+                    delta = awarded_credit - prev_credit
                     u_ints[idx] = max(0, min(max_caps[idx], u_ints[idx] + delta))
                     delta_applied = u_ints[idx] - before_cat
                     updated_credits = u_ints
@@ -2366,11 +2471,13 @@ class CreditCalculator(CreditCalculatorProtocol):
         return {
             "user_id": str(user_id),
             "event_id": int(event_id),
+            "parent_event_id": parent_ev_id,
             "role": canon_role,
             "category": cat,
             "rubric_item_id": est.rubric_item_id,
             "previous_credit": prev_credit,
-            "credit": real_credit,
+            "family_credited_before": other_family_credited,
+            "credit": awarded_credit,
             "real_credit": real_credit,
             "delta_applied": delta_applied,
             "updated_credits": updated_credits,
@@ -2428,10 +2535,19 @@ class CreditCalculator(CreditCalculatorProtocol):
                 continue
 
             est = self.estimate_event_credit(ev, role=sub_role, use_cached_min_credit=False)
-            awarded_credit = est.credit
-            cat = ev.get("category") if isinstance(ev.get("category"), int) else est.category
+            raw_credit = est.credit
+            ev_maj_cat, _ = parse_event_category(ev.get("category"))
+            cat = ev_maj_cat if ev_maj_cat is not None else est.category
+            parent_ev_id = self._parse_numeric_id(ev.get("parent_event_id"))
 
             with self.db.transaction() as conn:
+                other_family_credited = self._resolve_family_credited_points_in_tx(
+                    conn,
+                    uid,
+                    eid,
+                    parent_ev_id,
+                )
+                awarded_credit = max(0, raw_credit - other_family_credited)
                 cur = conn.execute(
                     f"UPDATE event_subscription SET credit = {ph}, role = {ph} "
                     f"WHERE user_id = {ph} AND event_id = {ph} AND status = 'done' AND credit IS NULL;",

@@ -248,13 +248,18 @@ class RuleBasedEventScorer:
         # 2. Retrieve stored classification (NEVER reclassify!)
         cls = record.classification
         if not cls:
+            from database.drl_db_manager import parse_event_category
+
             db_cat = record.event.get("db_category")
-            if isinstance(db_cat, int) and 1 <= db_cat <= 5:
+            db_maj, db_sub = parse_event_category(db_cat)
+            if db_sub:
+                cls = {"status": "PREDICTED", "predicted_criterion_ref": db_sub}
+            elif db_maj is not None and 1 <= db_maj <= 5:
                 return EventScoreResult(
                     event_id=canonical_event_id,
-                    category=f"C{db_cat}",
+                    category=f"C{db_maj}",
                     criterion_id=None,
-                    group=f"C{db_cat}",
+                    group=f"C{db_maj}",
                     role=None,
                     raw_role=role,
                     points=None,
@@ -263,30 +268,31 @@ class RuleBasedEventScorer:
                     rule_version=self.rules.rule_version,
                     missing_fields=["classification.predicted_criterion_ref"],
                     reason=(
-                        f"Database events.category={db_cat} (group C{db_cat}) only stores the major group; "
+                        f"Database events.category={db_cat} (group C{db_maj}) only stores the major group; "
                         "no stored criterion-level classification result was found. "
                         "Scoring module does not independently reclassify events."
                     ),
                     participation_context=part_ctx,
                 )
-            return EventScoreResult(
-                event_id=canonical_event_id,
-                category=None,
-                criterion_id=None,
-                group=None,
-                role=None,
-                raw_role=role,
-                points=None,
-                unit=None,
-                status=ScoringStatus.NEEDS_REVIEW.value,
-                rule_version=self.rules.rule_version,
-                missing_fields=["classification"],
-                reason=(
-                    "No stored classification result exists for this event. "
-                    "Scoring module does not independently reclassify events."
-                ),
-                participation_context=part_ctx,
-            )
+            else:
+                return EventScoreResult(
+                    event_id=canonical_event_id,
+                    category=None,
+                    criterion_id=None,
+                    group=None,
+                    role=None,
+                    raw_role=role,
+                    points=None,
+                    unit=None,
+                    status=ScoringStatus.NEEDS_REVIEW.value,
+                    rule_version=self.rules.rule_version,
+                    missing_fields=["classification"],
+                    reason=(
+                        "No stored classification result exists for this event. "
+                        "Scoring module does not independently reclassify events."
+                    ),
+                    participation_context=part_ctx,
+                )
 
         cls_status = str(cls.get("status") or "").strip().upper()
         raw_category_ref = cls.get("predicted_criterion_ref")

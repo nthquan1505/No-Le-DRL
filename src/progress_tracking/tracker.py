@@ -95,10 +95,6 @@ def check_user_progress(
     database = db if db is not None else get_drl_db()
     now = _normalize_now(now_dt)
 
-    # Finalize any already-done subscriptions whose credit has not yet been computed
-    if finalize_credits:
-        result.finalized_credits = finalize_completed_subscriptions(uid, db=database)
-
     subs = database.fetch_all(
         "SELECT * FROM event_subscription WHERE user_id = ? ORDER BY event_id DESC;",
         (uid,),
@@ -106,6 +102,25 @@ def check_user_progress(
     )
     if not subs:
         return result
+
+    # Finalize any already-done subscriptions whose credit has not yet been computed
+    if finalize_credits and any(s.get("status") == "done" and s.get("credit") is None for s in subs):
+        result.finalized_credits = finalize_completed_subscriptions(uid, db=database)
+
+    pending_subs = [s for s in subs if str(s.get("status") or "interested") != "done"]
+    if not pending_subs:
+        return result
+
+    active_eids = sorted({int(s["event_id"]) for s in pending_subs})
+    placeholders = ", ".join("?" for _ in active_eids)
+    events_by_id: Dict[int, Dict[str, Any]] = {
+        int(r["event_id"]): r
+        for r in database.fetch_all(
+            f"SELECT * FROM events WHERE event_id IN ({placeholders});",
+            tuple(active_eids),
+            table="events",
+        )
+    }
 
     existing_notifs = database.fetch_all(
         "SELECT event_id, type FROM notifications WHERE user_id = ?;",
@@ -142,18 +157,11 @@ def check_user_progress(
         result.status_transitions[eid] = (old_status, new_status)
         return new_status
 
-    for sub in subs:
+    for sub in pending_subs:
         eid = int(sub["event_id"])
         status = str(sub.get("status") or "interested")
-        if status == "done":
-            continue
-
         role = normalize_role(sub.get("role"))
-        ev = database.fetch_one(
-            "SELECT * FROM events WHERE event_id = ?;",
-            (eid,),
-            table="events",
-        )
+        ev = events_by_id.get(eid)
         if not ev or bool(ev.get("is_cancelled", False)):
             continue
 

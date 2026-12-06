@@ -43,6 +43,7 @@ SERVER_INTERVAL_SECONDS: Optional[int] = None
 SERVER_SCRAPE_HOURS: str = DEFAULT_SCRAPE_HOURS
 SERVER_SCRAPE_MINUTE: int = DEFAULT_SCRAPE_MINUTE
 SERVER_AUTO_SCRAPE: bool = True
+SERVER_LEGACY_LOGIN: bool = False
 
 
 @asynccontextmanager
@@ -139,6 +140,7 @@ app.include_router(page_router)
 
 __all__ = [
     "SERVER_AUTO_SCRAPE",
+    "SERVER_LEGACY_LOGIN",
     "SERVER_INTERVAL_SECONDS",
     "SERVER_SCRAPE_HOURS",
     "SERVER_SCRAPE_MINUTE",
