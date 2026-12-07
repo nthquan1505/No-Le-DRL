@@ -1262,6 +1262,28 @@ button, input, select, textarea {
   cursor: pointer;
 }
 
+.semester-split-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.semester-split-row .filter-select {
+  padding-right: 26px;
+  background-position: right 8px center;
+}
+
+.filter-apply-wrap {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.filter-apply-btn {
+  width: 100%;
+  justify-content: center;
+}
+
 .check-list {
   display: flex;
   flex-direction: column;

@@ -502,10 +502,25 @@ function onBackdropClick(ev, modalId) {
   }
 }
 
+function getDiscoverSemesterValue() {
+  const termSel = document.getElementById('discoverTermSelect');
+  const yearSel = document.getElementById('discoverYearSelect');
+  if (!termSel && !yearSel) {
+    const legacySel = document.getElementById('discoverSemesterSelect');
+    return (legacySel ? legacySel.value : state.discoverSemester) || 'all';
+  }
+  const term = (termSel ? termSel.value : 'all').trim() || 'all';
+  const year = (yearSel ? yearSel.value : 'all').trim() || 'all';
+  if (term !== 'all' && year !== 'all') return `${term}, ${year}`;
+  if (term !== 'all') return term;
+  if (year !== 'all') return year;
+  return 'all';
+}
+
 function syncSemesterDropdownOptions(semestersList) {
   if (!Array.isArray(semestersList) || !semestersList.length) return;
   state.semesters = semestersList.slice();
-  ['discoverSemesterSelect', 'progressSemesterSelect', 'overviewSemesterSelect'].forEach((selId) => {
+  ['progressSemesterSelect', 'overviewSemesterSelect'].forEach((selId) => {
     const sel = document.getElementById(selId);
     if (!sel) return;
     const prevVal = sel.value || 'all';
@@ -520,6 +535,24 @@ function syncSemesterDropdownOptions(semestersList) {
       sel.value = 'all';
     }
   });
+
+  const yearSel = document.getElementById('discoverYearSelect');
+  if (yearSel) {
+    const prevYear = yearSel.value || 'all';
+    const yearSet = new Set();
+    state.semesters.forEach((s) => {
+      const m = String(s || '').match(/(\d{2}-\d{2})/);
+      if (m) yearSet.add(m[1]);
+    });
+    const years = Array.from(yearSet).sort((a, b) => b.localeCompare(a));
+    if (years.length) {
+      yearSel.innerHTML = [
+        `<option value="all">Tất cả năm</option>`,
+        ...years.map((y) => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`),
+      ].join('');
+      yearSel.value = prevYear === 'all' || years.includes(prevYear) ? prevYear : 'all';
+    }
+  }
 }
 
 function syncSemesterSelection(val) {
@@ -1378,8 +1411,7 @@ function applyDiscoverEvents(events) {
 
 /** Fetch (or re-fetch) the discover feed from the server and refresh the cache. */
 async function loadDiscoverEvents(force = false) {
-  const semSel = document.getElementById('discoverSemesterSelect');
-  const semVal = (semSel ? semSel.value : state.discoverSemester) || 'all';
+  const semVal = state.discoverSemester || 'all';
   state.discoverSemester = semVal;
   const reqIncludeEnded = Boolean(state.includeEnded || (semVal && semVal !== 'all'));
   if (
@@ -1446,8 +1478,7 @@ async function loadDiscoverEvents(force = false) {
 
 /** Load the discover feed only when it is missing, stale, or for a different `includeEnded`/semester mode. */
 async function ensureDiscoverLoaded(force = false) {
-  const semSel = document.getElementById('discoverSemesterSelect');
-  const semVal = (semSel ? semSel.value : state.discoverSemester) || 'all';
+  const semVal = state.discoverSemester || 'all';
   const reqIncludeEnded = Boolean(state.includeEnded || (semVal && semVal !== 'all'));
   const age = Date.now() - state.discoverLoadedAt;
   const modeMatches =
@@ -1488,7 +1519,6 @@ function onToggleAllCategories(checked) {
     });
   }
   syncCategoryCheckRowStyles();
-  applyDiscoverFiltersAndRender(true);
 }
 
 function onToggleCategoryCheckbox() {
@@ -1497,7 +1527,6 @@ function onToggleCategoryCheckbox() {
   const allCb = document.getElementById('catCheckAll');
   if (allCb) allCb.checked = !anyChecked;
   syncCategoryCheckRowStyles();
-  applyDiscoverFiltersAndRender(true);
 }
 
 function toggleOpenOnlyFilter() {
@@ -1518,11 +1547,10 @@ async function onDiscoverSemesterChange(val) {
 }
 
 function onFormatFilterToggle() {
-  state.formatOnline = Boolean(document.getElementById('formatOnlineCheck')?.checked);
-  state.formatOffline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
-  document.getElementById('formatOnlineRow')?.classList.toggle('checked', state.formatOnline);
-  document.getElementById('formatOfflineRow')?.classList.toggle('checked', state.formatOffline);
-  applyDiscoverFiltersAndRender(true);
+  const online = Boolean(document.getElementById('formatOnlineCheck')?.checked);
+  const offline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
+  document.getElementById('formatOnlineRow')?.classList.toggle('checked', online);
+  document.getElementById('formatOfflineRow')?.classList.toggle('checked', offline);
 }
 
 function matchesFormatFilter(ev) {
@@ -1538,14 +1566,46 @@ function matchesFormatFilter(ev) {
 }
 
 function onShowCompletedToggle(checked) {
-  state.includeEnded = Boolean(checked);
-  document.getElementById('showCompletedRow')?.classList.toggle('checked', state.includeEnded);
-  loadDiscoverEvents(true);
+  document.getElementById('showCompletedRow')?.classList.toggle('checked', Boolean(checked));
+}
+
+async function applyDiscoverFilterCard() {
+  const prevSem = state.discoverSemester || 'all';
+  const nextSem = getDiscoverSemesterValue();
+  const prevIncludeEnded = Boolean(state.includeEnded);
+  const nextIncludeEnded = Boolean(document.getElementById('showCompletedCheck')?.checked);
+
+  state.discoverSemester = nextSem;
+  state.includeEnded = nextIncludeEnded;
+  state.formatOnline = Boolean(document.getElementById('formatOnlineCheck')?.checked);
+  state.formatOffline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
+  state.followingIncludeMissed = Boolean(document.getElementById('followingIncludeMissedCheck')?.checked);
+  syncCategoryCheckRowStyles();
+
+  const serverParamsChanged = prevSem !== nextSem || prevIncludeEnded !== nextIncludeEnded;
+  if (serverParamsChanged) {
+    state.discoverLoadedAt = 0;
+  }
+
+  if (state.discoverSubTab === 'following') {
+    renderFollowingTab();
+    return;
+  }
+
+  if (serverParamsChanged) {
+    await loadDiscoverEvents(true);
+  } else {
+    applyDiscoverFiltersAndRender(true);
+  }
 }
 
 function resetDiscoverFilters() {
+  const termSel = document.getElementById('discoverTermSelect');
+  const yearSel = document.getElementById('discoverYearSelect');
   const semSel = document.getElementById('discoverSemesterSelect');
   const hadSemester = state.discoverSemester && state.discoverSemester !== 'all';
+  if (termSel) termSel.value = 'all';
+  if (yearSel) yearSel.value = 'all';
   if (semSel) semSel.value = 'all';
   state.discoverSemester = 'all';
   const sortSel = document.getElementById('discoverSortSelect');
@@ -1992,7 +2052,6 @@ function updateFollowingNavBadge() {
 function onFollowingIncludeMissedToggle(checked) {
   state.followingIncludeMissed = Boolean(checked);
   document.getElementById('followingIncludeMissedRow')?.classList.toggle('checked', state.followingIncludeMissed);
-  renderFollowingTab();
 }
 
 function onFollowingFilterChange() {
@@ -2005,7 +2064,6 @@ function onFollowingFilterChange() {
     missedRow.style.opacity = canToggleMissed ? '1' : '0.5';
     missedRow.classList.toggle('checked', Boolean(missedCb.checked) && canToggleMissed);
   }
-  renderFollowingTab();
 }
 
 function resetFollowingFilters() {
@@ -2036,7 +2094,7 @@ function renderFollowingTab() {
   );
 
   // Shared sidebar controls (same as `Tất cả hoạt động`) + following-only status filters
-  const semVal = (document.getElementById('discoverSemesterSelect')?.value || 'all').trim();
+  const semVal = (state.discoverSemester || getDiscoverSemesterValue() || 'all').trim();
   const statusMode = (document.getElementById('followingStatusSelect')?.value || 'active').trim();
   const includeMissed = Boolean(
     document.getElementById('followingIncludeMissedCheck')?.checked || state.followingIncludeMissed

@@ -307,20 +307,28 @@
           </div>
 
           <div class="filter-group">
-            <label for="discoverSemesterSelect" class="filter-label">Học kỳ</label>
-            <select id="discoverSemesterSelect" class="filter-select" onchange="onDiscoverSemesterChange(this.value)">
-              <option value="all" selected>Tất cả học kỳ</option>
-              <option value="HK1, 26-27">HK1, 26-27</option>
-              <option value="HK2, 25-26">HK2, 25-26</option>
-              <option value="HK1, 25-26">HK1, 25-26</option>
-            </select>
+            <span class="filter-label">Học kỳ &amp; Năm học</span>
+            <div class="semester-split-row">
+              <select id="discoverTermSelect" class="filter-select" aria-label="Chọn học kỳ">
+                <option value="all" selected>Tất cả HK</option>
+                <option value="HK1">HK1</option>
+                <option value="HK2">HK2</option>
+                <option value="HK3">HK3</option>
+              </select>
+              <select id="discoverYearSelect" class="filter-select" aria-label="Chọn năm học">
+                <option value="all" selected>Tất cả năm</option>
+                <option value="26-27">26-27</option>
+                <option value="25-26">25-26</option>
+                <option value="24-25">24-25</option>
+              </select>
+            </div>
           </div>
 
           <div class="filter-divider"></div>
 
           <div class="filter-group">
             <label for="discoverSortSelect" class="filter-label">Sắp xếp theo</label>
-            <select id="discoverSortSelect" class="filter-select" onchange="onDiscoverFilterChange()">
+            <select id="discoverSortSelect" class="filter-select">
               <option value="newest">Mới nhất</option>
               <option value="deadline">Hạn đăng ký gần nhất</option>
               <option value="event_start">Ngày diễn ra gần nhất</option>
@@ -333,7 +341,7 @@
             <div class="filter-divider"></div>
             <div class="filter-group">
               <label for="followingStatusSelect" class="filter-label">Trạng thái theo dõi</label>
-              <select id="followingStatusSelect" class="filter-select" onchange="onFollowingFilterChange()">
+              <select id="followingStatusSelect" class="filter-select">
                 <option value="active" selected>Tất cả đang theo dõi</option>
                 <option value="interested">Quan tâm (chưa đăng ký)</option>
                 <option value="registered">Đã đăng ký</option>
@@ -405,6 +413,10 @@
                 <span>Hiển thị hoạt động đã kết thúc</span>
               </label>
             </div>
+          </div>
+
+          <div class="filter-apply-wrap">
+            <button type="button" id="applyDiscoverFiltersBtn" class="btn btn-primary filter-apply-btn" onclick="applyDiscoverFilterCard()">Áp dụng</button>
           </div>
 
           <!-- Following-only: summary -->
