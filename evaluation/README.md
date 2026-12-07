@@ -35,6 +35,10 @@ evaluation/
     ├── eval_db_fp_audit.py            # Read-only pre-filter FP audit across all rows in drl_database.db
     ├── results.csv                    # UTF-8-BOM CSV for Excel / Google Sheets manual GT labeling
     └── REPORT.md                      # Generated pass/flag breakdown & suspect tables
+└── url_safety_bench/
+    ├── eval_url_safety_bench.py       # Tier 1/2A traps, live Safe Browsing test URLs & real-world FPR audit
+    ├── results.csv                    # UTF-8-BOM CSV across dev_001_100 + drl_database.db URLs
+    └── REPORT.md                      # Generated adversarial, Safe Browsing & Tier 2C trust report
 ```
 
 *(Planned next modular subfolder after these fixes are committed: `description_clf/` + standalone `json_to_csv` helper if needed for Tân's raw dumps.)*
@@ -64,6 +68,9 @@ python3 evaluation/email_ingestion_sanity/eval_email_ingestion_sanity.py --repor
 
 # 5. Read-only false-positive audit on existing drl_database.db rows
 python3 evaluation/db_fp_audit/eval_db_fp_audit.py
+
+# 6. URL Safety benchmark (Tier 1/2A traps, live Safe Browsing test URLs & real-world FPR audit)
+python3 evaluation/url_safety_bench/eval_url_safety_bench.py
 ```
 
 ---
