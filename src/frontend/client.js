@@ -1576,14 +1576,20 @@ function onShowCompletedToggle(checked) {
   document.getElementById('showCompletedRow')?.classList.toggle('checked', Boolean(checked));
 }
 
+function onOpenOnlyCheckToggle(checked) {
+  document.getElementById('openOnlyRow')?.classList.toggle('checked', Boolean(checked));
+}
+
 async function applyDiscoverFilterCard() {
   const prevSem = state.discoverSemester || 'all';
   const nextSem = getDiscoverSemesterValue();
   const prevIncludeEnded = Boolean(state.includeEnded);
-  const nextIncludeEnded = Boolean(document.getElementById('showCompletedCheck')?.checked);
+  const nextIncludeEnded = false;
 
   state.discoverSemester = nextSem;
   state.includeEnded = nextIncludeEnded;
+  state.openOnly = Boolean(document.getElementById('openOnlyCheck')?.checked);
+  document.getElementById('openOnlyPill')?.classList.toggle('active', state.openOnly);
   state.formatOnline = Boolean(document.getElementById('formatOnlineCheck')?.checked);
   state.formatOffline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
   state.followingIncludeMissed = Boolean(document.getElementById('followingIncludeMissedCheck')?.checked);
@@ -1638,9 +1644,10 @@ function resetDiscoverFilters() {
 
   const wasIncludeEnded = state.includeEnded;
   state.includeEnded = false;
-  const showCompletedCb = document.getElementById('showCompletedCheck');
-  if (showCompletedCb) showCompletedCb.checked = false;
-  document.getElementById('showCompletedRow')?.classList.remove('checked');
+  const openOnlyCb = document.getElementById('openOnlyCheck');
+  if (openOnlyCb) openOnlyCb.checked = false;
+  document.getElementById('openOnlyRow')?.classList.remove('checked');
+  document.getElementById('openOnlyPill')?.classList.remove('active');
 
   // Following-only filters (shared sidebar)
   const statusSel = document.getElementById('followingStatusSelect');

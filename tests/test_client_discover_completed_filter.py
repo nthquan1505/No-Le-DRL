@@ -102,11 +102,11 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
         html = (PROJECT_ROOT / "src" / "frontend" / "client.html").read_text(encoding="utf-8")
         idx_discover = html.index('id="tab-discover"')
         idx_rubric = html.index("Tiêu chí rèn luyện", idx_discover)
-        idx_toggle = html.index('id="showCompletedCheck"', idx_discover)
+        idx_toggle = html.index('id="openOnlyCheck"', idx_discover)
         idx_aside_end = html.index("</aside>", idx_rubric)
         self.assertGreater(idx_toggle, idx_rubric)
         self.assertLess(idx_toggle, idx_aside_end)
-        self.assertIn("Hiển thị hoạt động đã kết thúc", html[idx_rubric:idx_aside_end])
+        self.assertIn("Hiển thị hoạt động đang mở đăng ký", html[idx_rubric:idx_aside_end])
 
     def test_discover_fetches_all_matching_events_and_excludes_user_done_status(self) -> None:
         ref_now = "2026-12-04T12:00:00+07:00"

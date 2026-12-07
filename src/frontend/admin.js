@@ -262,25 +262,46 @@ async function logoutAdmin() {
    TAB 1: EVENTS LIST (Same card as user feed, NO recommendation)
    ========================================================================== */
 
+function getAdminSemesterValue() {
+  const termSel = document.getElementById('adminTermSelect');
+  const yearSel = document.getElementById('adminYearSelect');
+  if (!termSel && !yearSel) {
+    const legacySel = document.getElementById('adminEventSemesterSelect');
+    return (legacySel ? legacySel.value : 'all') || 'all';
+  }
+  const term = (termSel ? termSel.value : 'all').trim() || 'all';
+  const year = (yearSel ? yearSel.value : 'all').trim() || 'all';
+  if (term !== 'all' && year !== 'all') return `${term}, ${year}`;
+  if (term !== 'all') return term;
+  if (year !== 'all') return year;
+  return 'all';
+}
+
 async function loadAdminEvents() {
   const feedEl = document.getElementById('adminEventsFeedList');
-  const semSel = document.getElementById('adminEventSemesterSelect');
-  const semVal = (semSel ? semSel.value : 'all') || 'all';
+  const semVal = getAdminSemesterValue();
+  const yearSel = document.getElementById('adminYearSelect');
   try {
     const semQuery = semVal !== 'all' ? `&semester=${encodeURIComponent(semVal)}` : '';
     const data = await adminApiJson(`/api/events?limit=500${semQuery}`);
     const rawEvents = data.events || [];
-    if (semSel && semVal === 'all') {
-      const sems = new Set(['HK1, 26-27', 'HK2, 25-26', 'HK1, 25-26']);
+    if (yearSel && semVal === 'all') {
+      const yearSet = new Set(['26-27', '25-26', '24-25']);
       rawEvents.forEach((e) => {
-        if (e.semester && String(e.semester).trim()) sems.add(String(e.semester).trim());
+        const m = String(e.semester || '').match(/(\d{2}-\d{2})/);
+        if (m) {
+          const y = m[1];
+          const startYr = Number(y.slice(0, 2));
+          if (y !== '96-97' && startYr < 90) yearSet.add(y);
+        }
       });
-      const prev = semSel.value || 'all';
-      semSel.innerHTML = [
-        `<option value="all">Tất cả học kỳ</option>`,
-        ...Array.from(sems).map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`),
+      const years = Array.from(yearSet).sort((a, b) => b.localeCompare(a));
+      const prevYear = yearSel.value || 'all';
+      yearSel.innerHTML = [
+        `<option value="all">Tất cả năm</option>`,
+        ...years.map((y) => `<option value="${escapeHtml(y)}">${escapeHtml(y)}</option>`),
       ].join('');
-      semSel.value = prev;
+      yearSel.value = prevYear === 'all' || years.includes(prevYear) ? prevYear : 'all';
     }
     adminState.events = rawEvents.map((ev) => ({
       ...ev,
@@ -337,8 +358,12 @@ function toggleAdminOpenOnly() {
 }
 
 function resetAdminEventFilters() {
+  const termSel = document.getElementById('adminTermSelect');
+  const yearSel = document.getElementById('adminYearSelect');
   const semSel = document.getElementById('adminEventSemesterSelect');
-  const hadSem = semSel && semSel.value !== 'all';
+  const hadSem = getAdminSemesterValue() !== 'all';
+  if (termSel) termSel.value = 'all';
+  if (yearSel) yearSel.value = 'all';
   if (semSel) semSel.value = 'all';
   const sortSel = document.getElementById('adminEventSortSelect');
   const srcSel = document.getElementById('adminEventSourceSelect');
@@ -623,6 +648,13 @@ function openAdminEventModal(eventId) {
     ? ev.target_audience.join(', ')
     : 'Tất cả sinh viên';
 
+  const rawCatStr = ev.rubric_category != null ? String(ev.rubric_category).trim() : '';
+  const standardCatSet = new Set(['', '1', '2', '3', '4', '5']);
+  const extraCatOpt =
+    rawCatStr && !standardCatSet.has(rawCatStr)
+      ? `<option value="${escapeHtml(rawCatStr)}" selected>Mục ${escapeHtml(rawCatStr)} (hiện tại)</option>`
+      : '';
+
   document.getElementById('adminModalBody').innerHTML = `
     <p style="margin:0 0 14px; color:var(--text-secondary); line-height:1.6; white-space:pre-wrap;">${escapeHtml(ev.description || 'Chưa có mô tả chi tiết.')}</p>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; font-size:13px;">
@@ -644,6 +676,23 @@ function openAdminEventModal(eventId) {
       </div>
     </div>
     ${ev.award ? `<div style="margin-top:12px; padding:10px 12px; background:var(--brand-soft); color:var(--brand); border-radius:10px; font-size:13px;"><strong>Quyền lợi:</strong> ${escapeHtml(ev.award)}</div>` : ''}
+    <div style="margin-top:14px; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--surface-subtle);">
+      <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:8px;">PHÂN LOẠI THỦ CÔNG (MANUAL CLF)</div>
+      <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+        <select id="adminManualCategorySelect" class="filter-select" style="flex:1; min-width:190px;">
+          <option value="" ${!rawCatStr ? 'selected' : ''}>Chưa phân loại (Null)</option>
+          ${extraCatOpt}
+          <option value="1" ${rawCatStr === '1' ? 'selected' : ''}>Mục 1 · Học tập</option>
+          <option value="2" ${rawCatStr === '2' ? 'selected' : ''}>Mục 2 · Nội quy, quy chế</option>
+          <option value="3" ${rawCatStr === '3' ? 'selected' : ''}>Mục 3 · Hoạt động xã hội</option>
+          <option value="4" ${rawCatStr === '4' ? 'selected' : ''}>Mục 4 · Cộng đồng</option>
+          <option value="5" ${rawCatStr === '5' ? 'selected' : ''}>Mục 5 · Công tác đoàn thể</option>
+        </select>
+        <input id="adminManualCreditInput" type="number" min="0" step="1" class="filter-select" style="width:110px;"
+          value="${ev.min_credit != null ? Number(ev.min_credit) : ''}" placeholder="Điểm ĐRL" title="Để trống để tự tính theo CRD" />
+        <button type="button" id="adminSaveClfBtn" class="btn btn-primary" onclick="saveAdminEventClassification(${Number(ev.event_id)})">Lưu phân loại</button>
+      </div>
+    </div>
     ${imgsHtml}
   `;
 
@@ -665,6 +714,51 @@ function openAdminEventModal(eventId) {
   document.getElementById('adminModalFooterBtns').innerHTML = btns.join('');
 
   openAdminModal('adminEventModal');
+}
+
+async function saveAdminEventClassification(eventId) {
+  const eid = Number(eventId);
+  const catSel = document.getElementById('adminManualCategorySelect');
+  const crdIn = document.getElementById('adminManualCreditInput');
+  const btn = document.getElementById('adminSaveClfBtn');
+  const catVal = (catSel ? catSel.value : '').trim();
+  const crdRaw = (crdIn ? crdIn.value : '').trim();
+
+  const payload = { category: catVal || null };
+  if (crdRaw !== '') payload.min_credit = Number(crdRaw);
+
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'Đang lưu...';
+  }
+  try {
+    const res = await adminApiJson(`/api/admin/events/${encodeURIComponent(String(eid))}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    });
+    const ev = adminState.events.find((e) => Number(e.event_id) === eid);
+    if (ev) {
+      ev.rubric_category = res.category;
+      ev.min_credit = res.min_credit;
+      ev._rubricCategory = resolveRubricCategory(ev);
+      if (res.category) {
+        const grp = String(res.category).split('.')[0];
+        ev.category = [`C${grp}`];
+      } else {
+        ev.category = [];
+      }
+    }
+    if (crdIn) crdIn.value = res.min_credit != null ? String(res.min_credit) : '';
+    applyAdminEventFilters(false);
+    showAdminToast(`Đã cập nhật phân loại #${eid}: ${res.category ? 'Mục ' + res.category : 'Null'} (+${res.min_credit || 0} ĐRL).`);
+  } catch (err) {
+    showAdminToast(err.message || 'Không thể cập nhật phân loại.', 'error');
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = 'Lưu phân loại';
+    }
+  }
 }
 
 async function deleteAdminEvent(eventId) {
