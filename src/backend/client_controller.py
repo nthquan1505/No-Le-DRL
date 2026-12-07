@@ -39,7 +39,7 @@ from database import (
     normalize_fb_url,
     now_iso_utc7,
 )
-from database.drl_db_manager import UTC7_TIMEZONE, parse_event_category
+from database.drl_db_manager import UTC7_TIMEZONE, infer_semester_label, parse_event_category
 from src.backend.recommendation_controller import get_prototype_service
 from src.backend.runtime import manager, trigger_unified_scrape
 from src.credit_calculation.credit_calculator import (
@@ -130,7 +130,12 @@ def _is_subscription_done(sub_row: Optional[Dict[str, Any]]) -> bool:
 
 
 def _is_event_ended(ev_row: Dict[str, Any], now_dt: datetime) -> bool:
-    """Return True if an event is already past its end datetime (or past its start-day/deadline fallback when end is omitted)."""
+    """Return True if an event is from a non-current semester or past its end datetime (or start-day/deadline fallback when end is omitted)."""
+    current_sem = infer_semester_label(now_dt)
+    ev_sem = str(ev_row.get("semester") or "").strip()
+    if current_sem and ev_sem and ev_sem.lower() != current_sem.lower():
+        return True
+
     ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
     if ev_end is not None:
         return ev_end < now_dt

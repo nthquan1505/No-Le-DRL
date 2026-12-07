@@ -70,6 +70,7 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
         reg_end_iso: str | None = None,
         is_cancelled: bool = False,
         category: int = 1,
+        semester: str | None = None,
         created_at: str | None = None,
         updated_at: str | None = None,
     ) -> int:
@@ -83,6 +84,8 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
             "reg_end_datetime": reg_end_iso,
             "is_cancelled": is_cancelled,
         }
+        if semester is not None:
+            event_data["semester"] = semester
         if created_at is not None:
             event_data["created_at"] = created_at
         if updated_at is not None:
@@ -281,6 +284,54 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
                 self.assertEqual(all_ids, {ev_today, ev_multi})
                 self.assertNotIn(ev_too_far, all_ids)
                 self.assertNotIn(ev_yesterday, all_ids)
+
+    def test_discover_hides_non_current_semester_events_by_default(self) -> None:
+        ref_now = "2026-12-04T12:00:00+07:00"  # HK1, 26-27
+
+        ev_cur_sem = self._insert_event(
+            "Current Semester Active",
+            start_iso="2026-12-10T08:00:00+07:00",
+            end_iso="2026-12-10T11:00:00+07:00",
+            semester="HK1, 26-27",
+        )
+        ev_old_sem_no_dates = self._insert_event(
+            "Old Semester Without Dates",
+            semester="HK2, 25-26",
+        )
+        ev_other_sem_future_end = self._insert_event(
+            "Other Semester Future End",
+            start_iso="2027-02-10T08:00:00+07:00",
+            end_iso="2027-02-10T11:00:00+07:00",
+            semester="HK2, 26-27",
+        )
+        ev_cur_sem_ended = self._insert_event(
+            "Current Semester Ended",
+            start_iso="2026-11-20T08:00:00+07:00",
+            end_iso="2026-11-20T11:00:00+07:00",
+            semester="HK1, 26-27",
+        )
+
+        with patch.object(client_ctrl, "get_drl_db", return_value=self.db):
+            with TestClient(self.app) as client:
+                res = client.post("/api/client/discover", json={"reference_now": ref_now})
+                self.assertEqual(res.status_code, 200)
+                ids = {int(e["event_id"]) for e in res.json()["events"]}
+                self.assertEqual(ids, {ev_cur_sem})
+
+                res_inc = client.post(
+                    "/api/client/discover",
+                    json={"reference_now": ref_now, "include_ended": True},
+                )
+                self.assertEqual(res_inc.status_code, 200)
+                by_id = {int(e["event_id"]): e for e in res_inc.json()["events"]}
+                self.assertEqual(
+                    set(by_id.keys()),
+                    {ev_cur_sem, ev_old_sem_no_dates, ev_other_sem_future_end, ev_cur_sem_ended},
+                )
+                self.assertFalse(by_id[ev_cur_sem]["is_ended"])
+                self.assertTrue(by_id[ev_old_sem_no_dates]["is_ended"])
+                self.assertTrue(by_id[ev_other_sem_future_end]["is_ended"])
+                self.assertTrue(by_id[ev_cur_sem_ended]["is_ended"])
 
 
 if __name__ == "__main__":

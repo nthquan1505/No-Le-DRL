@@ -1318,7 +1318,26 @@ function isUserCompletedEvent(ev) {
   return String(ev?.subscription?.status || '').trim().toLowerCase() === 'done';
 }
 
+function inferCurrentSemesterLabel(nowDate = new Date()) {
+  const utc7Ms = nowDate.getTime() + 7 * 60 * 60 * 1000;
+  const d = new Date(utc7Ms);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth() + 1;
+  const day = d.getUTCDate();
+  const pad2 = (n) => String(((n % 100) + 100) % 100).padStart(2, '0');
+  if ((m === 9 && day >= 16) || m >= 10) {
+    return `HK1, ${pad2(y)}-${pad2(y + 1)}`;
+  }
+  if (m <= 4 || (m === 5 && day <= 15)) {
+    return `HK2, ${pad2(y - 1)}-${pad2(y)}`;
+  }
+  return `HK3, ${pad2(y - 1)}-${pad2(y)}`;
+}
+
 function isClientEventEnded(ev) {
+  const evSem = String(ev?.semester || '').trim();
+  const curSem = inferCurrentSemesterLabel();
+  if (evSem && curSem && evSem.toLowerCase() !== curSem.toLowerCase()) return true;
   if (typeof ev?.is_ended === 'boolean') return ev.is_ended;
   const nowMs = Date.now();
   const endDt = parseIsoDate(ev?.event_end_datetime);
