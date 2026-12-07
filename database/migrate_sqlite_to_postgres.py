@@ -240,6 +240,14 @@ def migrate_sqlite_to_postgres(
         else:
             for table in (*MIGRATION_ORDER, *OPTIONAL_TABLES):
                 rows = source_rows[table]
+                if table == "events":
+                    rows = sorted(
+                        rows,
+                        key=lambda r: (
+                            r.get("parent_event_id") is not None,
+                            int(r.get("event_id") or 0),
+                        ),
+                    )
                 count = 0
                 for row in rows:
                     row_to_write = {**row, "category": None} if (clear_category and table == "events") else row
