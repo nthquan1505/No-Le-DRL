@@ -335,7 +335,7 @@ def find_parent_event(
 ) -> Optional[int]:
     """Find an overarching `parent_event_id` (root event) when `draft` is a sub-event/round of an ongoing event."""
     candidates = db.fetch_all(
-        "SELECT * FROM events WHERE parent_event_id IS NULL AND is_cancelled = 0 ORDER BY event_id DESC LIMIT ?;",
+        "SELECT * FROM events WHERE parent_event_id IS NULL AND COALESCE(is_cancelled, FALSE) = FALSE ORDER BY event_id DESC LIMIT ?;",
         (candidate_limit,),
         table="events",
     )

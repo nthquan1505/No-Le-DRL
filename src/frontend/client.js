@@ -542,7 +542,11 @@ function syncSemesterDropdownOptions(semestersList) {
     const yearSet = new Set();
     state.semesters.forEach((s) => {
       const m = String(s || '').match(/(\d{2}-\d{2})/);
-      if (m) yearSet.add(m[1]);
+      if (m) {
+        const y = m[1];
+        const startYr = Number(y.slice(0, 2));
+        if (y !== '96-97' && startYr < 90) yearSet.add(y);
+      }
     });
     const years = Array.from(yearSet).sort((a, b) => b.localeCompare(a));
     if (years.length) {

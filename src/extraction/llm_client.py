@@ -43,18 +43,20 @@ DEFAULT_BATCH_SIZE = 5
 HttpPostCallable = Callable[[str, Dict[str, str], Dict[str, Any], float], Tuple[int, Dict[str, str], str]]
 
 
-def _default_http_post(
-    url: str,
-    headers: Dict[str, str],
-    payload: Dict[str, Any],
-    timeout: float = 35.0,
+def _open_url_with_optional_proxy(
+    req: urllib.request.Request,
+    timeout: float,
+    proxy_url: str = "",
 ) -> Tuple[int, Dict[str, str], str]:
-    """Perform a standard-library HTTPS JSON POST and return `(status_code, headers, body_text)`."""
-    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req_headers = {"Content-Type": "application/json; charset=utf-8", **headers}
-    req = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        if proxy_url:
+            opener = urllib.request.build_opener(
+                urllib.request.ProxyHandler({"http": proxy_url, "https": proxy_url})
+            )
+            ctx = opener.open(req, timeout=timeout)
+        else:
+            ctx = urllib.request.urlopen(req, timeout=timeout)
+        with ctx as resp:
             status = int(resp.getcode() or 200)
             resp_headers = {k.lower(): v for k, v in resp.headers.items()}
             body = resp.read().decode("utf-8", errors="replace")
@@ -67,6 +69,34 @@ def _default_http_post(
         except Exception:
             pass
         return int(exc.code), resp_headers, err_body
+
+
+def _default_http_post(
+    url: str,
+    headers: Dict[str, str],
+    payload: Dict[str, Any],
+    timeout: float = 35.0,
+) -> Tuple[int, Dict[str, str], str]:
+    """Perform a standard-library HTTPS JSON POST and return `(status_code, headers, body_text)`."""
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    req_headers = {"Content-Type": "application/json; charset=utf-8", **headers}
+    req = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
+    explicit_proxy = (
+        os.environ.get("GEMINI_PROXY_URL")
+        or os.environ.get("LLM_PROXY_URL")
+        or ""
+    ).strip()
+    status, resp_headers, body = _open_url_with_optional_proxy(req, timeout, explicit_proxy)
+    if (
+        status == 400
+        and not explicit_proxy
+        and "location is not supported" in body.lower()
+    ):
+        fallback_proxy = os.environ.get("FB_PROXY_URL", "").strip()
+        if fallback_proxy:
+            req_retry = urllib.request.Request(url, data=data, headers=req_headers, method="POST")
+            return _open_url_with_optional_proxy(req_retry, timeout, fallback_proxy)
+    return status, resp_headers, body
 
 
 def _strip_json_fences(raw_text: str) -> str:

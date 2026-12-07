@@ -533,6 +533,29 @@ def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
     return f"{term}, {y1:02d}-{y2:02d}"
 
 
+def infer_semester_end_datetime(semester_label: Optional[str]) -> Optional[str]:
+    """Return the canonical UTC+7 end datetime ISO string for a semester label like `'HK1, 26-27'`.
+
+    - `HK1, YY-(YY+1)` -> `YYYY-12-31T23:59:00+07:00`
+    - `HK2, YY-(YY+1)` -> `(YYYY+1)-05-14T23:59:00+07:00`
+    - `HK3, YY-(YY+1)` -> `(YYYY+1)-09-14T23:59:00+07:00`
+    """
+    text = str(semester_label or "").strip()
+    if not text:
+        return None
+    m = re.match(r"^(HK[123])\s*,\s*(\d{2})-(\d{2})$", text, re.IGNORECASE)
+    if not m:
+        return None
+    term = m.group(1).upper()
+    y1 = int(m.group(2))
+    start_year = (1900 + y1) if y1 >= 90 else (2000 + y1)
+    if term == "HK1":
+        return f"{start_year:04d}-12-31T23:59:00+07:00"
+    if term == "HK2":
+        return f"{start_year + 1:04d}-05-14T23:59:00+07:00"
+    return f"{start_year + 1:04d}-09-14T23:59:00+07:00"
+
+
 def to_iso_utc7(value: Union[datetime, str, None]) -> Optional[str]:
     """Normalize a datetime or ISO string to UTC+7 ISO-8601 format."""
     if value is None:

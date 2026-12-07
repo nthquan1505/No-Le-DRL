@@ -316,7 +316,7 @@ function onToggleAdminCategory() {
   document.querySelectorAll('.admin-cat-cb').forEach((cb) => {
     const row = cb.closest('.check-row');
     if (cb.checked) {
-      adminState.selectedCategories.add(Number(cb.value));
+      adminState.selectedCategories.add(cb.value === 'null' ? 'null' : Number(cb.value));
       row?.classList.add('checked');
     } else {
       row?.classList.remove('checked');
@@ -374,7 +374,12 @@ function applyAdminEventFilters(resetPage = false) {
   }
 
   if (adminState.selectedCategories.size > 0) {
-    items = items.filter((ev) => adminState.selectedCategories.has(Number(ev._rubricCategory)));
+    items = items.filter((ev) => {
+      if (ev._rubricCategory == null) {
+        return adminState.selectedCategories.has('null');
+      }
+      return adminState.selectedCategories.has(Number(ev._rubricCategory));
+    });
   }
 
   if (adminState.openOnly) {
