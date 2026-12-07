@@ -81,6 +81,8 @@ const state = {
   progressResult: null,
   semesters: ['HK1, 26-27', 'HK2, 25-26', 'HK1, 25-26'],
   pendingSubEventIds: new Set(),
+  trackedClickEventIds: new Set(),
+  openDismissEventId: null,
   toastTimer: null,
 };
 
@@ -994,7 +996,8 @@ function updatePetCompanion(summary, notifObj, prgPrompts) {
     setPetMood('recommend', `Gấu Mèo có ${unread} thông báo mới cho bạn!`);
     return;
   }
-  if (summary && ptsLeft === 0 && Number(summary.total_score || 0) >= 90) {
+  const targetScore = Number(summary?.target_score || 90);
+  if (summary && ptsLeft === 0 && Number(summary.total_score || 0) >= targetScore) {
     setPetMood('celebrate', 'Bạn đã đạt mục tiêu ĐRL rồi!');
     return;
   }
@@ -1319,7 +1322,7 @@ function renderOverviewTab(summary, upcoming3Days = null) {
   renderUpcoming3DaysAgenda(upcoming3Days || state.dashboard?.upcoming_3days || null);
 
   // Goal Banner (`MỤC TIÊU HỌC KỲ`)
-  const target = total < 90 ? 90 : 100;
+  const target = Number(summary.target_score || (total < 90 ? 90 : 100));
   const diff = Math.max(0, target - total);
   const goalHeadline = document.getElementById('goalHeadline');
   const goalMarker = document.getElementById('goalMarker');
@@ -1328,13 +1331,13 @@ function renderOverviewTab(summary, upcoming3Days = null) {
   const goalCurrent = document.getElementById('goalCurrentLabel');
 
   if (goalHeadline) {
-    if (total >= 90) {
-      goalHeadline.textContent =
-        total >= 100
-          ? 'Xuất sắc! Bạn đã đạt tối đa 100/100 điểm rèn luyện'
-          : `Đã chạm mốc Xuất sắc! Còn ${diff} điểm để đạt tối đa 100`;
+    if (total >= 100) {
+      goalHeadline.textContent = 'Xuất sắc! Bạn đã đạt tối đa 100/100 điểm rèn luyện';
+    } else if (total >= target) {
+      goalHeadline.textContent = `Chúc mừng! Bạn đã đạt mục tiêu ${target}/100 điểm rèn luyện`;
     } else {
-      goalHeadline.textContent = `Chỉ còn ${diff} điểm để chạm mốc Xuất sắc`;
+      const targetTier = getDrlTargetRecommendation(target).tier;
+      goalHeadline.textContent = `Chỉ còn ${diff} điểm để chạm mục tiêu ${target}đ (${targetTier})`;
     }
   }
   if (goalMarker) goalMarker.style.left = `${target}%`;
@@ -1918,8 +1921,26 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
       <!-- Bottom Quick Links & Subscribe Bar -->
       <div class="event-card-footer">
         <div class="event-ext-links">${extLinks.join('')}</div>
-        ${subBtnHtml}
+        <div class="event-card-actions">
+          ${!isRegistered ? `<button type="button" class="event-dismiss-btn" onclick="toggleDismissReasonBar(event, ${eid})">Ẩn</button>` : ''}
+          ${subBtnHtml}
+        </div>
       </div>
+      ${
+        !isRegistered
+          ? `<div id="dismissBar-${eid}" class="event-dismiss-bar" hidden onclick="event.stopPropagation()">
+               <span class="event-dismiss-prompt">Lý do ít phù hợp (giúp AI tinh chỉnh gợi ý):</span>
+               <div class="event-dismiss-chips">
+                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, 'too_far')">Xa / Khó đi</button>
+                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, 'inconvenient_time')">Trùng giờ / Bận</button>
+                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, 'low_points')">Ít điểm ĐRL</button>
+                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, 'not_interested')">Không hợp gu</button>
+                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, 'deadline_too_close')">Sát hạn</button>
+                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, null)">Ẩn nhanh</button>
+               </div>
+             </div>`
+          : ''
+      }
     </article>
   `;
 }
@@ -2922,6 +2943,12 @@ function openEventDetailModal(eventId) {
   const { ev, subEntry } = findEventAndSubscription(eventId);
   if (!ev) return;
 
+  const numEid = Number(ev.event_id);
+  if (Number.isFinite(numEid) && !state.trackedClickEventIds.has(numEid)) {
+    state.trackedClickEventIds.add(numEid);
+    trackClientBehavior(numEid, 'click', ev);
+  }
+
   state.activeDetailEventId = Number(ev.event_id);
   state.activeDetailImages = extractValidImageUrls(ev);
   state.activeDetailImageIdx = 0;
@@ -3436,6 +3463,7 @@ function openSettingsModal(mode = 'profile') {
 
   if (!isEmail && !isFanpage && state.dashboard?.user) {
     hydrateProfileSettingsForm(state.dashboard.user);
+    loadSettingsLearningSummary();
   }
 
   document.getElementById('settingsModal').hidden = false;
@@ -3522,6 +3550,7 @@ async function submitSettingsModal() {
         body: JSON.stringify(profilePayload),
       });
       applyDashboardPayload(dash);
+      invalidateDiscoverCache();
       closeModal('settingsModal');
       if (state.activeTab === 'discover') {
         await loadDiscoverEvents();
@@ -4579,24 +4608,45 @@ const PREF_CAMPUSES = [
 ];
 
 const PREF_TOPICS = [
-  { value: 'AI & Công nghệ', label: 'AI & Công nghệ' },
-  { value: 'Học thuật & NCKH', label: 'Học thuật & NCKH' },
-  { value: 'Kỹ năng mềm & Hướng nghiệp', label: 'Kỹ năng mềm & Hướng nghiệp' },
-  { value: 'Tình nguyện & Cộng đồng', label: 'Tình nguyện & Cộng đồng' },
-  { value: 'Văn nghệ & Thể thao', label: 'Văn nghệ & Thể thao' },
-  { value: 'Ngoại ngữ & Hội nhập', label: 'Ngoại ngữ & Hội nhập' },
-  { value: 'Khởi nghiệp & Đổi mới sáng tạo', label: 'Khởi nghiệp & ĐMST' },
-  { value: 'Công tác Đoàn - Hội', label: 'Công tác Đoàn – Hội' },
+  { value: 'CNTT, AI & Công nghệ số', label: 'CNTT, AI & Công nghệ số' },
+  { value: 'Khoa học Tự nhiên & Môi trường', label: 'Khoa học Tự nhiên & Môi trường' },
+  { value: 'Học thuật, NCKH & Học bổng', label: 'Học thuật, NCKH & Học bổng' },
+  { value: 'Hướng nghiệp, Kỹ năng & Khởi nghiệp', label: 'Hướng nghiệp, Kỹ năng & Khởi nghiệp' },
+  { value: 'Tình nguyện, Thiện nguyện & Sức khỏe', label: 'Tình nguyện, Thiện nguyện & Sức khỏe' },
+  { value: 'Văn nghệ, Thiết kế & Văn hóa', label: 'Văn nghệ, Thiết kế & Văn hóa' },
+  { value: 'Thể thao, Esports & Giải trí', label: 'Thể thao, Esports & Giải trí' },
+  { value: 'Ngoại ngữ & Hội nhập quốc tế', label: 'Ngoại ngữ & Hội nhập quốc tế' },
+  { value: 'Đoàn – Hội, Chính trị & Pháp luật', label: 'Đoàn – Hội, Chính trị & Pháp luật' },
 ];
 
+const LEGACY_TOPIC_LABEL_MAP = {
+  'AI & Công nghệ': 'CNTT, AI & Công nghệ số',
+  'Học thuật & NCKH': 'Học thuật, NCKH & Học bổng',
+  'Kỹ năng mềm & Hướng nghiệp': 'Hướng nghiệp, Kỹ năng & Khởi nghiệp',
+  'Khởi nghiệp & Đổi mới sáng tạo': 'Hướng nghiệp, Kỹ năng & Khởi nghiệp',
+  'Tình nguyện & Cộng đồng': 'Tình nguyện, Thiện nguyện & Sức khỏe',
+  'Văn nghệ & Thể thao': 'Văn nghệ, Thiết kế & Văn hóa',
+  'Ngoại ngữ & Hội nhập': 'Ngoại ngữ & Hội nhập quốc tế',
+  'Công tác Đoàn - Hội': 'Đoàn – Hội, Chính trị & Pháp luật',
+};
+
 const PREF_FORMATS = [
-  { value: 'Workshop', label: 'Workshop / Thực hành' },
-  { value: 'Hội thảo / Talkshow', label: 'Hội thảo / Talkshow' },
+  { value: 'Workshop / Tập huấn', label: 'Workshop / Tập huấn' },
+  { value: 'Hội thảo / Tọa đàm', label: 'Hội thảo / Tọa đàm' },
   { value: 'Cuộc thi / Hackathon', label: 'Cuộc thi / Hackathon' },
-  { value: 'Chiến dịch tình nguyện', label: 'Chiến dịch tình nguyện' },
-  { value: 'Thể thao / Văn nghệ', label: 'Thể thao / Văn nghệ' },
-  { value: 'Online', label: 'Online / Trực tuyến' },
+  { value: 'Ngày hội / Tham quan', label: 'Ngày hội / Tham quan' },
+  { value: 'Tình nguyện / Hiến máu / CTV', label: 'Tình nguyện / Hiến máu / CTV' },
+  { value: 'Online / Trực tuyến', label: 'Online / Trực tuyến' },
 ];
+
+const LEGACY_FORMAT_LABEL_MAP = {
+  Workshop: 'Workshop / Tập huấn',
+  'Workshop / Thực hành': 'Workshop / Tập huấn',
+  'Hội thảo / Talkshow': 'Hội thảo / Tọa đàm',
+  'Chiến dịch tình nguyện': 'Tình nguyện / Hiến máu / CTV',
+  'Thể thao / Văn nghệ': 'Ngày hội / Tham quan',
+  Online: 'Online / Trực tuyến',
+};
 
 // `users.weights` DB order: [w1_gain, w2_fit, w3_interest, w4_urgency]
 const PREF_WEIGHT_PRESETS = [
@@ -4626,6 +4676,350 @@ const PREF_WEIGHT_PRESETS = [
   },
 ];
 
+const WEIGHT_DIMS = [
+  { key: 'w1_gain', label: 'Điểm ĐRL' },
+  { key: 'w2_interest', label: 'Sở thích' },
+  { key: 'w3_fit', label: 'Lịch & Di chuyển' },
+  { key: 'w4_urgency', label: 'Độ gấp' },
+];
+const WEIGHT_PCT_MIN = 5;
+const WEIGHT_PCT_MAX = 70;
+
+function _roundFloatsTo100(rawByKey) {
+  const keys = WEIGHT_DIMS.map((d) => d.key);
+  const sum = keys.reduce((acc, k) => acc + Math.max(0, Number(rawByKey[k] || 0)), 0);
+  const scaled = {};
+  if (sum <= 1e-9) {
+    return { w1_gain: 40, w2_interest: 25, w3_fit: 20, w4_urgency: 15 };
+  }
+  keys.forEach((k) => {
+    scaled[k] = (Math.max(0, Number(rawByKey[k] || 0)) / sum) * 100;
+  });
+  const out = {};
+  let intSum = 0;
+  keys.forEach((k) => {
+    out[k] = Math.floor(scaled[k]);
+    intSum += out[k];
+  });
+  let rem = 100 - intSum;
+  const order = [...keys].sort((a, b) => (scaled[b] - out[b]) - (scaled[a] - out[a]));
+  let idx = 0;
+  while (rem > 0 && idx < order.length * 4) {
+    out[order[idx % order.length]] += 1;
+    rem -= 1;
+    idx += 1;
+  }
+  return out;
+}
+
+function _dbWeightsToPctObj(arr) {
+  const w = Array.isArray(arr) ? arr : [0.4, 0.2, 0.25, 0.15];
+  // DB order: [w1_gain, w2_fit, w3_interest, w4_urgency]
+  return _roundFloatsTo100({
+    w1_gain: Number(w[0] ?? 0.4),
+    w2_interest: Number(w[2] ?? 0.25),
+    w3_fit: Number(w[1] ?? 0.2),
+    w4_urgency: Number(w[3] ?? 0.15),
+  });
+}
+
+function _p4WeightsToPctObj(obj) {
+  const o = obj || {};
+  return _roundFloatsTo100({
+    w1_gain: Number(o.w1_gain ?? 0.4),
+    w2_interest: Number(o.w2_interest ?? 0.25),
+    w3_fit: Number(o.w3_fit ?? 0.2),
+    w4_urgency: Number(o.w4_urgency ?? 0.15),
+  });
+}
+
+function _pctObjToDbWeights(pctObj) {
+  const g = Math.max(0, Number(pctObj.w1_gain || 0)) / 100;
+  const f = Math.max(0, Number(pctObj.w3_fit || 0)) / 100;
+  const i = Math.max(0, Number(pctObj.w2_interest || 0)) / 100;
+  const u = Math.max(0, Number(pctObj.w4_urgency || 0)) / 100;
+  const out = [
+    Math.round(g * 10000) / 10000,
+    Math.round(f * 10000) / 10000,
+    Math.round(i * 10000) / 10000,
+    Math.round(u * 10000) / 10000,
+  ];
+  const diff = Math.round((1 - (out[0] + out[1] + out[2] + out[3])) * 10000) / 10000;
+  out[0] = Math.round(Math.max(0, out[0] + diff) * 10000) / 10000;
+  return out;
+}
+
+function _detectPresetIdFromPctObj(pctObj) {
+  for (const p of PREF_WEIGHT_PRESETS) {
+    const pObj = _dbWeightsToPctObj(p.weights);
+    const match = WEIGHT_DIMS.every((d) => Math.abs((pctObj[d.key] || 0) - pObj[d.key]) <= 1);
+    if (match) return p.id;
+  }
+  return null;
+}
+
+function _rebalanceWeightPcts(currentObj, changedKey, newPct) {
+  const val = Math.max(WEIGHT_PCT_MIN, Math.min(WEIGHT_PCT_MAX, Math.round(Number(newPct) || 0)));
+  const others = WEIGHT_DIMS.map((d) => d.key).filter((k) => k !== changedKey);
+  const rem = 100 - val;
+
+  let free = [...others];
+  let targetRem = rem;
+  const alloc = {};
+  for (let iter = 0; iter < 4 && free.length > 0; iter += 1) {
+    const oldSum = free.reduce((acc, k) => acc + Math.max(0, Number(currentObj[k] || 0)), 0);
+    const raw = {};
+    let lockedAny = false;
+    const nextFree = [];
+    free.forEach((k) => {
+      raw[k] = oldSum > 0 ? targetRem * (Number(currentObj[k] || 0) / oldSum) : targetRem / free.length;
+      if (raw[k] < WEIGHT_PCT_MIN) {
+        alloc[k] = WEIGHT_PCT_MIN;
+        targetRem -= WEIGHT_PCT_MIN;
+        lockedAny = true;
+      } else if (raw[k] > WEIGHT_PCT_MAX) {
+        alloc[k] = WEIGHT_PCT_MAX;
+        targetRem -= WEIGHT_PCT_MAX;
+        lockedAny = true;
+      } else {
+        nextFree.push(k);
+      }
+    });
+    if (!lockedAny) {
+      free.forEach((k) => {
+        alloc[k] = raw[k];
+      });
+      break;
+    }
+    free = nextFree;
+  }
+
+  const out = { [changedKey]: val };
+  let otherIntSum = 0;
+  others.forEach((k) => {
+    const v = Math.max(WEIGHT_PCT_MIN, Math.min(WEIGHT_PCT_MAX, Math.floor(alloc[k] ?? WEIGHT_PCT_MIN)));
+    out[k] = v;
+    otherIntSum += v;
+  });
+
+  let diff = rem - otherIntSum;
+  if (diff > 0) {
+    const order = [...others].sort((a, b) => (alloc[b] - out[b]) - (alloc[a] - out[a]));
+    let guard = 0;
+    while (diff > 0 && guard < 200) {
+      const k = order[guard % order.length];
+      if (out[k] < WEIGHT_PCT_MAX) {
+        out[k] += 1;
+        diff -= 1;
+      }
+      guard += 1;
+    }
+  } else if (diff < 0) {
+    const order = [...others].sort((a, b) => (alloc[a] - out[a]) - (alloc[b] - out[b]));
+    let guard = 0;
+    while (diff < 0 && guard < 200) {
+      const k = order[guard % order.length];
+      if (out[k] > WEIGHT_PCT_MIN) {
+        out[k] -= 1;
+        diff += 1;
+      }
+      guard += 1;
+    }
+  }
+  return out;
+}
+
+const DRL_TARGET_MIN = 50;
+const DRL_TARGET_MAX = 100;
+const DRL_TARGET_MILESTONES = [
+  { score: 50, short: 'TB', tier: 'Trung bình' },
+  { score: 65, short: 'Khá', tier: 'Khá' },
+  { score: 80, short: 'Giỏi', tier: 'Giỏi' },
+  { score: 90, short: 'Xuất sắc', tier: 'Xuất sắc' },
+  { score: 100, short: 'Tối đa', tier: 'Tối đa' },
+];
+
+function _clampDrlTargetScore(raw) {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n)) return 90;
+  return Math.max(DRL_TARGET_MIN, Math.min(DRL_TARGET_MAX, n));
+}
+
+function getDrlTargetRecommendation(score) {
+  const s = Number(score);
+  if (s >= 90) {
+    return {
+      tier: s >= 100 ? 'Tối đa' : 'Xuất sắc',
+      tierKey: 'excellent',
+      presetId: 'need_points',
+      note: 'Mục tiêu từ 90đ trở lên — gợi ý chế độ Cần đủ điểm ĐRL để tối ưu các tiêu chí còn thiếu.',
+    };
+  }
+  if (s >= 80) {
+    return {
+      tier: 'Giỏi',
+      tierKey: 'good',
+      presetId: 'balanced',
+      note: 'Mục tiêu mức Giỏi (80–89đ) — gợi ý chế độ Cân bằng giữa điểm ĐRL, sở thích và lịch rảnh.',
+    };
+  }
+  if (s >= 65) {
+    return {
+      tier: 'Khá',
+      tierKey: 'fair',
+      presetId: 'interest_first',
+      note: 'Mục tiêu mức Khá (65–79đ) — có nhiều dư địa để bật chế độ Ưu tiên sở thích.',
+    };
+  }
+  return {
+    tier: 'Trung bình',
+    tierKey: 'pass',
+    presetId: 'exam_week',
+    note: 'Mục tiêu giữ mức Đạt (50–64đ) — gợi ý chế độ Ít thời gian / Tuần thi nhẹ nhàng.',
+  };
+}
+
+function _snapDrlTargetScore(rawVal) {
+  const v = _clampDrlTargetScore(rawVal);
+  for (const m of DRL_TARGET_MILESTONES) {
+    const radius = m.score === DRL_TARGET_MIN || m.score === DRL_TARGET_MAX ? 1 : 2;
+    if (Math.abs(v - m.score) <= radius) {
+      return { score: m.score, snapped: true };
+    }
+  }
+  return { score: v, snapped: false };
+}
+
+function _initTargetScoreControl(prefix, initialScore, { onChange } = {}) {
+  const slider = document.getElementById(`${prefix}TargetScoreSlider`);
+  const numInput = document.getElementById(`${prefix}TargetScoreInput`);
+  const dotsWrap = document.getElementById(`${prefix}TargetDots`);
+  const msRow = document.getElementById(`${prefix}TargetMilestones`);
+  const trackWrap = document.getElementById(`${prefix}TargetTrackWrap`);
+  const badgeEl = document.getElementById(`${prefix}TargetTierBadge`);
+  if (!slider || !numInput) return;
+
+  if (dotsWrap) {
+    dotsWrap.innerHTML = DRL_TARGET_MILESTONES.map((m) => {
+      const pct = ((m.score - DRL_TARGET_MIN) / (DRL_TARGET_MAX - DRL_TARGET_MIN)) * 100;
+      return `<span class="target-dot" data-score="${m.score}" style="left:${pct}%;"></span>`;
+    }).join('');
+  }
+
+  if (msRow) {
+    msRow.innerHTML = DRL_TARGET_MILESTONES.map((m, idx) => {
+      const pct = ((m.score - DRL_TARGET_MIN) / (DRL_TARGET_MAX - DRL_TARGET_MIN)) * 100;
+      const edgeCls = idx === 0 ? ' is-edge-start' : idx === DRL_TARGET_MILESTONES.length - 1 ? ' is-edge-end' : '';
+      return `
+        <button type="button" class="target-ms-btn${edgeCls}" data-score="${m.score}" style="left:${pct}%;">
+          <span class="target-ms-num">${m.score}</span>
+          <span class="target-ms-tag">${escapeHtml(m.short)}</span>
+        </button>
+      `;
+    }).join('');
+  }
+
+  let currentScore = _clampDrlTargetScore(initialScore);
+  let interactionMode = 'pointer';
+
+  function renderVisual(score, { snapped = false, syncInput = true } = {}) {
+    currentScore = _clampDrlTargetScore(score);
+    const rec = getDrlTargetRecommendation(currentScore);
+    const onMilestone = DRL_TARGET_MILESTONES.some((m) => m.score === currentScore);
+
+    slider.value = String(currentScore);
+    if (syncInput) numInput.value = String(currentScore);
+    if (trackWrap) trackWrap.classList.toggle('is-snapped', Boolean(snapped || onMilestone));
+
+    if (badgeEl) {
+      badgeEl.textContent = rec.tier;
+      badgeEl.className = `target-tier-badge tier-${rec.tierKey}`;
+    }
+
+    if (trackWrap) {
+      const activeSeg = currentScore >= 90 ? 3 : currentScore >= 80 ? 2 : currentScore >= 65 ? 1 : 0;
+      trackWrap.querySelectorAll('.target-seg').forEach((seg) => {
+        const idx = parseInt(seg.getAttribute('data-seg') || '0', 10);
+        const sMin = Number(seg.getAttribute('data-min') || 50);
+        const sMax = Number(seg.getAttribute('data-max') || 100);
+        const segPct = Math.max(0, Math.min(100, ((currentScore - sMin) / Math.max(1, sMax - sMin)) * 100));
+        const innerFill = seg.querySelector('.target-seg-fill');
+        if (innerFill) innerFill.style.width = `${segPct}%`;
+        seg.classList.toggle('is-active', idx === activeSeg);
+        seg.classList.toggle('is-reached', currentScore >= sMax);
+      });
+    }
+
+    if (dotsWrap) {
+      dotsWrap.querySelectorAll('.target-dot').forEach((dot) => {
+        const ms = Number(dot.getAttribute('data-score'));
+        dot.classList.toggle('is-passed', currentScore >= ms);
+        dot.classList.toggle('is-current', currentScore === ms);
+      });
+    }
+
+    if (msRow) {
+      msRow.querySelectorAll('.target-ms-btn').forEach((btn) => {
+        const ms = Number(btn.getAttribute('data-score'));
+        btn.classList.toggle('is-active', currentScore === ms);
+      });
+    }
+    return rec;
+  }
+
+  function commitScore(nextScore, opts = {}) {
+    const rec = renderVisual(nextScore, opts);
+    if (typeof onChange === 'function') onChange(currentScore, rec);
+  }
+
+  slider.onpointerdown = () => {
+    interactionMode = 'pointer';
+  };
+  slider.onkeydown = (e) => {
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+      interactionMode = 'keyboard';
+    }
+  };
+  slider.oninput = () => {
+    const raw = Number(slider.value);
+    if (interactionMode === 'pointer') {
+      const snapped = _snapDrlTargetScore(raw);
+      commitScore(snapped.score, { snapped: snapped.snapped });
+    } else {
+      commitScore(raw, { snapped: false });
+    }
+  };
+  slider.onchange = () => {
+    interactionMode = 'pointer';
+  };
+
+  numInput.oninput = () => {
+    const rawStr = String(numInput.value || '').trim();
+    if (!rawStr) return;
+    const val = parseInt(rawStr, 10);
+    if (Number.isFinite(val) && val >= DRL_TARGET_MIN && val <= DRL_TARGET_MAX) {
+      commitScore(val, { snapped: false, syncInput: false });
+    }
+  };
+  const normalizeNumericField = () => {
+    const clamped = _clampDrlTargetScore(numInput.value || currentScore);
+    commitScore(clamped, { snapped: DRL_TARGET_MILESTONES.some((m) => m.score === clamped), syncInput: true });
+  };
+  numInput.onblur = normalizeNumericField;
+  numInput.onchange = normalizeNumericField;
+
+  if (msRow) {
+    msRow.querySelectorAll('.target-ms-btn').forEach((btn) => {
+      btn.onclick = () => {
+        const ms = Number(btn.getAttribute('data-score'));
+        commitScore(ms, { snapped: true, syncInput: true });
+      };
+    });
+  }
+
+  renderVisual(currentScore, { snapped: DRL_TARGET_MILESTONES.some((m) => m.score === currentScore), syncInput: true });
+}
+
 const onboardState = {
   step: 1,
   faculty: '',
@@ -4633,7 +5027,9 @@ const onboardState = {
   campusCoord: '10.7629, 106.6822',
   topics: new Set(),
   formats: new Set(),
-  presetId: 'balanced',
+  targetScore: 90,
+  presetId: 'need_points',
+  presetManuallyPicked: false,
 };
 
 function _extractFacultyAndTopics(rawTopics) {
@@ -4646,10 +5042,11 @@ function _extractFacultyAndTopics(rawTopics) {
   (rawTopics || []).forEach((item) => {
     const clean = String(item || '').trim();
     if (!clean) return;
+    const mapped = LEGACY_TOPIC_LABEL_MAP[clean] || clean;
     if (!detectedFaculty && facultyValues.has(clean)) {
       detectedFaculty = clean;
-    } else if (presetTopicValues.has(clean)) {
-      selectedTopics.add(clean);
+    } else if (presetTopicValues.has(mapped)) {
+      selectedTopics.add(mapped);
     } else {
       customTopics.push(clean);
     }
@@ -4664,8 +5061,9 @@ function _splitFormats(rawFormats) {
   (rawFormats || []).forEach((item) => {
     const clean = String(item || '').trim();
     if (!clean) return;
-    if (presetFormatValues.has(clean)) {
-      selectedFormats.add(clean);
+    const mapped = LEGACY_FORMAT_LABEL_MAP[clean] || clean;
+    if (presetFormatValues.has(mapped)) {
+      selectedFormats.add(mapped);
     } else {
       customFormats.push(clean);
     }
@@ -4698,7 +5096,164 @@ function _renderMultiSelectChips(containerId, items, selectedSet, onToggle) {
 const profileEditState = {
   topics: new Set(),
   formats: new Set(),
+  targetScore: 90,
+  baseWeightsPct: { w1_gain: 40, w2_interest: 25, w3_fit: 20, w4_urgency: 15 },
+  weightsPct: { w1_gain: 40, w2_interest: 25, w3_fit: 20, w4_urgency: 15 },
+  weightsDirty: false,
+  learningSnapshot: null,
 };
+
+function _learningMetaTextFromSnapshot(pl) {
+  if (!pl) return 'Chưa có tương tác học — đang dùng mức khởi tạo ban đầu.';
+  const count = Number(pl.behavior_count || 0);
+  return count > 0
+    ? `Đã học từ ${count} tương tác gần đây (tự cập nhật theo click / quan tâm / ẩn).`
+    : 'Chưa có tương tác mới — đang dùng trọng số khởi tạo ban đầu.';
+}
+
+function _renderSettingsWeightControls({ skipSliderRebuild = false } = {}) {
+  const pct = profileEditState.weightsPct || { w1_gain: 40, w2_interest: 25, w3_fit: 20, w4_urgency: 15 };
+  const matchedPresetId = _detectPresetIdFromPctObj(pct);
+  const recPresetId = getDrlTargetRecommendation(profileEditState.targetScore).presetId;
+
+  const badgeEl = document.getElementById('setWeightModeBadge');
+  if (badgeEl) {
+    const matchedPreset = PREF_WEIGHT_PRESETS.find((p) => p.id === matchedPresetId);
+    const shortName = matchedPreset
+      ? matchedPreset.label.replace(/\s*\(Khuyên dùng\)/, '')
+      : 'Tùy chỉnh';
+    badgeEl.textContent = profileEditState.weightsDirty ? `${shortName} · Chưa lưu` : shortName;
+    badgeEl.classList.toggle('is-dirty', Boolean(profileEditState.weightsDirty));
+  }
+
+  const gridPresetEl = document.getElementById('setWeightPresetGrid');
+  if (gridPresetEl) {
+    gridPresetEl.innerHTML = PREF_WEIGHT_PRESETS.map((p) => {
+      const pObj = _dbWeightsToPctObj(p.weights);
+      const isSelected = matchedPresetId === p.id;
+      const isRec = recPresetId === p.id;
+      const summaryLine = `${pObj.w1_gain}/${pObj.w2_interest}/${pObj.w3_fit}/${pObj.w4_urgency}`;
+      return `
+        <button type="button" class="settings-preset-pill${isSelected ? ' is-selected' : ''}${isRec ? ' is-recommended' : ''}"
+          role="radio" aria-checked="${isSelected ? 'true' : 'false'}" data-set-preset="${escapeHtml(p.id)}">
+          <div class="settings-preset-pill-top">
+            <span class="settings-preset-pill-name">${escapeHtml(p.label.replace(/\s*\(Khuyên dùng\)/, ''))}</span>
+            ${isRec ? '<span class="settings-preset-rec-tag">Gợi ý</span>' : ''}
+          </div>
+          <span class="settings-preset-pill-meta">ĐRL·Thích·Lịch·Gấp: ${summaryLine}</span>
+        </button>
+      `;
+    }).join('');
+    gridPresetEl.querySelectorAll('.settings-preset-pill').forEach((btn) => {
+      btn.onclick = () => {
+        const pid = btn.getAttribute('data-set-preset');
+        const found = PREF_WEIGHT_PRESETS.find((p) => p.id === pid);
+        if (!found) return;
+        profileEditState.weightsPct = _dbWeightsToPctObj(found.weights);
+        profileEditState.weightsDirty = true;
+        _renderSettingsWeightControls();
+      };
+    });
+  }
+
+  const metaEl = document.getElementById('settingsLearningMeta');
+  if (metaEl) {
+    if (profileEditState.weightsDirty) {
+      metaEl.textContent = 'Đang xem trước bộ trọng số mới — bấm "Lưu thiết lập" để áp dụng.';
+    } else {
+      metaEl.textContent = _learningMetaTextFromSnapshot(profileEditState.learningSnapshot);
+    }
+  }
+
+  const tilesEl = document.getElementById('settingsLearningWeights');
+  if (tilesEl) {
+    const pl = profileEditState.learningSnapshot;
+    const useSnapshot = !profileEditState.weightsDirty && pl && pl.current_weights;
+    tilesEl.innerHTML = WEIGHT_DIMS.map((d) => {
+      if (useSnapshot) {
+        const curPct = Math.round(Number(pl.current_weights[d.key] || 0) * 100);
+        const declPct = Math.round(Number((pl.declared_weights || {})[d.key] || 0) * 100);
+        const delta = curPct - declPct;
+        const deltaHtml =
+          delta !== 0
+            ? `<span class="learning-weight-diff">(${delta > 0 ? '+' : ''}${delta}%)</span>`
+            : '';
+        return `
+          <div class="learning-weight-item">
+            <span>${escapeHtml(d.label)}</span>
+            <span><span class="learning-weight-val">${curPct}%</span>${deltaHtml}</span>
+          </div>
+        `;
+      }
+      const valPct = Math.round(Number(pct[d.key] || 0));
+      const previewTag = profileEditState.weightsDirty
+        ? '<span class="learning-weight-diff is-preview">(Mới)</span>'
+        : '';
+      return `
+        <div class="learning-weight-item">
+          <span>${escapeHtml(d.label)}</span>
+          <span><span class="learning-weight-val">${valPct}%</span>${previewTag}</span>
+        </div>
+      `;
+    }).join('');
+  }
+
+  const slidersWrap = document.getElementById('setCustomWeightSliders');
+  if (slidersWrap) {
+    if (!skipSliderRebuild || slidersWrap.children.length !== WEIGHT_DIMS.length) {
+      slidersWrap.innerHTML = WEIGHT_DIMS.map((d) => {
+        const v = Math.max(WEIGHT_PCT_MIN, Math.min(WEIGHT_PCT_MAX, Math.round(Number(pct[d.key] || 25))));
+        return `
+          <div class="custom-weight-row" data-weight-key="${d.key}">
+            <div class="custom-weight-row-head">
+              <label for="setWeightSlider_${d.key}" class="custom-weight-row-label">${escapeHtml(d.label)}</label>
+              <span id="setWeightVal_${d.key}" class="custom-weight-row-val">${v}%</span>
+            </div>
+            <input id="setWeightSlider_${d.key}" class="custom-weight-slider" type="range"
+              min="${WEIGHT_PCT_MIN}" max="${WEIGHT_PCT_MAX}" step="1" value="${v}" />
+          </div>
+        `;
+      }).join('');
+      WEIGHT_DIMS.forEach((d) => {
+        const inp = document.getElementById(`setWeightSlider_${d.key}`);
+        if (!inp) return;
+        inp.oninput = () => {
+          profileEditState.weightsPct = _rebalanceWeightPcts(
+            profileEditState.weightsPct,
+            d.key,
+            Number(inp.value)
+          );
+          profileEditState.weightsDirty = true;
+          _renderSettingsWeightControls({ skipSliderRebuild: true });
+        };
+      });
+    } else {
+      WEIGHT_DIMS.forEach((d) => {
+        const v = Math.max(WEIGHT_PCT_MIN, Math.min(WEIGHT_PCT_MAX, Math.round(Number(pct[d.key] || 25))));
+        const inp = document.getElementById(`setWeightSlider_${d.key}`);
+        const lbl = document.getElementById(`setWeightVal_${d.key}`);
+        if (inp && Number(inp.value) !== v) inp.value = String(v);
+        if (lbl) lbl.textContent = `${v}%`;
+      });
+    }
+  }
+
+  const sumEl = document.getElementById('setCustomWeightsSum');
+  if (sumEl) {
+    const totalPct = WEIGHT_DIMS.reduce((acc, d) => acc + Number(pct[d.key] || 0), 0);
+    sumEl.textContent = `Tổng: ${totalPct}%`;
+  }
+  const revertBtn = document.getElementById('setWeightsRevertBtn');
+  if (revertBtn) {
+    revertBtn.hidden = !profileEditState.weightsDirty;
+  }
+}
+
+function revertSettingsWeightEdits() {
+  profileEditState.weightsPct = { ...profileEditState.baseWeightsPct };
+  profileEditState.weightsDirty = false;
+  _renderSettingsWeightControls();
+}
 
 function hydrateProfileSettingsForm(u) {
   const uInp = document.getElementById('setUsernameInput');
@@ -4755,6 +5310,26 @@ function hydrateProfileSettingsForm(u) {
   if (customTopicInp) customTopicInp.value = customTopics.join(', ');
   const customFmtInp = document.getElementById('setFormatsCustomInput');
   if (customFmtInp) customFmtInp.value = customFormats.join(', ');
+
+  const initWeights = _dbWeightsToPctObj(u.weights || [0.4, 0.2, 0.25, 0.15]);
+  profileEditState.baseWeightsPct = { ...initWeights };
+  profileEditState.weightsPct = { ...initWeights };
+  profileEditState.weightsDirty = false;
+  profileEditState.learningSnapshot = null;
+
+  const customDetails = document.getElementById('setCustomWeightsDetails');
+  if (customDetails) customDetails.open = false;
+
+  profileEditState.targetScore = _clampDrlTargetScore(
+    u.target_score ?? state.dashboard?.summary?.target_score ?? 90
+  );
+  _initTargetScoreControl('set', profileEditState.targetScore, {
+    onChange: (score) => {
+      profileEditState.targetScore = score;
+      _renderSettingsWeightControls({ skipSliderRebuild: true });
+    },
+  });
+  _renderSettingsWeightControls();
 }
 
 function _readSelectedChipsFromDom(containerId) {
@@ -4797,7 +5372,11 @@ function collectProfileSettingsPayload() {
     default_coordinate,
     preferred_topics,
     preferred_formats,
+    target_score: _clampDrlTargetScore(profileEditState.targetScore),
   };
+  if (profileEditState.weightsDirty) {
+    payload.weights = _pctObjToDbWeights(profileEditState.weightsPct);
+  }
   if (Number.isFinite(startYearRaw) && startYearRaw >= 2000 && startYearRaw <= 2100) {
     payload.start_year = startYearRaw;
   }
@@ -4829,7 +5408,11 @@ function openOnboardingModal() {
   onboardState.campusCoord = String(u.default_coordinate || '').trim() || PREF_CAMPUSES[0].coord;
   onboardState.topics = selectedTopics;
   onboardState.formats = selectedFormats;
-  onboardState.presetId = 'balanced';
+  onboardState.targetScore = _clampDrlTargetScore(
+    u.target_score ?? state.dashboard?.summary?.target_score ?? 90
+  );
+  onboardState.presetManuallyPicked = false;
+  onboardState.presetId = getDrlTargetRecommendation(onboardState.targetScore).presetId;
 
   const obCustomTopicsInp = document.getElementById('obTopicsCustomInput');
   if (obCustomTopicsInp) obCustomTopicsInp.value = customTopics.join(', ');
@@ -4850,6 +5433,15 @@ function openOnboardingModal() {
   _renderOnboardCampusCards();
   _renderMultiSelectChips('obTopicsChips', PREF_TOPICS, onboardState.topics);
   _renderMultiSelectChips('obFormatsChips', PREF_FORMATS, onboardState.formats);
+  _initTargetScoreControl('ob', onboardState.targetScore, {
+    onChange: (score, rec) => {
+      onboardState.targetScore = score;
+      if (!onboardState.presetManuallyPicked) {
+        onboardState.presetId = rec.presetId;
+      }
+      _renderOnboardPresetCards();
+    },
+  });
   _renderOnboardPresetCards();
   _syncOnboardStepUi();
 
@@ -4895,12 +5487,22 @@ function _renderOnboardCampusCards() {
 function _renderOnboardPresetCards() {
   const el = document.getElementById('obPresetCards');
   if (!el) return;
+  const rec = getDrlTargetRecommendation(onboardState.targetScore);
+  const noteEl = document.getElementById('obTargetSuggestNote');
+  if (noteEl) {
+    noteEl.textContent = rec.note;
+  }
+
   el.innerHTML = PREF_WEIGHT_PRESETS.map((p) => {
     const active = onboardState.presetId === p.id;
+    const isRecommended = rec.presetId === p.id;
     return `
-      <button type="button" class="onboard-choice-card${active ? ' is-selected' : ''}" role="radio"
+      <button type="button" class="onboard-choice-card${active ? ' is-selected' : ''}${isRecommended ? ' is-recommended' : ''}" role="radio"
         aria-checked="${active ? 'true' : 'false'}" data-preset="${escapeHtml(p.id)}">
-        <span class="onboard-choice-title">${escapeHtml(p.label)}</span>
+        <div class="onboard-choice-head">
+          <span class="onboard-choice-title">${escapeHtml(p.label)}</span>
+          ${isRecommended ? `<span class="onboard-rec-badge">Gợi ý · ${onboardState.targetScore}đ</span>` : ''}
+        </div>
         <span class="onboard-choice-sub">${escapeHtml(p.sub)}</span>
       </button>
     `;
@@ -4908,6 +5510,7 @@ function _renderOnboardPresetCards() {
   el.querySelectorAll('.onboard-choice-card').forEach((btn) => {
     btn.addEventListener('click', () => {
       onboardState.presetId = btn.getAttribute('data-preset') || 'balanced';
+      onboardState.presetManuallyPicked = true;
       _renderOnboardPresetCards();
     });
   });
@@ -4984,6 +5587,7 @@ async function onboardPrimaryAction() {
         default_coordinate: onboardState.campusCoord,
         preferred_topics,
         preferred_formats,
+        target_score: _clampDrlTargetScore(onboardState.targetScore),
         weights: preset.weights,
       }),
     });
@@ -5000,5 +5604,134 @@ async function onboardPrimaryAction() {
       priBtn.disabled = false;
       priBtn.textContent = 'Hoàn tất & Cá nhân hóa';
     }
+  }
+}
+
+/* --------------------------------------------------------------------------
+   P4 Behavior Adaptation Hooks (Silent Click, Dismiss + Reason, Learning Reset)
+   -------------------------------------------------------------------------- */
+
+function _extractScoreComponentsForBehavior(ev) {
+  if (!ev) return null;
+  const g = ev.gain;
+  const i = ev.interested ?? ev.interest;
+  const f = ev.fit;
+  const u = ev.urgency;
+  if (g == null && i == null && f == null && u == null) return null;
+  return {
+    gain: Number(g ?? 0.5),
+    interest: Number(i ?? 0.5),
+    fit: Number(f ?? 0.5),
+    urgency: Number(u ?? 0.2),
+  };
+}
+
+function trackClientBehavior(eventId, action, ev = null, dismissReason = null) {
+  const payload = {
+    event_id: `db_${Number(eventId)}`,
+    action,
+    dismiss_reason: dismissReason || null,
+    score_components: _extractScoreComponentsForBehavior(ev),
+    event_title: ev?.title || null,
+    dedup: true,
+  };
+  return apiJson('/api/client/behavior', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  }).catch(() => null);
+}
+
+function toggleDismissReasonBar(event, eventId) {
+  if (event) event.stopPropagation();
+  const eid = Number(eventId);
+  const bar = document.getElementById(`dismissBar-${eid}`);
+  if (!bar) return;
+  const willOpen = bar.hidden;
+  document.querySelectorAll('.event-dismiss-bar').forEach((el) => {
+    el.hidden = true;
+  });
+  bar.hidden = !willOpen;
+  state.openDismissEventId = willOpen ? eid : null;
+}
+
+async function dismissDiscoverEvent(event, eventId, reason) {
+  if (event) event.stopPropagation();
+  const eid = Number(eventId);
+  const ev = state.allEvents.find((item) => Number(item.event_id) === eid) || null;
+  try {
+    await apiJson('/api/client/behavior', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: `db_${eid}`,
+        action: 'dismiss',
+        dismiss_reason: reason || null,
+        score_components: _extractScoreComponentsForBehavior(ev),
+        event_title: ev?.title || null,
+        dedup: true,
+      }),
+    });
+    state.allEvents = state.allEvents.filter((item) => Number(item.event_id) !== eid);
+    state.filteredEvents = state.filteredEvents.filter((item) => Number(item.event_id) !== eid);
+    invalidateDiscoverCache();
+    renderDiscoverFeed();
+    showToast('Đã ẩn hoạt động và cập nhật sở thích gợi ý của bạn.');
+  } catch (err) {
+    showToast(err.message || 'Không thể ghi nhận phản hồi.');
+  }
+}
+
+async function loadSettingsLearningSummary() {
+  const metaEl = document.getElementById('settingsLearningMeta');
+  const gridEl = document.getElementById('settingsLearningWeights');
+  const resetBtn = document.getElementById('settingsResetLearningBtn');
+  if (!metaEl || !gridEl) return;
+
+  if (!profileEditState.weightsDirty) {
+    metaEl.textContent = 'Đang tải trạng thái học thích nghi...';
+  }
+  try {
+    const res = await apiJson('/api/client/profile/learning');
+    const pl = res?.profile_learning || null;
+    profileEditState.learningSnapshot = pl;
+    if (!pl) {
+      if (resetBtn) resetBtn.disabled = true;
+      _renderSettingsWeightControls();
+      return;
+    }
+    const count = Number(pl.behavior_count || 0);
+    if (resetBtn) resetBtn.disabled = count === 0;
+    if (pl.declared_weights) {
+      const declPct = _p4WeightsToPctObj(pl.declared_weights);
+      profileEditState.baseWeightsPct = { ...declPct };
+      if (!profileEditState.weightsDirty) {
+        profileEditState.weightsPct = { ...declPct };
+      }
+    }
+    _renderSettingsWeightControls();
+  } catch (_) {
+    profileEditState.learningSnapshot = null;
+    if (!profileEditState.weightsDirty) {
+      metaEl.textContent = 'Không thể tải trạng thái học hành vi.';
+    }
+    _renderSettingsWeightControls();
+  }
+}
+
+async function resetProfileLearningFromSettings() {
+  const btn = document.getElementById('settingsResetLearningBtn');
+  if (btn) btn.disabled = true;
+  try {
+    await apiJson('/api/client/profile/reset', { method: 'POST', body: '{}' });
+    profileEditState.weightsDirty = false;
+    invalidateDiscoverCache();
+    await loadSettingsLearningSummary();
+    if (state.activeTab === 'discover') {
+      await loadDiscoverEvents();
+    }
+    showToast('Đã đặt lại trọng số và vector sở thích về thiết lập ban đầu.');
+  } catch (err) {
+    showToast(err.message || 'Không thể đặt lại dữ liệu đã học.');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }

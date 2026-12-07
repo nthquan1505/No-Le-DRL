@@ -109,6 +109,7 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
         ("default_coordinate", "TEXT"),
+        ("target_score", "INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))"),
     ),
     "event_subscription": (
         ("gain", "REAL CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0))"),
@@ -144,6 +145,7 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
         ("default_coordinate", "TEXT"),
+        ("target_score", "INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))"),
     ),
     "event_subscription": (
         ("gain", "DOUBLE PRECISION CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0))"),
@@ -216,6 +218,7 @@ CREATE TABLE IF NOT EXISTS users (
     credits TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
     preferred_topics TEXT NOT NULL DEFAULT '[]',
     preferred_formats TEXT NOT NULL DEFAULT '[]',
+    target_score INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100)),
     FOREIGN KEY (school_id) REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE
 );
 
@@ -357,7 +360,8 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         weights TEXT NOT NULL DEFAULT '[0.25, 0.25, 0.25, 0.25]',
         credits TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
         preferred_topics TEXT NOT NULL DEFAULT '[]',
-        preferred_formats TEXT NOT NULL DEFAULT '[]'
+        preferred_formats TEXT NOT NULL DEFAULT '[]',
+        target_score INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))
     )
     """,
     """

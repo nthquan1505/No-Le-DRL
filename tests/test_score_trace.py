@@ -730,4 +730,22 @@ class TestEvidenceFieldsAndScorerIntegration:
         assert scored_c4[0].reasoning == scored_plain[0].reasoning
         assert scored_c4[0].score_trace is not None
         assert scored_c4[0].score_trace.evidence["interest"]["interest_source"] == "chip"
-        assert scored_c4[0].score_trace.evidence["interest"]["best_chip_label"] == "AI & Công nghệ"
+        assert scored_c4[0].score_trace.evidence["interest"]["best_chip_label"] == "CNTT, AI & Công nghệ số"
+
+    def test_build_score_traces_preserves_module4_fit_assessment_evidence(self) -> None:
+        from src.schedule.engine import FitAssessment as Module4FitAssessment
+
+        sc = _make_scored_candidate("e_m4", gain=0.70, interest=0.65, fit=0.85, urgency=0.40)
+        sc.fit_assessment = Module4FitAssessment(
+            fit_score=0.85,
+            has_conflict=False,
+            in_exam_week=False,
+            estimated_travel_min=15,
+            nearest_slack_min=45,
+            sub_scores={"f_travel": 0.85, "f_slack": 0.90, "f_pref": 1.0, "f_exam": 1.0},
+        )
+        traces = build_score_traces([sc])
+        fit_ev = traces[0].evidence["fit"]
+        assert fit_ev["f_pref"] == pytest.approx(1.0)
+        assert fit_ev["nearest_slack_min"] == 45
+        assert fit_ev["estimated_travel_min"] == 15

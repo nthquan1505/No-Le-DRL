@@ -38,7 +38,7 @@ from src.credit_calculation import (
     connect_classifier_to_credit,
     update_missing_min_credits,
 )
-from src.db_event_adapter import fetch_events_from_db
+from src.db_event_adapter import fetch_events_from_db, fetch_user_from_db
 from src.embedder import BaseEmbedder, EmbedderStatus, create_embedder
 from src.recommendation import (
     DEMO_PERSONAS,
@@ -65,9 +65,13 @@ from src.recommendation import (
     run_recommendation_demo,
     run_weekly_planner,
 )
-from src.recommendation.pipeline import DEFAULT_REC_EMB_PATH, DEFAULT_REC_META_PATH
-from src.recommendation.user_profile import VALID_BEHAVIOR_ACTIONS
-from src.schemas import EventNormalized
+from src.recommendation.pipeline import (
+    DEFAULT_REC_EMB_PATH,
+    DEFAULT_REC_META_PATH,
+    _serialize_db_user_record,
+)
+from src.recommendation.user_profile import VALID_BEHAVIOR_ACTIONS, resolve_interest_chip_id
+from src.schemas import EventNormalized, ScoringWeights
 from src.scoring import (
     DefaultEventRepository,
     InMemoryEventRepository,
@@ -918,12 +922,16 @@ class PrototypeService:
             resolved_preset = next(iter(presets_cfg.keys()), "balanced")
 
         chips_cfg = self.rec_config.get("interest_chips") or {}
-        raw_chips = list(_pick("interest_chips", ["ai_tech", "academic_nckh"]))
-        valid_chips = list(
-            dict.fromkeys(
-                str(c).strip() for c in raw_chips if str(c).strip() and str(c).strip() in chips_cfg
-            )
-        )
+        raw_chips = list(_pick("interest_chips", ["it_ai", "academic_nckh"]))
+        valid_chips: List[str] = []
+        for raw_c in raw_chips:
+            clean_c = str(raw_c).strip()
+            if not clean_c:
+                continue
+            canon_c = resolve_interest_chip_id(clean_c, self.rec_config)
+            target_c = canon_c if canon_c and canon_c in chips_cfg else (clean_c if clean_c in chips_cfg else None)
+            if target_c and target_c not in valid_chips:
+                valid_chips.append(target_c)
 
         raw_free = _pick("free_text", "")
         clean_free = str(raw_free or "").strip() or None
@@ -959,8 +967,8 @@ class PrototypeService:
         )
         return user_id, resolved_preset, valid_chips, clean_free, onboarding
 
-    @staticmethod
     def _format_profile_learning(
+        self,
         state: UserProfileState,
         *,
         profile_reset_reason: Optional[str] = None,
@@ -990,9 +998,77 @@ class PrototypeService:
             "declared_weights": state.declared_weights.to_dict(),
             "weight_preset": state.weight_preset,
             "behavior_count": int(state.behavior_count),
+            "declared_blend_beta": round(
+                self.profile_manager.compute_effective_blend_weight(state.u_learned_accum),
+                4,
+            ),
             "attribution_summary": attribution_summary,
             "profile_reset_reason": profile_reset_reason,
         }
+
+    def sync_db_user_profile(
+        self,
+        user_id: str,
+        *,
+        reset_current_weights: bool = False,
+    ) -> Optional[UserProfileState]:
+        """Initialize or selectively refresh a DB student's P4 profile while preserving learned behavior."""
+        uid = str(user_id or "").strip()
+        if not uid:
+            return None
+        db_handle = getattr(self, "db", None)
+        u_row = fetch_user_from_db(uid, db=db_handle, db_path=self.db_path)
+        if u_row is None:
+            return None
+
+        serialized = _serialize_db_user_record(
+            u_row,
+            db=db_handle,
+            db_path=self.db_path,
+            config=self.rec_config,
+        )
+        chips = list(serialized.get("interest_chips") or [])
+        fmt_chips = list(serialized.get("format_chips") or [])
+        free_text = serialized.get("free_text")
+        decl_weights = ScoringWeights(**serialized["weights"])
+        declared_sig = compute_declared_signature("custom", chips + fmt_chips, free_text)
+
+        loaded = self.profile_store.load_state(uid)
+        if loaded is None:
+            onboarding = OnboardingInput(
+                user_id=uid,
+                interest_chips=chips,
+                format_chips=fmt_chips,
+                free_text=free_text,
+                weight_preset="custom",
+                custom_weights=decl_weights,
+                target_total=float(serialized.get("target_total") or 80.0),
+                target_by_group=dict(serialized.get("target_by_group") or {}),
+                cohort=serialized.get("cohort"),
+                faculty=serialized.get("faculty"),
+                home_campus=serialized.get("home_campus"),
+                max_budget_vnd=serialized.get("max_budget_vnd"),
+                max_travel_min=serialized.get("max_travel_min"),
+            )
+            state = self.profile_manager.create_cold_start_profile(onboarding)
+        else:
+            state = loaded[0]
+            self.profile_manager.update_declared_preferences(
+                state,
+                interest_chips=chips,
+                format_chips=fmt_chips,
+                free_text=free_text or "",
+                declared_weights=decl_weights,
+                weight_preset="custom",
+                reset_current_weights=reset_current_weights,
+                target_total=float(serialized.get("target_total") or 80.0),
+                cohort=serialized.get("cohort"),
+                faculty=serialized.get("faculty"),
+                home_campus=serialized.get("home_campus"),
+            )
+
+        self.profile_store.save_state(state, declared_sig)
+        return state
 
     def run_recommendation(
         self,
@@ -1013,26 +1089,37 @@ class PrototypeService:
         profile_reset_reason: Optional[str] = None
 
         if use_learned:
-            user_id, resolved_preset, valid_chips, clean_free, onboarding = (
-                self._resolve_declared_onboarding(req)
-            )
-            declared_sig = compute_declared_signature(resolved_preset, valid_chips, clean_free)
-            loaded = self.profile_store.load_state(user_id)
-            if loaded is None:
-                profile_state = self.profile_manager.create_cold_start_profile(onboarding)
-                self.profile_store.save_state(profile_state, declared_sig)
-                profile_reset_reason = "created"
-            elif loaded[1] != declared_sig:
-                # D-P8-11: declared preset/chips/free_text changed -> full profile reset
-                profile_state = self.profile_manager.create_cold_start_profile(onboarding)
-                self.profile_store.save_state(profile_state, declared_sig)
-                profile_reset_reason = "declared_changed"
+            if bool(req.get("use_db_user", False)) and req.get("user_id"):
+                uid = str(req["user_id"]).strip()
+                loaded = self.profile_store.load_state(uid)
+                if loaded is None:
+                    profile_state = self.sync_db_user_profile(uid)
+                    profile_reset_reason = "created" if profile_state is not None else None
+                else:
+                    profile_state = loaded[0]
+                    profile_reset_reason = None
             else:
-                profile_state = loaded[0]
-                profile_reset_reason = None
+                user_id, resolved_preset, valid_chips, clean_free, onboarding = (
+                    self._resolve_declared_onboarding(req)
+                )
+                declared_sig = compute_declared_signature(resolved_preset, valid_chips, clean_free)
+                loaded = self.profile_store.load_state(user_id)
+                if loaded is None:
+                    profile_state = self.profile_manager.create_cold_start_profile(onboarding)
+                    self.profile_store.save_state(profile_state, declared_sig)
+                    profile_reset_reason = "created"
+                elif loaded[1] != declared_sig:
+                    # D-P8-11: declared preset/chips/free_text changed -> full profile reset
+                    profile_state = self.profile_manager.create_cold_start_profile(onboarding)
+                    self.profile_store.save_state(profile_state, declared_sig)
+                    profile_reset_reason = "declared_changed"
+                else:
+                    profile_state = loaded[0]
+                    profile_reset_reason = None
 
-            req["user_id"] = user_id
-            req["weight_preset"] = profile_state.weight_preset
+            if profile_state is not None:
+                req["user_id"] = profile_state.profile.user_id
+                req["weight_preset"] = profile_state.weight_preset
 
         demo_kwargs: Dict[str, Any] = {
             "candidates": self.rec_candidates,
@@ -1106,39 +1193,50 @@ class PrototypeService:
         profile_reset_reason: Optional[str] = None
 
         if use_learned:
-            user_id, resolved_preset, valid_chips, clean_free, onboarding = (
-                self._resolve_declared_onboarding(req)
-            )
-            loaded = self.profile_store.load_state(user_id)
-            has_declared_fields = any(
-                req.get(k) not in (None, "")
-                for k in ("weight_preset", "interest_chips", "free_text", "persona_id")
-            )
-            if loaded is None:
-                declared_sig = compute_declared_signature(
-                    resolved_preset, valid_chips, clean_free
-                )
-                profile_state = self.profile_manager.create_cold_start_profile(onboarding)
-                self.profile_store.save_state(profile_state, declared_sig)
-                profile_reset_reason = "created"
-            elif not has_declared_fields:
-                # Reuse persisted learned profile directly when caller only passes user_id
-                profile_state = loaded[0]
-                profile_reset_reason = None
-            else:
-                declared_sig = compute_declared_signature(
-                    resolved_preset, valid_chips, clean_free
-                )
-                if loaded[1] != declared_sig:
-                    profile_state = self.profile_manager.create_cold_start_profile(onboarding)
-                    self.profile_store.save_state(profile_state, declared_sig)
-                    profile_reset_reason = "declared_changed"
+            if bool(req.get("use_db_user", False)) and req.get("user_id"):
+                uid = str(req["user_id"]).strip()
+                loaded = self.profile_store.load_state(uid)
+                if loaded is None:
+                    profile_state = self.sync_db_user_profile(uid)
+                    profile_reset_reason = "created" if profile_state is not None else None
                 else:
                     profile_state = loaded[0]
                     profile_reset_reason = None
+            else:
+                user_id, resolved_preset, valid_chips, clean_free, onboarding = (
+                    self._resolve_declared_onboarding(req)
+                )
+                loaded = self.profile_store.load_state(user_id)
+                has_declared_fields = any(
+                    req.get(k) not in (None, "")
+                    for k in ("weight_preset", "interest_chips", "free_text", "persona_id")
+                )
+                if loaded is None:
+                    declared_sig = compute_declared_signature(
+                        resolved_preset, valid_chips, clean_free
+                    )
+                    profile_state = self.profile_manager.create_cold_start_profile(onboarding)
+                    self.profile_store.save_state(profile_state, declared_sig)
+                    profile_reset_reason = "created"
+                elif not has_declared_fields:
+                    # Reuse persisted learned profile directly when caller only passes user_id
+                    profile_state = loaded[0]
+                    profile_reset_reason = None
+                else:
+                    declared_sig = compute_declared_signature(
+                        resolved_preset, valid_chips, clean_free
+                    )
+                    if loaded[1] != declared_sig:
+                        profile_state = self.profile_manager.create_cold_start_profile(onboarding)
+                        self.profile_store.save_state(profile_state, declared_sig)
+                        profile_reset_reason = "declared_changed"
+                    else:
+                        profile_state = loaded[0]
+                        profile_reset_reason = None
 
-            req["user_id"] = user_id
-            req["weight_preset"] = profile_state.weight_preset
+            if profile_state is not None:
+                req["user_id"] = profile_state.profile.user_id
+                req["weight_preset"] = profile_state.weight_preset
 
         result = run_weekly_planner(
             req,
@@ -1184,6 +1282,10 @@ class PrototypeService:
         if not user_id:
             raise ValueError("Thiếu user_id.")
         loaded = self.profile_store.load_state(user_id)
+        if loaded is None and getattr(self, "db", None) is not None:
+            synced = self.sync_db_user_profile(user_id)
+            if synced is not None:
+                loaded = self.profile_store.load_state(user_id)
         if loaded is None:
             raise ValueError(
                 f"Chưa khởi tạo hồ sơ user_id='{user_id}'; hãy chạy đề xuất trước."
@@ -1193,12 +1295,35 @@ class PrototypeService:
         event_id = str(req.get("event_id") or "").strip()
         if not event_id:
             raise ValueError("Thiếu event_id.")
+        if event_id.isdigit():
+            db_prefixed = f"db_{event_id}"
+            if any(str(c.event.event_id) == db_prefixed for c in self.rec_candidates):
+                event_id = db_prefixed
 
         action = str(req.get("action") or "").strip()
         if action not in VALID_BEHAVIOR_ACTIONS:
             raise ValueError(
                 f"Hành vi không hợp lệ '{action}'. Hợp lệ: {list(VALID_BEHAVIOR_ACTIONS)}."
             )
+
+        if bool(req.get("dedup", False)):
+            already_recorded = (
+                (action == "save" and event_id in state.profile.saved_event_ids)
+                or (action == "joined" and event_id in state.profile.participated_event_ids)
+                or (action == "dismiss" and event_id in state.profile.hidden_event_ids)
+                or (
+                    action == "click"
+                    and state.behavior_count > 0
+                    and self.profile_store.has_behavior(user_id, event_id, "click")
+                )
+            )
+            if already_recorded:
+                return {
+                    "profile_learning": self._format_profile_learning(state, profile_reset_reason=None),
+                    "weights_changed": False,
+                    "deduplicated": True,
+                    "log_id": None,
+                }
 
         raw_reason = req.get("dismiss_reason")
         clean_reason = str(raw_reason).strip() if raw_reason not in (None, "") else None

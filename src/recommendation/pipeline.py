@@ -70,7 +70,12 @@ from src.schedule import (
 )
 from src.schedule.calendar import CalendarReadError, add_calendar_events, read_all_calendars
 from src.schedule.routing import CarRouting
-from src.recommendation.user_profile import UserProfileState
+from src.recommendation.user_profile import (
+    UserProfileManager,
+    UserProfileState,
+    resolve_format_chip_id,
+    resolve_interest_chip_id,
+)
 from src.schemas import EventNormalized
 from src.credit_calculation.credit_calculator import CreditCalculator
 from src.vector_ops import l2_normalize
@@ -184,6 +189,53 @@ def load_recommendation_candidate_pool_from_db(
     return pool
 
 
+def map_db_preferences_to_chips(
+    preferred_topics: Sequence[Any],
+    preferred_formats: Sequence[Any],
+    config: Optional[Dict[str, Any]] = None,
+) -> Tuple[Optional[str], List[str], List[str], Optional[str]]:
+    """Split DB `preferred_topics` / `preferred_formats` into `(faculty, interest_chips, format_chips, free_text)`."""
+    cfg = config if config is not None else load_recommendation_config()
+    faculty: Optional[str] = None
+    interest_chips: List[str] = []
+    format_chips: List[str] = []
+    custom_topic_words: List[str] = []
+    custom_format_words: List[str] = []
+
+    for raw in preferred_topics or ():
+        clean = str(raw or "").strip()
+        if not clean:
+            continue
+        if faculty is None and clean.lower().startswith("khoa "):
+            faculty = clean
+            continue
+        cid = resolve_interest_chip_id(clean, cfg)
+        if cid is not None:
+            if cid not in interest_chips:
+                interest_chips.append(cid)
+        else:
+            custom_topic_words.append(clean)
+
+    for raw in preferred_formats or ():
+        clean = str(raw or "").strip()
+        if not clean:
+            continue
+        fid = resolve_format_chip_id(clean, cfg)
+        if fid is not None:
+            if fid not in format_chips:
+                format_chips.append(fid)
+        else:
+            custom_format_words.append(clean)
+
+    free_parts: List[str] = []
+    if custom_topic_words:
+        free_parts.append(f"Chủ đề: {', '.join(custom_topic_words)}")
+    if custom_format_words:
+        free_parts.append(f"Hình thức: {', '.join(custom_format_words)}")
+    clean_free = ". ".join(free_parts).strip() or None
+    return faculty, interest_chips, format_chips, clean_free
+
+
 def _serialize_db_user_record(
     user_row: Dict[str, Any],
     *,
@@ -220,16 +272,19 @@ def _serialize_db_user_record(
                 }
 
     target_by_group = dict(group_caps)
-    target_total = min(100.0, sum(group_caps.values()))
+    raw_target_score = user_row.get("target_score")
+    if raw_target_score is not None:
+        target_total = max(0.0, min(100.0, float(raw_target_score)))
+    else:
+        target_total = min(100.0, sum(group_caps.values()))
 
     pref_topics = [str(t) for t in (user_row.get("preferred_topics") or []) if str(t).strip()]
     pref_formats = [str(f) for f in (user_row.get("preferred_formats") or []) if str(f).strip()]
-    pref_parts: List[str] = []
-    if pref_topics:
-        pref_parts.append(f"Chủ đề yêu thích: {', '.join(pref_topics)}")
-    if pref_formats:
-        pref_parts.append(f"Hình thức yêu thích: {', '.join(pref_formats)}")
-    free_text = ". ".join(pref_parts)
+    faculty_val, mapped_chips, mapped_formats, clean_free = map_db_preferences_to_chips(
+        pref_topics,
+        pref_formats,
+        config=config,
+    )
 
     w_raw = user_row.get("weights") or [0.25, 0.25, 0.25, 0.25]
     # SYSTEM_ARCHITECTURE users.weights order is [w1_gain, w2_fit, w3_interested, w4_urgency]
@@ -256,10 +311,12 @@ def _serialize_db_user_record(
         "label": f"DB User · {username} ({uid})",
         "subtitle": f"{cohort or 'SV'} · {school_name} · {sum(current_by_group.values()):g}/{target_total:g}đ",
         "cohort": cohort or None,
-        "interest_chips": [],
+        "faculty": faculty_val,
+        "interest_chips": mapped_chips,
+        "format_chips": mapped_formats,
         "preferred_topics": pref_topics,
         "preferred_formats": pref_formats,
-        "free_text": free_text,
+        "free_text": clean_free,
         "home_campus": default_coord,
         "default_coordinate": default_coord if "," in default_coord else None,
         "max_travel_min": 45,
@@ -463,17 +520,22 @@ def _ensure_chip_vectors_cached(
     chip_vec_cache: Dict[str, List[float]],
 ) -> None:
     chips_cfg = config.get("interest_chips") or {}
-    unique_chips = [
-        c
-        for c in dict.fromkeys(str(x).strip() for x in interest_chips if str(x).strip())
-        if c in chips_cfg
-    ]
-    missing = [cid for cid in unique_chips if cid not in chip_vec_cache]
-    if missing:
-        texts = [str(chips_cfg[cid]["text"]) for cid in missing]
+    pairs: List[Tuple[str, str]] = []
+    for raw in dict.fromkeys(str(x).strip() for x in interest_chips if str(x).strip()):
+        canon = resolve_interest_chip_id(raw, config)
+        if canon and canon in chips_cfg:
+            pairs.append((raw, canon))
+    missing_canon = list(
+        dict.fromkeys(canon for _, canon in pairs if canon not in chip_vec_cache)
+    )
+    if missing_canon:
+        texts = [str(chips_cfg[cid]["text"]) for cid in missing_canon]
         encoded = embedder.encode_queries(texts)
-        for cid, vec in zip(missing, encoded):
+        for cid, vec in zip(missing_canon, encoded):
             chip_vec_cache[cid] = l2_normalize(vec)
+    for raw, canon in pairs:
+        if raw != canon and raw not in chip_vec_cache:
+            chip_vec_cache[raw] = list(chip_vec_cache[canon])
 
 
 def _build_schedule_engine(
@@ -739,6 +801,7 @@ def run_recommendation_demo(
 
     default_chips = [] if db_user_dict is not None else ["ai_tech", "academic_nckh"]
     interest_chips = list(_pick("interest_chips", default_chips))
+    format_chips = list(_pick("format_chips", []))
     free_text = _pick("free_text", "")
     default_preset = "custom" if db_user_dict is not None else "balanced"
     weight_preset_req = str(_pick("weight_preset", default_preset))
@@ -757,6 +820,8 @@ def run_recommendation_demo(
     if profile_state is not None:
         if not interest_chips and profile_state.profile.interest_tags:
             interest_chips = list(profile_state.profile.interest_tags)
+        if not format_chips and profile_state.format_chips:
+            format_chips = list(profile_state.format_chips)
         if clean_free_text is None and profile_state.free_text:
             clean_free_text = profile_state.free_text
 
@@ -765,7 +830,11 @@ def run_recommendation_demo(
         declared_weights = profile_state.declared_weights
         weight_attribution = profile_state.weight_attribution
         u_learned = profile_state.u_learned
+        u_declared = profile_state.u_declared
         u_free_text = profile_state.u_free_text
+        blend_beta = UserProfileManager(embedder=embedder, config=cfg).compute_effective_blend_weight(
+            profile_state.u_learned_accum
+        )
 
         _ensure_chip_vectors_cached(
             interest_chips,
@@ -788,6 +857,7 @@ def run_recommendation_demo(
                 embedder,
                 config=cfg,
                 chip_vec_cache=resolved_chip_cache,
+                format_chips=format_chips,
             )
 
         hidden_event_ids = _ordered_union(
@@ -807,6 +877,7 @@ def run_recommendation_demo(
         declared_weights = weights
         weight_attribution = {}
         u_learned = None
+        blend_beta = None
         if clean_free_text:
             ft_key = f"__free_text__:{clean_free_text}"
             if ft_key not in resolved_chip_cache:
@@ -820,7 +891,9 @@ def run_recommendation_demo(
             embedder,
             config=cfg,
             chip_vec_cache=resolved_chip_cache,
+            format_chips=format_chips,
         )
+        u_declared = user_vec
         hidden_event_ids = list(payload.get("hidden_event_ids") or [])
         participated_event_ids = list(
             payload.get("participated_event_ids")
@@ -960,6 +1033,8 @@ def run_recommendation_demo(
         chip_vec_cache=resolved_chip_cache,
         u_learned=u_learned,
         u_free_text=u_free_text,
+        u_declared=u_declared,
+        blend_beta=blend_beta,
         saved_event_ids=saved_event_ids,
         participated_event_ids=profile.participated_event_ids,
         event_lookup=event_lookup,
@@ -1388,6 +1463,15 @@ def run_weekly_planner(
     else:
         interest_chips = default_chips
 
+    if "format_chips" in payload and payload["format_chips"] is not None:
+        format_chips = list(payload["format_chips"])
+    elif "format_chips" in base:
+        format_chips = list(base["format_chips"])
+    elif profile_state is not None and profile_state.format_chips:
+        format_chips = list(profile_state.format_chips)
+    else:
+        format_chips = []
+
     if "free_text" in payload and payload["free_text"] is not None:
         free_text = payload["free_text"]
     elif "free_text" in base:
@@ -1405,13 +1489,19 @@ def run_weekly_planner(
     if profile_state is not None:
         if not interest_chips and profile_state.profile.interest_tags:
             interest_chips = list(profile_state.profile.interest_tags)
+        if not format_chips and profile_state.format_chips:
+            format_chips = list(profile_state.format_chips)
         if clean_free_text is None and profile_state.free_text:
             clean_free_text = profile_state.free_text
 
         resolved_preset = profile_state.weight_preset
         weights = profile_state.profile.weights
         u_learned = profile_state.u_learned
+        u_declared = profile_state.u_declared
         u_free_text = profile_state.u_free_text
+        blend_beta = UserProfileManager(embedder=embedder, config=cfg).compute_effective_blend_weight(
+            profile_state.u_learned_accum
+        )
 
         _ensure_chip_vectors_cached(
             interest_chips,
@@ -1434,6 +1524,7 @@ def run_weekly_planner(
                 embedder,
                 config=cfg,
                 chip_vec_cache=resolved_chip_cache,
+                format_chips=format_chips,
             )
 
         hidden_event_ids = _ordered_union(
@@ -1459,6 +1550,7 @@ def run_weekly_planner(
             config=cfg,
         )
         u_learned = None
+        blend_beta = None
         if clean_free_text:
             ft_key = f"__free_text__:{clean_free_text}"
             if ft_key not in resolved_chip_cache:
@@ -1472,7 +1564,9 @@ def run_weekly_planner(
             embedder,
             config=cfg,
             chip_vec_cache=resolved_chip_cache,
+            format_chips=format_chips,
         )
+        u_declared = user_vec
         hidden_event_ids = list(payload.get("hidden_event_ids") or [])
         participated_event_ids = list(
             payload.get("participated_event_ids")
@@ -1731,6 +1825,8 @@ def run_weekly_planner(
         chip_vec_cache=resolved_chip_cache,
         u_learned=u_learned,
         u_free_text=u_free_text,
+        u_declared=u_declared,
+        blend_beta=blend_beta,
         saved_event_ids=saved_event_ids,
         participated_event_ids=profile.participated_event_ids,
         event_lookup=event_lookup,

@@ -396,3 +396,30 @@ class RecProfileStore:
                 }
             )
         return results
+
+    def has_behavior(self, user_id: str, event_id: str, action: str) -> bool:
+        """Return `True` if `(user_id, event_id, action)` is already recorded in `rec_behavior_log`."""
+        uid = str(user_id).strip()
+        eid = str(event_id).strip()
+        act = str(action).strip()
+        if not uid or not eid or not act:
+            return False
+
+        query = """
+            SELECT log_id
+            FROM rec_behavior_log
+            WHERE user_id = ? AND event_id = ? AND action = ?
+            LIMIT 1
+        """
+        if self._db is not None:
+            row = self._db.fetch_one(
+                query,
+                params=(uid, eid, act),
+                table="rec_behavior_log",
+                raise_on_error=True,
+            )
+            return row is not None
+
+        with self._connect() as conn:
+            row = conn.execute(query, (uid, eid, act)).fetchone()
+            return row is not None

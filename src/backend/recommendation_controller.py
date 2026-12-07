@@ -136,6 +136,7 @@ async def api_client_recommend(
     req = dict(payload or {})
     req["use_db_user"] = True
     req["user_id"] = user.user_id
+    req["use_learned_profile"] = True
     req.pop("persona_id", None)
     if "mmr" not in req:
         req["mmr"] = {"enabled": True}
@@ -160,6 +161,7 @@ async def api_client_mmr(
     req = dict(payload or {})
     req["use_db_user"] = True
     req["user_id"] = user.user_id
+    req["use_learned_profile"] = True
     req.pop("persona_id", None)
     svc = await asyncio.to_thread(get_prototype_service)
     try:
@@ -178,6 +180,7 @@ async def api_client_plan(
     req = dict(payload or {})
     req["use_db_user"] = True
     req["user_id"] = user.user_id
+    req["use_learned_profile"] = True
     req.pop("persona_id", None)
     svc = await asyncio.to_thread(get_prototype_service)
     calendar_token = None
@@ -206,6 +209,10 @@ async def api_client_behavior(
     """Record a P4 user interaction event bound to the logged-in user."""
     req = dict(payload or {})
     req["user_id"] = user.user_id
+    req.setdefault("dedup", True)
+    raw_eid = str(req.get("event_id") or "").strip()
+    if raw_eid.isdigit():
+        req["event_id"] = f"db_{raw_eid}"
     svc = await asyncio.to_thread(get_prototype_service)
     try:
         return await asyncio.to_thread(svc.record_recommendation_behavior, req)
@@ -223,6 +230,8 @@ async def api_client_profile_reset(
     req["user_id"] = user.user_id
     svc = await asyncio.to_thread(get_prototype_service)
     try:
+        if svc.profile_store.load_state(user.user_id) is None:
+            await asyncio.to_thread(svc.sync_db_user_profile, user.user_id)
         return await asyncio.to_thread(svc.reset_recommendation_profile, req)
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})

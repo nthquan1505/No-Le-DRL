@@ -158,41 +158,141 @@ def build_demo_user_vector(
     *,
     config: Optional[Dict[str, Any]] = None,
     chip_vec_cache: Optional[Dict[str, List[float]]] = None,
+    format_chips: Sequence[str] = (),
 ) -> Optional[List[float]]:
-    """Build static L2-normalized 384d E5 interest vector from selected chips + optional text."""
+    """Build static L2-normalized 384d E5 interest vector from selected chips + optional text/formats."""
     cfg = config if config is not None else load_recommendation_config()
     chips_cfg = cfg.get("interest_chips") or {}
+    aliases_cfg = cfg.get("interest_chip_aliases") or {}
+    formats_cfg = cfg.get("format_chips") or {}
+    fmt_aliases_cfg = cfg.get("format_chip_aliases") or {}
 
-    unique_chips = [
-        c for c in dict.fromkeys(str(x).strip() for x in interest_chips if str(x).strip())
-        if c in chips_cfg
-    ]
+    alias_lookup: Dict[str, str] = {}
+    for cid, meta in chips_cfg.items():
+        canon = str(cid).strip()
+        alias_lookup[canon] = canon
+        alias_lookup[canon.lower()] = canon
+        if isinstance(meta, dict) and meta.get("label"):
+            lbl = str(meta["label"]).strip()
+            if lbl:
+                alias_lookup[lbl] = canon
+                alias_lookup[lbl.lower()] = canon
+    for a, t in aliases_cfg.items():
+        if str(t).strip() in chips_cfg:
+            alias_lookup[str(a).strip()] = str(t).strip()
+            alias_lookup[str(a).strip().lower()] = str(t).strip()
+
+    unique_pairs: List[Tuple[str, str]] = []
+    seen_canon = set()
+    for x in interest_chips:
+        raw = str(x).strip()
+        if not raw:
+            continue
+        canon = alias_lookup.get(raw) or alias_lookup.get(raw.lower())
+        if canon and canon not in seen_canon:
+            seen_canon.add(canon)
+            unique_pairs.append((raw, canon))
+
+    fmt_lookup: Dict[str, str] = {}
+    for fid, meta in formats_cfg.items():
+        canon = str(fid).strip()
+        fmt_lookup[canon] = canon
+        fmt_lookup[canon.lower()] = canon
+        if isinstance(meta, dict) and meta.get("label"):
+            lbl = str(meta["label"]).strip()
+            if lbl:
+                fmt_lookup[lbl] = canon
+                fmt_lookup[lbl.lower()] = canon
+    for a, t in fmt_aliases_cfg.items():
+        if str(t).strip() in formats_cfg:
+            fmt_lookup[str(a).strip()] = str(t).strip()
+            fmt_lookup[str(a).strip().lower()] = str(t).strip()
+
+    unique_fmts: List[str] = []
+    for f in format_chips:
+        raw_f = str(f).strip()
+        canon_f = fmt_lookup.get(raw_f) or fmt_lookup.get(raw_f.lower()) if raw_f else None
+        if canon_f and canon_f not in unique_fmts:
+            unique_fmts.append(canon_f)
+
     clean_text = (free_text or "").strip()
-    if not unique_chips and not clean_text:
+    if not unique_pairs and not clean_text and not unique_fmts:
         return None
 
     cache = chip_vec_cache if chip_vec_cache is not None else {}
-    missing = [cid for cid in unique_chips if cid not in cache]
+    missing = [canon for _, canon in unique_pairs if canon not in cache]
     if missing:
         texts = [str(chips_cfg[cid]["text"]) for cid in missing]
         encoded = embedder.encode_queries(texts)
         for cid, vec in zip(missing, encoded):
             cache[cid] = l2_normalize(vec)
+    topic_vecs: List[List[float]] = []
+    for raw, canon in unique_pairs:
+        vec = cache[canon]
+        if raw != canon and raw not in cache:
+            cache[raw] = list(vec)
+        topic_vecs.append(vec)
 
-    vecs: List[List[float]] = [cache[cid] for cid in unique_chips]
+    fmt_vecs: List[List[float]] = []
+    if unique_fmts:
+        missing_fmts = [fid for fid in unique_fmts if f"__fmt__:{fid}" not in cache]
+        if missing_fmts:
+            f_texts = [str(formats_cfg[fid]["text"]) for fid in missing_fmts]
+            f_encoded = embedder.encode_queries(f_texts)
+            for fid, vec in zip(missing_fmts, f_encoded):
+                cache[f"__fmt__:{fid}"] = l2_normalize(vec)
+        fmt_vecs = [cache[f"__fmt__:{fid}"] for fid in unique_fmts]
+
+    free_vec: Optional[List[float]] = None
     if clean_text:
         ft_key = f"__free_text__:{clean_text}"
         if ft_key not in cache:
             if len(cache) > 512:
                 cache.clear()
             cache[ft_key] = l2_normalize(embedder.encode_query(clean_text))
-        vecs.append(cache[ft_key])
+        free_vec = cache[ft_key]
 
-    dim = len(vecs[0])
+    if not fmt_vecs:
+        vecs = list(topic_vecs)
+        if free_vec is not None:
+            vecs.append(free_vec)
+        dim = len(vecs[0])
+        summed = [0.0] * dim
+        for v in vecs:
+            for i in range(dim):
+                summed[i] += v[i]
+        return l2_normalize(summed)
+
+    def _mean_norm(group: Sequence[Sequence[float]]) -> Optional[List[float]]:
+        if not group:
+            return None
+        d = len(group[0])
+        acc = [0.0] * d
+        for v in group:
+            for i in range(d):
+                acc[i] += float(v[i])
+        return l2_normalize(acc)
+
+    comp_w = ((cfg.get("profile") or {}).get("declared_component_weights") or {})
+    w_topic = float(comp_w.get("topics", 0.65))
+    w_free = float(comp_w.get("free_text", 0.20))
+    w_fmt = float(comp_w.get("formats", 0.15))
+
+    parts: List[Tuple[float, List[float]]] = []
+    v_top = _mean_norm(topic_vecs)
+    if v_top is not None and w_topic > 0:
+        parts.append((w_topic, v_top))
+    if free_vec is not None and w_free > 0:
+        parts.append((w_free, free_vec))
+    v_fmt = _mean_norm(fmt_vecs)
+    if v_fmt is not None and w_fmt > 0:
+        parts.append((w_fmt, v_fmt))
+
+    dim = len(parts[0][1])
     summed = [0.0] * dim
-    for v in vecs:
+    for w, v in parts:
         for i in range(dim):
-            summed[i] += v[i]
+            summed[i] += w * v[i]
     return l2_normalize(summed)
 
 
