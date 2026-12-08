@@ -14,7 +14,7 @@ import sqlite3
 import time
 from datetime import datetime, time as clock_time, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
