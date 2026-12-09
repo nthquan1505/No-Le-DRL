@@ -639,7 +639,13 @@ def _build_dashboard_payload(
         if ev_row.get("parent_event_id") is None and str(ev_row.get("description") or "").strip()
     }
 
+    tracked_upcoming_statuses = {"interested", "registered", "in_progress", "done"}
     for ev_row in all_active_events:
+        eid = int(ev_row["event_id"])
+        sub_for_ev = subs_by_eid.get(eid)
+        sub_st = str((sub_for_ev or {}).get("status") or "").strip().lower()
+        if sub_st not in tracked_upcoming_statuses:
+            continue
         ev_start = _parse_iso_utc7(ev_row.get("event_start_datetime"))
         ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
         if ev_start is None:
@@ -649,7 +655,6 @@ def _build_dashboard_payload(
         if end_d < day_dates[0] or start_d > day_dates[2]:
             continue
 
-        eid = int(ev_row["event_id"])
         p_eid = ev_row.get("parent_event_id")
         formatted = upcoming_unique_events.get(eid)
         if formatted is None:
