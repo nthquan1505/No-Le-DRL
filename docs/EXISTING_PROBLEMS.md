@@ -1,6 +1,6 @@
 ## Existing Problems & Proposed Solutions
 
-> Based on teacher feedback and codebase analysis. Status: **Implemented & Verified (42/42 tests passing)**.
+> Based on teacher feedback and codebase analysis. Status: **Implemented & Verified (`42/42` feature tests + `15/15` EXT tests passing; Vertex AI tuned model `nldrl-ext` benchmarked on `dev_001_100.json`)**.
 
 ---
 
@@ -135,17 +135,52 @@
 
 ---
 
+### 13. EXT datetime accuracy & fine-tuned Vertex AI Gemini model (`nldrl-ext`)
+- **Root Cause:** Base LLM/regex extraction occasionally picked historical/anniversary years in narrative prose (e.g., `1990–2026`) as `event_start_datetime`, and zero-shot prompting had higher variance on HCMUS Vietnamese/English fanpage posts.
+- **Implemented Solution:**
+  1. **Prompt & Heuristic Hardening (`src/extraction/prompts.py`, `src/extraction/heuristics.py`):** Prioritized explicitly labeled schedule lines (`Thời gian`, `Hạn đăng ký`, `Diễn ra`, ...) and rejected historical/anniversary year ranges when inferring event datetimes.
+  2. **Tuning Dataset Pipeline (`scripts/build_ext_tuning_dataset.py`):** Exported stratified 250-sample datasets (`data/generated/ext_train.jsonl`, `ext_val.jsonl`, plus ChatML equivalents) verified at **100% schema alignment** (`0` key diffs against `GEMINI_ITEM_SCHEMA`, `0` out-of-vocabulary `topic`/`format` tags against `src/extraction/contracts.py`).
+  3. **Vertex AI Supervised Fine-Tuning:** Tuned `gemini-3.1-flash-lite` (`nldrl-ext`, job `3782183874855960576`) on Vertex AI (`us` multi-region managed endpoint `projects/632079045289/locations/us/endpoints/31982594228748288`).
+  4. **Production Client Integration (`src/extraction/llm_client.py`):** Added `build_vertex_endpoint_url()` (routing multi-region `us`/`eu` to `aiplatform.{loc}.rep.googleapis.com`, `global`, and standard regional endpoints) and `_try_vertex()` using keyless OAuth2 Application Default Credentials (`google-auth`) with server-side `responseSchema`, `GEMINI_BATCH_SIZE=1`, and automatic failover to standard Gemini → Groq → deterministic heuristics.
+- **Evaluation Results (2026-12-09):**
+  - **Unit & Integration Tests:** `15/15` passing in `tests/test_extraction.py` (including `test_vertex_tuned_endpoint_routing_and_fallback`), plus `42/42` passing in `tests/test_existing_problems_fixes.py`.
+  - **Built-in Smoke Benchmark (`eval_extraction_bench.py --smoke --mode llm`, 8 samples):**
+    - Binary `is_event`: **100.0% Precision**, **100.0% Recall**, **100.0% F1**, **0.0% FPR** (`TP=5, FP=0, FN=0, TN=3`).
+    - 4-Class Accuracy: **100.0% (8/8)** | Anomalies: **0**.
+  - **Frozen Dev Benchmark (`eval_extraction_bench.py --input evaluation/datasets/dev_001_100.json --mode llm`, 100 samples, `evaluation/extraction_bench/REPORT.md`):**
+    - Binary `is_event`: **100.0% Precision**, **79.7% Recall**, **88.7% F1**, **0.0% FPR** (`TP=47, FP=0, FN=12, TN=41`).
+    - 4-Class Accuracy: **87.0% (87/100)** | Anomalies: **1** minor flag (`false_AI_topic` on `sample_011`).
+    - **Field Completeness vs. Offline Heuristic Baseline:**
+
+      | Field | Heuristic Baseline | Tuned Vertex AI (`nldrl-ext`) | Delta |
+      | :--- | ---: | ---: | ---: |
+      | `topic` | 84.7% | **100.0%** | +15.3% |
+      | `format` | 100.0% | **100.0%** | 0.0% |
+      | `reg_start_datetime` | 35.6% | **55.3%** | +19.7% |
+      | `reg_end_datetime` | 93.2% | **95.7%** | +2.5% |
+      | `location` | 84.7% | **87.2%** | +2.5% |
+      | `coordinate` | 64.4% | **70.2%** | +5.8% |
+      | `fee` | 15.3% | **27.7%** | +12.4% |
+      | `award` | 18.6% | **36.2%** | +17.6% |
+      | `event_start_datetime` | 100.0% | **93.6%** | -6.4% |
+
+  - **Key Takeaway / Next Iteration:** Zero false positives (`0.0% FPR`) and substantially richer structured fields. The 12 false negatives (`79.7%` recall) reflect conservative `not_event` filtering; future v2 tuning can distill teacher-LLM labels or review those 12 samples to boost recall while preserving `0%` FPR.
+
+---
+
 ## Summary: Configuration & Finalized Decisions
 
 ### A. Credentials & `.env` Variables (All Configured)
 | Problem | Variable / Item | Status | Notes |
 |---|---|---|---|
-| **#6 (Gmail SMTP)** | `SMTP_USER`, `SMTP_PASS`, `APP_BASE_URL` | **Configured in `.env`** | Gmail App Password + optional `RESEND_API_KEY` fallback. |
+| **#6 (Gmail SMTP)** | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_NAME`, `APP_BASE_URL` | **Configured in `.env`** | Gmail App Password + idempotent `notification_deliveries` tracking (`RESEND_API_KEY` optional fallback). |
 | **#8 (Admin Google Login)** | `ADMIN_GOOGLE_EMAILS` | **Configured in `.env`** | Keeps existing `ADMIN_TOKEN` login as fallback. |
+| **#13 (Vertex AI Tuned EXT)** | `VERTEX_TUNED_ENDPOINT`, `GEMINI_BATCH_SIZE=1`, `GOOGLE_APPLICATION_CREDENTIALS` | **Configured (Local & Linux VM)** | Uses keyless Google ADC (`~/.config/gcloud/application_default_credentials.json`) via `google-auth` (`iam.disableServiceAccountKeyCreation` compliant); `GEMINI_TUNED_MODEL` left blank. |
 
 ### B. Finalized Product Decisions
 1. **#3 (Plan + Schedule):** Confirmed — remove the standalone `Kế hoạch` tab after merging into `Thời khóa biểu & Kế hoạch`.
-2. **#6 (Notification Channel):** Confirmed — **Gmail SMTP**.
+2. **#6 (Notification Channel):** Confirmed — **Gmail SMTP** (`src/notification/dispatcher.py`) with 15-minute background milestone sweep.
 3. **#8 (Admin Auth):** Confirmed — Google login via `ADMIN_GOOGLE_EMAILS` + keep existing `ADMIN_TOKEN` login.
 4. **#9 (Email Moderation):** Confirmed — hold **all** received/synced emails as `pending` until moderated by admin.
 5. **#12 (Completion Rule):** Confirmed — users must register first; only allow completion via `in_progress -> done` after `event_end_datetime`.
+6. **#13 (EXT Model Hosting):** Confirmed — Vertex AI tuned `gemini-3.1-flash-lite` (`nldrl-ext`) via ADC Bearer auth with automatic fallback to standard Gemini → Groq → heuristics.
