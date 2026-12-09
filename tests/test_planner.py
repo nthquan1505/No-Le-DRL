@@ -1,22 +1,23 @@
-"""Comprehensive unit & end-to-end tests for P7 Weekly Schedule Planner (T1–T8).
+"""Comprehensive unit & end-to-end tests for P7 Weekly Schedule Planner v2.0 (T1–T10).
 
-Covers every locked specification decision (`D-P7P-1` .. `D-P7P-16`) and test group
-(`T1` – `T8`) from `docs/p7_planner_design.md`:
-- T1: Week window filtering, Online fixed vs flexible, HCMUS 21-session matrix `a_ij`,
-      strict boundaries, 2N1D vs long_campaign (>= 3 days), date-only, gap fallbacks.
+Covers every locked specification decision (`D-P7P-1` .. `D-P7P-20`) and test group
+(`T1` – `T10`) from `docs/p7_planner_design.md`:
+- T1: Week window filtering, interval-based conflict model (1B: offline_buffer_min=30,
+      online_buffer_min=0), Online fixed vs flexible, 2N1D vs long_campaign (>= 3 days),
+      date_only_unscheduled (4A).
 - T2: 2-tier caps (C1..C5 & total 100), raw_target auto-clamping to R_total,
-      deterministic ordering (D-P7P-15), marginal_effective_points sums, session_grid
-      cell format, and post-verification against RubricCreditEngine.
+      deterministic ordering (D-P7P-15), marginal_effective_points sums,
+      timed_plan_events / flexible_events partition, and Module 6 post-verification.
 - T3: Step 1 -> Step 2 branching (feasible -> optimal + Step 3; partial_target +
       tie-breaker -> optional_events == []; Target == 0 -> Core == C + Step 3;
       empty_pool).
 - T4: Distinct Core Plan modes (fast, interest anti-per-event trap, balanced,
       use_profile_weights_in_balanced, and cost_epsilon > 0).
 - T5: Step 3 Optional hurdle theta=0.60, soft K + K_opt ceiling, hard budget B across
-      (Core U Optional) \\ C_mand, and zero session overlap across Core U Optional.
+      (Core U Optional) \\ C_mand, and zero interval conflict across Core U Optional.
 - T6: event_subscription hydration (registered/in_progress -> C_user, done -> F1,
-      interested not forced), P5 bypasses for confirmed_event_ids (F3/F6/F8),
-      preservation of (C1)+(C1') through Step 3, mandatory 6.4 occupying a_ij while
+      interested -> I_user), P5 bypasses for confirmed_event_ids (F3/F5/F6/F8),
+      preservation of (C1)+(C1') through Step 3, mandatory 6.4 occupying time while
       exempt from K and B, exclusive_with pairs, and PlannerValidationError.
 - T7: 2-strategy Greedy Fallback (prefer_cpsat=False, adversarial Strategy B Max-Gain
       case, 200-candidate stress test < 1.0s) and CP-SAT tests guarded by skipif when
@@ -26,6 +27,12 @@ Covers every locked specification decision (`D-P7P-1` .. `D-P7P-16`) and test gr
       weeks (2026-11-16, 2026-11-23), RecProfileStore loading, D-P7P-14 budget
       separation, absence of MMR/P8 keys, bootstrap planner_defaults, and HTTP 400 on
       PlannerValidationError.
+- T9: Google Calendar Personal Layer (2A & 3A): self-overlapping personal events,
+      Free (transparent) & All-day non-blocking, C_user & 6.4 overlap kept with
+      conflicts_with_personal_calendar=True.
+- T10: Deadline Guard (5A: real-time reference_now for use_db_user=True,
+       registration_closed) & interested Soft Priority (6A: Core multiplier 0.55,
+       Optional bonus +0.25, still blocked if expired).
 """
 
 from __future__ import annotations
@@ -67,8 +74,9 @@ from src.recommendation import (
     load_recommendation_candidate_pool_from_db,
     run_weekly_planner,
 )
-from src.recommendation.planner import VALID_PLANNER_MODES, VALID_SESSION_NAMES
+from src.recommendation.planner import VALID_DISPLAY_TRACKS, VALID_PLANNER_MODES
 from src.recommendation.schedule_adapter import ConflictCheckResult, FitAssessment
+from src.schedule.engine import BusyInterval, ScheduleContext, WeeklyBusySlot
 from src.schemas import (
     CreditEstimate,
     EventNormalized,
@@ -179,7 +187,7 @@ def _make_scored_candidate(
     start_datetime: Optional[str] = "2026-11-16T08:00:00+07:00",
     end_datetime: Optional[str] = "2026-11-16T10:00:00+07:00",
     reg_start_datetime: Optional[str] = None,
-    reg_end_datetime: Optional[str] = "2026-11-15T23:59:00+07:00",
+    reg_end_datetime: Optional[str] = None,
     online_mode: Optional[str] = "offline",
     is_online: Optional[bool] = None,
     location: Optional[str] = "Cơ sở 1 Nguyễn Văn Cừ",
@@ -315,15 +323,33 @@ def _assert_plan_invariants(
     all_ids = [item.event_id for item in all_items]
     assert len(all_ids) == len(set(all_ids)), f"Duplicate events in plan: {all_ids}"
 
-    # 2. Zero session overlap across Core U Optional (D-P7P-9)
-    seen_sessions: Dict[int, str] = {}
-    for item in all_items:
-        for s_idx in item.sessions:
-            assert 0 <= s_idx <= 20
-            assert s_idx not in seen_sessions, (
-                f"Session {s_idx} overlapped between {seen_sessions[s_idx]} and {item.event_id}"
+    # 2. Zero interval conflict across Core U Optional (1B)
+    timed_items = [item for item in all_items if item.display_track == "fixed_schedule"]
+    offline_buf = timedelta(minutes=int(result.constraints_applied.get("offline_buffer_min", 30)))
+    online_buf = timedelta(minutes=int(result.constraints_applied.get("online_buffer_min", 0)))
+    for i in range(len(timed_items)):
+        a = timed_items[i]
+        assert a.start_datetime is not None
+        sa = datetime.fromisoformat(a.start_datetime)
+        ea = (
+            datetime.fromisoformat(a.end_datetime)
+            if a.end_datetime is not None
+            else sa + timedelta(minutes=a.duration_min or 120)
+        )
+        for j in range(i + 1, len(timed_items)):
+            b = timed_items[j]
+            assert b.start_datetime is not None
+            sb = datetime.fromisoformat(b.start_datetime)
+            eb = (
+                datetime.fromisoformat(b.end_datetime)
+                if b.end_datetime is not None
+                else sb + timedelta(minutes=b.duration_min or 120)
             )
-            seen_sessions[s_idx] = item.event_id
+            both_online = (a.online_mode == "online") and (b.online_mode == "online")
+            buf = online_buf if both_online else offline_buf
+            assert not (sa < eb + buf and sb < ea + buf), (
+                f"Interval conflict between {a.event_id} [{sa}, {ea}) and {b.event_id} [{sb}, {eb}) with buf={buf}"
+            )
 
     # 3. K and K_opt constraints (C_mand exempt from K)
     core_non_mand = [e for e in result.core_events if e.event_id not in mand_set and e.tier != "mandatory"]
@@ -357,25 +383,19 @@ def _assert_plan_invariants(
         for grp, rem_cap in shortfall.remaining_cap_by_group.items():
             assert metrics.points_gained_by_group.get(grp, 0.0) <= rem_cap + 1e-4
 
-    # 7. session_grid cell format & flexible_events disjointness
-    assert len(result.session_grid) == 7
-    grid_event_ids: Set[str] = set()
-    for _day_key, day_slots in result.session_grid.items():
-        assert set(day_slots.keys()) == set(VALID_SESSION_NAMES)
-        for _slot_name, cell in day_slots.items():
-            if cell is not None:
-                assert set(cell.keys()) == {"event_id", "tier"}
-                assert isinstance(cell["event_id"], str)
-                assert cell["tier"] in ("mandatory", "pinned", "core", "optional")
-                grid_event_ids.add(cell["event_id"])
-
+    # 7. timed_plan_events vs flexible_events partition & track invariants
+    timed_ids = {item.event_id for item in result.timed_plan_events}
     flex_ids = {item.event_id for item in result.flexible_events}
-    assert flex_ids.isdisjoint(grid_event_ids), (
-        f"Flexible events must not appear in session_grid: {flex_ids & grid_event_ids}"
+    assert timed_ids | flex_ids == set(all_ids)
+    assert timed_ids.isdisjoint(flex_ids), (
+        f"Flexible events must not appear in timed_plan_events: {flex_ids & timed_ids}"
     )
+    for item in result.timed_plan_events:
+        assert item.display_track == "fixed_schedule"
     for item in result.flexible_events:
-        assert item.sessions == []
-        assert item.display_track in ("online_flexible", "long_campaign")
+        assert item.display_track in ("online_flexible", "long_campaign", "date_only_unscheduled")
+    assert result.metrics_core.timed_event_count + result.metrics_core.flexible_event_count == result.metrics_core.event_count
+    assert result.metrics_total.timed_event_count + result.metrics_total.flexible_event_count == result.metrics_total.event_count
 
 
 def _dispatch_http(
@@ -750,7 +770,10 @@ class TestT1WeekWindowAndSessions:
         assert res.week_start.startswith("2026-11-16")
         assert res.week_end.startswith("2026-11-23")
         assert [e.event_id for e in res.core_events] == ["ev_thu"]
-        assert res.core_events[0].sessions == [10]  # d=3 (Thu), s=1 (afternoon) -> 3*3+1=10
+        assert res.core_events[0].display_track == "fixed_schedule"
+        assert [e.event_id for e in res.timed_plan_events] == ["ev_thu"]
+        assert res.metrics_core.timed_event_count == 1
+        assert res.metrics_core.flexible_event_count == 0
 
     def test_week_window_boundaries_and_offline_missing_start_excluded(self) -> None:
         cands = [
@@ -800,50 +823,67 @@ class TestT1WeekWindowAndSessions:
         assert excl["ev_off_nostart"] == "missing_start_datetime"
         assert excl["ev_hyb_nostart"] == "missing_start_datetime"
         assert [e.event_id for e in res.core_events] == ["ev_cross_start"]
-        assert res.core_events[0].sessions == [0]
+        assert res.core_events[0].display_track == "fixed_schedule"
+        assert [e.event_id for e in res.timed_plan_events] == ["ev_cross_start"]
 
-    def test_hcmus_strict_boundaries_multi_session_and_missing_end_fallback(self) -> None:
+    def test_interval_conflicts_buffers_same_evening_and_missing_end_fallback(self) -> None:
+        # 1B Interval conflict model:
+        # (a) Two offline events on same evening (18:00-19:00 and 20:00-21:00, gap=60m >= 30m) BOTH selectable!
+        # (b) Two offline events with 20m < 30m gap (Tue 09:00-10:00 and 10:20-11:20) CANNOT both be selected!
+        # (c) Two online events with 0m gap (Wed 19:00-20:00 and 20:00-21:00) BOTH allowed by online_buffer_min=0!
+        # (d) Missing end_datetime defaults to +120m (Thu 12:00 -> 12:00-14:00).
         cands = [
-            # Mon 17:30-19:30 -> ONLY evening (2), NOT afternoon (1)
             _make_scored_candidate(
-                "ev_mon_1730",
-                start_datetime=_slot_iso(0, 17, 30),
-                end_datetime=_slot_iso(0, 19, 30),
+                "ev_mon_eve1",
+                start_datetime=_slot_iso(0, 18, 0),
+                end_datetime=_slot_iso(0, 19, 0),
+                online_mode="offline",
                 expected_points=3.0,
             ),
-            # Mon 15:00-17:30 -> ONLY afternoon (1), NOT evening (2)
             _make_scored_candidate(
-                "ev_mon_end1730",
-                start_datetime=_slot_iso(0, 15, 0),
-                end_datetime=_slot_iso(0, 17, 30),
+                "ev_mon_eve2",
+                start_datetime=_slot_iso(0, 20, 0),
+                end_datetime=_slot_iso(0, 21, 0),
+                online_mode="offline",
                 expected_points=3.0,
             ),
-            # Tue 08:30-12:00 (like real id=19) -> ONLY morning (3)
             _make_scored_candidate(
-                "ev_tue_0830_1200",
-                start_datetime=_slot_iso(1, 8, 30),
-                end_datetime=_slot_iso(1, 12, 0),
+                "ev_tue_off1",
+                start_datetime=_slot_iso(1, 9, 0),
+                end_datetime=_slot_iso(1, 10, 0),
+                online_mode="offline",
+                expected_points=3.0,
+                interest=0.95,
+                fit=0.95,
+            ),
+            _make_scored_candidate(
+                "ev_tue_off2_20m_gap",
+                start_datetime=_slot_iso(1, 10, 20),
+                end_datetime=_slot_iso(1, 11, 20),
+                online_mode="offline",
+                expected_points=3.0,
+                interest=0.50,
+                fit=0.50,
+            ),
+            _make_scored_candidate(
+                "ev_wed_on1",
+                start_datetime=_slot_iso(2, 19, 0),
+                end_datetime=_slot_iso(2, 20, 0),
+                online_mode="online",
                 expected_points=3.0,
             ),
-            # Wed 12:00 with end=None (+120m -> 12:00-14:00, like id=100) -> ONLY afternoon (7)
             _make_scored_candidate(
-                "ev_wed_1200_noend",
-                start_datetime=_slot_iso(2, 12, 0),
+                "ev_wed_on2_0m_gap",
+                start_datetime=_slot_iso(2, 20, 0),
+                end_datetime=_slot_iso(2, 21, 0),
+                online_mode="online",
+                expected_points=3.0,
+            ),
+            _make_scored_candidate(
+                "ev_thu_1200_noend",
+                start_datetime=_slot_iso(3, 12, 0),
                 end_datetime=None,
-                expected_points=3.0,
-            ),
-            # Thu 09:00-15:00 -> multi-session morning + afternoon ([9, 10])
-            _make_scored_candidate(
-                "ev_thu_multi",
-                start_datetime=_slot_iso(3, 9, 0),
-                end_datetime=_slot_iso(3, 15, 0),
-                expected_points=3.0,
-            ),
-            # Fri 16:00-20:00 -> multi-session afternoon + evening ([13, 14])
-            _make_scored_candidate(
-                "ev_fri_multi",
-                start_datetime=_slot_iso(4, 16, 0),
-                end_datetime=_slot_iso(4, 20, 0),
+                online_mode="offline",
                 expected_points=3.0,
             ),
         ]
@@ -855,18 +895,23 @@ class TestT1WeekWindowAndSessions:
                 week_start=WEEK_START_STR,
                 weekly_target=18.0,
                 max_events_k=6,
+                max_optional_k=2,
             ),
             overrides={"prefer_cpsat": False},
         )
-        by_id = {e.event_id: e for e in res.core_events}
-        assert len(by_id) == 6  # Mon 15:00-17:30 and 17:30-19:30 MUST NOT conflict!
-        assert by_id["ev_mon_end1730"].sessions == [1]
-        assert by_id["ev_mon_1730"].sessions == [2]
-        assert by_id["ev_tue_0830_1200"].sessions == [3]
-        assert by_id["ev_wed_1200_noend"].sessions == [7]
-        assert by_id["ev_wed_1200_noend"].duration_min == 120
-        assert by_id["ev_thu_multi"].sessions == [9, 10]
-        assert by_id["ev_fri_multi"].sessions == [13, 14]
+        all_by_id = {e.event_id: e for e in (*res.core_events, *res.optional_events)}
+        # Same-evening offline events with 60m gap both selected
+        assert "ev_mon_eve1" in all_by_id
+        assert "ev_mon_eve2" in all_by_id
+        # Offline events with 20m < 30m gap conflict -> at most 1 selected
+        assert len({"ev_tue_off1", "ev_tue_off2_20m_gap"} & set(all_by_id)) == 1
+        # Online events with 0m gap both allowed by online_buffer_min=0
+        assert "ev_wed_on1" in all_by_id
+        assert "ev_wed_on2_0m_gap" in all_by_id
+        # Missing end_datetime defaults to 120 min
+        assert "ev_thu_1200_noend" in all_by_id
+        assert all_by_id["ev_thu_1200_noend"].duration_min == 120
+        assert all_by_id["ev_thu_1200_noend"].display_track == "fixed_schedule"
 
     def test_2n1d_offline_blocks_sessions_while_3plus_days_is_long_campaign(self) -> None:
         # 2N1D offline: Sat 10:00 -> Sun 23:59 (diff = 1 day < 3) -> Case D blocks j=15..20
@@ -931,12 +976,12 @@ class TestT1WeekWindowAndSessions:
             overrides={"prefer_cpsat": False},
         )
         all_by_id = {e.event_id: e for e in (*res.core_events, *res.optional_events)}
-        # 2N1D blocks [15, 16, 17, 18, 19, 20] and is capped at 480 min
+        # 2N1D blocks [Sat 10:00, Sun 23:59) and is capped at 480 min
         assert "ev_camp_2n1d" in all_by_id
         assert all_by_id["ev_camp_2n1d"].display_track == "fixed_schedule"
         assert all_by_id["ev_camp_2n1d"].is_long_campaign is False
-        assert all_by_id["ev_camp_2n1d"].sessions == [15, 16, 17, 18, 19, 20]
         assert all_by_id["ev_camp_2n1d"].duration_min == 480
+        assert any(t.event_id == "ev_camp_2n1d" for t in res.timed_plan_events)
         # Sun morning event is blocked by 2N1D!
         assert "ev_sun_clash" not in all_by_id
         # Long campaign (>=3 days) is unblocked and coexists with Mon morning
@@ -945,15 +990,10 @@ class TestT1WeekWindowAndSessions:
         lc = all_by_id["ev_long_3d"]
         assert lc.display_track == "long_campaign"
         assert lc.is_long_campaign is True
-        assert lc.sessions == []
         assert lc.duration_min == 60
         assert "long_campaign_unblocked" in lc.warnings
         assert any(f.event_id == "ev_long_3d" for f in res.flexible_events)
-        # Ensure long_campaign is NOT placed in session_grid
-        for day_slots in res.session_grid.values():
-            for cell in day_slots.values():
-                if cell is not None:
-                    assert cell["event_id"] != "ev_long_3d"
+        assert not any(t.event_id == "ev_long_3d" for t in res.timed_plan_events)
 
     def test_online_flexible_vs_online_fixed_blocking_offline(self) -> None:
         cands = [
@@ -1048,49 +1088,41 @@ class TestT1WeekWindowAndSessions:
                 weekly_target=21.0,
                 max_events_k=6,
                 confirmed_event_ids=["on_fixed_thu"],
+                reference_now=REF_NOW_STR,
             ),
             overrides={"prefer_cpsat": False},
         )
 
         excl = {row["event_id"]: row["reason_code"] for row in res.excluded_from_week}
-        assert excl["on_a1_expired_reg"] == "outside_week_window"
+        assert excl["on_a1_expired_reg"] == "registration_closed"
         assert excl["on_a1_future_reg"] == "outside_week_window"
 
         all_items = {e.event_id: e for e in (*res.core_events, *res.optional_events)}
-        # Online fixed blocks offline in Thu evening (j=11)
+        # Online fixed blocks offline in Thu evening
         assert "on_fixed_thu" in all_items
         assert "off_thu_clash" not in all_items
         on_fix = all_items["on_fixed_thu"]
         assert on_fix.display_track == "fixed_schedule"
         assert on_fix.is_online_flexible is False
-        assert on_fix.sessions == [11]
-        assert res.session_grid["2026-11-19"]["evening"] == {
-            "event_id": "on_fixed_thu",
-            "tier": "pinned",
-        }
+        assert any(t.event_id == "on_fixed_thu" and t.tier == "pinned" for t in res.timed_plan_events)
 
-        # All 4 online_flexible variants kept with a_ij=0, duration=60, in flexible_events, NOT session_grid
+        # All 4 online_flexible variants kept with blocks_time=False, duration=60, in flexible_events, NOT timed_plan_events
         flex_ids = {f.event_id for f in res.flexible_events}
-        grid_ids = {
-            cell["event_id"]
-            for day in res.session_grid.values()
-            for cell in day.values()
-            if cell is not None
-        }
+        timed_ids = {t.event_id for t in res.timed_plan_events}
         for fid in ("on_a1_valid", "on_a2_midnight", "on_a3_multi", "on_a3_gt6h"):
             assert fid in all_items
             item = all_items[fid]
             assert item.display_track == "online_flexible"
             assert item.is_online_flexible is True
-            assert item.sessions == []
             assert item.duration_min == 60
             assert fid in flex_ids
-            assert fid not in grid_ids
+            assert fid not in timed_ids
         assert "online_no_fixed_time" in all_items["on_a1_valid"].warnings
 
-    def test_offline_date_only_and_gap_fallbacks(self) -> None:
+    def test_offline_date_only_unscheduled_4a(self) -> None:
+        # 4A: Offline start=00:00:00 & end=None on Wed -> date_only_unscheduled in flexible_events,
+        # blocks_time=False (does NOT block timed offline event on same Wed morning!), warning missing_exact_time
         cands = [
-            # Case C: Offline start=00:00:00 & end=None on Wed (d=2) -> morning j=6 + missing_exact_time
             _make_scored_candidate(
                 "off_date_only",
                 online_mode="offline",
@@ -1098,64 +1130,32 @@ class TestT1WeekWindowAndSessions:
                 end_datetime=None,
                 expected_points=3.0,
             ),
-            # Gap fallback 1: Early morning < 7h on Mon (05:30-06:45, mid=06:07:30) -> Mon morning j=0
             _make_scored_candidate(
-                "gap_early",
+                "off_wed_timed",
                 online_mode="offline",
-                start_datetime="2026-11-16T05:30:00+07:00",
-                end_datetime="2026-11-16T06:45:00+07:00",
-                expected_points=3.0,
-            ),
-            # Gap fallback 2: Lunch gap mid < 12:30 on Tue (11:30-12:15, mid=11:52:30) -> Tue morning j=3
-            _make_scored_candidate(
-                "gap_lunch_am",
-                online_mode="offline",
-                start_datetime="2026-11-17T11:30:00+07:00",
-                end_datetime="2026-11-17T12:15:00+07:00",
-                expected_points=3.0,
-            ),
-            # Gap fallback 3: Lunch gap mid >= 12:30 on Tue (12:00-13:00, mid=12:30 exact!) -> Tue afternoon j=4
-            _make_scored_candidate(
-                "gap_lunch_pm_exact",
-                online_mode="offline",
-                start_datetime="2026-11-17T12:00:00+07:00",
-                end_datetime="2026-11-17T13:00:00+07:00",
-                expected_points=3.0,
-            ),
-            # Gap fallback 4: Lunch gap 12:40-13:20 on Thu (mid=13:00) -> Thu afternoon j=10
-            _make_scored_candidate(
-                "gap_lunch_pm_late",
-                online_mode="offline",
-                start_datetime="2026-11-19T12:40:00+07:00",
-                end_datetime="2026-11-19T13:20:00+07:00",
-                expected_points=3.0,
+                start_datetime="2026-11-18T08:00:00+07:00",
+                end_datetime="2026-11-18T10:00:00+07:00",
+                expected_points=4.0,
             ),
         ]
         planner = WeeklySchedulePlanner()
         res = planner.plan(
             cands,
             shortfall=_make_shortfall(),
-            request=PlannerRequest(week_start=WEEK_START_STR, weekly_target=15.0, max_events_k=5),
+            request=PlannerRequest(week_start=WEEK_START_STR, weekly_target=7.0, max_events_k=4),
             overrides={"prefer_cpsat": False},
         )
         by_id = {e.event_id: e for e in res.core_events}
-        assert len(by_id) == 5
+        assert len(by_id) == 2
 
-        assert by_id["off_date_only"].sessions == [6]
-        assert by_id["off_date_only"].display_track == "fixed_schedule"
-        assert "missing_exact_time" in by_id["off_date_only"].warnings
+        date_only = by_id["off_date_only"]
+        assert date_only.display_track == "date_only_unscheduled"
+        assert "missing_exact_time" in date_only.warnings
+        assert any(f.event_id == "off_date_only" for f in res.flexible_events)
+        assert not any(t.event_id == "off_date_only" for t in res.timed_plan_events)
 
-        assert by_id["gap_early"].sessions == [0]
-        assert "early_morning_mapped" in by_id["gap_early"].warnings
-
-        assert by_id["gap_lunch_am"].sessions == [3]
-        assert "lunch_gap_mapped" in by_id["gap_lunch_am"].warnings
-
-        assert by_id["gap_lunch_pm_exact"].sessions == [4]
-        assert "lunch_gap_mapped" in by_id["gap_lunch_pm_exact"].warnings
-
-        assert by_id["gap_lunch_pm_late"].sessions == [10]
-        assert "lunch_gap_mapped" in by_id["gap_lunch_pm_late"].warnings
+        assert by_id["off_wed_timed"].display_track == "fixed_schedule"
+        assert any(t.event_id == "off_wed_timed" for t in res.timed_plan_events)
 
     def test_unknown_fee_defaults_to_zero_with_fee_unknown_flag_and_to_dict(self) -> None:
         ev = _make_scored_candidate(
@@ -1183,7 +1183,8 @@ class TestT1WeekWindowAndSessions:
         as_dict = res.to_dict()
         assert as_dict["status"] == "optimal"
         assert as_dict["core_events"][0]["fee_unknown"] is True
-        assert isinstance(as_dict["session_grid"], dict)
+        assert isinstance(as_dict["timed_plan_events"], list)
+        assert isinstance(as_dict["personal_events"], list)
         assert isinstance(as_dict["flexible_events"], list)
 
 
@@ -1416,6 +1417,7 @@ class TestT2CapsClampingOrderingAndVerification:
                 max_events_k=4,
                 max_optional_k=2,
                 confirmed_event_ids=["ev_pinned"],
+                reference_now=REF_NOW_STR,
             ),
             overrides={"prefer_cpsat": False},
         )
@@ -1442,14 +1444,28 @@ class TestT2CapsClampingOrderingAndVerification:
             res.optional_events[1].optional_net_utility or 0.0
         )
 
-        # Verify session_grid cells match exact {"event_id", "tier"}
-        assert res.session_grid["2026-11-20"]["afternoon"] == {"event_id": "ev_mand", "tier": "mandatory"}
-        assert res.session_grid["2026-11-19"]["afternoon"] == {"event_id": "ev_pinned", "tier": "pinned"}
-        assert res.session_grid["2026-11-16"]["morning"] == {"event_id": "ev_core_early", "tier": "core"}
-        assert res.session_grid["2026-11-18"]["morning"] == {"event_id": "ev_core_late", "tier": "core"}
-        assert res.session_grid["2026-11-21"]["morning"] == {"event_id": "ev_opt_high", "tier": "optional"}
-        assert res.session_grid["2026-11-17"]["morning"] == {"event_id": "ev_opt_low", "tier": "optional"}
+        # Verify timed_plan_events (sorted chronologically) & flexible_events partition
+        assert [t.event_id for t in res.timed_plan_events] == [
+            "ev_core_early",
+            "ev_opt_low",
+            "ev_core_late",
+            "ev_pinned",
+            "ev_mand",
+            "ev_opt_high",
+        ]
+        assert [t.tier for t in res.timed_plan_events] == [
+            "core",
+            "optional",
+            "core",
+            "pinned",
+            "mandatory",
+            "optional",
+        ]
         assert [f.event_id for f in res.flexible_events] == ["ev_core_flex"]
+        assert res.metrics_core.timed_event_count == 4
+        assert res.metrics_core.flexible_event_count == 1
+        assert res.metrics_total.timed_event_count == 6
+        assert res.metrics_total.flexible_event_count == 1
 
         _assert_plan_invariants(
             res,
@@ -2232,8 +2248,11 @@ class TestT6SubscriptionsBypassMandatoryAndValidation:
         assert core_tiers == {"ev_mand_64": "mandatory", "ev_pinned_k1_b20k": "pinned"}
         assert [e.event_id for e in res.optional_events] == ["ev_free_opt"]
         assert "ev_clash_mand" not in {e.event_id for e in (*res.core_events, *res.optional_events)}
-        # C_mand occupies Tue afternoon on session_grid
-        assert res.session_grid["2026-11-17"]["afternoon"] == {"event_id": "ev_mand_64", "tier": "mandatory"}
+        # C_mand occupies Tue afternoon in timed_plan_events
+        assert any(
+            t.event_id == "ev_mand_64" and t.tier == "mandatory" and t.display_track == "fixed_schedule"
+            for t in res.timed_plan_events
+        )
         # Budget only counts C_user (20_000), exempting C_mand (50_000)
         assert res.metrics_core.remaining_budget_vnd == 0
         assert res.metrics_total.remaining_budget_vnd == 0
@@ -2495,6 +2514,7 @@ class TestT7GreedyFallbackAndCPSAT:
                 max_events_k=4,
                 max_optional_k=2,
                 max_budget_vnd=60000,
+                reference_now=REF_NOW_STR,
             ),
             overrides={"prefer_cpsat": False},
         )
@@ -2524,6 +2544,7 @@ class TestT7GreedyFallbackAndCPSAT:
             max_events_k=4,
             max_optional_k=2,
             max_budget_vnd=60000,
+            reference_now=REF_NOW_STR,
         )
         planner = WeeklySchedulePlanner()
         res_greedy = planner.plan(cands, shortfall=shortfall, request=req, overrides={"prefer_cpsat": False})
@@ -2616,9 +2637,10 @@ class TestT8EndToEndApiAndRealDb:
         assert pd["default_max_events_k"] == 4
         assert pd["default_k_opt"] == 2
         assert pd["optional_hurdle_theta"] == pytest.approx(0.60)
-        assert pd["session_bounds"]["morning"] == [7.0, 11.5] or tuple(pd["session_bounds"]["morning"]) == (7.0, 11.5)
-        assert pd["session_bounds"]["afternoon"] == [13.5, 17.5] or tuple(pd["session_bounds"]["afternoon"]) == (13.5, 17.5)
-        assert pd["session_bounds"]["evening"] == [17.5, 24.0] or tuple(pd["session_bounds"]["evening"]) == (17.5, 24.0)
+        assert pd["offline_buffer_min"] == 30
+        assert pd["online_buffer_min"] == 0
+        assert pd["interested_cost_multiplier"] == pytest.approx(0.55)
+        assert pd["interested_optional_bonus"] == pytest.approx(0.25)
 
         # Also verify PlannerConfig.from_config parses configs/recommendation_config.yaml cleanly
         from src.recommendation.config import load_recommendation_config
@@ -2824,15 +2846,16 @@ class TestT8EndToEndApiAndRealDb:
         assert pr1["week_start"].startswith("2026-11-16")
         assert pr1["week_end"].startswith("2026-11-23")
         all_w1 = {e["event_id"]: e for e in (*pr1["core_events"], *pr1["optional_events"])}
-        # If db_21 (5-day online photo contest) is selected, it MUST be in flexible_events, NOT session_grid
+        assert isinstance(pr1["personal_events"], list)
+        # If db_21 (5-day online photo contest) is selected, it MUST be in flexible_events, NOT timed_plan_events
         if "db_21" in all_w1:
             assert all_w1["db_21"]["display_track"] == "online_flexible"
-            assert all_w1["db_21"]["sessions"] == []
             assert any(f["event_id"] == "db_21" for f in pr1["flexible_events"])
-        # If db_114 (Thu 20:00 online fixed minigame) is selected, it MUST sit on session_grid Thu evening
+            assert not any(t["event_id"] == "db_21" for t in pr1["timed_plan_events"])
+        # If db_114 (Thu 20:00 online fixed minigame) is selected, it MUST sit in timed_plan_events
         if "db_114" in all_w1:
             assert all_w1["db_114"]["display_track"] == "fixed_schedule"
-            assert pr1["session_grid"]["2026-11-19"]["evening"]["event_id"] == "db_114"
+            assert any(t["event_id"] == "db_114" for t in pr1["timed_plan_events"])
 
         # Week 2: 2026-11-23 (has db_21, db_68 2N1D, db_97, db_99, db_100)
         res_w2 = run_weekly_planner(
@@ -2863,10 +2886,417 @@ class TestT8EndToEndApiAndRealDb:
         assert pr2["week_start"].startswith("2026-11-23")
         all_w2_items = [*pr2["core_events"], *pr2["optional_events"]]
         all_w2_ids = {e["event_id"] for e in all_w2_items}
-        # Zero session overlap across entire selected week
-        used_sessions: List[int] = [s for e in all_w2_items for s in e["sessions"]]
-        assert len(used_sessions) == len(set(used_sessions))
+        # Zero interval overlap across timed_plan_events
+        timed_w2 = pr2["timed_plan_events"]
+        for i in range(len(timed_w2)):
+            sa = datetime.fromisoformat(timed_w2[i]["start_datetime"])
+            ea = (
+                datetime.fromisoformat(timed_w2[i]["end_datetime"])
+                if timed_w2[i]["end_datetime"] is not None
+                else sa + timedelta(minutes=int(timed_w2[i]["duration_min"] or 120))
+            )
+            for j in range(i + 1, len(timed_w2)):
+                sb = datetime.fromisoformat(timed_w2[j]["start_datetime"])
+                eb = (
+                    datetime.fromisoformat(timed_w2[j]["end_datetime"])
+                    if timed_w2[j]["end_datetime"] is not None
+                    else sb + timedelta(minutes=int(timed_w2[j]["duration_min"] or 120))
+                )
+                assert not (sa < eb and sb < ea)
         # Specifically: 2N1D camp db_68 (Sat-Sun) can NEVER coexist with db_100 (Sat afternoon) or db_99 (Sun morning)
         if "db_68" in all_w2_ids:
             assert "db_100" not in all_w2_ids
             assert "db_99" not in all_w2_ids
+
+
+# ===========================================================================
+# T9: Google Calendar Personal Layer (2A & 3A)
+# ===========================================================================
+
+
+class TestT9GoogleCalendarPersonalLayer:
+    def test_self_overlapping_personal_events_solve_optimal_and_emit_all(self) -> None:
+        # 2A: Multiple self-overlapping personal events in ScheduleContext MUST NOT cause
+        # CP-SAT or Greedy infeasibility, and all of them must be emitted into personal_events.
+        ctx = ScheduleContext(
+            busy_intervals=[
+                BusyInterval(
+                    start_datetime="2026-11-16T14:00:00+07:00",
+                    end_datetime="2026-11-16T16:00:00+07:00",
+                    label="Meeting A",
+                ),
+                BusyInterval(
+                    start_datetime="2026-11-16T15:00:00+07:00",
+                    end_datetime="2026-11-16T17:00:00+07:00",
+                    label="Meeting B",
+                ),
+            ],
+            weekly_slots=[
+                WeeklyBusySlot(
+                    day_of_week=0,  # Monday
+                    start_hour=14.5,
+                    end_hour=16.5,
+                    label="Class C",
+                )
+            ],
+        )
+        ev_tue = _make_scored_candidate(
+            "ev_tue_free",
+            start_datetime=_slot_iso(1, 9, 0),
+            end_datetime=_slot_iso(1, 11, 0),
+            expected_points=5.0,
+        )
+        planner = WeeklySchedulePlanner()
+        res = planner.plan(
+            [ev_tue],
+            shortfall=_make_shortfall(),
+            request=PlannerRequest(
+                week_start=WEEK_START_STR,
+                weekly_target=5.0,
+                reference_now=REF_NOW_STR,
+            ),
+            schedule_context=ctx,
+            overrides={"prefer_cpsat": HAS_ORTOOLS},
+        )
+        assert res.status == "optimal"
+        assert [e.event_id for e in res.core_events] == ["ev_tue_free"]
+        assert len(res.personal_events) == 3
+        assert {p.title for p in res.personal_events} == {"Meeting A", "Meeting B", "Class C"}
+        for p in res.personal_events:
+            assert p.blocks_schedule is True
+            assert p.busy_status == "busy"
+            assert p.is_all_day is False
+
+    def test_free_transparent_and_all_day_events_do_not_block_drl(self) -> None:
+        # 2A: All-day ("2026-11-18") and Free (flexible_intervals / transparent) have
+        # blocks_schedule=False and MUST NOT block DRL events on the same day/time.
+        ctx = ScheduleContext(
+            busy_intervals=[
+                BusyInterval(
+                    start_datetime="2026-11-18",
+                    end_datetime="2026-11-19",
+                    label="All-day Holiday",
+                )
+            ],
+            flexible_intervals=[
+                BusyInterval(
+                    start_datetime="2026-11-19T09:00:00+07:00",
+                    end_datetime="2026-11-19T11:00:00+07:00",
+                    label="Free Reminder",
+                )
+            ],
+        )
+        cands = [
+            _make_scored_candidate(
+                "ev_wed_allday_ok",
+                start_datetime="2026-11-18T09:00:00+07:00",
+                end_datetime="2026-11-18T11:00:00+07:00",
+                expected_points=5.0,
+            ),
+            _make_scored_candidate(
+                "ev_thu_free_ok",
+                start_datetime="2026-11-19T09:00:00+07:00",
+                end_datetime="2026-11-19T11:00:00+07:00",
+                expected_points=5.0,
+            ),
+        ]
+        planner = WeeklySchedulePlanner()
+        res = planner.plan(
+            cands,
+            shortfall=_make_shortfall(),
+            request=PlannerRequest(
+                week_start=WEEK_START_STR,
+                weekly_target=10.0,
+                max_events_k=4,
+                reference_now=REF_NOW_STR,
+            ),
+            schedule_context=ctx,
+            overrides={"prefer_cpsat": False},
+        )
+        assert res.status == "optimal"
+        assert {e.event_id for e in res.core_events} == {"ev_wed_allday_ok", "ev_thu_free_ok"}
+        for item in res.core_events:
+            assert item.conflicts_with_personal_calendar is False
+
+        pers_by_title = {p.title: p for p in res.personal_events}
+        assert pers_by_title["All-day Holiday"].is_all_day is True
+        assert pers_by_title["All-day Holiday"].blocks_schedule is False
+        assert pers_by_title["Free Reminder"].busy_status == "free"
+        assert pers_by_title["Free Reminder"].blocks_schedule is False
+
+    def test_confirmed_and_mandatory_overlapping_personal_calendar_kept_with_warning(self) -> None:
+        # 3A: C_user and mandatory 6.4 overlapping personal busy_intervals are KEPT with
+        # conflicts_with_personal_calendar=True, while unconfirmed overlapping events are excluded.
+        ctx = ScheduleContext(
+            busy_intervals=[
+                BusyInterval(
+                    start_datetime="2026-11-17T14:00:00+07:00",
+                    end_datetime="2026-11-17T16:00:00+07:00",
+                    label="Lịch học cố định",
+                ),
+                BusyInterval(
+                    start_datetime="2026-11-18T14:00:00+07:00",
+                    end_datetime="2026-11-18T16:00:00+07:00",
+                    label="Lịch thi giữa kỳ",
+                    is_exam=True,
+                ),
+            ]
+        )
+        cands = [
+            _make_scored_candidate(
+                "ev_c_user_overlap",
+                start_datetime="2026-11-17T14:30:00+07:00",
+                end_datetime="2026-11-17T16:30:00+07:00",
+                expected_points=5.0,
+            ),
+            _make_scored_candidate(
+                "ev_mand_64_overlap",
+                title="Tuần SHCD 6.4",
+                start_datetime="2026-11-18T14:00:00+07:00",
+                end_datetime="2026-11-18T16:00:00+07:00",
+                parent_group_id="P",
+                rubric_item_id="6.4",
+                is_mandatory=True,
+            ),
+            _make_scored_candidate(
+                "ev_unconf_clash",
+                start_datetime="2026-11-17T14:00:00+07:00",
+                end_datetime="2026-11-17T15:30:00+07:00",
+                expected_points=8.0,
+            ),
+        ]
+        planner = WeeklySchedulePlanner()
+        res = planner.plan(
+            cands,
+            shortfall=_make_shortfall(),
+            request=PlannerRequest(
+                week_start=WEEK_START_STR,
+                weekly_target=5.0,
+                max_events_k=4,
+                confirmed_event_ids=["ev_c_user_overlap"],
+                reference_now=REF_NOW_STR,
+            ),
+            schedule_context=ctx,
+            overrides={"prefer_cpsat": False},
+        )
+        assert res.status == "optimal"
+        core_by_id = {e.event_id: e for e in res.core_events}
+        assert set(core_by_id.keys()) == {"ev_mand_64_overlap", "ev_c_user_overlap"}
+
+        for eid in ("ev_mand_64_overlap", "ev_c_user_overlap"):
+            item = core_by_id[eid]
+            assert item.conflicts_with_personal_calendar is True
+            assert item.personal_conflict_detail is not None and len(item.personal_conflict_detail) > 0
+            assert "conflicts_with_personal_calendar" in item.warnings
+
+        assert "conflicts_with_personal_calendar" in res.warnings
+        excl = {row["event_id"]: row["reason_code"] for row in res.excluded_from_week}
+        assert excl["ev_unconf_clash"] == "personal_schedule_conflict"
+
+
+# ===========================================================================
+# T10: Deadline Guard (5A) & interested Soft Priority (6A)
+# ===========================================================================
+
+
+class TestT10DeadlineGuardAndInterestedPriority:
+    def test_use_db_user_omits_reference_now_uses_realtime_now_while_demo_preserves_2026_10_01(
+        self, tmp_path: Path
+    ) -> None:
+        # 5A: When use_db_user=True and reference_now is omitted, pipeline_summary["reference_now"]
+        # uses real-time now() (NOT "2026-10-01..."), while use_db_user=False preserves 2026-10-01.
+        db_path = tmp_path / "t10_refnow.db"
+        candidates = _seed_temp_drl_db(db_path)
+        embedder = _DeterministicStubEmbedder()
+        sample_embs = np.vstack([np.asarray(c.event_vec, dtype=np.float32) for c in candidates])
+
+        before_dt = datetime.now(TZ)
+        out_db = run_weekly_planner(
+            {
+                "use_db_user": True,
+                "user_id": "sv_plan_01",
+                "planner": {"week_start": WEEK_START_STR},
+            },
+            candidates=candidates,
+            sample_embeddings=sample_embs,
+            embedder=embedder,
+            db_path=db_path,
+        )
+        after_dt = datetime.now(TZ)
+
+        ref_db_str = out_db["pipeline_summary"]["reference_now"]
+        assert not ref_db_str.startswith("2026-10-01")
+        ref_db_dt = datetime.fromisoformat(ref_db_str)
+        assert (before_dt - timedelta(seconds=5)) <= ref_db_dt <= (after_dt + timedelta(seconds=5))
+
+        out_demo = run_weekly_planner(
+            {
+                "use_db_user": False,
+                "user_id": "demo_t10",
+                "persona_id": "balanced_cs1",
+                "planner": {"week_start": WEEK_START_STR},
+            },
+            candidates=candidates,
+            sample_embeddings=sample_embs,
+            embedder=embedder,
+            db_path=db_path,
+        )
+        assert out_demo["pipeline_summary"]["reference_now"] == "2026-10-01T08:00:00+07:00"
+
+    def test_registration_closed_excludes_expired_unconfirmed_and_interested(self) -> None:
+        # 5A + 6A: Non-C events (including interested) with reg_end_datetime < reference_now
+        # are excluded into excluded_from_week with reason_code="registration_closed"
+        # even when event start_datetime is inside the week.
+        cands = [
+            _make_scored_candidate(
+                "ev_expired_plain",
+                start_datetime="2026-11-18T14:00:00+07:00",
+                end_datetime="2026-11-18T16:00:00+07:00",
+                reg_end_datetime="2026-11-15T23:59:00+07:00",
+                expected_points=5.0,
+            ),
+            _make_scored_candidate(
+                "ev_expired_interested",
+                start_datetime="2026-11-19T14:00:00+07:00",
+                end_datetime="2026-11-19T16:00:00+07:00",
+                reg_end_datetime="2026-11-15T23:59:00+07:00",
+                expected_points=5.0,
+            ),
+            _make_scored_candidate(
+                "ev_open",
+                start_datetime="2026-11-20T14:00:00+07:00",
+                end_datetime="2026-11-20T16:00:00+07:00",
+                reg_end_datetime="2026-11-19T23:59:00+07:00",
+                expected_points=5.0,
+            ),
+        ]
+        planner = WeeklySchedulePlanner()
+        res = planner.plan(
+            cands,
+            shortfall=_make_shortfall(),
+            request=PlannerRequest(
+                week_start=WEEK_START_STR,
+                weekly_target=5.0,
+                interested_event_ids=["ev_expired_interested"],
+                reference_now=REF_NOW_STR,
+            ),
+            overrides={"prefer_cpsat": False},
+        )
+        excl = {row["event_id"]: row["reason_code"] for row in res.excluded_from_week}
+        assert excl["ev_expired_plain"] == "registration_closed"
+        assert excl["ev_expired_interested"] == "registration_closed"
+        assert [e.event_id for e in res.core_events] == ["ev_open"]
+
+    def test_interested_soft_priority_core_multiplier_and_optional_bonus(self) -> None:
+        # 6A Part 1: Core Plan — interested_cost_multiplier=0.55 makes ev_interested win
+        # over an otherwise identical candidate when K=1, with is_interested=True.
+        cands_core = [
+            _make_scored_candidate(
+                "ev_plain",
+                start_datetime=_slot_iso(0, 9, 0),
+                end_datetime=_slot_iso(0, 11, 0),
+                expected_points=5.0,
+                interest=0.70,
+                fit=0.80,
+            ),
+            _make_scored_candidate(
+                "ev_interested",
+                start_datetime=_slot_iso(1, 9, 0),
+                end_datetime=_slot_iso(1, 11, 0),
+                expected_points=5.0,
+                interest=0.70,
+                fit=0.80,
+            ),
+        ]
+        planner = WeeklySchedulePlanner()
+        res_core = planner.plan(
+            cands_core,
+            shortfall=_make_shortfall(),
+            request=PlannerRequest(
+                week_start=WEEK_START_STR,
+                weekly_target=5.0,
+                max_events_k=1,
+                max_optional_k=0,
+                interested_event_ids=["ev_interested"],
+                reference_now=REF_NOW_STR,
+            ),
+            overrides={"prefer_cpsat": False},
+        )
+        assert res_core.status == "optimal"
+        assert [e.event_id for e in res_core.core_events] == ["ev_interested"]
+        assert res_core.core_events[0].is_interested is True
+
+        # 6A Part 2: Optional Plan — interested_optional_bonus=0.25 lifts u_i=0.45 (< 0.60)
+        # to u'_i=0.70 (>= 0.60), clearing the hurdle while identical plain candidate fails!
+        cands_opt = [
+            _make_scored_candidate(
+                "ev_core_anchor",
+                start_datetime=_slot_iso(0, 9, 0),
+                end_datetime=_slot_iso(0, 11, 0),
+                expected_points=5.0,
+                interest=0.90,
+                fit=0.90,
+            ),
+            _make_scored_candidate(
+                "ev_opt_plain_below_hurdle",
+                start_datetime=_slot_iso(1, 9, 0),
+                end_datetime=_slot_iso(1, 11, 0),
+                expected_points=0.0,
+                is_credit_eligible=False,
+                interest=0.45,
+                fit=0.45,
+            ),
+            _make_scored_candidate(
+                "ev_opt_int_clears_hurdle",
+                start_datetime=_slot_iso(2, 9, 0),
+                end_datetime=_slot_iso(2, 11, 0),
+                expected_points=0.0,
+                is_credit_eligible=False,
+                interest=0.45,
+                fit=0.45,
+            ),
+        ]
+        res_opt = planner.plan(
+            cands_opt,
+            shortfall=_make_shortfall(),
+            request=PlannerRequest(
+                week_start=WEEK_START_STR,
+                weekly_target=5.0,
+                max_events_k=1,
+                max_optional_k=2,
+                interested_event_ids=["ev_opt_int_clears_hurdle"],
+                reference_now=REF_NOW_STR,
+            ),
+            overrides={"prefer_cpsat": False},
+        )
+        assert res_opt.status == "optimal"
+        assert [e.event_id for e in res_opt.optional_events] == ["ev_opt_int_clears_hurdle"]
+        assert res_opt.optional_events[0].is_interested is True
+
+    def test_interested_subscription_hydrated_end_to_end_via_run_weekly_planner(
+        self, tmp_path: Path
+    ) -> None:
+        db_path = tmp_path / "t10_e2e.db"
+        candidates = _seed_temp_drl_db(db_path)
+        embedder = _DeterministicStubEmbedder()
+        sample_embs = np.vstack([np.asarray(c.event_vec, dtype=np.float32) for c in candidates])
+
+        out = run_weekly_planner(
+            {
+                "use_db_user": True,
+                "user_id": "sv_plan_01",
+                "reference_now": REF_NOW_STR,
+                "planner": {
+                    "week_start": WEEK_START_STR,
+                    "weekly_target": 15.0,
+                    "max_events_k": 4,
+                },
+            },
+            candidates=candidates,
+            sample_embeddings=sample_embs,
+            embedder=embedder,
+            db_path=db_path,
+        )
+        ps = out["pipeline_summary"]
+        assert "db_105" in ps["interested_event_ids"]
+        assert "db_105" not in ps["confirmed_event_ids"]

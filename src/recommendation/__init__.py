@@ -61,8 +61,9 @@ from src.recommendation.pipeline import (
 )
 from src.recommendation.planner import (
     HAS_ORTOOLS,
+    VALID_DISPLAY_TRACKS,
     VALID_PLANNER_MODES,
-    VALID_SESSION_NAMES,
+    PersonalCalendarItem,
     PlannedEventItem,
     PlannerConfig,
     PlannerRequest,
@@ -154,6 +155,7 @@ __all__ = [
     "MandatoryPenaltyInfo",
     "MultiCriteriaScorer",
     "OnboardingInput",
+    "PersonalCalendarItem",
     "PlanMetrics",
     "PlannedEventItem",
     "PlannerConfig",
@@ -178,8 +180,8 @@ __all__ = [
     "UserProfileManager",
     "UserProfileState",
     "VALID_COSINE_RESCALE_MODES",
+    "VALID_DISPLAY_TRACKS",
     "VALID_PLANNER_MODES",
-    "VALID_SESSION_NAMES",
     "WarningItem",
     "WeeklyBusySlot",
     "available_db_user_personas",

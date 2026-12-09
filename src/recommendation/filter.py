@@ -217,6 +217,7 @@ class HardConstraintFilter:
         ledger: UserLedger,
         reference_now: Optional[datetime] = None,
         confirmed_event_ids: Optional[Sequence[str]] = None,
+        allow_confirmed_schedule_conflict: bool = False,
     ) -> FilterReport:
         ref_now = (
             parse_reference_now(reference_now, self._default_tz)
@@ -422,7 +423,9 @@ class HardConstraintFilter:
                     )
 
             # F5: schedule_conflict (Demo Module 4)
-            if conflict.has_conflict:
+            if conflict.has_conflict and not (
+                allow_confirmed_schedule_conflict and (is_confirmed or mandatory_info.is_mandatory)
+            ):
                 reasons.append(
                     DropReason(
                         code="schedule_conflict",

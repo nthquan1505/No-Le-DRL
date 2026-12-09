@@ -225,6 +225,8 @@ class ScheduleEngine:
     def _intervals(self, start: datetime, end: datetime, buffer: int) -> list[_Busy]:
         intervals = []
         for item in self._context.busy_intervals:
+            if "T" not in str(item.start_datetime) and "T" not in str(item.end_datetime):
+                continue
             busy_start, busy_end = self._parse(item.start_datetime), self._parse(item.end_datetime)
             if busy_start and busy_end and busy_start < busy_end:
                 intervals.append(_Busy(busy_start, busy_end, item.label, item.location, item.is_exam, "busy_interval"))

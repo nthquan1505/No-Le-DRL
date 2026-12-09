@@ -1,35 +1,38 @@
-"""P7 Weekly Schedule Planner (`src/recommendation/planner.py`).
+"""P7 Weekly Schedule Planner v2.0 (`src/recommendation/planner.py`).
 
-Implements the locked P7 Weekly Planner v1.0 specification (`docs/p7_planner_design.md`,
-decisions `D-P7P-1` .. `D-P7P-16`), running downstream of P5 Hard Filter + P6 Multi-Criteria
+Implements the locked P7 Weekly Planner v2.0 specification (`docs/p7_planner_design.md`,
+decisions `D-P7P-1` .. `D-P7P-20`), running downstream of P5 Hard Filter + P6 Multi-Criteria
 Scoring in parallel with P7 MMR List Selection (`selector.py`):
 
-1. 7-day week window `[week_start, week_end)` in UTC+7 (`Asia/Ho_Chi_Minh`) and HCMUS
-   21-session matrix `a_ij` (morning `[07:00, 11:30)`, afternoon `[13:30, 17:30)`,
-   evening `[17:30, 24:00)`):
-   - Online without fixed time (`start=None` with valid reg window, `00:00->None`, or
-     multi-day / `> 6h`) -> kept in `E`, `a_ij = 0`, `display_track="online_flexible"`.
-   - Online with fixed time (`<= 6h` same day) -> `display_track="fixed_schedule"`, `a_ij = 1`.
-   - Offline/Hybrid: missing `start` excluded (`missing_start_datetime`); `>= 3` days ->
-     `display_track="long_campaign"`, `a_ij = 0`; `00:00->None` -> morning fallback +
-     `missing_exact_time`; otherwise strict overlap + early-morning / lunch-gap fallback.
-2. Defensive pre-validation on fixed set `C = C_user ∪ C_mand` (session overlap,
-   `exclusive_with` rubric conflicts, `|C_user \ C_mand| <= K`, `sum(fee for C_user \ C_mand) <= B`,
-   with mandatory `6.4` SHCD exempt from `K` and `B`).
-3. Target auto-clamping to remaining semester capacity `R_total = max(0, 100 - current_total)`.
-4. 3-Stage Integerized OR-Tools CP-SAT Solver (`SCALE_PTS=100`, `SCALE_OBJ=10_000`,
-   exact `AddMinEquality` group & total caps):
-   - Step 1 (Feasibility): `max G -> G*`, `T_eff = min(Target, G*)`.
-   - Step 2 (Core Plan): runs for BOTH `feasible` and `partial_target` (tie-break),
-     minimizing strictly positive `cost_i^(mode)` (`fast` | `interest` | `balanced`).
-   - Step 3 (Optional): runs when feasible, preserving `(C1)+(C1')` (`x_i=1` for `C ∪ Core`),
-     allowing up to `K_opt` additions under hard weekly budget `B` and zero session overlap,
-     with suitability hurdle `theta = 0.60`.
-5. Deterministic 2-Strategy Greedy Fallback (Strategy A `Δg/cost` + Strategy B Max-Gain when
-   Strategy A misses `Target`, plus Step 3 Optional with hurdle `theta`) when `ortools` is
-   absent, `prefer_cpsat=False`, or CP-SAT times out.
-6. Deterministic ordering (`D-P7P-15`), sequential `marginal_effective_points`, 7×3
-   `session_grid` (`{"event_id", "tier"}`), `flexible_events`, and Module 6 post-verification.
+1. `1B` Interval-Based Conflict Model on `[ev_start, ev_end)` in UTC+7 (`Asia/Ho_Chi_Minh`):
+   - Fixed buffer `Delta(i, k) = online_buffer_min` (0 min) when both events are `online`,
+     and `offline_buffer_min` (30 min) otherwise.
+   - `(C2)` in CP-SAT and Greedy Fallback enforces `x_i + x_k <= 1` for all `(i, k) in K_time`.
+2. `2A` Google Calendar & Module 4 Personal Layer (`personal_events` + `merged_busy`):
+   - All `weekly_slots`, `busy_intervals`, and `flexible_intervals` overlapping `[week_start, week_end)`
+     are emitted into `personal_events` (self-overlaps allowed, never cause infeasibility).
+   - Only timed `busy_intervals` (`"T" in start` or `"T" in end`) and `weekly_slots` block
+     unconfirmed DRL candidates (`blocks_schedule = True`); `free` (`transparent`) and `all-day`
+     events have `blocks_schedule = False`.
+3. `3A` Overlap Policy for `C = C_user ∪ C_mand`:
+   - Confirmed (`registered`/`in_progress`) and mandatory (`6.4` SHCD) events overlapping
+     `merged_busy` are KEPT in `C` with `conflicts_with_personal_calendar = True`,
+     `personal_conflict_detail`, and warning `"conflicts_with_personal_calendar"`.
+   - Defensive pre-validation still rejects DRL-to-DRL time conflicts inside `C`,
+     `exclusive_with` conflicts inside `C`, `|C_user \\ C_mand| > K`, and
+     `sum(fee for C_user \\ C_mand) > B`.
+4. `4A` Track Classification (`VALID_DISPLAY_TRACKS`):
+   - `online_flexible`: online missing `start_datetime` (valid reg window), `00:00->None`,
+     or multi-day / `> 6h`.
+   - `long_campaign`: `>= 3` days.
+   - `date_only_unscheduled`: offline/hybrid with `00:00:00` start and `end_datetime is None`
+     (placed in `flexible_events` with `blocks_time=False` and warning `"missing_exact_time"`).
+   - `fixed_schedule`: timed events (`blocks_time=True`) placed in `timed_plan_events`.
+5. `5A` Defense-in-depth `registration_closed` guard for `i not in C` when
+   `reg_end_datetime < reference_now`.
+6. `6A` Soft Priority for `I_user` (`status == "interested"`):
+   - Step 2 Core Plan: `cost'_i = max(cost_epsilon, interested_cost_multiplier * cost_i)`.
+   - Step 3 Optional: `u'_i = min(1.0, u_i + interested_optional_bonus)`.
 """
 
 from __future__ import annotations
@@ -37,12 +40,12 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
+from src.contract_validator import parse_iso_datetime
 from src.credit_calculation.credit_engine import POSITIVE_GROUPS, RubricCreditEngine
 from src.credit_calculation.interface import LedgerEntry, UserLedger
-from src.contract_validator import parse_iso_datetime
 from src.recommendation.config import load_recommendation_config
 from src.recommendation.filter import parse_reference_now
 from src.recommendation.scoring import ScoredCandidate
@@ -59,20 +62,13 @@ except ImportError:  # pragma: no cover - verified on environments without ortoo
 
 DEFAULT_TZ = timezone(timedelta(hours=7))
 VALID_PLANNER_MODES: Tuple[str, ...] = ("fast", "interest", "balanced")
-VALID_SESSION_NAMES: Tuple[str, ...] = ("morning", "afternoon", "evening")
+VALID_DISPLAY_TRACKS: Tuple[str, ...] = (
+    "fixed_schedule",
+    "online_flexible",
+    "long_campaign",
+    "date_only_unscheduled",
+)
 
-_DEFAULT_SESSION_BOUNDS: Dict[str, Tuple[float, float]] = {
-    "morning": (7.0, 11.5),
-    "afternoon": (13.5, 17.5),
-    "evening": (17.5, 24.0),
-}
-
-_WEEKDAY_VI: Tuple[str, ...] = ("T2", "T3", "T4", "T5", "T6", "T7", "CN")
-_SLOT_VI: Dict[str, str] = {
-    "morning": "Sáng",
-    "afternoon": "Chiều",
-    "evening": "Tối",
-}
 _TIER_SORT_RANK: Dict[str, int] = {
     "mandatory": 0,
     "pinned": 1,
@@ -104,7 +100,7 @@ class PlannerValidationError(ValueError):
 
 @dataclass(frozen=True)
 class PlannerConfig:
-    """Validated runtime configuration for P7 Weekly Schedule Planner."""
+    """Validated runtime configuration for P7 Weekly Schedule Planner v2.0."""
 
     enabled: bool = True
     default_mode: str = "balanced"
@@ -115,15 +111,16 @@ class PlannerConfig:
     effort_ref_min: float = 240.0
     cost_epsilon: float = 0.05
     auto_pin_mandatory: bool = True
+    allow_confirmed_personal_conflict: bool = True
+    offline_buffer_min: int = 30
+    online_buffer_min: int = 0
     async_online_multiday_no_session_block: bool = True
     async_online_max_hours: float = 6.0
     online_flexible_effort_min: int = 60
     long_campaign_max_days: int = 3
-    date_only_fallback_slot: str = "morning"
-    lunch_gap_split_hour: float = 12.5
-    session_bounds: Dict[str, Tuple[float, float]] = field(
-        default_factory=lambda: dict(_DEFAULT_SESSION_BOUNDS)
-    )
+    interested_cost_multiplier: float = 0.55
+    interested_optional_bonus: float = 0.25
+    interested_bypass_zero_gain: bool = False
     fast_weights: Tuple[float, float] = (0.65, 0.35)
     interest_weights: Tuple[float, float] = (0.85, 0.15)
     balanced_weights: Tuple[float, float, float] = (0.45, 0.35, 0.20)
@@ -152,11 +149,12 @@ class PlannerConfig:
         merged: Dict[str, Any] = {**base}
         nested_overrides: Dict[str, Dict[str, Any]] = {}
         flat_overrides: Dict[str, Any] = {}
+        _legacy_keys = {"session_bounds", "date_only_fallback_slot", "lunch_gap_split_hour"}
         if overrides:
             for k, v in overrides.items():
-                if v is None or v == "":
+                if v is None or v == "" or k in _legacy_keys:
                     continue
-                if isinstance(v, dict) and k in ("session_bounds", "mode_weights", "optional", "solver"):
+                if isinstance(v, dict) and k in ("mode_weights", "optional", "solver"):
                     nested_overrides[k] = dict(v)
                 else:
                     flat_overrides[k] = v
@@ -169,7 +167,12 @@ class PlannerConfig:
                 return val.strip().lower() in ("1", "true", "yes", "on")
             return bool(val)
 
-        def _finite_float(val: Any, default: float, lo: Optional[float] = None, hi: Optional[float] = None) -> float:
+        def _finite_float(
+            val: Any,
+            default: float,
+            lo: Optional[float] = None,
+            hi: Optional[float] = None,
+        ) -> float:
             try:
                 f = float(val) if val is not None else default
             except (TypeError, ValueError):
@@ -208,21 +211,6 @@ class PlannerConfig:
                 return default
             return (round(a_c / s, 6), round(b_c / s, 6), round(c_c / s, 6))
 
-        # Session bounds
-        raw_bounds: Dict[str, Any] = dict(base.get("session_bounds") or {})
-        if "session_bounds" in nested_overrides:
-            raw_bounds.update(nested_overrides["session_bounds"])
-        session_bounds: Dict[str, Tuple[float, float]] = {}
-        for slot in VALID_SESSION_NAMES:
-            d_lo, d_hi = _DEFAULT_SESSION_BOUNDS[slot]
-            cand = raw_bounds.get(slot)
-            if isinstance(cand, (list, tuple)) and len(cand) == 2:
-                lo_v = _finite_float(cand[0], d_lo, 0.0, 24.0)
-                hi_v = _finite_float(cand[1], d_hi, 0.0, 24.0)
-                session_bounds[slot] = (lo_v, hi_v) if hi_v > lo_v else (d_lo, d_hi)
-            else:
-                session_bounds[slot] = (d_lo, d_hi)
-
         # Nested YAML blocks merged with nested overrides
         mw_base = dict(base.get("mode_weights") or {})
         if "mode_weights" in nested_overrides:
@@ -240,9 +228,15 @@ class PlannerConfig:
         sol_cfg = {**dict(base.get("solver") or {}), **nested_overrides.get("solver", {})}
 
         # Mode weights (flat overrides win over nested YAML)
-        if "fast_weights" in flat_overrides and isinstance(flat_overrides["fast_weights"], (list, tuple)) and len(flat_overrides["fast_weights"]) == 2:
+        if (
+            "fast_weights" in flat_overrides
+            and isinstance(flat_overrides["fast_weights"], (list, tuple))
+            and len(flat_overrides["fast_weights"]) == 2
+        ):
             fw_raw = flat_overrides["fast_weights"]
-            fast_weights = _norm_pair(_finite_float(fw_raw[0], 0.65), _finite_float(fw_raw[1], 0.35), (0.65, 0.35))
+            fast_weights = _norm_pair(
+                _finite_float(fw_raw[0], 0.65), _finite_float(fw_raw[1], 0.35), (0.65, 0.35)
+            )
         else:
             fast_weights = _norm_pair(
                 _finite_float(fast_cfg.get("effort"), 0.65),
@@ -250,9 +244,15 @@ class PlannerConfig:
                 (0.65, 0.35),
             )
 
-        if "interest_weights" in flat_overrides and isinstance(flat_overrides["interest_weights"], (list, tuple)) and len(flat_overrides["interest_weights"]) == 2:
+        if (
+            "interest_weights" in flat_overrides
+            and isinstance(flat_overrides["interest_weights"], (list, tuple))
+            and len(flat_overrides["interest_weights"]) == 2
+        ):
             iw_raw = flat_overrides["interest_weights"]
-            interest_weights = _norm_pair(_finite_float(iw_raw[0], 0.85), _finite_float(iw_raw[1], 0.15), (0.85, 0.15))
+            interest_weights = _norm_pair(
+                _finite_float(iw_raw[0], 0.85), _finite_float(iw_raw[1], 0.15), (0.85, 0.15)
+            )
         else:
             interest_weights = _norm_pair(
                 _finite_float(int_cfg.get("disinterest"), 0.85),
@@ -260,7 +260,11 @@ class PlannerConfig:
                 (0.85, 0.15),
             )
 
-        if "balanced_weights" in flat_overrides and isinstance(flat_overrides["balanced_weights"], (list, tuple)) and len(flat_overrides["balanced_weights"]) == 3:
+        if (
+            "balanced_weights" in flat_overrides
+            and isinstance(flat_overrides["balanced_weights"], (list, tuple))
+            and len(flat_overrides["balanced_weights"]) == 3
+        ):
             bw_raw = flat_overrides["balanced_weights"]
             balanced_weights = _norm_triple(
                 _finite_float(bw_raw[0], 0.45),
@@ -291,7 +295,9 @@ class PlannerConfig:
             and len(flat_overrides["optional_suitability_weights"]) == 2
         ):
             sw_raw = flat_overrides["optional_suitability_weights"]
-            opt_suit_weights = _norm_pair(_finite_float(sw_raw[0], 0.60), _finite_float(sw_raw[1], 0.40), (0.60, 0.40))
+            opt_suit_weights = _norm_pair(
+                _finite_float(sw_raw[0], 0.60), _finite_float(sw_raw[1], 0.40), (0.60, 0.40)
+            )
         else:
             opt_suit_weights = _norm_pair(
                 _finite_float(opt_cfg.get("suitability_interest_weight"), 0.60),
@@ -343,10 +349,6 @@ class PlannerConfig:
         if default_mode not in VALID_PLANNER_MODES:
             default_mode = "balanced"
 
-        date_only_slot = str(merged.get("date_only_fallback_slot", "morning")).strip().lower()
-        if date_only_slot not in VALID_SESSION_NAMES:
-            date_only_slot = "morning"
-
         default_ev_dur = _int_min(
             merged.get("default_event_duration_min", sched_cfg.get("default_event_duration_min", 120)),
             120,
@@ -363,15 +365,26 @@ class PlannerConfig:
             effort_ref_min=_finite_float(merged.get("effort_ref_min"), 240.0, lo=1.0),
             cost_epsilon=_finite_float(merged.get("cost_epsilon"), 0.05, lo=1e-6),
             auto_pin_mandatory=_bool(merged.get("auto_pin_mandatory", True), True),
+            allow_confirmed_personal_conflict=_bool(
+                merged.get("allow_confirmed_personal_conflict", True), True
+            ),
+            offline_buffer_min=_int_min(merged.get("offline_buffer_min"), 30, lo=0),
+            online_buffer_min=_int_min(merged.get("online_buffer_min"), 0, lo=0),
             async_online_multiday_no_session_block=_bool(
                 merged.get("async_online_multiday_no_session_block", True), True
             ),
             async_online_max_hours=_finite_float(merged.get("async_online_max_hours"), 6.0, lo=0.01),
             online_flexible_effort_min=_int_min(merged.get("online_flexible_effort_min"), 60, lo=0),
             long_campaign_max_days=_int_min(merged.get("long_campaign_max_days"), 3, lo=1),
-            date_only_fallback_slot=date_only_slot,
-            lunch_gap_split_hour=_finite_float(merged.get("lunch_gap_split_hour"), 12.5, lo=0.0, hi=24.0),
-            session_bounds=session_bounds,
+            interested_cost_multiplier=_finite_float(
+                merged.get("interested_cost_multiplier"), 0.55, lo=0.0, hi=1.0
+            ),
+            interested_optional_bonus=_finite_float(
+                merged.get("interested_optional_bonus"), 0.25, lo=0.0, hi=1.0
+            ),
+            interested_bypass_zero_gain=_bool(
+                merged.get("interested_bypass_zero_gain", False), False
+            ),
             fast_weights=fast_weights,
             interest_weights=interest_weights,
             balanced_weights=balanced_weights,
@@ -397,16 +410,16 @@ class PlannerConfig:
             "effort_ref_min": round(float(self.effort_ref_min), 6),
             "cost_epsilon": round(float(self.cost_epsilon), 6),
             "auto_pin_mandatory": bool(self.auto_pin_mandatory),
+            "allow_confirmed_personal_conflict": bool(self.allow_confirmed_personal_conflict),
+            "offline_buffer_min": int(self.offline_buffer_min),
+            "online_buffer_min": int(self.online_buffer_min),
             "async_online_multiday_no_session_block": bool(self.async_online_multiday_no_session_block),
             "async_online_max_hours": round(float(self.async_online_max_hours), 6),
             "online_flexible_effort_min": int(self.online_flexible_effort_min),
             "long_campaign_max_days": int(self.long_campaign_max_days),
-            "date_only_fallback_slot": self.date_only_fallback_slot,
-            "lunch_gap_split_hour": round(float(self.lunch_gap_split_hour), 6),
-            "session_bounds": {
-                k: [round(float(v[0]), 6), round(float(v[1]), 6)]
-                for k, v in self.session_bounds.items()
-            },
+            "interested_cost_multiplier": round(float(self.interested_cost_multiplier), 6),
+            "interested_optional_bonus": round(float(self.interested_optional_bonus), 6),
+            "interested_bypass_zero_gain": bool(self.interested_bypass_zero_gain),
             "fast_weights": [round(float(x), 6) for x in self.fast_weights],
             "interest_weights": [round(float(x), 6) for x in self.interest_weights],
             "balanced_weights": [round(float(x), 6) for x in self.balanced_weights],
@@ -435,6 +448,7 @@ class PlannerRequest:
     max_optional_k: Optional[int] = None
     max_budget_vnd: Optional[int] = None
     confirmed_event_ids: List[str] = field(default_factory=list)
+    interested_event_ids: List[str] = field(default_factory=list)
     reference_now: Optional[str] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -446,13 +460,44 @@ class PlannerRequest:
             "max_optional_k": self.max_optional_k,
             "max_budget_vnd": self.max_budget_vnd,
             "confirmed_event_ids": list(self.confirmed_event_ids),
+            "interested_event_ids": list(self.interested_event_ids),
             "reference_now": self.reference_now,
         }
 
 
 @dataclass(frozen=True)
+class PersonalCalendarItem:
+    """Personal calendar entry (Google Calendar or Module 4 weekly slot) for UI & conflict checks."""
+
+    event_id: str
+    title: str
+    start_datetime: str
+    end_datetime: str
+    is_all_day: bool
+    busy_status: str  # "busy" | "free"
+    blocks_schedule: bool
+    source: str  # "google_calendar" | "weekly_slot"
+    location: Optional[str] = None
+    is_exam: bool = False
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "event_id": self.event_id,
+            "title": self.title,
+            "start_datetime": self.start_datetime,
+            "end_datetime": self.end_datetime,
+            "is_all_day": bool(self.is_all_day),
+            "busy_status": self.busy_status,
+            "blocks_schedule": bool(self.blocks_schedule),
+            "source": self.source,
+            "location": self.location,
+            "is_exam": bool(self.is_exam),
+        }
+
+
+@dataclass(frozen=True)
 class PlannedEventItem:
-    """Single selected activity in `core_events`, `optional_events`, or `flexible_events`."""
+    """Single selected activity in `core_events`, `optional_events`, `timed_plan_events`, or `flexible_events`."""
 
     event_id: str
     title: str
@@ -464,19 +509,20 @@ class PlannedEventItem:
     fee_vnd: int
     fee_unknown: bool
     online_mode: Optional[str]
-    display_track: str  # "fixed_schedule" | "online_flexible" | "long_campaign"
+    display_track: str  # "fixed_schedule" | "online_flexible" | "long_campaign" | "date_only_unscheduled"
     is_online_flexible: bool
     is_long_campaign: bool
-    start_datetime: Optional[str]
-    end_datetime: Optional[str]
-    duration_min: int
-    estimated_travel_min: int
-    sessions: List[int]
-    session_labels: List[str]
-    interest: float
-    fit: float
-    urgency: float
-    mode_cost: float
+    is_interested: bool = False
+    conflicts_with_personal_calendar: bool = False
+    personal_conflict_detail: Optional[str] = None
+    start_datetime: Optional[str] = None
+    end_datetime: Optional[str] = None
+    duration_min: int = 0
+    estimated_travel_min: int = 0
+    interest: float = 0.0
+    fit: float = 0.0
+    urgency: float = 0.0
+    mode_cost: float = 0.0
     optional_net_utility: Optional[float] = None
     warnings: List[str] = field(default_factory=list)
 
@@ -495,12 +541,13 @@ class PlannedEventItem:
             "display_track": self.display_track,
             "is_online_flexible": bool(self.is_online_flexible),
             "is_long_campaign": bool(self.is_long_campaign),
+            "is_interested": bool(self.is_interested),
+            "conflicts_with_personal_calendar": bool(self.conflicts_with_personal_calendar),
+            "personal_conflict_detail": self.personal_conflict_detail,
             "start_datetime": self.start_datetime,
             "end_datetime": self.end_datetime,
             "duration_min": int(self.duration_min),
             "estimated_travel_min": int(self.estimated_travel_min),
-            "sessions": [int(j) for j in self.sessions],
-            "session_labels": list(self.session_labels),
             "interest": round(float(self.interest), 6),
             "fit": round(float(self.fit), 6),
             "urgency": round(float(self.urgency), 6),
@@ -519,9 +566,10 @@ class PlanMetrics:
     """Aggregated schedule & DRL score metrics verified against Module 6 rules."""
 
     event_count: int
+    timed_event_count: int
+    flexible_event_count: int
     online_count: int
     offline_count: int
-    sessions_used_count: int
     total_points_gained: float
     points_gained_by_group: Dict[str, float]
     projected_by_group: Dict[str, float]
@@ -536,9 +584,10 @@ class PlanMetrics:
     def to_dict(self) -> Dict[str, Any]:
         return {
             "event_count": int(self.event_count),
+            "timed_event_count": int(self.timed_event_count),
+            "flexible_event_count": int(self.flexible_event_count),
             "online_count": int(self.online_count),
             "offline_count": int(self.offline_count),
-            "sessions_used_count": int(self.sessions_used_count),
             "total_points_gained": round(float(self.total_points_gained), 4),
             "points_gained_by_group": {
                 k: round(float(v), 4) for k, v in self.points_gained_by_group.items()
@@ -560,7 +609,7 @@ class PlanMetrics:
 
 @dataclass
 class PlannerResult:
-    """Complete structured output of P7 Weekly Schedule Planner."""
+    """Complete structured output of P7 Weekly Schedule Planner v2.0."""
 
     status: str  # "optimal" | "partial_target" | "empty_pool"
     is_target_feasible: bool
@@ -576,7 +625,8 @@ class PlannerResult:
     constraints_applied: Dict[str, Any]
     core_events: List[PlannedEventItem]
     optional_events: List[PlannedEventItem]
-    session_grid: Dict[str, Dict[str, Optional[Dict[str, str]]]]
+    timed_plan_events: List[PlannedEventItem]
+    personal_events: List[PersonalCalendarItem]
     flexible_events: List[PlannedEventItem]
     metrics_core: PlanMetrics
     metrics_total: PlanMetrics
@@ -600,13 +650,8 @@ class PlannerResult:
             "constraints_applied": dict(self.constraints_applied),
             "core_events": [item.to_dict() for item in self.core_events],
             "optional_events": [item.to_dict() for item in self.optional_events],
-            "session_grid": {
-                day: {
-                    slot: (dict(cell) if cell is not None else None)
-                    for slot, cell in slots.items()
-                }
-                for day, slots in self.session_grid.items()
-            },
+            "timed_plan_events": [item.to_dict() for item in self.timed_plan_events],
+            "personal_events": [item.to_dict() for item in self.personal_events],
             "flexible_events": [item.to_dict() for item in self.flexible_events],
             "metrics_core": self.metrics_core.to_dict(),
             "metrics_total": self.metrics_total.to_dict(),
@@ -617,8 +662,16 @@ class PlannerResult:
 
 
 # ---------------------------------------------------------------------------
-# Internal preprocessed representation
+# Internal preprocessed representations
 # ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _MergedBusySpan:
+    start: datetime
+    end: datetime
+    label: str
+    is_exam: bool = False
 
 
 @dataclass
@@ -634,16 +687,17 @@ class _CandidateData:
     group_id: Optional[str]
     is_online: bool
     online_mode: Optional[str]
-    display_track: str  # "fixed_schedule" | "online_flexible" | "long_campaign"
+    display_track: str  # "fixed_schedule" | "online_flexible" | "long_campaign" | "date_only_unscheduled"
+    blocks_time: bool
     is_online_flexible: bool
     is_long_campaign: bool
+    is_interested: bool
+    conflicts_with_personal_calendar: bool
+    personal_conflict_detail: Optional[str]
     ev_start: Optional[datetime]
     ev_end: Optional[datetime]
     duration_min: int
     estimated_travel_min: int
-    sessions: List[int]
-    sessions_set: Set[int]
-    session_labels: List[str]
     p_i: float
     p_int: int
     fee_vnd: int
@@ -713,15 +767,6 @@ def _parse_local_dt(raw: Optional[str], tz: timezone) -> Optional[datetime]:
     return parsed.astimezone(tz)
 
 
-def _format_session_label(week_start: datetime, session_idx: int) -> str:
-    """Format session index `j = 3*d + s` as e.g. `'T4 · Chiều (18/11)'`."""
-    d, s = divmod(int(session_idx), 3)
-    day_dt = week_start + timedelta(days=d)
-    day_vi = _WEEKDAY_VI[day_dt.weekday()]
-    slot_vi = _SLOT_VI[VALID_SESSION_NAMES[s]]
-    return f"{day_vi} · {slot_vi} ({day_dt.strftime('%d/%m')})"
-
-
 def _dedupe_ordered(items: Sequence[str]) -> List[str]:
     seen: Set[str] = set()
     out: List[str] = []
@@ -732,12 +777,29 @@ def _dedupe_ordered(items: Sequence[str]) -> List[str]:
     return out
 
 
-def _empty_session_grid(week_start: datetime) -> Dict[str, Dict[str, Optional[Dict[str, str]]]]:
-    grid: Dict[str, Dict[str, Optional[Dict[str, str]]]] = {}
-    for d in range(7):
-        day_key = (week_start + timedelta(days=d)).date().isoformat()
-        grid[day_key] = {slot: None for slot in VALID_SESSION_NAMES}
-    return grid
+def _merge_busy_spans(raw_spans: Sequence[_MergedBusySpan]) -> List[_MergedBusySpan]:
+    """Merge overlapping or adjacent busy intervals cleanly so self-overlaps never fail."""
+    if not raw_spans:
+        return []
+    ordered = sorted(raw_spans, key=lambda sp: (sp.start, sp.end))
+    merged: List[_MergedBusySpan] = []
+    for sp in ordered:
+        if not merged or sp.start > merged[-1].end:
+            merged.append(sp)
+        else:
+            prev = merged[-1]
+            new_end = max(prev.end, sp.end)
+            if sp.label and sp.label not in prev.label:
+                new_label = f"{prev.label}; {sp.label}" if prev.label else sp.label
+            else:
+                new_label = prev.label
+            merged[-1] = _MergedBusySpan(
+                start=prev.start,
+                end=new_end,
+                label=new_label,
+                is_exam=prev.is_exam or sp.is_exam,
+            )
+    return merged
 
 
 # ---------------------------------------------------------------------------
@@ -746,7 +808,7 @@ def _empty_session_grid(week_start: datetime) -> Dict[str, Dict[str, Optional[Di
 
 
 class WeeklySchedulePlanner:
-    """P7 Weekly Schedule Planner (3-stage CP-SAT with 2-strategy deterministic Greedy Fallback)."""
+    """P7 Weekly Schedule Planner v2.0 (Interval-Based 3-stage CP-SAT + Greedy Fallback)."""
 
     def __init__(
         self,
@@ -763,6 +825,12 @@ class WeeklySchedulePlanner:
         sched_cfg = self._raw_config.get("schedule") or {}
         tz_hours = int(sched_cfg.get("default_timezone_offset_hours", 7))
         self._default_tz: timezone = timezone(timedelta(hours=tz_hours))
+        self._online_conflicts_with_regular_classes: bool = bool(
+            sched_cfg.get("online_conflicts_with_regular_classes", False)
+        )
+        self._default_travel_buffer_min: int = int(
+            sched_cfg.get("default_travel_buffer_min", 30)
+        )
         gain_cfg = (self._raw_config.get("scoring") or {}).get("gain") or {}
         self._fallback_min_weight: float = max(
             0.0, min(1.0, float(gain_cfg.get("fallback_min_weight", 0.7)))
@@ -783,6 +851,7 @@ class WeeklySchedulePlanner:
         shortfall: GroupShortfall,
         request: PlannerRequest,
         profile_weights: Optional[ScoringWeights] = None,
+        schedule_context: Optional[Any] = None,
         overrides: Optional[Dict[str, Any]] = None,
     ) -> PlannerResult:
         """Compute optimal weekly Core + Optional plan from P6 `scored_candidates`."""
@@ -793,10 +862,16 @@ class WeeklySchedulePlanner:
             else self._default_config
         )
 
-        # 1. Validate request parameters & resolve week window
-        mode, max_events_k, max_optional_k, max_budget_vnd, week_start_dt, week_end_dt = (
-            self._validate_and_resolve_request(request, cfg)
-        )
+        # 1. Validate request parameters & resolve week window + reference_now
+        (
+            mode,
+            max_events_k,
+            max_optional_k,
+            max_budget_vnd,
+            week_start_dt,
+            week_end_dt,
+            ref_now_dt,
+        ) = self._validate_and_resolve_request(request, cfg)
 
         # 2. Resolve remaining caps (R_c, R_total) and target (with auto-clamping D-P7P-5)
         total_max = float(self._credit_engine.total_max)
@@ -822,29 +897,50 @@ class WeeklySchedulePlanner:
             target_points = raw_target
             target_capped_by_total = False
 
-        # 3. Filter into week window, classify online/offline, build 21-session matrix a_ij
+        # 3. Extract personal calendar layer (2A) from ScheduleContext
+        personal_events, merged_all_busy, merged_exam_busy, travel_buf_min = (
+            self._extract_personal_calendar(
+                schedule_context=schedule_context,
+                week_start=week_start_dt,
+                week_end=week_end_dt,
+            )
+        )
+
+        # 4. Filter into week window, apply 5A deadline guard, 4A track classification, 2A/3A personal check, 6A interested weights
         confirmed_req_set = {
             str(eid).strip()
             for eid in (request.confirmed_event_ids or [])
+            if str(eid).strip()
+        }
+        interested_req_set = {
+            str(eid).strip()
+            for eid in (request.interested_event_ids or [])
             if str(eid).strip()
         }
         items, excluded_from_week = self._prepare_candidates(
             scored_candidates=scored_candidates,
             week_start=week_start_dt,
             week_end=week_end_dt,
+            reference_now=ref_now_dt,
             confirmed_set=confirmed_req_set,
+            interested_set=interested_req_set,
+            merged_all_busy=merged_all_busy,
+            merged_exam_busy=merged_exam_busy,
+            travel_buffer_min=travel_buf_min,
             mode=mode,
             cfg=cfg,
             profile_weights=profile_weights,
         )
 
-        # 4. Build symmetric rubric exclusive_with pairs
+        # 5. Build interval conflict graph K_time (1B) & symmetric rubric exclusive_with pairs
+        time_conflict_pairs, time_conflict_neighbors = self._build_time_conflict_graph(items, cfg)
         exclusive_pairs, exclusive_neighbors = self._build_exclusive_pairs(items)
 
-        # 5. Defensive Pre-Check on C = C_user ∪ C_mand (raises PlannerValidationError)
+        # 6. Defensive Pre-Check on C = C_user ∪ C_mand (raises PlannerValidationError)
         c_user_indices = {it.idx for it in items if it.is_user_confirmed}
         c_mand_indices = {it.idx for it in items if it.is_mandatory_pinned}
         c_all_indices = c_user_indices | c_mand_indices
+        i_user_indices = {it.idx for it in items if it.is_interested}
 
         self._validate_pinned_preconditions(
             items=items,
@@ -852,8 +948,8 @@ class WeeklySchedulePlanner:
             c_mand=c_mand_indices,
             max_events_k=max_events_k,
             max_budget_vnd=max_budget_vnd,
+            time_conflict_pairs=time_conflict_pairs,
             exclusive_pairs=exclusive_pairs,
-            week_start=week_start_dt,
         )
 
         constraints_applied: Dict[str, Any] = {
@@ -864,9 +960,10 @@ class WeeklySchedulePlanner:
             "remaining_total_cap": round(r_total, 4),
             "confirmed_event_ids": sorted(items[i].event_id for i in c_user_indices),
             "mandatory_event_ids": sorted(items[i].event_id for i in c_mand_indices),
+            "interested_event_ids": sorted(items[i].event_id for i in i_user_indices),
         }
 
-        # 6. Early return on empty in-week candidate pool
+        # 7. Early return on empty in-week candidate pool
         if not items:
             empty_metrics = self._compute_metrics(
                 selected_items=[],
@@ -892,7 +989,8 @@ class WeeklySchedulePlanner:
                 constraints_applied=constraints_applied,
                 core_events=[],
                 optional_events=[],
-                session_grid=_empty_session_grid(week_start_dt),
+                timed_plan_events=[],
+                personal_events=personal_events,
                 flexible_events=[],
                 metrics_core=empty_metrics,
                 metrics_total=empty_metrics,
@@ -911,7 +1009,7 @@ class WeeklySchedulePlanner:
                 },
             )
 
-        # 7. Solve 3-stage optimization (CP-SAT primary, 2-strategy Greedy Fallback)
+        # 8. Solve 3-stage optimization (CP-SAT primary, 2-strategy Greedy Fallback)
         outcome: Optional[_SolveOutcome] = None
         fallback_reason: Optional[str] = None
 
@@ -925,6 +1023,8 @@ class WeeklySchedulePlanner:
                 max_events_k=max_events_k,
                 max_optional_k=max_optional_k,
                 max_budget_vnd=max_budget_vnd,
+                time_conflict_pairs=time_conflict_pairs,
+                time_conflict_neighbors=time_conflict_neighbors,
                 exclusive_pairs=exclusive_pairs,
                 cfg=cfg,
             )
@@ -945,12 +1045,13 @@ class WeeklySchedulePlanner:
                 max_events_k=max_events_k,
                 max_optional_k=max_optional_k,
                 max_budget_vnd=max_budget_vnd,
+                time_conflict_neighbors=time_conflict_neighbors,
                 exclusive_neighbors=exclusive_neighbors,
                 cfg=cfg,
                 solver_status=fallback_reason or "fallback_no_ortools",
             )
 
-        # 8. Deterministic sorting (D-P7P-15) & sequential marginal_effective_points
+        # 9. Deterministic sorting (D-P7P-15) & sequential marginal_effective_points
         core_events, optional_events = self._build_sorted_planned_items(
             items=items,
             core_indices=outcome.core_indices,
@@ -960,23 +1061,23 @@ class WeeklySchedulePlanner:
             cfg=cfg,
         )
 
-        # 9. Build 7x3 session_grid & flexible_events
-        session_grid = _empty_session_grid(week_start_dt)
+        # 10. Partition into timed_plan_events & flexible_events (§5.1)
+        timed_plan_events: List[PlannedEventItem] = []
         flexible_events: List[PlannedEventItem] = []
         for planned in (*core_events, *optional_events):
-            if planned.display_track in ("online_flexible", "long_campaign") or not planned.sessions:
-                flexible_events.append(planned)
+            if planned.display_track == "fixed_schedule":
+                timed_plan_events.append(planned)
             else:
-                for j in planned.sessions:
-                    d, s = divmod(j, 3)
-                    day_key = (week_start_dt + timedelta(days=d)).date().isoformat()
-                    slot_name = VALID_SESSION_NAMES[s]
-                    session_grid[day_key][slot_name] = {
-                        "event_id": planned.event_id,
-                        "tier": planned.tier,
-                    }
+                flexible_events.append(planned)
+        timed_plan_events.sort(
+            key=lambda p: (
+                p.start_datetime or "",
+                _TIER_SORT_RANK.get(p.tier, 9),
+                p.event_id,
+            )
+        )
 
-        # 10. Module 6 post-verification & metrics computation (§3.6)
+        # 11. Module 6 post-verification & metrics computation (§3.6)
         metrics_core = self._compute_metrics(
             selected_items=core_events,
             shortfall=shortfall,
@@ -1027,7 +1128,8 @@ class WeeklySchedulePlanner:
             constraints_applied=constraints_applied,
             core_events=core_events,
             optional_events=optional_events,
-            session_grid=session_grid,
+            timed_plan_events=timed_plan_events,
+            personal_events=personal_events,
             flexible_events=flexible_events,
             metrics_core=metrics_core,
             metrics_total=metrics_total,
@@ -1054,7 +1156,7 @@ class WeeklySchedulePlanner:
         self,
         request: PlannerRequest,
         cfg: PlannerConfig,
-    ) -> Tuple[str, int, int, Optional[int], datetime, datetime]:
+    ) -> Tuple[str, int, int, Optional[int], datetime, datetime, datetime]:
         violations: List[Dict[str, Any]] = []
 
         # Mode
@@ -1180,11 +1282,172 @@ class WeeklySchedulePlanner:
             )
 
         assert week_start_dt is not None
+        assert ref_now_dt is not None
         week_end_dt = week_start_dt + timedelta(days=7)
-        return raw_mode, int(max_k), int(max_opt_k), max_budget, week_start_dt, week_end_dt
+        return raw_mode, int(max_k), int(max_opt_k), max_budget, week_start_dt, week_end_dt, ref_now_dt
 
     # ------------------------------------------------------------------
-    # Step 2: Week filter, Online classification & 21-session matrix (§2.2–§2.4)
+    # Step 2A: Personal Calendar Layer Extraction (§2.3C)
+    # ------------------------------------------------------------------
+
+    def _extract_personal_calendar(
+        self,
+        *,
+        schedule_context: Optional[Any],
+        week_start: datetime,
+        week_end: datetime,
+    ) -> Tuple[List[PersonalCalendarItem], List[_MergedBusySpan], List[_MergedBusySpan], int]:
+        """Extract `personal_events` and merged blocking intervals from `ScheduleContext`."""
+        if schedule_context is None:
+            return [], [], [], self._default_travel_buffer_min
+
+        travel_buf = int(
+            getattr(schedule_context, "default_travel_buffer_min", self._default_travel_buffer_min)
+            or 0
+        )
+        travel_buf = max(0, travel_buf)
+        weekly_slots = getattr(schedule_context, "weekly_slots", None) or []
+        busy_intervals = getattr(schedule_context, "busy_intervals", None) or []
+        flexible_intervals = getattr(schedule_context, "flexible_intervals", None) or []
+
+        personal_events: List[PersonalCalendarItem] = []
+        raw_blocking: List[_MergedBusySpan] = []
+
+        # 1. Expand weekly_slots across [week_start.date(), week_end.date())
+        for d in range(7):
+            day = week_start.date() + timedelta(days=d)
+            midnight = datetime(day.year, day.month, day.day, 0, 0, 0, tzinfo=self._default_tz)
+            for idx_slot, slot in enumerate(weekly_slots):
+                if getattr(slot, "day_of_week", None) != day.weekday():
+                    continue
+                valid_from = getattr(slot, "valid_from", None)
+                valid_until = getattr(slot, "valid_until", None)
+                try:
+                    if valid_from and day < date.fromisoformat(str(valid_from)[:10]):
+                        continue
+                    if valid_until and day > date.fromisoformat(str(valid_until)[:10]):
+                        continue
+                except ValueError:
+                    pass
+                start_h = float(getattr(slot, "start_hour", 0.0))
+                end_h = float(getattr(slot, "end_hour", 0.0))
+                if not (0.0 <= start_h < 24.0 and 0.0 <= end_h <= 24.0) or start_h == end_h:
+                    continue
+                if end_h < start_h:
+                    end_h += 24.0
+                s_dt = midnight + timedelta(hours=start_h)
+                e_dt = midnight + timedelta(hours=end_h)
+                if not (s_dt < week_end and e_dt > week_start):
+                    continue
+                label = str(getattr(slot, "label", "") or "Lịch học cố định")
+                location = getattr(slot, "location", None)
+                is_exam = bool(getattr(slot, "is_exam", False))
+                personal_events.append(
+                    PersonalCalendarItem(
+                        event_id=f"slot_{day.isoformat()}_{idx_slot}",
+                        title=label,
+                        start_datetime=s_dt.isoformat(),
+                        end_datetime=e_dt.isoformat(),
+                        is_all_day=False,
+                        busy_status="busy",
+                        blocks_schedule=True,
+                        source="weekly_slot",
+                        location=location,
+                        is_exam=is_exam,
+                    )
+                )
+                raw_blocking.append(
+                    _MergedBusySpan(start=s_dt, end=e_dt, label=label, is_exam=is_exam)
+                )
+
+        # 2. Extract busy_intervals (opaque from Google Calendar / manual)
+        for idx_b, item in enumerate(busy_intervals):
+            raw_s = str(getattr(item, "start_datetime", "") or "").strip()
+            raw_e = str(getattr(item, "end_datetime", "") or "").strip()
+            is_all_day = ("T" not in raw_s) and ("T" not in raw_e)
+            s_dt = _parse_local_dt(raw_s, self._default_tz)
+            e_dt = _parse_local_dt(raw_e, self._default_tz)
+            if s_dt is None:
+                continue
+            if e_dt is None or (is_all_day and e_dt <= s_dt):
+                e_dt = s_dt + timedelta(days=1) if is_all_day else s_dt
+            if not (s_dt < week_end and e_dt > week_start):
+                continue
+
+            blocks = not is_all_day
+            label = str(getattr(item, "label", "") or ("Lịch cả ngày" if is_all_day else "Lịch cá nhân"))
+            location = getattr(item, "location", None)
+            is_exam = bool(getattr(item, "is_exam", False))
+            ev_id = str(getattr(item, "event_id", None) or f"gcal_busy_{idx_b}")
+
+            personal_events.append(
+                PersonalCalendarItem(
+                    event_id=ev_id,
+                    title=label,
+                    start_datetime=raw_s,
+                    end_datetime=raw_e or e_dt.date().isoformat(),
+                    is_all_day=is_all_day,
+                    busy_status="busy",
+                    blocks_schedule=blocks,
+                    source="google_calendar",
+                    location=location,
+                    is_exam=is_exam,
+                )
+            )
+            if blocks and s_dt < e_dt:
+                raw_blocking.append(
+                    _MergedBusySpan(start=s_dt, end=e_dt, label=label, is_exam=is_exam)
+                )
+
+        # 3. Extract flexible_intervals (transparent / Free from Google Calendar)
+        for idx_f, item in enumerate(flexible_intervals):
+            raw_s = str(getattr(item, "start_datetime", "") or "").strip()
+            raw_e = str(getattr(item, "end_datetime", "") or "").strip()
+            is_all_day = ("T" not in raw_s) and ("T" not in raw_e)
+            s_dt = _parse_local_dt(raw_s, self._default_tz)
+            e_dt = _parse_local_dt(raw_e, self._default_tz)
+            if s_dt is None:
+                continue
+            if e_dt is None or (is_all_day and e_dt <= s_dt):
+                e_dt = s_dt + timedelta(days=1) if is_all_day else s_dt
+            if not (s_dt < week_end and e_dt > week_start):
+                continue
+
+            label = str(getattr(item, "label", "") or "Lịch rảnh / ghi chú")
+            location = getattr(item, "location", None)
+            is_exam = bool(getattr(item, "is_exam", False))
+            ev_id = str(getattr(item, "event_id", None) or f"gcal_free_{idx_f}")
+
+            personal_events.append(
+                PersonalCalendarItem(
+                    event_id=ev_id,
+                    title=label,
+                    start_datetime=raw_s,
+                    end_datetime=raw_e or e_dt.date().isoformat(),
+                    is_all_day=is_all_day,
+                    busy_status="free",
+                    blocks_schedule=False,
+                    source="google_calendar",
+                    location=location,
+                    is_exam=is_exam,
+                )
+            )
+
+        personal_events.sort(
+            key=lambda p: (
+                0 if not p.is_all_day else 1,
+                p.start_datetime,
+                p.end_datetime,
+                p.event_id,
+            )
+        )
+
+        merged_all_busy = _merge_busy_spans(raw_blocking)
+        merged_exam_busy = _merge_busy_spans([sp for sp in raw_blocking if sp.is_exam])
+        return personal_events, merged_all_busy, merged_exam_busy, travel_buf
+
+    # ------------------------------------------------------------------
+    # Step 2B: Week filter, 5A guard, 4A tracks, 2A/3A personal conflict, 6A interested (§2.2–§2.4)
     # ------------------------------------------------------------------
 
     def _prepare_candidates(
@@ -1193,7 +1456,12 @@ class WeeklySchedulePlanner:
         scored_candidates: Sequence[ScoredCandidate],
         week_start: datetime,
         week_end: datetime,
+        reference_now: datetime,
         confirmed_set: Set[str],
+        interested_set: Set[str],
+        merged_all_busy: Sequence[_MergedBusySpan],
+        merged_exam_busy: Sequence[_MergedBusySpan],
+        travel_buffer_min: int,
         mode: str,
         cfg: PlannerConfig,
         profile_weights: Optional[ScoringWeights],
@@ -1208,15 +1476,32 @@ class WeeklySchedulePlanner:
                 continue
             seen_eids.add(ev.event_id)
 
+            mi = sc.candidate.mandatory_info
+            is_mand_pinned = bool(cfg.auto_pin_mandatory and mi.is_mandatory)
+            is_user_confirmed = ev.event_id in confirmed_set
+            is_pinned = is_user_confirmed or is_mand_pinned
+
             is_online = _is_online_event(ev)
             raw_start = _parse_local_dt(ev.start_datetime, self._default_tz)
             raw_end = _parse_local_dt(ev.end_datetime, self._default_tz)
             reg_start = _parse_local_dt(ev.reg_start_datetime, self._default_tz)
             reg_end = _parse_local_dt(ev.reg_end_datetime, self._default_tz)
 
+            # 5A: Defense-in-depth registration_closed guard for unconfirmed/non-mandatory events
+            if (not is_pinned) and reg_end is not None and reg_end < reference_now:
+                excluded.append(
+                    {
+                        "event_id": ev.event_id,
+                        "title": ev.title,
+                        "reason_code": "registration_closed",
+                        "detail": f"Hết hạn đăng ký ({reg_end.isoformat()}) trước thời điểm hiện tại ({reference_now.isoformat()}).",
+                    }
+                )
+                continue
+
             item_warnings: List[str] = []
-            sessions: List[int] = []
             display_track: str
+            blocks_time = False
             is_online_flexible = False
             is_long_campaign = False
             ev_start: Optional[datetime] = None
@@ -1257,12 +1542,15 @@ class WeeklySchedulePlanner:
                     continue
                 # Case A1: Online flexible (missing start_datetime, valid reg window)
                 display_track = "online_flexible"
+                blocks_time = False
                 is_online_flexible = True
                 duration_min = int(cfg.online_flexible_effort_min)
                 item_warnings.append("online_no_fixed_time")
             else:
                 ev_start = raw_start
-                if raw_end is not None and raw_end > ev_start:
+                has_explicit_end = raw_end is not None and raw_end > ev_start
+                if has_explicit_end:
+                    assert raw_end is not None
                     ev_end = raw_end
                 else:
                     ev_end = ev_start + timedelta(minutes=int(cfg.default_event_duration_min))
@@ -1288,7 +1576,7 @@ class WeeklySchedulePlanner:
                     and ev_start.second == 0
                     and ev_start.microsecond == 0
                 )
-                is_date_only = is_midnight_start and (raw_end is None)
+                is_date_only = is_midnight_start and (not has_explicit_end)
                 span_hours = (ev_end - ev_start).total_seconds() / 3600.0
                 span_days = (ev_end.date() - ev_start.date()).days
 
@@ -1300,6 +1588,7 @@ class WeeklySchedulePlanner:
                 )
                 if is_online and (is_date_only or is_online_async):
                     display_track = "online_flexible"
+                    blocks_time = False
                     is_online_flexible = True
                     duration_min = int(cfg.online_flexible_effort_min)
                     if is_date_only:
@@ -1307,33 +1596,73 @@ class WeeklySchedulePlanner:
                 # Case B: Long campaign >= long_campaign_max_days (default 3 days)
                 elif span_days >= int(cfg.long_campaign_max_days):
                     display_track = "long_campaign"
+                    blocks_time = False
                     is_long_campaign = True
                     duration_min = int(cfg.online_flexible_effort_min)
                     item_warnings.append("long_campaign_unblocked")
-                # Case C: Offline/Hybrid date-only (00:00:00 and original end is None)
+                # Case C (4A): Offline/Hybrid date-only (00:00:00 and original end is None)
                 elif (not is_online) and is_date_only:
-                    display_track = "fixed_schedule"
-                    d_idx = (ev_start.date() - week_start.date()).days
-                    slot_idx = VALID_SESSION_NAMES.index(cfg.date_only_fallback_slot)
-                    if 0 <= d_idx <= 6:
-                        sessions = [3 * d_idx + slot_idx]
-                    raw_dur_min = int(round((ev_end - ev_start).total_seconds() / 60.0))
-                    duration_min = max(1, min(raw_dur_min, int(cfg.max_duration_cap_min)))
+                    display_track = "date_only_unscheduled"
+                    blocks_time = False
+                    duration_min = int(cfg.online_flexible_effort_min)
                     item_warnings.append("missing_exact_time")
                 # Case D: Fixed schedule (Offline/Hybrid < 3 days OR Online <= 6h same day)
                 else:
                     display_track = "fixed_schedule"
-                    t_s = max(ev_start, week_start)
-                    t_e = min(ev_end, week_end)
-                    sessions, gap_warn = self._map_fixed_sessions(t_s, t_e, week_start, cfg)
-                    if gap_warn:
-                        item_warnings.append(gap_warn)
+                    blocks_time = True
                     raw_dur_min = int(round((ev_end - ev_start).total_seconds() / 60.0))
                     duration_min = max(1, min(raw_dur_min, int(cfg.max_duration_cap_min)))
 
+            # 2A + 3A: Personal schedule conflict check against merged_busy & P5 conflict_result
+            conflicts_with_personal = False
+            personal_conflict_detail: Optional[str] = None
+            busy_detail: Optional[str] = None
+            if blocks_time and ev_start is not None and ev_end is not None:
+                spans_to_check = (
+                    merged_all_busy
+                    if (not is_online or self._online_conflicts_with_regular_classes)
+                    else merged_exam_busy
+                )
+                buf_min = 0 if is_online else max(0, travel_buffer_min)
+                buf_td = timedelta(minutes=buf_min)
+                for sp in spans_to_check:
+                    if ev_start < sp.end + buf_td and ev_end > sp.start - buf_td:
+                        actual_overlap = ev_start < sp.end and ev_end > sp.start
+                        lbl = sp.label or ("lịch thi" if sp.is_exam else "lịch bận")
+                        reason = "Trùng" if actual_overlap else f"Không đủ đệm {buf_min} phút với"
+                        busy_detail = (
+                            f"{reason} {lbl} ({sp.start:%d/%m %H:%M}–{sp.end:%d/%m %H:%M})"
+                        )
+                        break
+
+            p5_conflict = getattr(sc.candidate, "conflict_result", None)
+            has_p5_conflict = bool(p5_conflict and getattr(p5_conflict, "has_conflict", False))
+            p5_detail = (
+                getattr(p5_conflict, "overlap_detail", None)
+                or getattr(p5_conflict, "conflicting_label", None)
+                if has_p5_conflict
+                else None
+            )
+
+            if busy_detail is not None and (not is_pinned):
+                excluded.append(
+                    {
+                        "event_id": ev.event_id,
+                        "title": ev.title,
+                        "reason_code": "personal_schedule_conflict",
+                        "detail": busy_detail,
+                    }
+                )
+                continue
+
+            if is_pinned and (busy_detail is not None or has_p5_conflict):
+                if cfg.allow_confirmed_personal_conflict:
+                    conflicts_with_personal = True
+                    personal_conflict_detail = busy_detail or p5_detail
+                    item_warnings.append("conflicts_with_personal_calendar")
+
             # Parameter normalization (§2.4)
             ce = sc.candidate.credit_estimate
-            mi = sc.candidate.mandatory_info
             rubric_item_id = (
                 ce.rubric_item_id
                 or sc.scored_event.rubric_item_id
@@ -1382,7 +1711,7 @@ class WeeklySchedulePlanner:
             fit = max(0.0, min(1.0, float(sc.scored_event.fit)))
             urgency = max(0.0, min(1.0, float(sc.scored_event.urgency)))
 
-            mode_cost = self._compute_mode_cost(
+            base_mode_cost = self._compute_mode_cost(
                 mode=mode,
                 p_i=p_i,
                 duration_min=duration_min,
@@ -1392,17 +1721,26 @@ class WeeklySchedulePlanner:
                 cfg=cfg,
                 profile_weights=profile_weights,
             )
+
+            w_u_int, w_u_fit = cfg.optional_suitability_weights
+            base_optional_u = max(0.0, min(1.0, w_u_int * interest + w_u_fit * fit))
+
+            # 6A: Soft priority for interested events (C wins if an event is in both C and I_user)
+            is_interested = (ev.event_id in interested_set) and (not is_pinned)
+            if is_interested:
+                mode_cost = max(
+                    float(cfg.cost_epsilon),
+                    float(cfg.interested_cost_multiplier) * base_mode_cost,
+                )
+                optional_u = min(1.0, base_optional_u + float(cfg.interested_optional_bonus))
+            else:
+                mode_cost = base_mode_cost
+                optional_u = base_optional_u
+
             max_tie = min(5, max(0, cfg.scale_objective // 2000))
             tie_urg_int = int(round((1.0 - urgency) * max_tie))
             cost_int = max(1, int(round(mode_cost * cfg.scale_objective))) + tie_urg_int
 
-            w_u_int, w_u_fit = cfg.optional_suitability_weights
-            optional_u = max(0.0, min(1.0, w_u_int * interest + w_u_fit * fit))
-
-            is_mand_pinned = bool(cfg.auto_pin_mandatory and mi.is_mandatory)
-            is_user_confirmed = ev.event_id in confirmed_set
-
-            session_labels = [_format_session_label(week_start, j) for j in sessions]
             online_mode = (
                 ev.online_mode
                 if ev.online_mode is not None
@@ -1421,15 +1759,16 @@ class WeeklySchedulePlanner:
                     is_online=is_online,
                     online_mode=online_mode,
                     display_track=display_track,
+                    blocks_time=blocks_time,
                     is_online_flexible=is_online_flexible,
                     is_long_campaign=is_long_campaign,
+                    is_interested=is_interested,
+                    conflicts_with_personal_calendar=conflicts_with_personal,
+                    personal_conflict_detail=personal_conflict_detail,
                     ev_start=ev_start,
                     ev_end=ev_end,
                     duration_min=duration_min,
                     estimated_travel_min=travel_min,
-                    sessions=sessions,
-                    sessions_set=set(sessions),
-                    session_labels=session_labels,
                     p_i=p_i,
                     p_int=p_int,
                     fee_vnd=fee_vnd,
@@ -1452,53 +1791,6 @@ class WeeklySchedulePlanner:
             it.idx = new_idx
 
         return raw_items, excluded
-
-    def _map_fixed_sessions(
-        self,
-        t_s: datetime,
-        t_e: datetime,
-        week_start: datetime,
-        cfg: PlannerConfig,
-    ) -> Tuple[List[int], Optional[str]]:
-        """Map clipped interval `[t_s, t_e]` to occupied HCMUS session indices `0..20`."""
-        sessions: List[int] = []
-        for d in range(7):
-            day_midnight = week_start + timedelta(days=d)
-            for s, slot_name in enumerate(VALID_SESSION_NAMES):
-                lo_h, hi_h = cfg.session_bounds[slot_name]
-                l_dt = day_midnight + timedelta(hours=lo_h)
-                r_dt = day_midnight + timedelta(hours=hi_h)
-                if t_s < r_dt and t_e > l_dt:
-                    sessions.append(3 * d + s)
-
-        if sessions:
-            return sessions, None
-
-        # Gap Fallback: event lies strictly inside early-morning (<07:00) or lunch gap [11:30, 13:30)
-        mid_dt = t_s + (t_e - t_s) / 2
-        d_idx = max(0, min(6, (mid_dt.date() - week_start.date()).days))
-        mid_hour = mid_dt.hour + mid_dt.minute / 60.0 + mid_dt.second / 3600.0
-
-        morning_lo, morning_hi = cfg.session_bounds["morning"]
-        afternoon_lo, _ = cfg.session_bounds["afternoon"]
-
-        if mid_hour < morning_lo:
-            return [3 * d_idx + 0], "early_morning_mapped"
-        if morning_hi <= mid_hour < cfg.lunch_gap_split_hour:
-            return [3 * d_idx + 0], "lunch_gap_mapped"
-        if cfg.lunch_gap_split_hour <= mid_hour <= afternoon_lo:
-            return [3 * d_idx + 1], "lunch_gap_mapped"
-
-        # Nearest slot fallback if custom session bounds introduced another gap
-        best_s = 0
-        best_dist = float("inf")
-        for s, slot_name in enumerate(VALID_SESSION_NAMES):
-            lo_h, hi_h = cfg.session_bounds[slot_name]
-            dist = 0.0 if lo_h <= mid_hour <= hi_h else min(abs(mid_hour - lo_h), abs(mid_hour - hi_h))
-            if dist < best_dist:
-                best_dist = dist
-                best_s = s
-        return [3 * d_idx + best_s], "gap_fallback_mapped"
 
     @staticmethod
     def _compute_mode_cost(
@@ -1540,8 +1832,50 @@ class WeeklySchedulePlanner:
         )
 
     # ------------------------------------------------------------------
-    # Step 3: Rubric exclusive_with pairs & Defensive Pre-Check (§2.4)
+    # Step 3: Interval conflict graph K_time (1B), exclusive_with & Defensive Pre-Check (§2.3B, §2.4)
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _has_interval_conflict(
+        a: _CandidateData,
+        b: _CandidateData,
+        cfg: PlannerConfig,
+    ) -> bool:
+        """Check `1B` interval conflict between two timed DRL events."""
+        if not (a.blocks_time and b.blocks_time):
+            return False
+        if a.ev_start is None or a.ev_end is None or b.ev_start is None or b.ev_end is None:
+            return False
+        delta_min = (
+            cfg.online_buffer_min
+            if (a.is_online and b.is_online)
+            else cfg.offline_buffer_min
+        )
+        delta = timedelta(minutes=max(0, int(delta_min)))
+        return (a.ev_start < b.ev_end + delta) and (b.ev_start < a.ev_end + delta)
+
+    def _build_time_conflict_graph(
+        self,
+        items: Sequence[_CandidateData],
+        cfg: PlannerConfig,
+    ) -> Tuple[List[Tuple[int, int]], Dict[int, Set[int]]]:
+        """Build interval conflict edges `K_time` on `E_timed` (`blocks_time == True`)."""
+        neighbors: Dict[int, Set[int]] = {it.idx: set() for it in items}
+        timed_indices = [it.idx for it in items if it.blocks_time and it.ev_start is not None]
+        pairs: List[Tuple[int, int]] = []
+        m = len(timed_indices)
+        for p_idx in range(m):
+            i = timed_indices[p_idx]
+            it_i = items[i]
+            for q_idx in range(p_idx + 1, m):
+                k = timed_indices[q_idx]
+                it_k = items[k]
+                if self._has_interval_conflict(it_i, it_k, cfg):
+                    a, b = (i, k) if i < k else (k, i)
+                    pairs.append((a, b))
+                    neighbors[a].add(b)
+                    neighbors[b].add(a)
+        return pairs, neighbors
 
     def _build_exclusive_pairs(
         self,
@@ -1586,13 +1920,13 @@ class WeeklySchedulePlanner:
         c_mand: Set[int],
         max_events_k: int,
         max_budget_vnd: Optional[int],
+        time_conflict_pairs: Sequence[Tuple[int, int]],
         exclusive_pairs: Sequence[Tuple[int, int]],
-        week_start: datetime,
     ) -> None:
-        """Defensive Pre-Check on `C = C_user ∪ C_mand` (`D-P7P-7`).
+        """Defensive Pre-Check on `C = C_user ∪ C_mand` (`D-P7P-7`, `D-P7P-18`).
 
         Checks:
-        1. No two events in `C_user ∪ C_mand` occupy the same session `j`.
+        1. No two DRL events in `C_user ∪ C_mand` conflict in `K_time`.
         2. `|C_user \\ C_mand| <= K` (`C_mand` exempt from `K`).
         3. `sum(fee for C_user \\ C_mand) <= B` (`C_mand` exempt from `B`).
         4. No pair in `C_user ∪ C_mand` violates `exclusive_with`.
@@ -1601,19 +1935,15 @@ class WeeklySchedulePlanner:
         c_all = c_user | c_mand
         c_regular = c_user - c_mand
 
-        # 1. Session overlap among C_user ∪ C_mand
-        for j in range(21):
-            occupants = sorted(i for i in c_all if j in items[i].sessions_set)
-            if len(occupants) > 1:
-                ev_ids = [items[i].event_id for i in occupants]
-                label = _format_session_label(week_start, j)
+        # 1. Interval conflict among DRL events in C_user ∪ C_mand
+        for a, b in time_conflict_pairs:
+            if a in c_all and b in c_all:
+                ev_ids = [items[a].event_id, items[b].event_id]
                 violations.append(
                     {
-                        "code": "pinned_session_conflict",
-                        "session_index": j,
-                        "session_label": label,
+                        "code": "pinned_time_conflict",
                         "event_ids": ev_ids,
-                        "message": f"Các sự kiện cố định {ev_ids} bị trùng buổi {label}.",
+                        "message": f"Các sự kiện cố định {ev_ids} bị trùng khoảng thời gian.",
                     }
                 )
 
@@ -1684,6 +2014,7 @@ class WeeklySchedulePlanner:
         r_total_int: int,
         max_events_k: int,
         max_budget_vnd: Optional[int],
+        time_conflict_pairs: Sequence[Tuple[int, int]],
         exclusive_pairs: Sequence[Tuple[int, int]],
         forced_indices: Set[int],
         enforce_k_limit: bool,
@@ -1698,11 +2029,9 @@ class WeeklySchedulePlanner:
         for i in forced_indices:
             model.Add(x[i] == 1)
 
-        # (C2): Non-overlapping 21 HCMUS sessions (includes C_mand)
-        for j in range(21):
-            occupants = [x[i] for i, it in enumerate(items) if j in it.sessions_set]
-            if len(occupants) > 1:
-                model.Add(sum(occupants) <= 1)
+        # (C2): Non-overlapping intervals in K_time (1B)
+        for a, b in time_conflict_pairs:
+            model.Add(x[a] + x[b] <= 1)
 
         # (C3): Rubric exclusive_with constraints
         for a, b in exclusive_pairs:
@@ -1761,6 +2090,8 @@ class WeeklySchedulePlanner:
         max_events_k: int,
         max_optional_k: int,
         max_budget_vnd: Optional[int],
+        time_conflict_pairs: Sequence[Tuple[int, int]],
+        time_conflict_neighbors: Dict[int, Set[int]],
         exclusive_pairs: Sequence[Tuple[int, int]],
         cfg: PlannerConfig,
     ) -> Optional[_SolveOutcome]:
@@ -1794,6 +2125,7 @@ class WeeklySchedulePlanner:
                 r_total_int=r_total_int,
                 max_events_k=max_events_k,
                 max_budget_vnd=max_budget_vnd,
+                time_conflict_pairs=time_conflict_pairs,
                 exclusive_pairs=exclusive_pairs,
                 forced_indices=c_all,
                 enforce_k_limit=True,
@@ -1817,6 +2149,7 @@ class WeeklySchedulePlanner:
                 r_total_int=r_total_int,
                 max_events_k=max_events_k,
                 max_budget_vnd=max_budget_vnd,
+                time_conflict_pairs=time_conflict_pairs,
                 exclusive_pairs=exclusive_pairs,
                 forced_indices=c_all,
                 enforce_k_limit=True,
@@ -1867,9 +2200,6 @@ class WeeklySchedulePlanner:
                 status_step3="SKIPPED_ZERO_K_OPT",
             )
 
-        core_sessions: Set[int] = set()
-        for i in core_indices:
-            core_sessions.update(items[i].sessions_set)
         core_budget_used = sum(
             items[i].fee_vnd for i in core_indices if not items[i].is_mandatory_pinned
         )
@@ -1877,7 +2207,7 @@ class WeeklySchedulePlanner:
             i
             for i in range(n)
             if i not in core_indices
-            and core_sessions.isdisjoint(items[i].sessions_set)
+            and core_indices.isdisjoint(time_conflict_neighbors[i])
             and (max_budget_vnd is None or core_budget_used + items[i].fee_vnd <= max_budget_vnd)
         ]
 
@@ -1904,6 +2234,7 @@ class WeeklySchedulePlanner:
             r_total_int=r_total_int,
             max_events_k=max_events_k,
             max_budget_vnd=max_budget_vnd,
+            time_conflict_pairs=time_conflict_pairs,
             exclusive_pairs=exclusive_pairs,
             forced_indices=forced_step3,
             enforce_k_limit=False,
@@ -1919,10 +2250,6 @@ class WeeklySchedulePlanner:
             i: int(round((items[i].optional_u - cfg.optional_hurdle_theta) * cfg.scale_objective))
             for i in opt_pool
         }
-        # Lexicographic secondary penalty (-1 per optional item) with M > K_opt ensures
-        # strictly positive hurdle (> 0) without distorting any positive objective term.
-        # Expand linearly (`int * IntVar`) dropping the constant `-lex_mult * coef_g * g_core_int`
-        # so the objective expression stays flat across all OR-Tools versions.
         lex_mult = max(10, int(max_optional_k) + 2)
         obj_terms = [lex_mult * coef_g * g3]
         for i in opt_pool:
@@ -1986,6 +2313,7 @@ class WeeklySchedulePlanner:
         max_events_k: int,
         max_optional_k: int,
         max_budget_vnd: Optional[int],
+        time_conflict_neighbors: Dict[int, Set[int]],
         exclusive_neighbors: Dict[int, Set[int]],
         cfg: PlannerConfig,
         solver_status: str,
@@ -1995,15 +2323,16 @@ class WeeklySchedulePlanner:
         scale_pts = int(cfg.scale_points)
         target_int = max(0, int(round(target_points * scale_pts)))
 
-        def _init_state(seed: Set[int]) -> Tuple[Set[int], Set[int], int, int, Dict[str, float], float, float]:
+        def _init_state(
+            seed: Set[int],
+        ) -> Tuple[Set[int], Set[int], int, int, Dict[str, float], float, float]:
             sel = set(seed)
-            used_sess: Set[int] = set()
+            selected_timed: Set[int] = {i for i in sel if items[i].blocks_time}
             reg_cnt = 0
             used_bud = 0
             raw_grp = {grp: 0.0 for grp in POSITIVE_GROUPS}
             for i in sel:
                 it = items[i]
-                used_sess.update(it.sessions_set)
                 if not it.is_mandatory_pinned:
                     reg_cnt += 1
                     used_bud += it.fee_vnd
@@ -2013,7 +2342,7 @@ class WeeklySchedulePlanner:
             g_tot = min(r_total, sum(g_grp.values()))
             rem_grp = {grp: max(0.0, r_by_group[grp] - g_grp[grp]) for grp in POSITIVE_GROUPS}
             rem_tot = max(0.0, r_total - g_tot)
-            return sel, used_sess, reg_cnt, used_bud, rem_grp, rem_tot, g_tot
+            return sel, selected_timed, reg_cnt, used_bud, rem_grp, rem_tot, g_tot
 
         def _delta_g(i: int, rem_grp: Dict[str, float], rem_tot: float) -> float:
             it = items[i]
@@ -2022,7 +2351,7 @@ class WeeklySchedulePlanner:
             return min(rem_tot, rem_grp[it.group_id], it.p_i)
 
         def _run_core_strategy(strategy: str, stop_at_target: bool) -> Tuple[Set[int], float, float]:
-            sel, used_sess, reg_cnt, used_bud, rem_grp, rem_tot, g_tot = _init_state(c_all)
+            sel, selected_timed, reg_cnt, used_bud, rem_grp, rem_tot, g_tot = _init_state(c_all)
             while reg_cnt < max_events_k:
                 if stop_at_target and int(round(g_tot * scale_pts)) >= target_int:
                     break
@@ -2033,7 +2362,7 @@ class WeeklySchedulePlanner:
                     if i in sel:
                         continue
                     it = items[i]
-                    if not used_sess.isdisjoint(it.sessions_set):
+                    if it.blocks_time and not selected_timed.isdisjoint(time_conflict_neighbors[i]):
                         continue
                     if max_budget_vnd is not None and (not it.is_mandatory_pinned):
                         if used_bud + it.fee_vnd > max_budget_vnd:
@@ -2065,7 +2394,8 @@ class WeeklySchedulePlanner:
                     break
                 chosen = items[best_i]
                 sel.add(best_i)
-                used_sess.update(chosen.sessions_set)
+                if chosen.blocks_time:
+                    selected_timed.add(best_i)
                 if not chosen.is_mandatory_pinned:
                     reg_cnt += 1
                     used_bud += chosen.fee_vnd
@@ -2086,7 +2416,7 @@ class WeeklySchedulePlanner:
             status_step1 = "SKIPPED_ZERO_TARGET"
             status_step2 = "TRIVIAL_PINNED_ONLY"
         else:
-            # Strategy A: Mode efficiency Δg / cost_i^(mode)
+            # Strategy A: Mode efficiency Δg / cost'_i
             sel_a, g_a, cost_a = _run_core_strategy("ratio", stop_at_target=True)
             a_hits = int(round(g_a * scale_pts)) >= target_int
 
@@ -2094,7 +2424,6 @@ class WeeklySchedulePlanner:
                 core_indices = sel_a
                 g_core = g_a
                 is_target_feasible = True
-                # Estimate unconstrained max achievable points for reporting
                 _, g_max_est, _ = _run_core_strategy("max_gain", stop_at_target=False)
                 max_achievable = max(g_core, g_max_est)
                 status_step1 = "GREEDY_MAX_GAIN"
@@ -2113,7 +2442,6 @@ class WeeklySchedulePlanner:
                     status_step1 = "GREEDY_MAX_GAIN"
                     status_step2 = "GREEDY_STRATEGY_B"
                 else:
-                    # Neither reached Target -> pick higher G, tie-break lower total mode_cost
                     if g_b > g_a + _EPS_TOL or (
                         abs(g_b - g_a) <= _EPS_TOL and cost_b < cost_a - _EPS_TOL
                     ):
@@ -2145,7 +2473,7 @@ class WeeklySchedulePlanner:
 
         # Step 3: Optional Greedy with hurdle theta (§4 step 3)
         optional_indices: Set[int] = set()
-        sel, used_sess, _, used_bud, rem_grp, rem_tot, g_tot = _init_state(core_indices)
+        sel, selected_timed, _, used_bud, rem_grp, rem_tot, g_tot = _init_state(core_indices)
 
         if max_optional_k <= 0:
             status_step3 = "SKIPPED_ZERO_K_OPT"
@@ -2160,7 +2488,7 @@ class WeeklySchedulePlanner:
                     if i in sel:
                         continue
                     it = items[i]
-                    if not used_sess.isdisjoint(it.sessions_set):
+                    if it.blocks_time and not selected_timed.isdisjoint(time_conflict_neighbors[i]):
                         continue
                     if max_budget_vnd is not None and (not it.is_mandatory_pinned):
                         if used_bud + it.fee_vnd > max_budget_vnd:
@@ -2186,7 +2514,8 @@ class WeeklySchedulePlanner:
                 chosen = items[best_i]
                 optional_indices.add(best_i)
                 sel.add(best_i)
-                used_sess.update(chosen.sessions_set)
+                if chosen.blocks_time:
+                    selected_timed.add(best_i)
                 if not chosen.is_mandatory_pinned:
                     used_bud += chosen.fee_vnd
                 if chosen.group_id in rem_grp and best_dg > 0.0:
@@ -2252,12 +2581,13 @@ class WeeklySchedulePlanner:
                 display_track=it.display_track,
                 is_online_flexible=it.is_online_flexible,
                 is_long_campaign=it.is_long_campaign,
+                is_interested=it.is_interested,
+                conflicts_with_personal_calendar=it.conflicts_with_personal_calendar,
+                personal_conflict_detail=it.personal_conflict_detail,
                 start_datetime=ev.start_datetime,
                 end_datetime=ev.end_datetime,
                 duration_min=it.duration_min,
                 estimated_travel_min=it.estimated_travel_min,
-                sessions=list(it.sessions),
-                session_labels=list(it.session_labels),
                 interest=it.interest,
                 fit=it.fit,
                 urgency=it.urgency,
@@ -2290,10 +2620,6 @@ class WeeklySchedulePlanner:
                 dg = 0.0
             core_events.append(_make_item(it, _core_tier(it), dg, None))
 
-        # Sort optional_events sequentially by (-optional_net_utility, start_sort_key, event_id)
-        # Because rem_grp and rem_tot decrease monotonically, picking the highest current
-        # optional_net_utility at each step guarantees non-increasing optional_net_utility
-        # AND exact consistency between marginal_effective_points and optional_net_utility.
         remaining_opt = set(optional_indices)
         optional_events: List[PlannedEventItem] = []
 
@@ -2410,15 +2736,16 @@ class WeeklySchedulePlanner:
         projected_total = min(float(engine.total_max), float(shortfall.current_total) + total_gained)
 
         event_count = len(selected_items)
+        timed_event_count = sum(
+            1 for item in selected_items if item.display_track == "fixed_schedule"
+        )
+        flexible_event_count = event_count - timed_event_count
         online_count = sum(
             1
             for item in selected_items
             if (item.online_mode or "").strip().lower() == "online"
         )
         offline_count = event_count - online_count
-        used_sessions: Set[int] = set()
-        for item in selected_items:
-            used_sessions.update(item.sessions)
 
         total_fee_vnd = sum(int(item.fee_vnd) for item in selected_items)
         counted_fee_vnd = sum(
@@ -2443,9 +2770,10 @@ class WeeklySchedulePlanner:
 
         return PlanMetrics(
             event_count=event_count,
+            timed_event_count=timed_event_count,
+            flexible_event_count=flexible_event_count,
             online_count=online_count,
             offline_count=offline_count,
-            sessions_used_count=len(used_sessions),
             total_points_gained=round(total_gained, 4),
             points_gained_by_group=points_gained_by_group,
             projected_by_group=projected_by_group,

@@ -1669,19 +1669,23 @@ const PLANNER_TIER_META = {
 };
 
 const PLANNER_TRACK_LABELS = {
-  fixed_schedule: "Lịch cố định (7×3)",
+  fixed_schedule: "Lịch cố định (theo giờ)",
   online_flexible: "Online linh hoạt",
   long_campaign: "Chiến dịch ≥ 3 ngày",
+  date_only_unscheduled: "Chưa rõ giờ (All-day)",
 };
 
 const PLANNER_WARNING_TEXT = {
   target_capped_by_remaining_total:
     "Mục tiêu tuần vượt trần 100đ quy chế nên đã tự kẹp về R_total.",
-  missing_exact_time: "Thiếu giờ cụ thể (00:00), tạm gán buổi Sáng.",
-  long_campaign_unblocked: "Chiến dịch ≥ 3 ngày không khóa cứng toàn bộ buổi.",
-  early_morning_mapped: "Diễn ra trước 07:00, quy về buổi Sáng.",
-  lunch_gap_mapped: "Nằm trong khe nghỉ trưa (11:30–13:30), quy về buổi gần nhất.",
+  partial_target_shortfall:
+    "Chưa đủ hoạt động hợp lệ trong tuần để đạt mục tiêu.",
+  conflicts_with_personal_calendar:
+    "Trùng lịch cá nhân (giữ lại vì đã đăng ký hoặc bắt buộc).",
+  missing_exact_time: "Thiếu giờ cụ thể (00:00), tách sang dải All-day / linh hoạt.",
+  long_campaign_unblocked: "Chiến dịch ≥ 3 ngày không khóa cứng lịch giờ.",
   online_no_fixed_time: "Online không cố định giờ, tách ra khu vực linh hoạt.",
+  fee_unknown: "Chưa rõ lệ phí tham gia.",
 };
 
 function fmtVnd(amount, feeUnknown = false) {
@@ -1772,6 +1776,7 @@ function renderPlannerProfileSummary() {
   const sum = res.pipeline_summary || {};
   const m6 = res.demo_module6_state || {};
   const confirmedCount = Array.isArray(sum.confirmed_event_ids) ? sum.confirmed_event_ids.length : 0;
+  const interestedCount = Array.isArray(sum.interested_event_ids) ? sum.interested_event_ids.length : 0;
   box.innerHTML = `
     <div class="badge-row" style="margin-bottom:5px">
       <span class="badge badge-teal mono">user: ${escapeHtml(userId)}</span>
@@ -1779,6 +1784,10 @@ function renderPlannerProfileSummary() {
       <span class="badge badge-muted mono">Mốc: ${fmtShortDateTime(sum.reference_now || `${refDate}T08:00:00+07:00`)}</span>
       ${confirmedCount > 0
       ? `<span class="badge badge-purple mono">DB xác nhận (C): ${confirmedCount}</span>`
+      : ""
+    }
+      ${interestedCount > 0
+      ? `<span class="badge badge-orange mono">Quan tâm (I_user): ${interestedCount}</span>`
       : ""
     }
     </div>
@@ -1855,12 +1864,14 @@ async function runPlannerQuery() {
 function renderPlannerEventCard(item, { isOptional = false } = {}) {
   const tierMeta = PLANNER_TIER_META[item.tier] || PLANNER_TIER_META.core;
   const trackLabel = PLANNER_TRACK_LABELS[item.display_track] || item.display_track || "Lịch cố định";
-  const sessionsTxt =
-    Array.isArray(item.session_labels) && item.session_labels.length
-      ? item.session_labels.join(" · ")
+  const timeTxt =
+    item.display_track === "date_only_unscheduled"
+      ? `${item.start_datetime ? fmtShortDateTime(item.start_datetime) : "Trong tuần"} (Chưa rõ giờ)`
+      : item.start_datetime
+      ? `${fmtShortDateTime(item.start_datetime)} → ${fmtShortDateTime(item.end_datetime)}`
       : item.is_online_flexible
-        ? "Linh hoạt trong tuần (không khóa buổi)"
-        : "Không khóa buổi";
+        ? "Linh hoạt trong tuần (không khóa giờ)"
+        : "Không khóa giờ";
 
   const warnPills = (item.warnings || [])
     .map((w) => {
@@ -1877,6 +1888,7 @@ function renderPlannerEventCard(item, { isOptional = false } = {}) {
             <span class="badge ${tierMeta.badgeClass} mono">${escapeHtml(tierMeta.label)}</span>
             <span class="badge badge-teal mono">${escapeHtml(item.rubric_item_id || "?")} · ${escapeHtml(item.parent_group_id || "?")}</span>
             <span class="badge badge-muted mono">${escapeHtml(trackLabel)}</span>
+            ${item.is_interested ? `<span class="badge badge-orange mono">★ Quan tâm (I_user)</span>` : ""}
             ${item.online_mode === "online"
       ? `<span class="badge badge-teal mono">Online</span>`
       : ""
@@ -1885,10 +1897,14 @@ function renderPlannerEventCard(item, { isOptional = false } = {}) {
           <h3 class="card-subtitle" style="font-size:14.5px">${escapeHtml(item.title)}</h3>
           <div class="rec-meta-line" style="margin-top:4px">
             <span class="mono">ID: ${escapeHtml(item.event_id)}</span>
-            <span>📅 ${escapeHtml(sessionsTxt)}</span>
+            <span>📅 ${escapeHtml(timeTxt)}</span>
             <span>⏱ ${item.duration_min ?? 0}p · 🚶 ${item.estimated_travel_min ?? 0}p</span>
             <span>💰 ${escapeHtml(fmtVnd(item.fee_vnd, item.fee_unknown))}</span>
           </div>
+          ${item.conflicts_with_personal_calendar
+      ? `<div class="mono" style="margin-top:4px;font-size:11.5px;color:#B91C1C;">⚠ Trùng lịch cá nhân: ${escapeHtml(item.personal_conflict_detail || "Busy")}</div>`
+      : ""
+    }
         </div>
         <div class="rec-score-box">
           <div class="rec-score-total mono">+${fmtOptNum(item.marginal_effective_points, 2)}đ</div>
@@ -1907,6 +1923,347 @@ function renderPlannerEventCard(item, { isOptional = false } = {}) {
     }
       </div>
       ${warnPills ? `<div class="badge-row">${warnPills}</div>` : ""}
+    </div>
+  `;
+}
+
+function _protoParseIsoParts(iso) {
+  const m = String(iso || "").trim().match(/^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?/);
+  if (!m) return null;
+  const date = m[1];
+  const hasTime = m[2] !== undefined && m[3] !== undefined;
+  return {
+    date,
+    hasTime,
+    min: hasTime ? Number(m[2]) * 60 + Number(m[3]) : null,
+    hm: hasTime ? `${m[2]}:${m[3]}` : "",
+  };
+}
+
+function _protoAddDaysYmd(ymd, deltaDays) {
+  const parts = String(ymd || "").split("-").map((n) => parseInt(n, 10));
+  if (parts.length !== 3) return ymd;
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function _protoLayoutDayOverlapColumns(items) {
+  const sorted = items.slice().sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+  const active = [];
+  const groups = [];
+  let curGroup = null;
+  sorted.forEach((it) => {
+    for (let i = active.length - 1; i >= 0; i -= 1) {
+      if (active[i].endMin <= it.startMin) active.splice(i, 1);
+    }
+    if (!active.length) {
+      curGroup = [];
+      groups.push(curGroup);
+    }
+    const used = new Set(active.map((a) => a.col));
+    let col = 0;
+    while (used.has(col)) col += 1;
+    it.col = col;
+    active.push(it);
+    curGroup.push(it);
+  });
+  groups.forEach((grp) => {
+    const maxCols = Math.max(1, ...grp.map((x) => x.col + 1));
+    grp.forEach((x) => {
+      x.colCount = maxCols;
+    });
+  });
+  return sorted;
+}
+
+const PROTO_FLEX_DONE_KEY = "proto_plan_done_flex_tasks_v1";
+
+function _protoLoadDoneFlexTasks() {
+  try {
+    const raw = localStorage.getItem(PROTO_FLEX_DONE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.map((x) => String(x)) : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function _protoSaveDoneFlexTasks(doneSet) {
+  try {
+    localStorage.setItem(PROTO_FLEX_DONE_KEY, JSON.stringify(Array.from(doneSet)));
+  } catch (_) {}
+}
+
+function toggleProtoFlexTaskDone(eventId) {
+  const key = String(eventId || "").trim();
+  if (!key) return;
+  const doneSet = _protoLoadDoneFlexTasks();
+  if (doneSet.has(key)) {
+    doneSet.delete(key);
+  } else {
+    doneSet.add(key);
+  }
+  _protoSaveDoneFlexTasks(doneSet);
+  renderPlannerResults();
+}
+
+function toggleProtoPersonalLayer() {
+  state.plannerShowPersonal = state.plannerShowPersonal === false;
+  renderPlannerResults();
+}
+
+function _protoResolveFlexTaskDayIndices(ev, weekDays) {
+  if (ev.display_track === "online_flexible") {
+    return weekDays.map((_, i) => i);
+  }
+  const s = _protoParseIsoParts(ev.start_datetime);
+  const e = _protoParseIsoParts(ev.end_datetime);
+  const startDate = s?.date || null;
+  const endDate = e?.date || startDate;
+  if (startDate && endDate) {
+    const hits = [];
+    weekDays.forEach((d, idx) => {
+      if (d >= startDate && d <= endDate) hits.push(idx);
+    });
+    if (hits.length) return hits;
+  }
+  return weekDays.map((_, i) => i);
+}
+
+function buildPrototypeLegendPanelHtml(pr) {
+  const showPersonal = state.plannerShowPersonal !== false;
+  const doneFlexSet = _protoLoadDoneFlexTasks();
+  const personalEvents = Array.isArray(pr.personal_events) ? pr.personal_events : [];
+  const timedPlanEvents = Array.isArray(pr.timed_plan_events) ? pr.timed_plan_events : [];
+  const flexEvents = Array.isArray(pr.flexible_events) ? pr.flexible_events : [];
+
+  const personal = showPersonal ? personalEvents : [];
+  const hasPersonalBusy = personal.some((pe) => !pe.is_exam && (pe.is_all_day || pe.busy_status !== "free"));
+  const hasPersonalFree = personal.some((pe) => !pe.is_exam && !pe.is_all_day && pe.busy_status === "free");
+  const hasPersonalExam = personal.some((pe) => Boolean(pe.is_exam));
+
+  const activeDrl = [
+    ...timedPlanEvents,
+    ...flexEvents.filter((ev) => !doneFlexSet.has(String(ev.event_id || ""))),
+  ];
+  const hasPinned = activeDrl.some((ev) => ev.tier === "pinned");
+  const hasMandatory = activeDrl.some((ev) => ev.tier === "mandatory");
+  const hasCore = activeDrl.some((ev) => !ev.tier || ev.tier === "core");
+  const hasOptional = activeDrl.some((ev) => ev.tier === "optional");
+  const hasDoneTask = flexEvents.some((ev) => doneFlexSet.has(String(ev.event_id || "")));
+  const hasConflict = timedPlanEvents.some((ev) => Boolean(ev.conflicts_with_personal_calendar));
+
+  const items = [];
+  if (hasPersonalBusy) items.push(`<div class="proto-cal-legend-item"><span class="proto-legend-swatch is-personal-busy"></span><span>Lịch cá nhân (Bận)</span></div>`);
+  if (hasPersonalFree) items.push(`<div class="proto-cal-legend-item"><span class="proto-legend-swatch is-personal-free"></span><span>Lịch cá nhân (Rảnh)</span></div>`);
+  if (hasPersonalExam) items.push(`<div class="proto-cal-legend-item"><span class="proto-legend-swatch is-personal-exam"></span><span>Lịch thi</span></div>`);
+  if (hasPinned) items.push(`<div class="proto-cal-legend-item"><span class="proto-legend-swatch is-pinned"></span><span>Đã đăng ký trước</span></div>`);
+  if (hasMandatory) items.push(`<div class="proto-cal-legend-item"><span class="proto-legend-swatch is-mandatory"></span><span>Bắt buộc (6.4)</span></div>`);
+  if (hasCore) items.push(`<div class="proto-cal-legend-item"><span class="proto-legend-swatch is-core"></span><span>Đề xuất chính (Core)</span></div>`);
+  if (hasOptional) items.push(`<div class="proto-cal-legend-item"><span class="proto-legend-swatch is-optional"></span><span>Tùy chọn (Optional)</span></div>`);
+  if (hasDoneTask) items.push(`<div class="proto-cal-legend-item"><span class="proto-legend-swatch is-done">✓</span><span>Task linh hoạt đã xong</span></div>`);
+  if (hasConflict) items.push(`<div class="proto-cal-legend-item"><span class="proto-legend-swatch is-conflict">⚠</span><span>Trùng lịch cá nhân</span></div>`);
+
+  if (!items.length && !personalEvents.length) return "";
+
+  return `
+    <aside class="proto-cal-legend-panel" aria-label="Chú thích màu lịch">
+      ${items.length ? `
+        <div class="proto-cal-legend-title">Chú thích</div>
+        <div class="proto-cal-legend-list">${items.join("")}</div>
+      ` : ""}
+      ${personalEvents.length > 0 ? `
+        ${items.length ? `<div class="proto-cal-legend-divider"></div>` : ""}
+        <label class="proto-cal-toggle-label">
+          <input type="checkbox" ${showPersonal ? "checked" : ""} onchange="toggleProtoPersonalLayer()" />
+          <span>Hiện lịch cá nhân (${personalEvents.length})</span>
+        </label>
+      ` : ""}
+    </aside>
+  `;
+}
+
+function buildPrototypeCalendarTimelineHtml(pr) {
+  const weekStart = pr.week_start || "";
+  if (!weekStart) return "";
+  const weekDays = [];
+  for (let i = 0; i < 7; i += 1) weekDays.push(_protoAddDaysYmd(weekStart, i));
+  const dayIndex = new Map(weekDays.map((d, idx) => [d, idx]));
+  const showPersonal = state.plannerShowPersonal !== false;
+  const doneFlexSet = _protoLoadDoneFlexTasks();
+
+  const timedEvents = Array.isArray(pr.timed_plan_events) ? pr.timed_plan_events : [];
+  const personalEvents = Array.isArray(pr.personal_events) ? pr.personal_events : [];
+  const flexEvents = Array.isArray(pr.flexible_events) ? pr.flexible_events : [];
+
+  const allDayByDay = weekDays.map(() => []);
+  const timedByDay = weekDays.map(() => []);
+  let minHour = 7;
+  let maxHour = 22;
+
+  if (showPersonal) {
+    personalEvents.forEach((pe) => {
+      const s = _protoParseIsoParts(pe.start_datetime);
+      const e = _protoParseIsoParts(pe.end_datetime);
+      if (!s) return;
+      if (pe.is_all_day || !s.hasTime) {
+        const endDate = e?.date || s.date;
+        weekDays.forEach((d, idx) => {
+          if (d >= s.date && (e ? d < endDate || d === s.date : d === s.date)) {
+            allDayByDay[idx].push({ kind: "personal", title: pe.title || "All-day" });
+          }
+        });
+        return;
+      }
+      const idx = dayIndex.get(s.date);
+      if (idx === undefined) return;
+      const startMin = Math.max(0, s.min);
+      const rawEnd = e && e.date === s.date && e.hasTime ? e.min : startMin + 60;
+      const endMin = Math.min(24 * 60, Math.max(startMin + 25, rawEnd));
+      minHour = Math.min(minHour, Math.floor(startMin / 60));
+      maxHour = Math.max(maxHour, Math.ceil(endMin / 60));
+      timedByDay[idx].push({
+        kind: "personal",
+        pe,
+        startMin,
+        endMin,
+        timeLabel: `${s.hm}${e?.hm ? `–${e.hm}` : ""}`,
+      });
+    });
+  }
+
+  flexEvents.forEach((ev) => {
+    const eidStr = String(ev.event_id || "");
+    const isDone = doneFlexSet.has(eidStr);
+    const indices = _protoResolveFlexTaskDayIndices(ev, weekDays);
+    indices.forEach((idx) => {
+      allDayByDay[idx].push({
+        kind: "flex_task",
+        ev,
+        eidStr,
+        isDone,
+        title: ev.title || ev.event_id,
+      });
+    });
+  });
+
+  timedEvents.forEach((ev) => {
+    const s = _protoParseIsoParts(ev.start_datetime);
+    const e = _protoParseIsoParts(ev.end_datetime);
+    if (!s || !s.hasTime) return;
+    const idx = dayIndex.get(s.date);
+    if (idx === undefined) return;
+    const startMin = Math.max(0, s.min);
+    const rawEnd = e && e.date === s.date && e.hasTime ? e.min : startMin + (ev.duration_min || 90);
+    const endMin = Math.min(24 * 60, Math.max(startMin + 30, rawEnd));
+    minHour = Math.min(minHour, Math.floor(startMin / 60));
+    maxHour = Math.max(maxHour, Math.ceil(endMin / 60));
+    timedByDay[idx].push({
+      kind: "drl",
+      ev,
+      startMin,
+      endMin,
+      timeLabel: `${s.hm}${e?.hm ? `–${e.hm}` : ""}`,
+    });
+  });
+
+  const hasAllDay = allDayByDay.some((arr) => arr.length > 0);
+  const pxPerHour = 58;
+  const totalHours = Math.max(1, maxHour - minHour);
+  const bodyHeight = totalHours * pxPerHour + 16;
+  const startOriginMin = minHour * 60;
+
+  const hourLabelsHtml = [];
+  for (let h = minHour; h < maxHour; h += 1) {
+    const topPx = (h - minHour) * pxPerHour + 6;
+    hourLabelsHtml.push(`<div class="proto-cal-hour-label mono" style="top:${topPx}px">${String(h).padStart(2, "0")}:00</div>`);
+  }
+
+  const dayColsHtml = timedByDay.map((items) => {
+    const laidOut = _protoLayoutDayOverlapColumns(items);
+    const blocksHtml = laidOut.map((item) => {
+      const topPx = ((item.startMin - startOriginMin) / 60) * pxPerHour;
+      const naturalHeight = Math.max(46, ((item.endMin - item.startMin) / 60) * pxPerHour - 2);
+      const nextSameCol = laidOut.find(
+        (other) => other !== item && other.col === item.col && other.startMin >= item.endMin
+      );
+      const maxAvailPx = nextSameCol
+        ? Math.max(naturalHeight, ((nextSameCol.startMin - startOriginMin) / 60) * pxPerHour - topPx - 4)
+        : Math.max(naturalHeight, bodyHeight - topPx - 4);
+      const widthPct = 100 / item.colCount;
+      const leftPct = item.col * widthPct;
+      const style = `top:${topPx.toFixed(1)}px;min-height:${naturalHeight.toFixed(1)}px;max-height:${maxAvailPx.toFixed(1)}px;height:auto;left:calc(${leftPct.toFixed(2)}% + 2px);width:calc(${widthPct.toFixed(2)}% - 4px);`;
+
+      if (item.kind === "personal") {
+        const pe = item.pe;
+        const cls = pe.is_exam ? "is-personal-exam" : pe.busy_status === "free" ? "is-personal-free" : "is-personal-busy";
+        const tip = `[${pe.source}] ${pe.title} (${item.timeLabel}) · blocks=${pe.blocks_schedule}`;
+        return `
+          <div class="proto-cal-block ${cls}" style="${style}" title="${escapeHtml(tip)}">
+            <div class="proto-cal-block-top mono"><span>${escapeHtml(item.timeLabel)}</span><span>${pe.is_exam ? "THI" : pe.busy_status === "free" ? "Free" : "Busy"}</span></div>
+            <div class="proto-cal-block-title">${escapeHtml(pe.title || "Lịch cá nhân")}</div>
+          </div>
+        `;
+      }
+
+      const ev = item.ev;
+      const tier = ev.tier || "core";
+      const conflictCls = ev.conflicts_with_personal_calendar ? " is-conflict" : "";
+      const tip = `${ev.event_id} · ${ev.title} (${item.timeLabel})${ev.conflicts_with_personal_calendar ? ` · ⚠ ${ev.personal_conflict_detail || ""}` : ""}`;
+      return `
+        <div class="proto-cal-block tier-${escapeHtml(tier)}${conflictCls}" style="${style}" title="${escapeHtml(tip)}">
+          <div class="proto-cal-block-top mono">
+            <span>${escapeHtml(ev.parent_group_id || "?")} +${fmtOptNum(ev.marginal_effective_points, 1)}đ</span>
+            <span>${ev.conflicts_with_personal_calendar ? "⚠" : ev.is_interested ? "★" : ""}</span>
+          </div>
+          <div class="proto-cal-block-title">${escapeHtml(ev.title || ev.event_id)}</div>
+        </div>
+      `;
+    }).join("");
+    return `<div class="proto-cal-day-col" style="height:${bodyHeight}px">${blocksHtml}</div>`;
+  }).join("");
+
+  return `
+    <div class="proto-cal-wrap">
+      <div class="proto-cal-inner">
+        <div class="proto-cal-head">
+          <div class="proto-cal-head-cell is-axis">Giờ</div>
+          ${weekDays.map((d) => {
+            const hdr = fmtGridDateHeader(d);
+            return `<div class="proto-cal-head-cell"><div>${escapeHtml(hdr.dow)}</div><div class="mono text-muted" style="font-size:11px">${escapeHtml(hdr.dateLabel)}</div></div>`;
+          }).join("")}
+        </div>
+        ${hasAllDay ? `
+          <div class="proto-cal-allday">
+            <div class="proto-cal-allday-axis mono">Task / Ngày</div>
+            ${allDayByDay.map((arr) => `
+              <div class="proto-cal-allday-cell">
+                ${arr.map((it) => {
+                  if (it.kind === "flex_task") {
+                    const tier = it.ev?.tier || "core";
+                    const doneCls = it.isDone ? " is-task-done" : "";
+                    return `
+                      <label class="proto-cal-task-chip tier-${escapeHtml(tier)}${doneCls}" title="${escapeHtml(it.title)}">
+                        <input type="checkbox" class="proto-cal-task-cb" ${it.isDone ? "checked" : ""}
+                          onchange="toggleProtoFlexTaskDone('${escapeHtml(it.eidStr)}')" />
+                        <span class="proto-cal-task-title">${escapeHtml(it.title)}</span>
+                      </label>
+                    `;
+                  }
+                  return `<div class="proto-cal-allday-chip" title="${escapeHtml(it.title)}">${escapeHtml(it.title)}</div>`;
+                }).join("")}
+              </div>
+            `).join("")}
+          </div>
+        ` : ""}
+        <div class="proto-cal-body">
+          <div class="proto-cal-hours" style="height:${bodyHeight}px">${hourLabelsHtml.join("")}</div>
+          ${dayColsHtml}
+        </div>
+      </div>
     </div>
   `;
 }
@@ -1942,7 +2299,7 @@ function renderPlannerResults() {
   if (!res || !res.planner_result) {
     pane.innerHTML =
       errorBannerHtml ||
-      `<div class="card empty-state">Bấm <strong>Chạy Lập kế hoạch tuần (P7)</strong> để xem kế hoạch tuần và lưới 7×3.</div>`;
+      `<div class="card empty-state">Bấm <strong>Chạy Lập kế hoạch tuần (P7)</strong> để xem lịch tuần theo giờ thực + lớp lịch cá nhân (v2.0).</div>`;
     renderPlannerProfileSummary();
     return;
   }
@@ -1957,6 +2314,8 @@ function renderPlannerResults() {
   const coreEvents = pr.core_events || [];
   const optionalEvents = pr.optional_events || [];
   const flexibleEvents = pr.flexible_events || [];
+  const timedPlanEvents = pr.timed_plan_events || [];
+  const personalEvents = pr.personal_events || [];
   const excludedEvents = pr.excluded_from_week || [];
   const droppedEvents = res.dropped_events || [];
 
@@ -2055,7 +2414,7 @@ function renderPlannerResults() {
           <div class="kpi-label">Số hoạt động (K / +K_opt)</div>
           <div class="kpi-val mono">${mc.event_count ?? 0} <span class="text-muted" style="font-size:12px">+ ${optionalEvents.length} opt</span></div>
           <div class="helper-text mono" style="font-size:11px">
-            K=${ca.max_events_k ?? 4}, K_opt=${ca.max_optional_k ?? 2} · Online: ${mt.online_count ?? 0} · Linh hoạt: ${flexibleEvents.length}
+            Theo giờ: ${mt.timed_event_count ?? timedPlanEvents.length} · Linh hoạt: ${mt.flexible_event_count ?? flexibleEvents.length} · Lịch cá nhân: ${personalEvents.length}
           </div>
         </div>
         <div class="kpi-box">
@@ -2072,101 +2431,32 @@ function renderPlannerResults() {
     </div>
   `;
 
-  // Lookup event objects for grid cells
-  const itemLookup = new Map();
-  [...coreEvents, ...optionalEvents].forEach((it) => {
-    itemLookup.set(String(it.event_id), it);
-  });
-
-  const gridDays = Object.keys(pr.session_grid || {}).sort();
-  const slotDefs = [
-    { key: "morning", label: "Sáng", time: "07:00–11:30" },
-    { key: "afternoon", label: "Chiều", time: "13:30–17:30" },
-    { key: "evening", label: "Tối", time: "sau 17:30" },
-  ];
-
-  const gridCardHtml = gridDays.length
+  const calendarHtml = buildPrototypeCalendarTimelineHtml(pr);
+  const protoLegendHtml = calendarHtml ? buildPrototypeLegendPanelHtml(pr) : "";
+  const gridCardHtml = calendarHtml
     ? `
       <div class="card">
         <div class="card-title-row" style="margin-bottom:10px">
           <div>
-            <h3 class="card-title" style="font-size:15px">Lưới lịch cố định 7 ngày × 3 buổi (<code class="mono">session_grid</code>)</h3>
-            <div class="helper-text">Chỉ chứa hoạt động có thời gian cố định (<code>fixed_schedule</code>). Không trùng buổi giữa Core và Optional.</div>
-          </div>
-          <div class="badge-row">
-            <span class="badge badge-danger mono">6.4 Bắt buộc</span>
-            <span class="badge badge-purple mono">Đã xác nhận</span>
-            <span class="badge badge-teal mono">Core</span>
-            <span class="badge badge-orange mono">Optional (nét đứt)</span>
+            <h3 class="card-title" style="font-size:15px">Lịch tuần theo giờ thực (<code class="mono">timed_plan_events</code> + <code class="mono">personal_events</code>)</h3>
+            <div class="helper-text">Hiển thị khung giờ thực tế, lớp lịch cá nhân và task linh hoạt theo từng ngày.</div>
           </div>
         </div>
-        <div class="planner-grid-wrap">
-          <table class="planner-grid-table">
-            <thead>
-              <tr>
-                <th class="planner-slot-col">Buổi</th>
-                ${gridDays
-      .map((day) => {
-        const hdr = fmtGridDateHeader(day);
-        return `<th><div>${escapeHtml(hdr.dow)}</div><div class="mono text-muted" style="font-size:11px">${escapeHtml(hdr.dateLabel)}</div></th>`;
-      })
-      .join("")}
-              </tr>
-            </thead>
-            <tbody>
-              ${slotDefs
-      .map((slot) => {
-        const cells = gridDays
-          .map((day) => {
-            const cell = pr.session_grid?.[day]?.[slot.key] || null;
-            if (!cell) {
-              return `<td class="planner-grid-empty">—</td>`;
-            }
-            const item = itemLookup.get(String(cell.event_id));
-            const tier = cell.tier || (item && item.tier) || "core";
-            const tierMeta = PLANNER_TIER_META[tier] || PLANNER_TIER_META.core;
-            const title = item ? item.title : cell.event_id;
-            const pts = item ? `+${fmtOptNum(item.marginal_effective_points, 1)}đ` : "";
-            const grp = item ? item.parent_group_id || "" : "";
-            const isOnline = item && item.online_mode === "online";
-            return `
-                        <td>
-                          <div class="planner-cell-card ${tierMeta.cardClass}" title="${escapeHtml(title)}">
-                            <div class="planner-cell-top mono">
-                              <span>${escapeHtml(grp || "?")} ${escapeHtml(pts)}</span>
-                              ${isOnline ? `<span class="badge badge-teal" style="padding:0 5px;font-size:10px">Online</span>` : ""}
-                            </div>
-                            <div class="planner-cell-title">${escapeHtml(title)}</div>
-                            <div class="planner-cell-foot mono">${escapeHtml(cell.event_id)} · ${escapeHtml(tier)}</div>
-                          </div>
-                        </td>
-                      `;
-          })
-          .join("");
-        return `
-                    <tr>
-                      <th class="planner-slot-col">
-                        <div>${escapeHtml(slot.label)}</div>
-                        <div class="mono text-muted" style="font-size:10.5px">${escapeHtml(slot.time)}</div>
-                      </th>
-                      ${cells}
-                    </tr>
-                  `;
-      })
-      .join("")}
-            </tbody>
-          </table>
+        <div class="proto-cal-layout${protoLegendHtml ? "" : " no-legend"}">
+          ${calendarHtml}
+          ${protoLegendHtml}
         </div>
       </div>
     `
     : "";
 
+  const doneFlexSet = _protoLoadDoneFlexTasks();
   const flexibleHtml = `
     <div class="card">
       <div class="card-title-row" style="margin-bottom:8px">
         <div>
-          <h3 class="card-title" style="font-size:15px">Hoạt động linh hoạt trong tuần (<code class="mono">flexible_events</code> · ${flexibleEvents.length})</h3>
-          <div class="helper-text">Tách khỏi lưới 7×3 (<code>a_ij = 0 ∀ j</code>): gồm Online không cố định giờ &amp; Chiến dịch ≥ 3 ngày; vẫn tính vào <code>K</code>, <code>B</code> và trần điểm.</div>
+          <h3 class="card-title" style="font-size:15px">Task linh hoạt trong tuần (<code class="mono">flexible_events</code> · ${flexibleEvents.length})</h3>
+          <div class="helper-text">Tích hoàn thành trên bất kỳ ngày nào sẽ làm xám toàn bộ task đó.</div>
         </div>
       </div>
       ${flexibleEvents.length
@@ -2175,14 +2465,20 @@ function renderPlannerResults() {
         .map((it) => {
           const tMeta = PLANNER_TIER_META[it.tier] || PLANNER_TIER_META.core;
           const trackLbl = PLANNER_TRACK_LABELS[it.display_track] || it.display_track;
+          const eidStr = String(it.event_id || "");
+          const isDone = doneFlexSet.has(eidStr);
           return `
-                    <div class="planner-flex-card ${tMeta.cardClass}">
+                    <div class="planner-flex-card ${tMeta.cardClass}${isDone ? " is-task-done" : ""}">
                       <div class="badge-row" style="margin-bottom:5px">
-                        <span class="badge ${tMeta.badgeClass} mono">${escapeHtml(tMeta.label)}</span>
+                        <label style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+                          <input type="checkbox" class="proto-cal-task-cb" ${isDone ? "checked" : ""}
+                            onchange="toggleProtoFlexTaskDone('${escapeHtml(eidStr)}')" />
+                          <span class="badge ${tMeta.badgeClass} mono">${escapeHtml(tMeta.label)}</span>
+                        </label>
                         <span class="badge badge-muted mono">${escapeHtml(trackLbl)}</span>
                         <span class="badge badge-teal mono">${escapeHtml(it.parent_group_id || "?")} +${fmtOptNum(it.marginal_effective_points, 1)}đ</span>
                       </div>
-                      <div style="font-weight:700;font-size:13.5px">${escapeHtml(it.title)}</div>
+                      <div class="planner-flex-title" style="font-weight:700;font-size:13.5px">${escapeHtml(it.title)}</div>
                       <div class="rec-meta-line mono" style="margin-top:4px">
                         <span>${escapeHtml(it.event_id)}</span>
                         <span>${fmtShortDateTime(it.start_datetime)} → ${fmtShortDateTime(it.end_datetime)}</span>
@@ -2214,6 +2510,9 @@ function renderPlannerResults() {
           <button type="button" class="filter-pill ${state.plannerSubTab === "optional" ? "active" : ""}" data-planner-subtab="optional">
             Optional (${optionalEvents.length})
           </button>
+          <button type="button" class="filter-pill ${state.plannerSubTab === "personal" ? "active" : ""}" data-planner-subtab="personal">
+            Lịch cá nhân (${personalEvents.length})
+          </button>
           <button type="button" class="filter-pill ${state.plannerSubTab === "excluded" ? "active" : ""}" data-planner-subtab="excluded">
             Ngoài khung tuần (${excludedEvents.length})
           </button>
@@ -2238,6 +2537,30 @@ function renderPlannerResults() {
         ? "Không có sự kiện Optional nào vượt ngưỡng hurdle θ = 0.60 (hoặc đã kín lịch / hết ngân sách)."
         : "Nhánh partial_target dừng sau Core Plan nên không gợi ý Optional."
       }</div>`;
+  } else if (state.plannerSubTab === "personal") {
+    detailHtml = personalEvents.length
+      ? personalEvents
+        .map(
+          (pe) => `
+              <div class="dropped-card">
+                <div class="card-title-row">
+                  <strong>${escapeHtml(pe.title || pe.event_id)}</strong>
+                  <div class="badge-row">
+                    <span class="badge ${pe.is_exam ? "badge-danger" : pe.busy_status === "free" ? "badge-muted" : "badge-orange"} mono">${escapeHtml(pe.is_exam ? "Thi" : pe.busy_status)}</span>
+                    <span class="badge badge-muted mono">${escapeHtml(pe.source)}</span>
+                    <span class="badge ${pe.blocks_schedule ? "badge-teal" : "badge-muted"} mono">${pe.blocks_schedule ? "Chặn lịch" : "Không chặn"}</span>
+                    ${pe.is_all_day ? `<span class="badge badge-muted mono">All-day</span>` : ""}
+                  </div>
+                </div>
+                <div class="rec-meta-line mono">
+                  <span>${escapeHtml(pe.start_datetime)} → ${escapeHtml(pe.end_datetime)}</span>
+                  ${pe.location ? `<span>📍 ${escapeHtml(pe.location)}</span>` : ""}
+                </div>
+              </div>
+            `
+        )
+        .join("")
+      : `<div class="card empty-state">Không có sự kiện lịch cá nhân nào trong tuần này.</div>`;
   } else if (state.plannerSubTab === "excluded") {
     detailHtml = excludedEvents.length
       ? excludedEvents
