@@ -1163,23 +1163,33 @@ function renderPrgPrompts(prompts) {
   // Show top PRG check-in prompt cleanly above active tab
   const p = prompts[0];
   const eid = Number(p.event_id);
+  const penCredit = Number(p.penalty_credit || 0);
+  const isMand = Boolean(p.is_mandatory) || penCredit < 0;
+  const penAbs = Math.abs(Math.min(0, penCredit));
+  const bannerCls = isMand ? 'prg-banner mandatory-warning' : 'prg-banner';
   if (p.prompt_type === 'confirm_registration') {
+    const missActionHtml = isMand
+      ? `<button type="button" class="btn btn-outline btn-sm" onclick="updateSubscriptionLifecycle(${eid}, 'missed')">${penAbs > 0 ? `Chưa đăng ký (-${penAbs}đ)` : 'Chưa đăng ký'}</button>`
+      : `<button type="button" class="btn btn-outline btn-sm" onclick="removeSubscription(${eid})">Chưa đăng ký (Xóa)</button>`;
     container.innerHTML = `
-      <div class="prg-banner">
+      <div class="${bannerCls}">
         <div class="prg-banner-text">
-          <strong>Kiểm tra đăng ký:</strong> ${escapeHtml(p.message)}
+          <strong>${isMand ? 'Cảnh báo bắt buộc · Kiểm tra đăng ký:' : 'Kiểm tra đăng ký:'}</strong> ${escapeHtml(p.message)}
         </div>
         <div class="prg-banner-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="updateSubscriptionLifecycle(${eid}, 'registered')">Đã đăng ký</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="removeSubscription(${eid})">Chưa đăng ký (Xóa)</button>
+          ${missActionHtml}
         </div>
       </div>
     `;
   } else {
+    const missBtnHtml = isMand
+      ? `<button type="button" class="btn btn-outline btn-sm" onclick="updateSubscriptionLifecycle(${eid}, 'missed')">${penAbs > 0 ? `Bỏ lỡ (-${penAbs}đ)` : 'Không tham gia (Bỏ lỡ)'}</button>`
+      : `<button type="button" class="btn btn-outline btn-sm" onclick="removeSubscription(${eid})">Không tham gia</button>`;
     container.innerHTML = `
-      <div class="prg-banner">
+      <div class="${bannerCls}">
         <div class="prg-banner-text">
-          <strong>Xác nhận hoàn thành:</strong> ${escapeHtml(p.message)}
+          <strong>${isMand ? 'Cảnh báo bắt buộc · Xác nhận hoàn thành:' : 'Xác nhận hoàn thành:'}</strong> ${escapeHtml(p.message)}
         </div>
         <div class="prg-banner-actions">
           <select id="prgRoleSelect_${eid}" class="filter-select" style="width:auto; padding:5px 28px 5px 10px; background-color:#fff;">
@@ -1187,8 +1197,8 @@ function renderPrgPrompts(prompts) {
             <option value="volunteer" ${p.current_role === 'volunteer' ? 'selected' : ''}>Cộng tác viên</option>
             <option value="organizer" ${p.current_role === 'organizer' || p.current_role === 'host' ? 'selected' : ''}>Ban tổ chức</option>
           </select>
-          <button type="button" class="btn btn-primary btn-sm" onclick="confirmPrgCompletion(${eid})">Hoàn thành &amp; Cộng điểm</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="removeSubscription(${eid})">Không tham gia</button>
+          <button type="button" class="btn btn-primary btn-sm" onclick="confirmPrgCompletion(${eid})">${isMand ? 'Đã hoàn thành' : 'Hoàn thành &amp; Cộng điểm'}</button>
+          ${missBtnHtml}
         </div>
       </div>
     `;
@@ -1315,8 +1325,14 @@ function renderOverviewTab(summary, upcoming3Days = null) {
 
   const totalEl = document.getElementById('overviewTotalScore');
   const rankEl = document.getElementById('overviewRankBadge');
+  const penEl = document.getElementById('overviewPenaltyVal');
   if (totalEl) totalEl.textContent = String(total);
   if (rankEl) rankEl.textContent = rank;
+  if (penEl) {
+    const penPts = Number(summary.penalty_points || 0);
+    penEl.hidden = penPts >= 0;
+    penEl.textContent = `Điểm trừ: ${penPts}đ`;
+  }
 
   renderHorseshoeGauge(categories);
   renderUpcoming3DaysAgenda(upcoming3Days || state.dashboard?.upcoming_3days || null);
@@ -1795,6 +1811,11 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
   const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
   const pts = Number(displayPoints ?? ev.min_credit ?? 0);
   const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
+  const evPenalty = Math.min(0, Number(ev.penalty_credit || 0));
+  const isMandatory = Boolean(ev.is_mandatory) || evPenalty < 0;
+  const mandatoryBadgeHtml = isMandatory
+    ? `<span class="badge-mandatory">${evPenalty < 0 ? `Bắt buộc · Trừ ${Math.abs(evPenalty)} ĐRL nếu bỏ lỡ` : 'Bắt buộc'}</span>`
+    : '';
   const isOnline = Boolean(ev.is_online);
   const isEnded = isClientEventEnded(ev);
   const isRegClosed = isEnded || !ev.is_open;
@@ -1877,6 +1898,7 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
       <div class="event-card-top">
         <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
         <div class="event-top-badges">
+          ${mandatoryBadgeHtml}
           <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
         </div>
       </div>
@@ -2321,9 +2343,12 @@ function renderHistoryTab() {
 
   const activeData = state.progressResult || dash;
   const summary = activeData.summary || dash.summary;
-  const subs = (activeData.subscriptions || []).filter(
-    (s) => String(s.status || '').trim().toLowerCase() === 'done'
-  );
+  const subs = (activeData.subscriptions || []).filter((s) => {
+    const st = String(s.status || '').trim().toLowerCase();
+    const ev = s.event || {};
+    const hasPen = Number(s.penalty_credit || 0) < 0 || Number(ev.penalty_credit || 0) < 0 || Boolean(ev.is_mandatory);
+    return st === 'done' || (st === 'missed' && hasPen);
+  });
   const categories = summary.categories || [];
 
   // Left card score + rank + missing evidence callout (completed events only)
@@ -2332,7 +2357,9 @@ function renderHistoryTab() {
   if (hScore) hScore.textContent = String(summary.total_score || 0);
   if (hRank) hRank.textContent = summary.rank_label || 'Chưa xếp loại';
 
-  const missingCount = subs.filter((s) => Number(s.evidence_count || 0) === 0).length;
+  const missingCount = subs.filter(
+    (s) => String(s.status || '').trim().toLowerCase() === 'done' && Number(s.evidence_count || 0) === 0
+  ).length;
   const callout = document.getElementById('missingEvidenceCallout');
   const calloutDesc = document.getElementById('missingEvidenceDesc');
   if (callout) {
@@ -2346,19 +2373,74 @@ function renderHistoryTab() {
   const q = (document.getElementById('historySearchInput')?.value || '').trim().toLowerCase();
 
   const byCat = new Map([[1, []], [2, []], [3, []], [4, []], [5, []]]);
+  const mandatoryRows = [];
   subs.forEach((s) => {
     const ev = s.event || {};
     if (q) {
       const hay = `${ev.title || ''} ${ev.organizer || ''} ${ev.rubric_item_id || ''} ${ev.category_raw || ''} ${ev.semester || ''}`.toLowerCase();
       if (!hay.includes(q)) return;
     }
-    const cat = [1, 2, 3, 4, 5].includes(Number(ev.category)) ? Number(ev.category) : 1;
-    byCat.get(cat).push(s);
+    const rawCatNum = Number(ev.category);
+    if ([1, 2, 3, 4, 5].includes(rawCatNum)) {
+      byCat.get(rawCatNum).push(s);
+    } else {
+      mandatoryRows.push(s);
+    }
   });
+
+  const renderHistoryRow = (s, defaultCatNum) => {
+    const ev = s.event || {};
+    const eid = Number(s.event_id);
+    const subRef = ev.rubric_item_id || (defaultCatNum <= 5 ? `${defaultCatNum}.1` : '6.4');
+    const datePart = formatDateVN(ev.event_start_datetime || ev.created_at) || 'Đang cập nhật';
+    const evCount = Number(s.evidence_count || 0);
+    const evPill =
+      evCount > 0
+        ? `<span class="badge-mint">${evCount} minh chứng</span>`
+        : `<span class="badge-amber">Chưa có</span>`;
+
+    const isDone = s.status === 'done';
+    const isMissed = s.status === 'missed';
+    const rowPen = Math.min(0, Number(s.penalty_credit || 0));
+    const pts = isMissed && rowPen < 0 ? rowPen : Number(s.display_points || 0);
+    const ptsColor = isMissed && rowPen < 0 ? 'var(--danger)' : isDone ? 'var(--brand)' : 'var(--text-secondary)';
+    const ptsLabel = isMissed && rowPen < 0 ? `${pts} (trừ)` : `${pts}${isDone ? '' : ' (tạm tính)'}`;
+
+    return `
+      <tr>
+        <td>
+          <div class="hist-act-cell">
+            <span class="hist-sub-ref">${escapeHtml(subRef)}</span>
+            <div>
+              <div class="hist-act-title">${escapeHtml(ev.title)}</div>
+              <div class="hist-act-sub">
+                ${escapeHtml(datePart)} · ${escapeHtml(ev.organizer || 'Nhà trường')}
+                · <span class="badge-neutral">${escapeHtml(statusLabelVN(s.status))} (${escapeHtml(roleLabelVN(s.role))})</span>
+              </div>
+            </div>
+          </div>
+        </td>
+        <td>${evPill}</td>
+        <td>
+          <div class="hist-actions">
+            <button type="button" class="icon-btn" title="Xem chi tiết & cập nhật trạng thái" onclick="openEventDetailModal(${eid})">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+            </button>
+            <button type="button" class="icon-btn doc-btn" title="Quản lý minh chứng" onclick="openEvidenceModal(${eid})">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+            </button>
+          </div>
+        </td>
+        <td style="font-weight:700; color:${ptsColor}; font-variant-numeric:tabular-nums;">
+          ${escapeHtml(ptsLabel)}
+        </td>
+      </tr>
+    `;
+  };
 
   const stack = document.getElementById('historyAccordionStack');
   if (stack) {
-    stack.innerHTML = categories
+    const sectionsHtml = categories
       .map((catMeta) => {
         const cNum = Number(catMeta.category);
         const rows = byCat.get(cNum) || [];
@@ -2374,54 +2456,7 @@ function renderHistoryTab() {
         if (!rows.length) {
           bodyHtml = `<div class="empty-box" style="padding:20px 10px;">Chưa có hoạt động nào được ghi nhận ở mục này.</div>`;
         } else {
-          const trs = rows
-            .map((s) => {
-              const ev = s.event || {};
-              const eid = Number(s.event_id);
-              const subRef = ev.rubric_item_id || `${cNum}.1`;
-              const datePart = formatDateVN(ev.event_start_datetime || ev.created_at) || 'Đang cập nhật';
-              const evCount = Number(s.evidence_count || 0);
-              const evPill =
-                evCount > 0
-                  ? `<span class="badge-mint">${evCount} minh chứng</span>`
-                  : `<span class="badge-amber">Chưa có</span>`;
-
-              const pts = Number(s.display_points || 0);
-              const isDone = s.status === 'done';
-
-              return `
-                <tr>
-                  <td>
-                    <div class="hist-act-cell">
-                      <span class="hist-sub-ref">${escapeHtml(subRef)}</span>
-                      <div>
-                        <div class="hist-act-title">${escapeHtml(ev.title)}</div>
-                        <div class="hist-act-sub">
-                          ${escapeHtml(datePart)} · ${escapeHtml(ev.organizer || 'Nhà trường')}
-                          · <span class="badge-neutral">${escapeHtml(statusLabelVN(s.status))} (${escapeHtml(roleLabelVN(s.role))})</span>
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td>${evPill}</td>
-                  <td>
-                    <div class="hist-actions">
-                      <button type="button" class="icon-btn" title="Xem chi tiết & cập nhật trạng thái" onclick="openEventDetailModal(${eid})">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-                      </button>
-                      <button type="button" class="icon-btn doc-btn" title="Quản lý minh chứng" onclick="openEvidenceModal(${eid})">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
-                      </button>
-                    </div>
-                  </td>
-                  <td style="font-weight:700; color:${isDone ? 'var(--brand)' : 'var(--text-secondary)'}; font-variant-numeric:tabular-nums;">
-                    ${pts}${isDone ? '' : ' (tạm tính)'}
-                  </td>
-                </tr>
-              `;
-            })
-            .join('');
-
+          const trs = rows.map((s) => renderHistoryRow(s, cNum)).join('');
           bodyHtml = `
             <table class="history-table">
               <thead>
@@ -2449,13 +2484,100 @@ function renderHistoryTab() {
             <div class="acc-body">${bodyHtml}</div>
           </div>
         `;
-      })
-      .join('');
+      });
+
+    if (mandatoryRows.length > 0) {
+      const mandPenSum = mandatoryRows.reduce(
+        (acc, s) => acc + (s.status === 'missed' ? Math.min(0, Number(s.penalty_credit || 0)) : 0),
+        0
+      );
+      const mandTrs = mandatoryRows.map((s) => renderHistoryRow(s, 6)).join('');
+      const isMandOpen = state.openAccordions.has(6) || mandPenSum < 0;
+      const mandChevron = isMandOpen
+        ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
+        : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
+      sectionsHtml.push(`
+        <div class="acc-section ${isMandOpen ? 'open' : ''}">
+          <button type="button" class="acc-header" onclick="toggleAccordion(6)">
+            <span class="acc-title-wrap">
+              <span style="color:var(--muted); display:inline-flex;">${mandChevron}</span>
+              <span>Mục 6 · Hoạt động bắt buộc / Điểm trừ</span>
+            </span>
+            <span class="acc-pts" style="color:var(--danger);">${mandPenSum} đ</span>
+          </button>
+          <div class="acc-body">
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th>HOẠT ĐỘNG</th>
+                  <th style="width:140px;">MINH CHỨNG</th>
+                  <th style="width:96px;">THAO TÁC</th>
+                  <th style="width:105px;">ĐIỂM</th>
+                </tr>
+              </thead>
+              <tbody>${mandTrs}</tbody>
+            </table>
+          </div>
+        </div>
+      `);
+    }
+
+    stack.innerHTML = sectionsHtml.join('');
   }
 
-  // Bottom Footer Strip (Penalty only)
+  // Bottom Footer Strip (Penalty breakdown & manual manipulation)
   const penEl = document.getElementById('historyPenaltyLabel');
-  if (penEl) penEl.textContent = `Điểm trừ: ${summary.penalty_points || 0}`;
+  const penTotal = Number(summary.penalty_points || 0);
+  const evPenTotal = Number(summary.event_penalty || 0);
+  const manPenTotal = Number(summary.manual_penalty || 0);
+  if (penEl) {
+    penEl.textContent =
+      penTotal < 0
+        ? `Điểm trừ: ${penTotal} (Hoạt động: ${evPenTotal} · Thủ công: ${manPenTotal})`
+        : 'Điểm trừ: 0';
+  }
+  const manInput = document.getElementById('manualPenaltyInput');
+  if (manInput && document.activeElement !== manInput) {
+    manInput.value = String(Math.abs(manPenTotal));
+  }
+}
+
+function toggleManualPenaltyEditor() {
+  const editor = document.getElementById('manualPenaltyEditor');
+  if (!editor) return;
+  editor.hidden = !editor.hidden;
+  if (!editor.hidden) {
+    const manInput = document.getElementById('manualPenaltyInput');
+    if (manInput) manInput.focus();
+  }
+}
+
+async function saveManualPenaltyAdjustment() {
+  const input = document.getElementById('manualPenaltyInput');
+  const saveBtn = document.getElementById('saveManualPenaltyBtn');
+  if (!input) return;
+  const rawNum = Math.round(Number(input.value || 0));
+  if (!Number.isFinite(rawNum) || rawNum < 0 || rawNum > 100) {
+    showToast('Điểm trừ thủ công phải nằm trong khoảng từ 0 đến 100.');
+    return;
+  }
+  const negVal = rawNum === 0 ? 0 : -rawNum;
+  if (saveBtn) saveBtn.disabled = true;
+  try {
+    const dash = await apiJson('/api/client/profile', {
+      method: 'PATCH',
+      body: JSON.stringify({ manual_penalty: negVal }),
+    });
+    state.progressResult = null;
+    applyDashboardPayload(dash);
+    const editor = document.getElementById('manualPenaltyEditor');
+    if (editor) editor.hidden = true;
+    showToast('Đã cập nhật điểm trừ thủ công.');
+  } catch (err) {
+    showToast(err.message || 'Không thể lưu điểm trừ thủ công.');
+  } finally {
+    if (saveBtn) saveBtn.disabled = false;
+  }
 }
 
 function exportEvidenceDossier() {
@@ -2974,7 +3096,11 @@ function openEventDetailModal(eventId) {
 
   const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
   const pts = subEntry ? Number(subEntry.display_points || ev.min_credit || 0) : Number(ev.min_credit || 0);
-  document.getElementById('detailModalBadge').textContent = `+${pts} điểm ĐRL · ${catText}`;
+  const evPenDetail = Math.min(0, Number(ev.penalty_credit || 0));
+  const isMandDetail = Boolean(ev.is_mandatory) || evPenDetail < 0;
+  document.getElementById('detailModalBadge').textContent = isMandDetail && evPenDetail < 0
+    ? `Bắt buộc · Trừ ${Math.abs(evPenDetail)}đ nếu bỏ lỡ`
+    : `+${pts} điểm ĐRL · ${catText}`;
 
   const timelineEl = document.getElementById('detailMetaTimeline');
   if (timelineEl) timelineEl.innerHTML = buildDetailTimelineHtml(ev);
@@ -3054,6 +3180,13 @@ function openEventDetailModal(eventId) {
         );
       } else {
         btns.push(`<span class="badge-mint">✓ Đã cộng điểm ĐRL</span>`);
+      }
+      if ((isMandDetail || st === 'missed') && st !== 'missed') {
+        btns.push(
+          `<button type="button" class="btn btn-outline btn-sm" onclick="updateSubscriptionLifecycle(${ev.event_id}, 'missed')">${evPenDetail < 0 ? `Đánh dấu Bỏ lỡ (${evPenDetail}đ)` : 'Đánh dấu Bỏ lỡ'}</button>`
+        );
+      } else if (st === 'missed' && Number(subEntry.penalty_credit || 0) < 0) {
+        btns.push(`<span class="badge-mandatory">Đã trừ ${Math.abs(Number(subEntry.penalty_credit))}đ</span>`);
       }
       btns.push(
         `<button type="button" class="btn btn-outline btn-sm" onclick="closeModal('detailModal'); openEvidenceModal(${ev.event_id})">Minh chứng (${subEntry.evidence_count || 0})</button>`
@@ -3222,6 +3355,7 @@ async function updateSubscriptionLifecycle(eventId, status, explicitRole = null)
       method: 'PATCH',
       body: JSON.stringify(body),
     });
+    state.progressResult = null;
     applyDashboardPayload(res.dashboard);
     if (wasDone && status && status !== 'done') {
       invalidateDiscoverCache();
@@ -3258,6 +3392,7 @@ async function removeSubscription(eventId, customToastMsg = null) {
     const res = await apiJson(`/api/client/subscriptions/${eid}`, {
       method: 'DELETE',
     });
+    state.progressResult = null;
     applyDashboardPayload(res.dashboard);
     if (wasDone) {
       invalidateDiscoverCache();

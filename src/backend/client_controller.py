@@ -45,9 +45,11 @@ from src.backend.runtime import manager, trigger_unified_scrape
 from src.credit_calculation.credit_calculator import (
     DEFAULT_MAX_CREDIT,
     CreditCalculator,
+    apply_subscription_penalty_for_status,
     finalize_completed_subscriptions,
     infer_rubric_item,
     normalize_role,
+    sync_user_penalty_points,
 )
 from src.db_event_adapter import _extract_organizer_from_sources
 from src.model import User, require_current_user
@@ -416,6 +418,8 @@ def _format_event_for_client(
         "category_raw": str(raw_cat_val).strip() if raw_cat_val is not None and str(raw_cat_val).strip() else None,
         "rubric_item_id": inferred_ref,
         "min_credit": est_points,
+        "is_mandatory": bool(ev_row.get("is_mandatory", False)),
+        "penalty_credit": min(0, int(ev_row.get("penalty_credit") or 0)),
         "tag_label": tag_label,
         "icon_kind": icon_kind,
         "is_open": is_open,
@@ -434,6 +438,7 @@ def _format_event_for_client(
                 "status": sub_row.get("status"),
                 "role": sub_row.get("role"),
                 "credit": sub_row.get("credit"),
+                "penalty_credit": min(0, int(sub_row.get("penalty_credit") or 0)),
                 "evidence_count": len(_parse_evidence_list(sub_row.get("other_awards"))),
             }
             if sub_row
@@ -524,6 +529,7 @@ def _query_subscriptions_with_events(
                 "interested": s.get("interested"),
                 "urgency": s.get("urgency"),
                 "credit": s.get("credit"),
+                "penalty_credit": min(0, int(s.get("penalty_credit") or 0)),
                 "display_points": est_role_pts,
                 "evidence_files": ev_files,
                 "evidence_count": len(ev_files),
@@ -583,7 +589,15 @@ def _build_dashboard_payload(
         )
 
     raw_sum = sum(user_credits)
-    penalty_points = 0
+    event_penalty = sum(
+        min(0, int(s.get("penalty_credit") or 0))
+        for s in subscriptions
+        if str(s.get("status") or "").strip().lower() == "missed"
+    )
+    manual_penalty = min(0, int(u_row.get("manual_penalty") or 0))
+    penalty_points = max(-100, min(0, event_penalty + manual_penalty))
+    if not semester and int(u_row.get("penalty_points") or 0) != penalty_points:
+        db.update_records("users", {"penalty_points": penalty_points}, {"user_id": user_id})
     total_score = min(100, max(0, raw_sum + penalty_points))
     raw_user_target = u_row.get("target_score")
     user_target_score = max(0, min(100, int(raw_user_target))) if raw_user_target is not None else None
@@ -712,6 +726,8 @@ def _build_dashboard_payload(
             "preferred_topics": decode_json_list(u_row.get("preferred_topics"), []),
             "preferred_formats": decode_json_list(u_row.get("preferred_formats"), []),
             "target_score": user_target_score,
+            "penalty_points": penalty_points,
+            "manual_penalty": manual_penalty,
         },
         "rubric": {
             "school_id": school_id,
@@ -722,6 +738,8 @@ def _build_dashboard_payload(
             "total_score": total_score,
             "raw_positive_sum": raw_sum,
             "penalty_points": penalty_points,
+            "event_penalty": event_penalty,
+            "manual_penalty": manual_penalty,
             "max_total": 100,
             "rank_label": _rank_label_for_score(total_score),
             "target_score": target_score,
@@ -826,7 +844,18 @@ async def api_query_client_subscriptions(
             for idx, meta in enumerate(RUBRIC_CATEGORY_META)
         ]
         raw_sum = sum(achieved_by_cat)
-        total_score = min(100, max(0, raw_sum))
+        event_penalty = sum(
+            min(0, int(s.get("penalty_credit") or 0))
+            for s in subs
+            if str(s.get("status") or "").strip().lower() == "missed"
+        )
+        manual_penalty = (
+            min(0, int(u_row.get("manual_penalty") or 0))
+            if (not sem_clean or sem_clean.lower() == "all") and u_row
+            else 0
+        )
+        penalty_points = max(-100, min(0, event_penalty + manual_penalty))
+        total_score = min(100, max(0, raw_sum + penalty_points))
         return {
             "ok": True,
             "selected_semester": sem_clean if (sem_clean and sem_clean.lower() != "all") else "all",
@@ -836,7 +865,9 @@ async def api_query_client_subscriptions(
             "summary": {
                 "total_score": total_score,
                 "raw_positive_sum": raw_sum,
-                "penalty_points": 0,
+                "penalty_points": penalty_points,
+                "event_penalty": event_penalty,
+                "manual_penalty": manual_penalty,
                 "max_total": 100,
                 "rank_label": _rank_label_for_score(total_score),
                 "missing_evidence_count": missing_ev,
@@ -1094,6 +1125,21 @@ async def api_update_client_profile(
         if "credits" in body and isinstance(body["credits"], list) and len(body["credits"]) == 5:
             updates["credits"] = [max(0, int(x)) for x in body["credits"]]
 
+        if "manual_penalty" in body:
+            raw_pen = body["manual_penalty"]
+            if raw_pen is None or raw_pen == "":
+                updates["manual_penalty"] = 0
+            elif isinstance(raw_pen, bool):
+                raise HTTPException(status_code=400, detail="Điểm trừ thủ công phải là số nguyên <= 0.")
+            else:
+                try:
+                    new_pen = int(raw_pen)
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=400, detail="Điểm trừ thủ công phải là số nguyên <= 0.")
+                if new_pen > 0 or new_pen < -100:
+                    raise HTTPException(status_code=400, detail="Điểm trừ thủ công phải nằm trong khoảng -100 đến 0.")
+                updates["manual_penalty"] = new_pen
+
         if "target_score" in body:
             raw_target = body["target_score"]
             if raw_target is None or raw_target == "":
@@ -1111,6 +1157,8 @@ async def api_update_client_profile(
 
         if updates:
             db.update_records("users", updates, {"user_id": user.user_id})
+            if "manual_penalty" in updates:
+                sync_user_penalty_points(user.user_id, db=db)
             try:
                 svc = get_prototype_service()
                 svc.sync_db_user_profile(
@@ -1170,11 +1218,14 @@ async def api_subscribe_event(
             "role": role,
             "status": existing["status"] if (existing and not body.get("status")) else initial_status,
             "credit": existing.get("credit") if existing else None,
+            "penalty_credit": min(0, int(existing.get("penalty_credit") or 0)) if existing else 0,
             "other_awards": existing.get("other_awards") if existing else "",
         }
         db.insert_record("event_subscription", record, or_replace=True, raise_on_error=True)
         if record["status"] == "done" and record["credit"] is None:
             finalize_completed_subscriptions(user.user_id, db=db)
+        elif record["status"] == "missed":
+            apply_subscription_penalty_for_status(user.user_id, eid, "missed", db=db)
 
         behavior_action = (
             "joined"
@@ -1255,6 +1306,23 @@ async def api_update_subscription_lifecycle(
                 raise HTTPException(status_code=400, detail=f"Invalid status '{st}'.")
             updates["status"] = st
 
+        # Rollback previously finalized credit if leaving `'done'` (e.g. `done` -> `missed`)
+        if (
+            existing.get("status") == "done"
+            and "status" in updates
+            and updates["status"] != "done"
+        ):
+            old_credit = int(existing.get("credit") or 0)
+            if old_credit > 0:
+                ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+                cat = None
+                if ev_row:
+                    _, inferred_cat = infer_rubric_item(ev_row)
+                    ev_maj_cat, _ = parse_event_category(ev_row.get("category"))
+                    cat = ev_maj_cat if ev_maj_cat is not None else inferred_cat
+                _adjust_user_category_credit(db, user.user_id, cat, -old_credit)
+            updates["credit"] = None
+
         # If role changed on an already-done subscription, recalculate credit & adjust users.credits
         if (
             existing.get("status") == "done"
@@ -1280,6 +1348,9 @@ async def api_update_subscription_lifecycle(
                 updates,
                 {"user_id": user.user_id, "event_id": int(event_id)},
             )
+
+        if "status" in updates and updates["status"] != "done":
+            apply_subscription_penalty_for_status(user.user_id, int(event_id), updates["status"], db=db)
 
         finalized = []
         if updates.get("status") == "done" or (existing.get("status") == "done" and existing.get("credit") is None):
@@ -1332,6 +1403,7 @@ async def api_remove_subscription(
             _adjust_user_category_credit(db, user.user_id, cat, -int(existing["credit"]))
 
         db.delete_records("event_subscription", {"user_id": user.user_id, "event_id": int(event_id)})
+        sync_user_penalty_points(user.user_id, db=db)
         ev_dir = EVIDENCE_ROOT / _safe_segment(user.user_id) / str(int(event_id))
         shutil.rmtree(ev_dir, ignore_errors=True)
         return {"ok": True, "dashboard": _build_dashboard_payload(db, user.user_id)}

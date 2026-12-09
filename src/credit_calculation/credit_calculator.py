@@ -856,6 +856,18 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
         return "1.9", 1
 
     if assigned_cat == 2:
+        if any(
+            _has_phrase(full_padded, p)
+            for p in (
+                "danh gia mon hoc",
+                "khao sat mon hoc",
+                "khao sat hoat dong giang day",
+                "danh gia hoat dong giang day",
+                "danh gia chat luong giang day",
+                "danh gia giang day",
+            )
+        ):
+            return "2.2", 2
         return "2.3", 2
 
     if assigned_cat == 3:
@@ -913,6 +925,19 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
         for p in ("hien phap", "tuyen truyen phap luat", "ngay phap luat", "luat cu tru", "lua dao mang", "buon ban nguoi", "an toan giao thong")
     ):
         return "4.6", 4
+
+    if any(
+        _has_phrase(full_padded, p)
+        for p in (
+            "danh gia mon hoc",
+            "khao sat mon hoc",
+            "khao sat hoat dong giang day",
+            "danh gia hoat dong giang day",
+            "danh gia chat luong giang day",
+            "danh gia giang day",
+        )
+    ) and not is_contest:
+        return "2.2", 2
 
     if any(_has_phrase(full_padded, p) for p in ("khao sat", "dieu tra xa hoi", "lay y kien sinh vien")) and not is_contest:
         return "2.3", 2
@@ -1028,7 +1053,7 @@ class CreditCalculator(CreditCalculatorProtocol):
         rules: Optional[ScoringRuleCatalog] = None,
         classification_by_event_id: Optional[Dict[int, Dict[str, Any]]] = None,
         classification_json_path: Optional[Path] = None,
-        enable_item_2_2_penalty_link: bool = False,
+        enable_item_2_2_penalty_link: bool = True,
     ) -> None:
         self._db = db
         self._db_path = Path(db_path) if db_path is not None else None
@@ -1184,10 +1209,31 @@ class CreditCalculator(CreditCalculatorProtocol):
         event: Union[EventNormalized, Mapping[str, Any]],
         credit: Optional[Union[CreditEstimate, SchemaCreditEstimate]] = None,
     ) -> MandatoryPenaltyInfo:
-        """Identify high-mandatory events where skipping incurs DRL penalty (from `6.4` rule)."""
+        """Identify high-mandatory events where skipping incurs DRL penalty (from `6.4`/`2.2`/DB rules)."""
         meta = (event.metadata or {}) if isinstance(event, EventNormalized) else (event.get("metadata") or {})
-        meta_mandatory = bool(meta.get("is_mandatory", False))
+        raw_mandatory = False if isinstance(event, EventNormalized) else bool(event.get("is_mandatory", False))
+        raw_penalty_col = None if isinstance(event, EventNormalized) else event.get("penalty_credit")
+        explicit_db_penalty: Optional[float] = None
+        if raw_penalty_col is not None and not isinstance(raw_penalty_col, bool):
+            try:
+                p_num = float(raw_penalty_col)
+                if p_num < 0:
+                    explicit_db_penalty = -abs(p_num)
+            except (TypeError, ValueError):
+                pass
+
+        meta_mandatory = bool(meta.get("is_mandatory", False)) or raw_mandatory
         meta_penalty = meta.get("penalty_if_missed_points")
+        resolved_explicit_penalty = explicit_db_penalty
+        if resolved_explicit_penalty is None and meta_penalty is not None:
+            try:
+                mp = float(meta_penalty)
+                if mp < 0:
+                    resolved_explicit_penalty = mp
+                elif mp > 0:
+                    resolved_explicit_penalty = -abs(mp)
+            except (TypeError, ValueError):
+                pass
 
         ref = (credit.rubric_item_id if credit is not None else None) or str(
             meta.get("rubric_item_id") or ""
@@ -1199,8 +1245,8 @@ class CreditCalculator(CreditCalculatorProtocol):
             outcomes = spec_64.get("outcomes") or {}
             neg_vals = [float(v) for v in outcomes.values() if float(v) < 0]
             deduct = min(neg_vals) if neg_vals else -20.0
-            if meta_penalty is not None:
-                deduct = -abs(float(meta_penalty))
+            if resolved_explicit_penalty is not None:
+                deduct = resolved_explicit_penalty
             return MandatoryPenaltyInfo(
                 is_mandatory=True,
                 penalty_if_missed=deduct,
@@ -1208,14 +1254,15 @@ class CreditCalculator(CreditCalculatorProtocol):
             )
 
         if self.enable_item_2_2_penalty_link and ref == "2.2":
+            deduct_22 = resolved_explicit_penalty if resolved_explicit_penalty is not None else -5.0
             return MandatoryPenaltyInfo(
                 is_mandatory=True,
-                penalty_if_missed=-5.0,
-                reason="Đánh giá môn học bắt buộc (mục 2.2 / 6.1: bỏ lỡ bị trừ 5đ)",
+                penalty_if_missed=deduct_22,
+                reason=f"Đánh giá môn học bắt buộc (mục 2.2 / 6.1: bỏ lỡ bị trừ {abs(deduct_22):.0f}đ)",
             )
 
-        if meta_mandatory:
-            deduct_val = -abs(float(meta_penalty)) if meta_penalty is not None else None
+        if meta_mandatory or resolved_explicit_penalty is not None:
+            deduct_val = resolved_explicit_penalty
             msg = (
                 f"Hoạt động bắt buộc (bỏ lỡ bị trừ {abs(deduct_val):.0f}đ)"
                 if deduct_val is not None
@@ -2285,17 +2332,32 @@ class CreditCalculator(CreditCalculatorProtocol):
             if stored_cls is not None:
                 ev["classification"] = stored_cls
 
-            # Wait for CLF to populate `events.category` unless backfilling or explicitly NO_MATCH/6.4
+            # Wait for CLF to populate `events.category` unless backfilling, explicitly NO_MATCH/6.4,
+            # or already flagged mandatory/penalty-bearing
             ev_maj_cat, ev_sub_cat = parse_event_category(ev.get("category"))
             has_cat = (ev_maj_cat is not None) or (ev_sub_cat is not None)
             cls_ref = (stored_cls or {}).get("predicted_criterion_ref") if stored_cls else None
             cls_st = str((stored_cls or {}).get("status") or "").upper()
-            if not has_cat and not backfill_null_category:
-                if cls_ref != "6.4" and cls_st not in ("NO_MATCH", "SKIPPED_NOT_EVENT"):
+            ev_is_mand_row = bool(ev.get("is_mandatory", False)) or int(ev.get("penalty_credit") or 0) < 0
+            if not has_cat and not backfill_null_category and not ev_is_mand_row:
+                inferred_null_ref, _ = infer_rubric_item(ev)
+                if inferred_null_ref != "6.4" and cls_ref != "6.4" and cls_st not in ("NO_MATCH", "SKIPPED_NOT_EVENT"):
                     continue
 
             est = self.estimate_event_credit(ev, role="participant", use_cached_min_credit=False)
-            updates: Dict[str, Any] = {"min_credit": est.credit}
+            mandatory_info = self.get_mandatory_penalty_info(ev, credit=est)
+            resolved_mandatory = bool(ev.get("is_mandatory", False)) or bool(mandatory_info.is_mandatory)
+            resolved_penalty = min(0, int(ev.get("penalty_credit") or 0))
+            if resolved_penalty == 0 and mandatory_info.penalty_if_missed is not None:
+                resolved_penalty = min(0, int(round(mandatory_info.penalty_if_missed)))
+            if resolved_penalty < 0:
+                resolved_mandatory = True
+
+            updates: Dict[str, Any] = {
+                "min_credit": est.credit,
+                "is_mandatory": resolved_mandatory,
+                "penalty_credit": resolved_penalty,
+            }
             if backfill_null_category and ev.get("category") is None:
                 if est.rubric_item_id:
                     updates["category"] = str(est.rubric_item_id)
@@ -2316,12 +2378,75 @@ class CreditCalculator(CreditCalculatorProtocol):
         self,
         u_credits: Sequence[Union[int, float]],
         max_caps: Sequence[Union[int, float]],
+        penalty_points: int = 0,
     ) -> int:
         capped_sum = sum(
             min(float(max_caps[i]), max(0.0, float(u_credits[i])))
             for i in range(5)
         )
-        return int(min(float(self.total_max), capped_sum))
+        pen = min(0, int(penalty_points or 0))
+        return int(max(0, min(float(self.total_max), capped_sum + pen)))
+
+    def _sync_user_penalty_points_in_tx(self, conn: Any, user_id: str) -> Dict[str, int]:
+        """Recompute `users.penalty_points = event_penalty + manual_penalty` inside an open transaction."""
+        ph = "%s" if self.db.is_postgres else "?"
+        uid = str(user_id)
+        sum_row = conn.execute(
+            f"SELECT COALESCE(SUM(COALESCE(penalty_credit, 0)), 0) AS ev_pen "
+            f"FROM event_subscription WHERE user_id = {ph} AND status = 'missed' AND penalty_credit < 0;",
+            (uid,),
+        ).fetchone()
+        event_penalty = min(0, int((sum_row["ev_pen"] if sum_row is not None else 0) or 0))
+        u_row = conn.execute(
+            f"SELECT manual_penalty FROM users WHERE user_id = {ph};",
+            (uid,),
+        ).fetchone()
+        manual_penalty = min(0, int((u_row["manual_penalty"] if u_row is not None else 0) or 0))
+        penalty_points = max(-100, min(0, event_penalty + manual_penalty))
+        if u_row is not None:
+            conn.execute(
+                f"UPDATE users SET penalty_points = {ph} WHERE user_id = {ph};",
+                (penalty_points, uid),
+            )
+        return {
+            "event_penalty": event_penalty,
+            "manual_penalty": manual_penalty,
+            "penalty_points": penalty_points,
+        }
+
+    def sync_user_penalty_points(self, user_id: str) -> Dict[str, int]:
+        """Recompute and persist `users.penalty_points = SUM(missed penalty_credit) + manual_penalty`."""
+        with self.db.transaction() as conn:
+            return self._sync_user_penalty_points_in_tx(conn, str(user_id))
+
+    def apply_subscription_penalty_for_status(
+        self,
+        user_id: str,
+        event_id: int,
+        new_status: str,
+    ) -> Dict[str, int]:
+        """Set `event_subscription.penalty_credit` for `new_status` and sync `users.penalty_points`."""
+        uid = str(user_id)
+        eid = int(event_id)
+        st = str(new_status or "").strip()
+        ph = "%s" if self.db.is_postgres else "?"
+        with self.db.transaction() as conn:
+            ev_pen = 0
+            if st == "missed":
+                ev_row = conn.execute(
+                    f"SELECT penalty_credit FROM events WHERE event_id = {ph};",
+                    (eid,),
+                ).fetchone()
+                if ev_row is not None:
+                    raw_pen = min(0, int(ev_row["penalty_credit"] or 0))
+                    if raw_pen < 0:
+                        ev_pen = raw_pen
+            conn.execute(
+                f"UPDATE event_subscription SET penalty_credit = {ph} WHERE user_id = {ph} AND event_id = {ph};",
+                (ev_pen, uid, eid),
+            )
+            res = self._sync_user_penalty_points_in_tx(conn, uid)
+            return {"subscription_penalty": ev_pen, **res}
 
     def _resolve_family_credited_points_in_tx(
         self,
@@ -2421,9 +2546,9 @@ class CreditCalculator(CreditCalculatorProtocol):
                 awarded_credit = max(0, real_credit - other_family_credited)
 
             if existing_sub is None:
-                cols = "user_id, event_id, role, status, credit"
-                vals: Tuple[Any, ...] = (str(user_id), int(event_id), canon_role, "done", awarded_credit)
-                phs = ", ".join([ph] * 5)
+                cols = "user_id, event_id, role, status, credit, penalty_credit"
+                vals: Tuple[Any, ...] = (str(user_id), int(event_id), canon_role, "done", awarded_credit, 0)
+                phs = ", ".join([ph] * 6)
                 if other_awards is not None:
                     cols += ", other_awards"
                     vals = (*vals, other_awards)
@@ -2432,17 +2557,19 @@ class CreditCalculator(CreditCalculatorProtocol):
             else:
                 if other_awards is not None:
                     conn.execute(
-                        f"UPDATE event_subscription SET role = {ph}, status = 'done', credit = {ph}, other_awards = {ph} "
+                        f"UPDATE event_subscription SET role = {ph}, status = 'done', credit = {ph}, penalty_credit = 0, other_awards = {ph} "
                         f"WHERE user_id = {ph} AND event_id = {ph};",
                         (canon_role, awarded_credit, other_awards, str(user_id), int(event_id)),
                     )
                 else:
                     conn.execute(
-                        f"UPDATE event_subscription SET role = {ph}, status = 'done', credit = {ph} "
+                        f"UPDATE event_subscription SET role = {ph}, status = 'done', credit = {ph}, penalty_credit = 0 "
                         f"WHERE user_id = {ph} AND event_id = {ph};",
                         (canon_role, awarded_credit, str(user_id), int(event_id)),
                     )
 
+            pen_sync = self._sync_user_penalty_points_in_tx(conn, str(user_id))
+            penalty_points = pen_sync["penalty_points"]
             delta_applied: int = 0
             updated_credits: Optional[List[int]] = None
             updated_total: Optional[int] = None
@@ -2462,11 +2589,22 @@ class CreditCalculator(CreditCalculatorProtocol):
                     u_ints[idx] = max(0, min(max_caps[idx], u_ints[idx] + delta))
                     delta_applied = u_ints[idx] - before_cat
                     updated_credits = u_ints
-                    updated_total = self._compute_total_score_from_credits(u_ints, max_caps)
+                    updated_total = self._compute_total_score_from_credits(u_ints, max_caps, penalty_points=penalty_points)
                     conn.execute(
                         f"UPDATE users SET credits = {ph} WHERE user_id = {ph};",
                         (encode_json_list(u_ints), str(user_id)),
                     )
+            else:
+                u_row = conn.execute(
+                    f"SELECT credits, school_id FROM users WHERE user_id = {ph};",
+                    (str(user_id),),
+                ).fetchone()
+                if u_row is not None:
+                    raw_u = decode_json_list(u_row["credits"], default=[0, 0, 0, 0, 0])
+                    u_ints = [int(raw_u[i]) if i < len(raw_u) else 0 for i in range(5)]
+                    max_caps = self._resolve_db_max_caps(conn, u_row["school_id"])
+                    updated_credits = u_ints
+                    updated_total = self._compute_total_score_from_credits(u_ints, max_caps, penalty_points=penalty_points)
 
         return {
             "user_id": str(user_id),
@@ -2549,13 +2687,15 @@ class CreditCalculator(CreditCalculatorProtocol):
                 )
                 awarded_credit = max(0, raw_credit - other_family_credited)
                 cur = conn.execute(
-                    f"UPDATE event_subscription SET credit = {ph}, role = {ph} "
+                    f"UPDATE event_subscription SET credit = {ph}, role = {ph}, penalty_credit = 0 "
                     f"WHERE user_id = {ph} AND event_id = {ph} AND status = 'done' AND credit IS NULL;",
                     (awarded_credit, sub_role, uid, eid),
                 )
                 if cur.rowcount == 0:
                     continue
 
+                pen_sync = self._sync_user_penalty_points_in_tx(conn, uid)
+                penalty_points = pen_sync["penalty_points"]
                 new_user_credits: Optional[List[int]] = None
                 updated_total: Optional[int] = None
                 u_row = conn.execute(
@@ -2576,7 +2716,7 @@ class CreditCalculator(CreditCalculatorProtocol):
                         )
                     if awarded_credit > 0:
                         new_user_credits = u_ints
-                    updated_total = self._compute_total_score_from_credits(u_ints, max_caps)
+                    updated_total = self._compute_total_score_from_credits(u_ints, max_caps, penalty_points=penalty_points)
 
                 finalized.append(
                     {
@@ -2759,4 +2899,28 @@ def complete_and_score_subscription(
         event_id=event_id,
         role=role,
         other_awards=other_awards,
+    )
+
+
+def sync_user_penalty_points(
+    user_id: str,
+    *,
+    db: Optional[DRLDatabaseManager] = None,
+) -> Dict[str, int]:
+    """CRD(U): Recompute and persist `users.penalty_points` from missed mandatory events + manual penalty."""
+    return CreditCalculator(db=db).sync_user_penalty_points(user_id=user_id)
+
+
+def apply_subscription_penalty_for_status(
+    user_id: str,
+    event_id: int,
+    new_status: str,
+    *,
+    db: Optional[DRLDatabaseManager] = None,
+) -> Dict[str, int]:
+    """CRD(U): Sync `event_subscription.penalty_credit` for `new_status` and recompute `users.penalty_points`."""
+    return CreditCalculator(db=db).apply_subscription_penalty_for_status(
+        user_id=user_id,
+        event_id=event_id,
+        new_status=new_status,
     )

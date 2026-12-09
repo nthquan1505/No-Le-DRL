@@ -59,7 +59,7 @@ TABLE_JSON_LIST_FIELDS: Dict[str, Tuple[str, ...]] = {
     "rubric": ("max_credit",),
 }
 
-BOOLEAN_FIELDS = frozenset({"is_online", "is_cancelled", "is_read", "focus_mode"})
+BOOLEAN_FIELDS = frozenset({"is_online", "is_cancelled", "is_mandatory", "is_read", "focus_mode"})
 
 ALLOWED_TABLES = frozenset(
     {
@@ -101,6 +101,8 @@ IDENTITY_PK_TABLES: Dict[str, str] = {
 EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "events": (
         ("is_cancelled", "BOOLEAN NOT NULL DEFAULT 0 CHECK (is_cancelled IN (0, 1))"),
+        ("is_mandatory", "BOOLEAN NOT NULL DEFAULT 0 CHECK (is_mandatory IN (0, 1))"),
+        ("penalty_credit", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0)"),
         ("coordinate", "TEXT"),
         ("registration_url", "TEXT"),
         ("semester", "TEXT"),
@@ -110,12 +112,15 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
         ("default_coordinate", "TEXT"),
         ("target_score", "INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))"),
+        ("penalty_points", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0)"),
+        ("manual_penalty", "INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0)"),
     ),
     "event_subscription": (
         ("gain", "REAL CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0))"),
         ("fit", "REAL CHECK (fit IS NULL OR (fit >= 0.0 AND fit <= 1.0))"),
         ("interested", "REAL CHECK (interested IS NULL OR (interested >= 0.0 AND interested <= 1.0))"),
         ("urgency", "REAL CHECK (urgency IS NULL OR (urgency >= 0.0 AND urgency <= 1.0))"),
+        ("penalty_credit", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0)"),
     ),
     "fanpages": (
         ("facebook_url", "TEXT"),
@@ -137,6 +142,8 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
 EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "events": (
         ("is_cancelled", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("is_mandatory", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("penalty_credit", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0)"),
         ("coordinate", "TEXT"),
         ("registration_url", "TEXT"),
         ("semester", "TEXT"),
@@ -146,12 +153,15 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
         ("default_coordinate", "TEXT"),
         ("target_score", "INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))"),
+        ("penalty_points", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0)"),
+        ("manual_penalty", "INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0)"),
     ),
     "event_subscription": (
         ("gain", "DOUBLE PRECISION CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0))"),
         ("fit", "DOUBLE PRECISION CHECK (fit IS NULL OR (fit >= 0.0 AND fit <= 1.0))"),
         ("interested", "DOUBLE PRECISION CHECK (interested IS NULL OR (interested >= 0.0 AND interested <= 1.0))"),
         ("urgency", "DOUBLE PRECISION CHECK (urgency IS NULL OR (urgency >= 0.0 AND urgency <= 1.0))"),
+        ("penalty_credit", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0)"),
     ),
     "fanpages": (
         ("facebook_url", "TEXT"),
@@ -202,6 +212,8 @@ CREATE TABLE IF NOT EXISTS events (
     images_url TEXT NOT NULL DEFAULT '[]',
     category TEXT,
     min_credit INTEGER,
+    is_mandatory BOOLEAN NOT NULL DEFAULT 0 CHECK (is_mandatory IN (0, 1)),
+    penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
     semester TEXT,
     parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE
 );
@@ -219,6 +231,8 @@ CREATE TABLE IF NOT EXISTS users (
     preferred_topics TEXT NOT NULL DEFAULT '[]',
     preferred_formats TEXT NOT NULL DEFAULT '[]',
     target_score INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100)),
+    penalty_points INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0),
+    manual_penalty INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0),
     FOREIGN KEY (school_id) REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE
 );
 
@@ -232,6 +246,7 @@ CREATE TABLE IF NOT EXISTS event_subscription (
     role TEXT CHECK (role IS NULL OR role IN ('participant', 'host', 'collaborator')),
     status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed')),
     credit INTEGER,
+    penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
     other_awards TEXT,
     PRIMARY KEY (user_id, event_id),
     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
@@ -344,6 +359,8 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         images_url TEXT NOT NULL DEFAULT '[]',
         category TEXT,
         min_credit INTEGER,
+        is_mandatory BOOLEAN NOT NULL DEFAULT FALSE,
+        penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
         semester TEXT,
         parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE
     )
@@ -361,7 +378,9 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         credits TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
         preferred_topics TEXT NOT NULL DEFAULT '[]',
         preferred_formats TEXT NOT NULL DEFAULT '[]',
-        target_score INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))
+        target_score INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100)),
+        penalty_points INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0),
+        manual_penalty INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0)
     )
     """,
     """
@@ -375,6 +394,7 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         role TEXT CHECK (role IS NULL OR role IN ('participant', 'host', 'collaborator')),
         status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed')),
         credit INTEGER,
+        penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
         other_awards TEXT,
         PRIMARY KEY (user_id, event_id)
     )
@@ -1250,16 +1270,17 @@ class DRLDatabaseManager:
                             role TEXT CHECK (role IS NULL OR role IN ('participant', 'host', 'collaborator')),
                             status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed')),
                             credit INTEGER,
+                            penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
                             other_awards TEXT,
                             PRIMARY KEY (user_id, event_id),
                             FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
                             FOREIGN KEY (event_id) REFERENCES events (event_id) ON DELETE CASCADE ON UPDATE CASCADE
                         );
                         INSERT INTO event_subscription_new (
-                            user_id, event_id, gain, fit, interested, urgency, role, status, credit, other_awards
+                            user_id, event_id, gain, fit, interested, urgency, role, status, credit, penalty_credit, other_awards
                         )
                         SELECT
-                            user_id, event_id, gain, fit, interested, urgency, role, status, credit, other_awards
+                            user_id, event_id, gain, fit, interested, urgency, role, status, credit, COALESCE(penalty_credit, 0), other_awards
                         FROM event_subscription;
                         DROP TABLE event_subscription;
                         ALTER TABLE event_subscription_new RENAME TO event_subscription;

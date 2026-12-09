@@ -662,6 +662,18 @@ def persist_extracted_draft(
     if not existing.get("post_url") and draft.post_url:
         updates["post_url"] = draft.post_url
 
+    if draft.is_mandatory and not bool(existing.get("is_mandatory", False)):
+        updates["is_mandatory"] = True
+        if "is_mandatory" not in changed_fields:
+            changed_fields.append("is_mandatory")
+
+    incoming_pen = min(0, int(draft.penalty_credit or 0))
+    existing_pen = min(0, int(existing.get("penalty_credit") or 0))
+    if incoming_pen < 0 and (existing_pen == 0 or (is_explicit_update and incoming_pen != existing_pen)):
+        updates["penalty_credit"] = incoming_pen
+        if "penalty_credit" not in changed_fields:
+            changed_fields.append("penalty_credit")
+
     if merged_sources != (existing.get("sources") or ""):
         updates["sources"] = merged_sources
 

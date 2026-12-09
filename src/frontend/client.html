@@ -205,6 +205,7 @@
                 <div id="overviewTotalScore" class="gauge-score">0</div>
                 <div class="gauge-denom">/ 100 điểm</div>
                 <span id="overviewRankBadge" class="badge-mint">Chưa xếp loại</span>
+                <div id="overviewPenaltyVal" class="gauge-penalty" hidden>Điểm trừ: 0đ</div>
               </div>
             </div>
 
@@ -524,7 +525,22 @@
           <div id="historyAccordionStack" class="accordion-stack"></div>
 
           <div class="history-footer-strip">
-            <span id="historyPenaltyLabel" style="color: var(--danger); font-weight: 600;">Điểm trừ: 0</span>
+            <div class="history-penalty-summary">
+              <span id="historyPenaltyLabel" style="color: var(--danger); font-weight: 600;">Điểm trừ: 0</span>
+              <button type="button" id="toggleManualPenaltyBtn" class="btn btn-outline btn-sm"
+                onclick="toggleManualPenaltyEditor()">
+                Điều chỉnh điểm trừ thủ công
+              </button>
+            </div>
+            <div id="manualPenaltyEditor" class="manual-penalty-editor" hidden>
+              <label for="manualPenaltyInput" class="manual-penalty-label">Điểm trừ ngoài hệ thống (0–100):</label>
+              <input type="number" id="manualPenaltyInput" class="manual-penalty-input" min="0" max="100" step="1"
+                value="0" />
+              <button type="button" id="saveManualPenaltyBtn" class="btn btn-primary btn-sm"
+                onclick="saveManualPenaltyAdjustment()">
+                Lưu
+              </button>
+            </div>
           </div>
         </div>
       </div>

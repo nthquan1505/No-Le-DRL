@@ -554,6 +554,25 @@ async def admin_update_event_classification(
         except (TypeError, ValueError):
             raise HTTPException(status_code=400, detail="min_credit must be a non-negative integer.")
 
+    has_is_mandatory = "is_mandatory" in body and body.get("is_mandatory") is not None
+    explicit_mandatory: Optional[bool] = bool(body.get("is_mandatory")) if has_is_mandatory else None
+
+    has_penalty_credit = "penalty_credit" in body
+    explicit_penalty: Optional[int] = None
+    if has_penalty_credit:
+        raw_pen = body.get("penalty_credit")
+        if raw_pen is None or str(raw_pen).strip() == "":
+            explicit_penalty = 0
+        elif isinstance(raw_pen, bool):
+            raise HTTPException(status_code=400, detail="penalty_credit must be an integer between -100 and 0.")
+        else:
+            try:
+                explicit_penalty = int(raw_pen)
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=400, detail="penalty_credit must be an integer between -100 and 0.")
+            if explicit_penalty > 0 or explicit_penalty < -100:
+                raise HTTPException(status_code=400, detail="penalty_credit must be between -100 and 0.")
+
     def _apply() -> dict:
         from database import get_drl_db
         from src.credit_calculation.credit_calculator import CreditCalculator
@@ -572,16 +591,34 @@ async def admin_update_event_classification(
             ev_for_calc = {**row, "category": new_category}
             new_credit = int(calc.credit_calc(ev_for_calc, role="participant"))
 
+        new_penalty = explicit_penalty if explicit_penalty is not None else min(0, int(row.get("penalty_credit") or 0))
+        new_mandatory = (
+            explicit_mandatory
+            if explicit_mandatory is not None
+            else (bool(row.get("is_mandatory", False)) or new_penalty < 0)
+        )
+        if new_penalty < 0:
+            new_mandatory = True
+
         now_ts = now_iso_utc7()
-        db.execute_write(
-            "UPDATE events SET category = ?, min_credit = ?, updated_at = ? WHERE event_id = ?;",
-            (new_category, new_credit, now_ts, int(event_id)),
+        db.update_records(
+            "events",
+            {
+                "category": new_category,
+                "min_credit": new_credit,
+                "is_mandatory": bool(new_mandatory),
+                "penalty_credit": new_penalty,
+                "updated_at": now_ts,
+            },
+            {"event_id": int(event_id)},
         )
         return {
             "ok": True,
             "event_id": int(event_id),
             "category": new_category,
             "min_credit": new_credit,
+            "is_mandatory": new_mandatory,
+            "penalty_credit": new_penalty,
             "updated_at": now_ts,
         }
 

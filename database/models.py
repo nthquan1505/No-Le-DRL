@@ -94,6 +94,8 @@ class User:
     preferred_topics: List[str] = field(default_factory=list)
     preferred_formats: List[str] = field(default_factory=list)
     target_score: Optional[int] = None
+    penalty_points: int = 0
+    manual_penalty: int = 0
 
     @property
     def id(self) -> str:
@@ -122,6 +124,8 @@ class User:
             preferred_topics=topics,
             preferred_formats=formats,
             target_score=int(row["target_score"]) if row.get("target_score") is not None else None,
+            penalty_points=min(0, int(row.get("penalty_points") or 0)),
+            manual_penalty=min(0, int(row.get("manual_penalty") or 0)),
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -137,6 +141,8 @@ class User:
             "preferred_topics": list(self.preferred_topics),
             "preferred_formats": list(self.preferred_formats),
             "target_score": self.target_score,
+            "penalty_points": min(0, int(self.penalty_points or 0)),
+            "manual_penalty": min(0, int(self.manual_penalty or 0)),
         }
 
 
@@ -177,6 +183,8 @@ class EventRecord:
     images_url: List[str] = field(default_factory=list)
     category: Optional[str] = None
     min_credit: Optional[int] = None
+    is_mandatory: bool = False
+    penalty_credit: int = 0
     semester: Optional[str] = None
     parent_event_id: Optional[int] = None
 
@@ -225,6 +233,8 @@ class EventRecord:
             images_url=[str(x) for x in decode_json_list(row.get("images_url"), []) if str(x).strip()],
             category=str(row["category"]).strip() if row.get("category") is not None and str(row["category"]).strip() else None,
             min_credit=int(row["min_credit"]) if row.get("min_credit") is not None else None,
+            is_mandatory=bool(row.get("is_mandatory", False)),
+            penalty_credit=min(0, int(row.get("penalty_credit") or 0)),
             semester=str(row["semester"]).strip() if row.get("semester") is not None and str(row["semester"]).strip() else None,
             parent_event_id=int(row["parent_event_id"]) if row.get("parent_event_id") is not None else None,
         )
@@ -264,6 +274,8 @@ class EventRecord:
             "rubric_category": self.category,
             "rubric_item_id": sub_cat,
             "min_credit": self.min_credit,
+            "is_mandatory": bool(self.is_mandatory),
+            "penalty_credit": min(0, int(self.penalty_credit or 0)),
             "semester": self.semester,
             "parent_event_id": self.parent_event_id,
             "format": list(self.format),
@@ -285,6 +297,7 @@ class EventSubscription:
     role: str = "participant"
     status: str = "interested"
     credit: Optional[int] = None
+    penalty_credit: int = 0
     other_awards: str = ""
     event: Optional[EventRecord] = None
 
@@ -300,6 +313,7 @@ class EventSubscription:
             role=str(row.get("role") or "participant"),
             status=str(row.get("status") or "interested"),
             credit=int(row["credit"]) if row.get("credit") is not None else None,
+            penalty_credit=min(0, int(row.get("penalty_credit") or 0)),
             other_awards=str(row.get("other_awards") or ""),
             event=event,
         )
@@ -318,6 +332,7 @@ class EventSubscription:
             "audience": self.role,
             "evidence": self.other_awards,
             "credit": self.credit,
+            "penalty_credit": min(0, int(self.penalty_credit or 0)),
             "other_awards": self.other_awards,
         }
         if include_event and self.event is not None:

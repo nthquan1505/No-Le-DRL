@@ -38,6 +38,7 @@ VALID_SUBSCRIPTION_STATUSES: Tuple[str, ...] = (
 
 DEFAULT_EVENT_DURATION_HOURS: int = 3
 UPCOMING_ATTEND_WINDOW_HOURS: int = 24
+MANDATORY_WARNING_WINDOW_HOURS: int = 48
 
 
 @dataclass
@@ -173,6 +174,19 @@ def check_user_progress(
         if ev_end is None and ev_start is not None:
             ev_end = ev_start + timedelta(hours=DEFAULT_EVENT_DURATION_HOURS)
 
+        ev_pen = min(0, int(ev.get("penalty_credit") or 0))
+        is_mand = bool(ev.get("is_mandatory", False)) or ev_pen < 0
+        applied_pen = min(0, int(sub.get("penalty_credit") or 0))
+
+        # 0. Pre-deadline warning for mandatory/penalty events (no deduction applied before confirmation)
+        if is_mand and status in ("interested", "registered", "in_progress"):
+            warn_deadline = reg_end or ev_end or ev_start
+            if (
+                warn_deadline is not None
+                and now < warn_deadline <= now + timedelta(hours=MANDATORY_WARNING_WINDOW_HOURS)
+            ):
+                _emit_notification(ev, eid, NotificationType.MANDATORY_DEADLINE_WARNING)
+
         # 1. Registration phase milestones (`interested`)
         if status == "interested":
             if reg_start is not None and now >= reg_start and (reg_end is None or now <= reg_end):
@@ -193,6 +207,9 @@ def check_user_progress(
                     status = _transition_status(eid, status, "in_progress")
                 _emit_notification(ev, eid, NotificationType.REMINDER_EVENT_START)
 
+        # Avoid infinite re-prompting once a missed mandatory event already has confirmed penalty applied
+        penalty_already_confirmed = status == "missed" and applied_pen < 0
+
         # 3. Post-event phase milestones (`now > ev_end`)
         if ev_end is not None and now > ev_end:
             if status == "in_progress":
@@ -201,7 +218,10 @@ def check_user_progress(
                 status = _transition_status(eid, status, "missed")
                 _emit_notification(ev, eid, NotificationType.MISSED_EVENT)
 
-            if status in ("interested", "registered", "in_progress", "missed"):
+            if status in ("interested", "registered", "in_progress", "missed") and not penalty_already_confirmed:
+                pen_label = f" (Bắt buộc · bỏ lỡ bị trừ {abs(ev_pen)}đ ĐRL)" if ev_pen < 0 else (
+                    " (Hoạt động bắt buộc)" if is_mand else ""
+                )
                 result.prompts.append(
                     {
                         "prompt_type": "confirm_completion",
@@ -209,12 +229,18 @@ def check_user_progress(
                         "title": title,
                         "current_status": status,
                         "current_role": role,
+                        "is_mandatory": is_mand,
+                        "penalty_credit": ev_pen,
+                        "applied_penalty": applied_pen,
                         "ended_at": ev_end.isoformat(),
-                        "message": f"Sự kiện '{title}' đã kết thúc. Bạn có hoàn thành hoạt động này không?",
+                        "message": f"Sự kiện '{title}'{pen_label} đã kết thúc. Bạn có hoàn thành hoạt động này không?",
                     }
                 )
         # 4. Post-registration prompt when event has not yet ended
-        elif reg_end is not None and now > reg_end and status in ("interested", "missed"):
+        elif reg_end is not None and now > reg_end and status in ("interested", "missed") and not penalty_already_confirmed:
+            pen_label = f" (Bắt buộc · bỏ lỡ bị trừ {abs(ev_pen)}đ ĐRL)" if ev_pen < 0 else (
+                " (Hoạt động bắt buộc)" if is_mand else ""
+            )
             result.prompts.append(
                 {
                     "prompt_type": "confirm_registration",
@@ -222,8 +248,11 @@ def check_user_progress(
                     "title": title,
                     "current_status": status,
                     "current_role": role,
+                    "is_mandatory": is_mand,
+                    "penalty_credit": ev_pen,
+                    "applied_penalty": applied_pen,
                     "deadline_at": reg_end.isoformat(),
-                    "message": f"Đã qua hạn đăng ký '{title}'. Bạn đã đăng ký thành công chưa?",
+                    "message": f"Đã qua hạn đăng ký '{title}'{pen_label}. Bạn đã đăng ký thành công chưa?",
                 }
             )
 

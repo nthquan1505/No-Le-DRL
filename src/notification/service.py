@@ -33,6 +33,7 @@ class NotificationType:
     REMINDER_EVENT_START: str = "reminder_event_start"
     REMINDER_EVIDENCE: str = "reminder_evidence"
     MISSED_EVENT: str = "missed_event"
+    MANDATORY_DEADLINE_WARNING: str = "mandatory_deadline_warning"
 
     ALL_PRG_TYPES: Tuple[str, ...] = (
         REMINDER_REG,
@@ -41,6 +42,7 @@ class NotificationType:
         REMINDER_EVENT_START,
         REMINDER_EVIDENCE,
         MISSED_EVENT,
+        MANDATORY_DEADLINE_WARNING,
     )
 
 
@@ -73,6 +75,8 @@ EVENT_FIELD_LABELS_VI: Dict[str, str] = {
     "images_url": "hình ảnh",
     "category": "mục điểm rèn luyện",
     "min_credit": "điểm rèn luyện dự kiến",
+    "is_mandatory": "tính chất bắt buộc",
+    "penalty_credit": "điểm trừ dự kiến",
 }
 
 
@@ -113,17 +117,35 @@ def format_milestone_content(
     *,
     location: Optional[str] = None,
     is_online: bool = False,
+    penalty_credit: int = 0,
 ) -> str:
     """Build Vietnamese notification content for `PRG` lifecycle milestones."""
     clean_title = (title or "Sự kiện").strip()
     loc_label = (location or "").strip() or ("Online" if is_online else "Online")
+    pen_abs = abs(min(0, int(penalty_credit or 0)))
 
+    if notif_type == NotificationType.MANDATORY_DEADLINE_WARNING:
+        if pen_abs > 0:
+            return (
+                f"Cảnh báo bắt buộc: '{clean_title}' sắp hết hạn. "
+                f"Nếu bỏ lỡ có nguy cơ bị trừ {pen_abs} điểm rèn luyện — hãy hoàn tất và xác nhận!"
+            )
+        return (
+            f"Cảnh báo bắt buộc: '{clean_title}' sắp hết hạn. "
+            "Hãy hoàn tất tham gia/biểu mẫu đúng hạn để tránh ảnh hưởng ĐRL!"
+        )
     if notif_type == NotificationType.REMINDER_REG:
         return f"Sự kiện '{clean_title}' đã mở cổng đăng ký. Hãy hoàn tất biểu mẫu trước hạn chót!"
     if notif_type == NotificationType.MISSED_REGISTRATION:
+        pen_note = (
+            f" (Hoạt động bắt buộc — nếu bỏ lỡ có thể bị trừ {pen_abs}đ ĐRL)."
+            if pen_abs > 0
+            else ""
+        )
         return (
             f"Bạn đã bỏ lỡ hạn đăng ký sự kiện '{clean_title}'. "
             "Nếu bạn đã đăng ký nhưng quên cập nhật, hãy cập nhật lại trạng thái tham gia."
+            + pen_note
         )
     if notif_type == NotificationType.REMINDER_ATTEND:
         return (
@@ -141,9 +163,15 @@ def format_milestone_content(
             "Hãy xác nhận hoàn thành và cập nhật minh chứng để được tính điểm rèn luyện!"
         )
     if notif_type == NotificationType.MISSED_EVENT:
+        pen_note = (
+            f" Hoạt động bắt buộc — xác nhận nếu bạn không tham gia sẽ ghi nhận -{pen_abs}đ ĐRL."
+            if pen_abs > 0
+            else ""
+        )
         return (
             f"Sự kiện '{clean_title}' đã kết thúc nhưng trạng thái của bạn chưa được cập nhật tham dự. "
             "Nếu bạn đã tham gia, hãy cập nhật trạng thái và minh chứng."
+            + pen_note
         )
     return f"Nhắc nhở về sự kiện '{clean_title}'."
 
@@ -277,7 +305,7 @@ def notify_milestone_reminder(
     ev = event_row
     if ev is None:
         ev = database.fetch_one(
-            "SELECT event_id, title, location, is_online FROM events WHERE event_id = ?;",
+            "SELECT event_id, title, location, is_online, penalty_credit FROM events WHERE event_id = ?;",
             (eid,),
             table="events",
         )
@@ -285,12 +313,14 @@ def notify_milestone_reminder(
     title = str((ev or {}).get("title") or f"Sự kiện #{eid}")
     location = (ev or {}).get("location")
     is_online = bool((ev or {}).get("is_online", False))
+    penalty_credit = min(0, int((ev or {}).get("penalty_credit") or 0))
 
     message = content if content is not None else format_milestone_content(
         title=title,
         notif_type=ntype,
         location=str(location) if location is not None else None,
         is_online=is_online,
+        penalty_credit=penalty_credit,
     )
 
     nid = database.insert_record(

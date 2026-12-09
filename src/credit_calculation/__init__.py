@@ -9,6 +9,7 @@ from src.credit_calculation.credit_calculator import (
     MandatoryPenaltyInfo,
     SOURCE_RELIABILITY,
     TOTAL_MAX_SCORE,
+    apply_subscription_penalty_for_status,
     complete_and_score_subscription,
     connect_classifier_to_credit,
     credit_calc,
@@ -18,6 +19,7 @@ from src.credit_calculation.credit_calculator import (
     gain_calc_with_details,
     normalize_role,
     normalize_role_strict,
+    sync_user_penalty_points,
     update_missing_min_credits,
 )
 from src.credit_calculation.credit_engine import RubricCreditEngine
@@ -40,6 +42,7 @@ __all__ = [
     "SOURCE_RELIABILITY",
     "TOTAL_MAX_SCORE",
     "UserLedger",
+    "apply_subscription_penalty_for_status",
     "connect_classifier_to_credit",
     "credit_calc",
     "estimate_event_credit",
@@ -47,5 +50,6 @@ __all__ = [
     "gain_calc",
     "gain_calc_with_details",
     "normalize_role",
+    "sync_user_penalty_points",
     "update_missing_min_credits",
 ]
