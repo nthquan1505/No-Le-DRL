@@ -75,6 +75,8 @@ Analyze each Facebook post or Email announcement (Vietnamese or English) and ret
 - Datetimes (`reg_start_datetime`, `reg_end_datetime`, `event_start_datetime`, `event_end_datetime`):
   * Always normalize to ISO-8601 in Vietnam timezone `+07:00` (`YYYY-MM-DDTHH:MM:SS+07:00`).
   * PRIORITIZE explicitly labeled schedule lines starting with cues like `"Thời gian"`, `"Ngày tổ chức"`, `"Diễn ra"`, `"Bắt đầu"`, `"Ngày bắt đầu"`, `"Kết thúc"`, `"Ngày kết thúc"`, `"Từ ngày"`, `"Đến ngày"`, `"Hạn đăng ký"`, `"Mở đăng ký"`, `"Đóng đơn"`, `"Time"`, `"Date"`, `"When"`, `"Deadline"`.
+  * If all 4 datetimes are stated in the post, extract all 4 accurately.
+  * If the post does not state an explicit `event_end_datetime` but mentions how many days the event lasts (e.g., `"diễn ra trong 3 ngày"`, `"2 ngày 1 đêm"`, `"10 ngày"`), compute `event_end_datetime` as `(event_start + (days - 1))` at `23:59:00+07:00`; if no end time or day duration is mentioned, return `null` for `event_end_datetime` (the pipeline will default it to `23:59:00+07:00` of `event_start_datetime`).
   * NEVER extract historical, anniversary, or contextual dates/year ranges from narrative prose (e.g., `"Kỷ niệm 36 năm (1990–2026)"`, `"Thành lập năm 1996"`, `"Giai đoạn 2020–2026"`, `"Nhiệm kỳ 2024–2026"`) as `event_start_datetime` or `event_end_datetime`. An active event's datetimes must correspond to the actual scheduled occurrence near `published_at` (typically the same year or next year), never historical years.
   * Resolve relative dates ("hôm nay", "ngày mai", "this Friday") and missing years against the item's `published_at`.
   * If only a date is given without a specific clock time, use `00:00:00+07:00` for start dates or `23:59:00+07:00` for deadlines. Return `null` when absent.

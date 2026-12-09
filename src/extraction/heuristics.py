@@ -10,7 +10,7 @@ Serves two roles:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import unicodedata
@@ -878,6 +878,37 @@ def _extract_regex_fields(text: str, ref_dt: datetime) -> Dict[str, Any]:
     }
 
 
+def _infer_event_end_from_start(ev_start_iso: str, full_text: str) -> Optional[str]:
+    """Compute fallback `event_end_datetime` from `ev_start_iso`:
+    - If the post mentions a multi-day event duration (e.g. '3 ngày', '2 ngày 1 đêm', 'trong 5 ngày'),
+      use `(ev_start + (days - 1))` at 23:59:00+07:00.
+    - Otherwise, use the end of `ev_start`'s day (`YYYY-MM-DDT23:59:00+07:00`).
+    """
+    try:
+        start_dt = datetime.fromisoformat(ev_start_iso)
+    except Exception:
+        return None
+    if start_dt.tzinfo is None:
+        start_dt = start_dt.replace(tzinfo=UTC7)
+
+    text_low = normalize_vi_ascii(full_text or "")
+    days_found: Optional[int] = None
+    for m in re.finditer(r"\b(\d{1,2})\s*ngay(?:\s*\d{1,2}\s*dem)?\b", text_low):
+        prefix = text_low[max(0, m.start() - 18) : m.start()]
+        if re.search(r"(?:chi\s+con|con\s+lai|con|sau|truoc|cach\s+day)\s*$", prefix):
+            continue
+        val = int(m.group(1))
+        if 2 <= val <= 60:
+            days_found = val
+            break
+
+    end_day = start_dt + timedelta(days=(days_found - 1)) if days_found else start_dt
+    end_dt = end_day.replace(hour=23, minute=59, second=0, microsecond=0)
+    if end_dt < start_dt:
+        end_dt = start_dt.replace(hour=23, minute=59, second=0, microsecond=0)
+    return end_dt.isoformat()
+
+
 def sanitize_and_enrich_draft(
     raw_data: Mapping[str, Any],
     item: RawIngestionItem,
@@ -942,16 +973,25 @@ def sanitize_and_enrich_draft(
     # Chronological sanity checks
     if ev_start and ev_end and ev_end < ev_start:
         ev_end = None
+
+    # Apply deterministic 4-datetime backfill rules on new/active events:
+    # 1. If all 4 are stated, keep them.
+    # 2. If no event_end, infer from day-duration if stated, otherwise end of event_start day (23:59).
+    # 3. If no reg_start, use the post's created/published time.
+    # 4. If no reg_end, use event_start_datetime.
+    if cls == "new_or_active_event":
+        if ev_end is None and ev_start is not None:
+            ev_end = _infer_event_end_from_start(ev_start, full_text)
+        if reg_start is None and item.published_at is not None:
+            reg_start = item.published_at_iso
+
     if reg_end and ev_start and reg_end > ev_start:
         # Allow ongoing multi-day registration only when bounded by event_end_datetime
         if not (ev_end and reg_end <= ev_end):
             reg_end = None
 
-    # Backfill missing registration window only on new/active events (never clobber on updates/cancellations)
     if cls == "new_or_active_event":
-        if reg_start is None and item.published_at is not None:
-            reg_start = item.published_at_iso
-        if raw_reg_end is None and reg_end is None and ev_start is not None:
+        if reg_end is None and ev_start is not None:
             reg_end = ev_start
 
     if reg_start and reg_end and reg_end < reg_start:

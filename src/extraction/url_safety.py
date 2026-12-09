@@ -19,7 +19,7 @@ import socket
 import time
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import urllib.error
-from urllib.parse import quote, unquote, urljoin, urlparse
+from urllib.parse import quote, unquote, urljoin, urlparse, urlunparse
 import urllib.request
 
 logger = logging.getLogger(__name__)
@@ -335,6 +335,31 @@ class _NoAutoRedirectHandler(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def _to_ascii_uri(url: str) -> str:
+    """Percent-encode non-ASCII IRI characters so `urllib.request` never raises UnicodeEncodeError."""
+    parsed = urlparse(url)
+    netloc = parsed.netloc
+    try:
+        netloc.encode("ascii")
+    except UnicodeEncodeError:
+        host = parsed.hostname or ""
+        try:
+            ascii_host = host.encode("idna").decode("ascii")
+        except Exception:
+            ascii_host = host
+        netloc = f"{ascii_host}:{parsed.port}" if parsed.port else ascii_host
+    return urlunparse(
+        (
+            parsed.scheme,
+            netloc,
+            quote(parsed.path, safe="/:@!$&'()*+,;=-._~%"),
+            quote(parsed.params, safe=":@!$&'()*+,;=-._~%"),
+            quote(parsed.query, safe=":@!$&'()*+,;=-._~/?=%"),
+            quote(parsed.fragment, safe=":@!$&'()*+,;=-._~/?=%"),
+        )
+    )
+
+
 def _default_http_probe(url: str, method: str, timeout: float) -> Tuple[int, Mapping[str, str]]:
     headers = {
         "User-Agent": (
@@ -344,7 +369,7 @@ def _default_http_probe(url: str, method: str, timeout: float) -> Tuple[int, Map
     }
     if method.upper() == "GET":
         headers["Range"] = "bytes=0-0"
-    req = urllib.request.Request(url, headers=headers, method=method.upper())
+    req = urllib.request.Request(_to_ascii_uri(url), headers=headers, method=method.upper())
     opener = urllib.request.build_opener(_NoAutoRedirectHandler())
     try:
         with opener.open(req, timeout=timeout) as resp:

@@ -303,8 +303,69 @@ class TestDirectLLMAndHeuristics(unittest.TestCase):
         self.assertEqual(draft.title, "Workshop Thực Chiến AI Agent 2026")
         # "free" placeholder cleared and replaced by unwrapped URL from raw post text!
         self.assertEqual(draft.registration_url, "https://forms.gle/aiAgent2026")
-        # Inverted end time cleared safely
-        self.assertIsNone(draft.event_end_datetime)
+        # Inverted end time cleared and defaulted to end of event_start day (23:59)
+        self.assertEqual(draft.event_end_datetime, "2026-11-30T23:59:00+07:00")
+
+    def test_four_datetime_fallback_rules(self) -> None:
+        from src.extraction.heuristics import sanitize_and_enrich_draft
+
+        base_item = RawIngestionItem(
+            source_id="dt_rule_1",
+            source_type="facebook",
+            source_name="CLB CNTT",
+            content="Mời các bạn tham gia Workshop Python cơ bản tại Hội trường I, đăng ký ngay!",
+            published_at=datetime(2026, 11, 10, 9, 30, 0, tzinfo=UTC7),
+        )
+        # 1. All 4 stated -> keep all 4
+        d_all = sanitize_and_enrich_draft(
+            {
+                "classification": "new_or_active_event",
+                "title": "Workshop Python",
+                "reg_start_datetime": "2026-11-11T08:00:00+07:00",
+                "reg_end_datetime": "2026-11-18T23:59:00+07:00",
+                "event_start_datetime": "2026-11-20T14:00:00+07:00",
+                "event_end_datetime": "2026-11-20T17:00:00+07:00",
+            },
+            base_item,
+            "gemini",
+        )
+        self.assertEqual(d_all.reg_start_datetime, "2026-11-11T08:00:00+07:00")
+        self.assertEqual(d_all.reg_end_datetime, "2026-11-18T23:59:00+07:00")
+        self.assertEqual(d_all.event_start_datetime, "2026-11-20T14:00:00+07:00")
+        self.assertEqual(d_all.event_end_datetime, "2026-11-20T17:00:00+07:00")
+
+        # 2. Only event_start stated -> reg_start=published_at, reg_end=event_start, event_end=end of event_start day
+        d_fallback = sanitize_and_enrich_draft(
+            {
+                "classification": "new_or_active_event",
+                "title": "Workshop Python",
+                "event_start_datetime": "2026-11-20T14:00:00+07:00",
+            },
+            base_item,
+            "gemini",
+        )
+        self.assertEqual(d_fallback.reg_start_datetime, "2026-11-10T09:30:00+07:00")
+        self.assertEqual(d_fallback.reg_end_datetime, "2026-11-20T14:00:00+07:00")
+        self.assertEqual(d_fallback.event_end_datetime, "2026-11-20T23:59:00+07:00")
+
+        # 3. Missing event_end but post mentions multi-day duration ('3 ngày') -> start + 2 days at 23:59
+        multi_day_item = RawIngestionItem(
+            source_id="dt_rule_2",
+            source_type="facebook",
+            source_name="Đoàn Hội",
+            content="Hội trại truyền thống diễn ra trong 3 ngày 2 đêm tại cơ sở Linh Trung, đăng ký ngay!",
+            published_at=datetime(2026, 11, 10, 9, 30, 0, tzinfo=UTC7),
+        )
+        d_multi = sanitize_and_enrich_draft(
+            {
+                "classification": "new_or_active_event",
+                "title": "Hội trại truyền thống",
+                "event_start_datetime": "2026-11-20T07:00:00+07:00",
+            },
+            multi_day_item,
+            "gemini",
+        )
+        self.assertEqual(d_multi.event_end_datetime, "2026-11-22T23:59:00+07:00")
 
     def test_groq_failover_and_offline_heuristic_fallback(self) -> None:
         def fake_groq_only_http(

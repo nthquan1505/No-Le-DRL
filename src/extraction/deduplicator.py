@@ -612,15 +612,28 @@ def persist_extracted_draft(
                 changed_fields.append(col)
 
     # Clear stale event_end_datetime if event_start_datetime moved past the previous end time
-    if (
-        "event_start_datetime" in updates
-        and "event_end_datetime" not in updates
-        and existing.get("event_end_datetime")
-        and str(existing["event_end_datetime"]) < str(updates["event_start_datetime"])
-    ):
+    eff_es = updates.get("event_start_datetime", existing.get("event_start_datetime"))
+    eff_ee = updates.get("event_end_datetime", existing.get("event_end_datetime"))
+    eff_rs = updates.get("reg_start_datetime", existing.get("reg_start_datetime"))
+    eff_re = updates.get("reg_end_datetime", existing.get("reg_end_datetime"))
+
+    if eff_es and eff_ee and str(eff_ee) < str(eff_es):
         updates["event_end_datetime"] = None
+        eff_ee = None
         if "event_end_datetime" not in changed_fields:
             changed_fields.append("event_end_datetime")
+
+    if eff_re and eff_es and str(eff_re) > str(eff_es):
+        if not (eff_ee and str(eff_re) <= str(eff_ee)):
+            updates["reg_end_datetime"] = eff_es
+            eff_re = eff_es
+            if "reg_end_datetime" not in changed_fields:
+                changed_fields.append("reg_end_datetime")
+
+    if eff_rs and eff_re and str(eff_re) < str(eff_rs):
+        updates["reg_start_datetime"] = None
+        if "reg_start_datetime" not in changed_fields:
+            changed_fields.append("reg_start_datetime")
 
     # Keep `semester` synchronized whenever schedule dates change or `semester` was missing
     effective_anchor_dt = (
