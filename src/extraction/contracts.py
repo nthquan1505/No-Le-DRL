@@ -10,7 +10,7 @@ import unicodedata
 from zoneinfo import ZoneInfo
 
 from database import now_iso_utc7, to_iso_utc7
-from database.drl_db_manager import infer_semester_label
+from database.drl_db_manager import infer_semester_end_datetime, infer_semester_label
 
 try:
     UTC7 = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -366,19 +366,29 @@ class ExtractedEventDraft:
     def to_event_db_payload(self, is_cancelled: bool = False) -> Dict[str, Any]:
         """Build a clean column dict for `events` in `drl_database.db` (`category` & `min_credit` left None)."""
         now = now_iso_utc7()
+        ev_start_iso = to_iso_utc7(self.event_start_datetime)
+        reg_end_iso = to_iso_utc7(self.reg_end_datetime)
+        reg_start_iso = to_iso_utc7(self.reg_start_datetime)
         sem = (self.semester or "").strip() or infer_semester_label(
-            self.event_start_datetime or self.reg_end_datetime or self.reg_start_datetime or now
+            ev_start_iso or reg_end_iso or reg_start_iso or now
         )
+        ev_end_iso = to_iso_utc7(self.event_end_datetime)
+        if ev_end_iso is None and sem:
+            sem_end = infer_semester_end_datetime(sem)
+            if sem_end and (not ev_start_iso or sem_end >= ev_start_iso):
+                ev_end_iso = sem_end
+            elif ev_start_iso:
+                ev_end_iso = f"{ev_start_iso[:10]}T23:59:00+07:00"
         return {
             "title": self.title.strip(),
             "description": self.description.strip(),
             "keywords": _clean_str_list(self.keywords),
             "is_online": bool(self.is_online),
             "is_cancelled": bool(is_cancelled),
-            "reg_start_datetime": to_iso_utc7(self.reg_start_datetime),
-            "reg_end_datetime": to_iso_utc7(self.reg_end_datetime),
-            "event_start_datetime": to_iso_utc7(self.event_start_datetime),
-            "event_end_datetime": to_iso_utc7(self.event_end_datetime),
+            "reg_start_datetime": reg_start_iso,
+            "reg_end_datetime": reg_end_iso,
+            "event_start_datetime": ev_start_iso,
+            "event_end_datetime": ev_end_iso,
             "location": self.location.strip(),
             "coordinate": self.coordinate,
             "fee": self.fee.strip(),

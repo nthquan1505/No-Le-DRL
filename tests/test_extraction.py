@@ -541,7 +541,7 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
         self.assertEqual(ev_updated["coordinate"], "10.875809,106.799178")
         # Registration URL and category preserved!
         self.assertEqual(ev_updated["registration_url"], "https://forms.gle/fromPosterQR")
-        self.assertEqual(ev_updated["category"], 1)
+        self.assertEqual(str(ev_updated["category"]), "1")
 
         # 6. Ingest a CANCELLATION post -> soft-cancels (`is_cancelled = 1`), keeps FK valid, notifies subscriber
         cancel_summary = pipeline.extract_scraped_posts(
@@ -635,11 +635,14 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
             self.assertEqual(ext_signals[0].created_event_ids, (res.event_id,))
 
             # 2. Classifier received the signal, queried `self.db` itself, and populated `events.category`
+            from database.drl_db_manager import parse_event_category
+
             self.assertEqual(len(cls_signals), 1)
             self.assertEqual(cls_signals[0].total_queried_events, 1)
             row = self.db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (res.event_id,), table="events")
             assert row is not None
-            self.assertIn(row["category"], (1, 2, 3, 4, 5))
+            maj_cat, _ = parse_event_category(row["category"])
+            self.assertIn(maj_cat, (1, 2, 3, 4, 5))
 
             # 3. Duplicate email causes 0 DB mutations -> no redundant signal emitted
             dup = pipeline.extract_email(
@@ -800,6 +803,225 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
         u_row = self.db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (self.user_id,), table="users")
         assert u_row is not None
         self.assertEqual(u_row["credits"][0], first_pts)
+
+    def test_semester_boundaries_reschedule_update_and_orphan_subevents(self) -> None:
+        from database.drl_db_manager import infer_semester_label
+        from src.extraction.heuristics import extract_verbatim_keywords
+
+        # 1. Exact HCMUS semester boundaries:
+        # HK1: Sep 16 - Dec 31 | HK2: Jan 1 - May 15 | HK3: May 16 - Sep 15
+        self.assertEqual(infer_semester_label("2026-09-15T10:00:00+07:00"), "HK3, 25-26")
+        self.assertEqual(infer_semester_label("2026-09-16T08:00:00+07:00"), "HK1, 26-27")
+        self.assertEqual(infer_semester_label("2026-12-31T23:59:00+07:00"), "HK1, 26-27")
+        self.assertEqual(infer_semester_label("2026-01-01T08:00:00+07:00"), "HK2, 25-26")
+        self.assertEqual(infer_semester_label("2026-05-15T17:00:00+07:00"), "HK2, 25-26")
+        self.assertEqual(infer_semester_label("2026-05-16T08:00:00+07:00"), "HK3, 25-26")
+        self.assertEqual(infer_semester_label("2026-08-20T08:00:00+07:00"), "HK3, 25-26")
+
+        # 2. Verbatim keywords: line-wrap resilience, stopword/URL rejection, and domain backfill
+        sample_txt = (
+            "Kỷ niệm 26/03/1931 - 26/03/2026: Hội thảo Trí tuệ\nnhân tạo và Khởi nghiệp dành cho sinh viên 5 tốt, "
+            "cộng điểm rèn luyện. Đăng ký ngay: https://forms.gle/xyz"
+        )
+        kws = extract_verbatim_keywords(
+            sample_txt,
+            existing=["Trí tuệ nhân tạo", "thông báo", "https://forms.gle/xyz", "26/03/2026"],
+        )
+        self.assertIn("Trí tuệ nhân tạo", kws)
+        self.assertIn("điểm rèn luyện", [k.lower() for k in kws])
+        self.assertNotIn("thông báo", [k.lower() for k in kws])
+
+        # 3. Per-(key, model) 429 rotation: single key hitting 429 on primary model still succeeds on fallback model!
+        model_calls: List[str] = []
+
+        def fake_per_model_http(
+            url: str, headers: Dict[str, str], payload: Dict[str, Any], timeout: float
+        ) -> Tuple[int, Dict[str, str], str]:
+            model_calls.append(url)
+            if "gemini-bad-model" in url:
+                return 404, {}, '{"error": "not found"}'
+            if "gemini-2.5-flash-lite" in url:
+                return 429, {"retry-after": "120"}, '{"error": "model quota"}'
+            rows = [
+                {
+                    "source_id": "s_rot",
+                    "classification": "new_or_active_event",
+                    "reason": "ok",
+                    "title": "Hội thảo Khởi nghiệp 2026",
+                    "description": "Buổi hội thảo chia sẻ khởi nghiệp cho sinh viên.",
+                    "keywords": ["hội thảo", "khởi nghiệp"],
+                    "is_online": False,
+                    "event_start_datetime": "2026-05-10T08:00:00+07:00",
+                    "event_end_datetime": "2026-05-10T11:30:00+07:00",
+                    "location": "Hội trường I",
+                    "fee": "Miễn phí",
+                    "target_audience": ["sinh viên"],
+                    "topic": ["khởi nghiệp"],
+                    "format": ["seminar", "offline"],
+                    "award": "Điểm rèn luyện",
+                    "organizer": "Đoàn Trường",
+                    "registration_url": "https://forms.gle/startup26",
+                }
+            ]
+            return 200, {}, json.dumps(
+                {"candidates": [{"content": {"parts": [{"text": json.dumps(rows, ensure_ascii=False)}]}}]},
+                ensure_ascii=False,
+            )
+
+        single_key_ext = DirectLLMExtractor(
+            key_pool=GeminiKeyPool(keys=["only_key_1"]),
+            gemini_model="gemini-bad-model",
+            groq_api_key="",
+            http_post=fake_per_model_http,
+        )
+        draft_rot = single_key_ext.extract_batch(
+            [
+                RawIngestionItem(
+                    source_type="facebook",
+                    source_id="s_rot",
+                    source_name="Đoàn Trường",
+                    content="Hội thảo khởi nghiệp ngày 10/05/2026 tại Hội trường I. Link: https://forms.gle/startup26",
+                    published_at=datetime(2026, 5, 1, 9, 0, tzinfo=UTC7),
+                )
+            ]
+        )[0]
+        self.assertEqual(draft_rot.extraction_method, "gemini")
+        self.assertEqual(len(model_calls), 3)  # 404 bad-model -> 429 flash-lite -> 200 flash!
+
+        # 4. End-to-end reschedule across semester boundary (May 10 HK2 -> May 20 HK3) + orphan sub-event relink
+        pipeline = ExtractionPipeline(
+            db=self.db,
+            llm_extractor=DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key=""),
+            geocoder=EventGeocoder(cache_path=None, enable_network_geocoding=False),
+            enable_qr_scan=False,
+        )
+        # Sub-event arrives BEFORE overarching parent contest (Roman numeral Vòng I + historical trivia date ignored)
+        orphan_sub = pipeline.extract_email(
+            subject="Cuộc thi Học thuật Hóa học Xanh 2026 - Vòng I: Sơ khảo",
+            sender="hoahoc@hcmus.edu.vn",
+            content=(
+                "Chào mừng kỷ niệm 26/03/1931, phát động Cuộc thi Học thuật Hóa học Xanh 2026 - Vòng I: Sơ khảo.\n"
+                "Thời gian: 08h00 - 11h00 ngày 10/05/2026 tại Hội trường I.\n"
+                "Link đăng ký: https://forms.gle/greenchem_r1"
+            ),
+            received_at="2026-05-01T09:00:00+07:00",
+        )
+        self.assertEqual(orphan_sub.action, "created")
+        sub_id = orphan_sub.event_id
+        assert sub_id is not None
+        sub_row = self.db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (sub_id,), table="events")
+        assert sub_row is not None
+        self.assertEqual(sub_row["event_start_datetime"], "2026-05-10T08:00:00+07:00")
+        self.assertEqual(sub_row["semester"], "HK2, 25-26")
+
+        # Parent contest arrives AFTER Vòng I -> automatically relinks Vòng I's parent_event_id!
+        parent_ev = pipeline.extract_email(
+            subject="Cuộc thi Học thuật Hóa học Xanh 2026",
+            sender="hoahoc@hcmus.edu.vn",
+            content=(
+                "Khoa Hóa học tổ chức Cuộc thi Học thuật Hóa học Xanh 2026.\n"
+                "Thời gian: từ ngày 05/05/2026 đến ngày 30/05/2026 tại Cơ sở 1.\n"
+                "Link đăng ký: https://forms.gle/greenchem_main"
+            ),
+            received_at="2026-05-02T09:00:00+07:00",
+        )
+        self.assertEqual(parent_ev.action, "created")
+        sub_after_parent = self.db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (sub_id,), table="events")
+        assert sub_after_parent is not None
+        self.assertEqual(sub_after_parent["parent_event_id"], parent_ev.event_id)
+
+        # Reschedule Vòng I from 10/05/2026 (HK2) to 14h00 ngày 20/05/2026 (HK3) without end time -> clears stale end time & updates semester!
+        resched = pipeline.extract_email(
+            subject="[CẬP NHẬT THỜI GIAN] Cuộc thi Học thuật Hóa học Xanh 2026 - Vòng I: Sơ khảo",
+            sender="hoahoc@hcmus.edu.vn",
+            content=(
+                "BTC thông báo đổi ngày và giờ tổ chức Cuộc thi Học thuật Hóa học Xanh 2026 - Vòng I: Sơ khảo:\n"
+                "Thời gian mới: 14h00 ngày 20/05/2026 tại Hội trường I."
+            ),
+            received_at="2026-05-08T10:00:00+07:00",
+        )
+        self.assertEqual(resched.action, "updated")
+        self.assertEqual(resched.event_id, sub_id)
+        sub_resched = self.db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (sub_id,), table="events")
+        assert sub_resched is not None
+        self.assertEqual(sub_resched["event_start_datetime"], "2026-05-20T14:00:00+07:00")
+        self.assertIsNone(sub_resched["event_end_datetime"])
+        self.assertEqual(sub_resched["semester"], "HK3, 25-26")
+
+
+class TestScraperUrlAndRelayHelpers(unittest.TestCase):
+    """Verify `[ING]` URL classification, `/posts/` preference, and Photo/Reel Relay extraction."""
+
+    def test_reels_and_photos_recognition_and_relay_extraction(self) -> None:
+        from scraper.fb_scraper import (
+            _extract_media_or_reel_nodes,
+            _extract_post_id_from_url,
+            _find_parent_or_shared_urls,
+            _find_post_permalink,
+            is_facebook_post_url,
+        )
+
+        self.assertTrue(is_facebook_post_url("https://www.facebook.com/reel/1132983336019217"))
+        self.assertTrue(is_facebook_post_url("https://www.facebook.com/reels/1132983336019217"))
+        self.assertEqual(_extract_post_id_from_url("https://www.facebook.com/reels/1132983336019217"), "1132983336019217")
+
+        # Prefer canonical /posts/ URL over /photos/ URL inside Story metadata
+        nested_meta = {
+            "attachment": {"url": "https://www.facebook.com/clb/photos/999999"},
+            "timestamp": {"url": "https://www.facebook.com/clb/posts/pfbid02SC2BzZceiZ5AQFKk3bg7DpyREiTd"},
+        }
+        self.assertEqual(
+            _find_post_permalink(nested_meta),
+            "https://www.facebook.com/clb/posts/pfbid02SC2BzZceiZ5AQFKk3bg7DpyREiTd",
+        )
+
+        # Extract full caption from Reel Relay JSON while ignoring adjacent lasso_blue_feed reels
+        reel_payload = {
+            "data": {
+                "video": {
+                    "id": "1132983336019217",
+                    "creation_story": {
+                        "post_id": "1159403673259717",
+                        "creation_time": 1764500000,
+                        "message": {"text": "FULL REEL CAPTION " * 20},
+                        "short_form_video_context": {
+                            "video": {"owner": {"id": "100075702867446", "name": "CLB Tình Nguyện"}}
+                        },
+                    },
+                },
+                "lasso_blue_feed": {
+                    "edges": [{"node": {"message": {"text": "UNRELATED RECOMMENDED REEL"}}}]
+                },
+            }
+        }
+        collected: Dict[str, Dict[str, Any]] = {}
+        _extract_media_or_reel_nodes(
+            reel_payload,
+            "https://www.facebook.com/reels/1132983336019217",
+            {"1132983336019217"},
+            collected,
+        )
+        self.assertIn("1132983336019217", collected)
+        self.assertIn("FULL REEL CAPTION", collected["1132983336019217"]["content"])
+        self.assertNotIn("UNRELATED", collected["1132983336019217"]["content"])
+
+        # Filter out adjacent album photo parent_post_urls when expected_ids is specified
+        album_gql = [
+            {
+                "__typename": "Photo",
+                "id": "111",
+                "container_story": {"url": "https://www.facebook.com/clb/posts/pfbid0TargetPostUrl123456"},
+            },
+            {
+                "__typename": "Photo",
+                "id": "222",
+                "container_story": {"url": "https://www.facebook.com/clb/posts/pfbid0AdjacentWrongPost9999"},
+            },
+        ]
+        parents: List[str] = []
+        shares: List[str] = []
+        _find_parent_or_shared_urls(album_gql, parents, shares, expected_ids={"111"})
+        self.assertEqual(parents, ["https://www.facebook.com/clb/posts/pfbid0TargetPostUrl123456"])
 
 
 if __name__ == "__main__":

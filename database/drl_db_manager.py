@@ -109,6 +109,7 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
         ("default_coordinate", "TEXT"),
+        ("target_score", "INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))"),
     ),
     "event_subscription": (
         ("gain", "REAL CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0))"),
@@ -144,6 +145,7 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
         ("default_coordinate", "TEXT"),
+        ("target_score", "INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))"),
     ),
     "event_subscription": (
         ("gain", "DOUBLE PRECISION CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0))"),
@@ -216,6 +218,7 @@ CREATE TABLE IF NOT EXISTS users (
     credits TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
     preferred_topics TEXT NOT NULL DEFAULT '[]',
     preferred_formats TEXT NOT NULL DEFAULT '[]',
+    target_score INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100)),
     FOREIGN KEY (school_id) REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE
 );
 
@@ -357,7 +360,8 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         weights TEXT NOT NULL DEFAULT '[0.25, 0.25, 0.25, 0.25]',
         credits TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
         preferred_topics TEXT NOT NULL DEFAULT '[]',
-        preferred_formats TEXT NOT NULL DEFAULT '[]'
+        preferred_formats TEXT NOT NULL DEFAULT '[]',
+        target_score INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))
     )
     """,
     """
@@ -493,7 +497,13 @@ def parse_event_category(raw: Any) -> Tuple[Optional[int], Optional[str]]:
 
 
 def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
-    """Infer semester label in `'HK1, 25-26'` format from an ISO timestamp or datetime."""
+    """Infer semester label in `'HK1, 25-26'` format from an ISO timestamp or datetime.
+
+    HCMUS semester calendar boundaries (evaluated in UTC+7):
+      - HK1 (`YY-(YY+1)`): Sep 16 – Dec 31 (second half of Sep through Dec)
+      - HK2 (`(YY-1)-YY`): Jan 1 – May 15 (Jan through middle of May)
+      - HK3 (`(YY-1)-YY`): May 16 – Sep 15 (second half of May through middle of Sep)
+    """
     if value is None:
         return None
     dt: Optional[datetime] = None
@@ -509,21 +519,45 @@ def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
             return None
     if dt is None:
         return None
+    if dt.tzinfo is not None:
+        dt = dt.astimezone(UTC7_TIMEZONE)
+
     y = dt.year
     m = dt.month
-    if m >= 9:
+    d = dt.day
+    if (m == 9 and d >= 16) or m in (10, 11, 12):
         term = "HK1"
         y1, y2 = y % 100, (y + 1) % 100
-    elif m == 1:
-        term = "HK1"
-        y1, y2 = (y - 1) % 100, y % 100
-    elif 2 <= m <= 6:
+    elif m in (1, 2, 3, 4) or (m == 5 and d <= 15):
         term = "HK2"
         y1, y2 = (y - 1) % 100, y % 100
     else:
         term = "HK3"
         y1, y2 = (y - 1) % 100, y % 100
     return f"{term}, {y1:02d}-{y2:02d}"
+
+
+def infer_semester_end_datetime(semester_label: Optional[str]) -> Optional[str]:
+    """Return the canonical UTC+7 end datetime ISO string for a semester label like `'HK1, 26-27'`.
+
+    - `HK1, YY-(YY+1)` -> `YYYY-12-31T23:59:00+07:00`
+    - `HK2, YY-(YY+1)` -> `(YYYY+1)-05-14T23:59:00+07:00`
+    - `HK3, YY-(YY+1)` -> `(YYYY+1)-09-14T23:59:00+07:00`
+    """
+    text = str(semester_label or "").strip()
+    if not text:
+        return None
+    m = re.match(r"^(HK[123])\s*,\s*(\d{2})-(\d{2})$", text, re.IGNORECASE)
+    if not m:
+        return None
+    term = m.group(1).upper()
+    y1 = int(m.group(2))
+    start_year = (1900 + y1) if y1 >= 90 else (2000 + y1)
+    if term == "HK1":
+        return f"{start_year:04d}-12-31T23:59:00+07:00"
+    if term == "HK2":
+        return f"{start_year + 1:04d}-05-14T23:59:00+07:00"
+    return f"{start_year + 1:04d}-09-14T23:59:00+07:00"
 
 
 def to_iso_utc7(value: Union[datetime, str, None]) -> Optional[str]:
@@ -887,6 +921,10 @@ class DRLDatabaseManager:
             conn = psycopg.connect(
                 self.db_url,
                 connect_timeout=timeout_sec,
+                keepalives=1,
+                keepalives_idle=30,
+                keepalives_interval=10,
+                keepalives_count=3,
                 row_factory=dict_row,
                 autocommit=False,
             )
@@ -1061,14 +1099,25 @@ class DRLDatabaseManager:
                             "could not serialize",
                             "connection is closed",
                             "server closed the connection",
+                            "consuming input failed",
                             "terminating connection",
                             "connection timeout",
-                            "SSL SYSCALL error".lower(),
+                            "connection reset",
+                            "broken pipe",
+                            "eof detected",
+                            "failed to resolve host",
+                            "getaddrinfo",
+                            "could not translate host name",
+                            "name or service not known",
+                            "temporary failure in name resolution",
+                            "network is unreachable",
+                            "connection refused",
+                            "ssl syscall error",
                         )
                     )
                     if is_transient and attempt < self.max_retries:
                         self.close_connection()
-                        backoff = 0.1 * (2 ** (attempt - 1))
+                        backoff = 0.25 * (2 ** (attempt - 1))
                         logger.warning(
                             "PostgreSQL transient error (attempt %d/%d), retrying in %.2fs: %s",
                             attempt,

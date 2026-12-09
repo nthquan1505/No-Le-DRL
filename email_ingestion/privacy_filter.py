@@ -112,11 +112,28 @@ def has_registration_link(text):
 
 def decode_qr_from_bytes(image_bytes):
     """
-    Decode an http(s) QR link from raw image bytes locally using OpenCV.
-    Returns None cleanly if OpenCV/numpy is unavailable or no http(s) QR is found.
+    Decode an http(s) registration QR link from raw image bytes locally using OpenCV.
+    Delegates to `src.extraction.media_qr` when importable so multi-QR, dark-poster,
+    and small corner QR preprocessing stays unified across email and Facebook flows.
     """
     if not image_bytes:
         return None
+    try:
+        from src.extraction.heuristics import PREFERRED_REG_HOST_HINTS, clean_registration_url
+        from src.extraction.media_qr import _is_usable_registration_qr_url, _opencv_decode_qr_bytes
+
+        usable = []
+        for raw_qr in _opencv_decode_qr_bytes(image_bytes):
+            cleaned = clean_registration_url(raw_qr)
+            if cleaned and _is_usable_registration_qr_url(cleaned):
+                if any(h in cleaned.lower() for h in PREFERRED_REG_HOST_HINTS):
+                    return cleaned
+                usable.append(cleaned)
+        if usable:
+            return usable[0]
+    except Exception:
+        pass
+
     try:
         import cv2
         import numpy as np

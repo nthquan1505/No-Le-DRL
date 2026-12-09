@@ -155,6 +155,93 @@ class TestMockedPostgresManagerOperations(unittest.TestCase):
             _, kwargs = mock_psycopg.connect.call_args
             self.assertGreaterEqual(kwargs["connect_timeout"], 15)
 
+    def test_extend_fanpages_and_events_appends_without_overwriting_and_remaps_parents(self) -> None:
+        from database.migrate_sqlite_to_postgres import _extend_fanpages_and_events
+
+        tmp_dir = Path(tempfile.mkdtemp(prefix="extend_neon_test_"))
+        try:
+            DRLDatabaseManager.reset_instance()
+            dst_db = DRLDatabaseManager(db_path=tmp_dir / "target.db")
+            # Seed existing target rows (simulating live Neon DB)
+            existing_fp_id = dst_db.insert_record(
+                "fanpages",
+                {"fanpage_name": "Existing Page", "facebook_url": "https://www.facebook.com/existing", "number_of_events": 1},
+            )
+            existing_ev_id = dst_db.insert_record(
+                "events",
+                {
+                    "title": "Existing Neon Event",
+                    "description": "Keep untouched",
+                    "post_url": "https://www.facebook.com/existing/posts/111",
+                    "category": "1.6",
+                    "created_at": "2026-12-01T10:00:00+07:00",
+                    "updated_at": "2026-12-01T10:00:00+07:00",
+                },
+            )
+
+            source_rows = {
+                "fanpages": [
+                    {"fanpage_id": 1, "fanpage_name": "Dup Page", "facebook_url": "https://www.facebook.com/existing/", "number_of_events": 5},
+                    {"fanpage_id": 2, "fanpage_name": "Brand New Page", "facebook_url": "https://www.facebook.com/newclub", "number_of_events": 2},
+                ],
+                "events": [
+                    {
+                        "event_id": 1,
+                        "title": "Should Skip Duplicate Post URL",
+                        "description": "...",
+                        "post_url": "https://www.facebook.com/existing/posts/111",
+                        "category": None,
+                        "parent_event_id": None,
+                        "created_at": "2026-12-02T10:00:00+07:00",
+                        "updated_at": "2026-12-02T10:00:00+07:00",
+                    },
+                    {
+                        "event_id": 10,
+                        "title": "New Parent Contest 2026",
+                        "description": "...",
+                        "post_url": "https://www.facebook.com/newclub/posts/200",
+                        "category": "3.5",
+                        "parent_event_id": None,
+                        "created_at": "2026-12-02T10:00:00+07:00",
+                        "updated_at": "2026-12-02T10:00:00+07:00",
+                    },
+                    {
+                        "event_id": 11,
+                        "title": "New Parent Contest 2026 - Vòng 1",
+                        "description": "...",
+                        "post_url": "https://www.facebook.com/newclub/posts/201",
+                        "category": "3.5",
+                        "parent_event_id": 10,
+                        "created_at": "2026-12-03T10:00:00+07:00",
+                        "updated_at": "2026-12-03T10:00:00+07:00",
+                    },
+                ],
+            }
+
+            stats = _extend_fanpages_and_events(dst_db, source_rows, clear_category=True)
+            self.assertEqual(stats["fanpages_inserted"], 1)
+            self.assertEqual(stats["fanpages_skipped_existing"], 1)
+            self.assertEqual(stats["events_inserted"], 2)
+            self.assertEqual(stats["events_skipped_existing"], 1)
+            self.assertEqual(stats["parent_links_remapped"], 1)
+
+            # Existing row kept its original category and ID!
+            orig = dst_db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (existing_ev_id,), table="events")
+            self.assertEqual(orig["title"], "Existing Neon Event")
+            self.assertEqual(orig["category"], "1.6")
+
+            # Newly appended parent & child received fresh IDs, category=None, and remapped parent_event_id!
+            new_parent = dst_db.fetch_one("SELECT * FROM events WHERE post_url = ?;", ("https://www.facebook.com/newclub/posts/200",), table="events")
+            new_child = dst_db.fetch_one("SELECT * FROM events WHERE post_url = ?;", ("https://www.facebook.com/newclub/posts/201",), table="events")
+            self.assertIsNone(new_parent["category"])
+            self.assertIsNone(new_child["category"])
+            self.assertEqual(new_child["parent_event_id"], new_parent["event_id"])
+            self.assertGreater(new_parent["event_id"], existing_ev_id)
+            dst_db.close_connection()
+        finally:
+            DRLDatabaseManager.reset_instance()
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -93,6 +93,7 @@ class User:
     credits: List[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
     preferred_topics: List[str] = field(default_factory=list)
     preferred_formats: List[str] = field(default_factory=list)
+    target_score: Optional[int] = None
 
     @property
     def id(self) -> str:
@@ -120,6 +121,7 @@ class User:
             credits=credits,
             preferred_topics=topics,
             preferred_formats=formats,
+            target_score=int(row["target_score"]) if row.get("target_score") is not None else None,
         )
 
     def to_dict(self) -> Dict[str, Any]:
@@ -134,6 +136,7 @@ class User:
             "credits": list(self.credits),
             "preferred_topics": list(self.preferred_topics),
             "preferred_formats": list(self.preferred_formats),
+            "target_score": self.target_score,
         }
 
 

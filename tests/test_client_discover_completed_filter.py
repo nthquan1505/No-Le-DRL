@@ -70,19 +70,29 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
         reg_end_iso: str | None = None,
         is_cancelled: bool = False,
         category: int = 1,
+        semester: str | None = None,
+        created_at: str | None = None,
+        updated_at: str | None = None,
     ) -> int:
+        event_data = {
+            "title": title,
+            "description": f"Mô tả cho {title}",
+            "category": category,
+            "min_credit": 5,
+            "event_start_datetime": start_iso,
+            "event_end_datetime": end_iso,
+            "reg_end_datetime": reg_end_iso,
+            "is_cancelled": is_cancelled,
+        }
+        if semester is not None:
+            event_data["semester"] = semester
+        if created_at is not None:
+            event_data["created_at"] = created_at
+        if updated_at is not None:
+            event_data["updated_at"] = updated_at
         eid = self.db.insert_record(
             "events",
-            {
-                "title": title,
-                "description": f"Mô tả cho {title}",
-                "category": category,
-                "min_credit": 5,
-                "event_start_datetime": start_iso,
-                "event_end_datetime": end_iso,
-                "reg_end_datetime": reg_end_iso,
-                "is_cancelled": is_cancelled,
-            },
+            event_data,
             raise_on_error=True,
         )
         assert eid is not None
@@ -92,11 +102,11 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
         html = (PROJECT_ROOT / "src" / "frontend" / "client.html").read_text(encoding="utf-8")
         idx_discover = html.index('id="tab-discover"')
         idx_rubric = html.index("Tiêu chí rèn luyện", idx_discover)
-        idx_toggle = html.index('id="showCompletedCheck"', idx_discover)
+        idx_toggle = html.index('id="openOnlyCheck"', idx_discover)
         idx_aside_end = html.index("</aside>", idx_rubric)
         self.assertGreater(idx_toggle, idx_rubric)
         self.assertLess(idx_toggle, idx_aside_end)
-        self.assertIn("Hiển thị hoạt động đã kết thúc", html[idx_rubric:idx_aside_end])
+        self.assertIn("Hiển thị hoạt động đang mở đăng ký", html[idx_rubric:idx_aside_end])
 
     def test_discover_fetches_all_matching_events_and_excludes_user_done_status(self) -> None:
         ref_now = "2026-12-04T12:00:00+07:00"
@@ -110,6 +120,14 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
             )
             for i in range(25)
         }
+        event_with_update_times = self._insert_event(
+            "Recently Updated Event",
+            start_iso="2026-12-10T08:00:00+07:00",
+            end_iso="2026-12-10T11:00:00+07:00",
+            created_at="2026-12-01T10:00:00+07:00",
+            updated_at="2026-12-03T10:00:00+07:00",
+        )
+        active_bulk_ids.add(event_with_update_times)
         ended_bulk_ids = {
             self._insert_event(
                 f"Ended Bulk {i}",
@@ -171,6 +189,9 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
                 self.assertNotIn(ev_active_done_u1, ids_active)
                 self.assertNotIn(ev_cancelled, ids_active)
                 self.assertTrue(all(e["is_ended"] is False for e in body_active["events"]))
+                updated_event = next(e for e in body_active["events"] if e["event_id"] == event_with_update_times)
+                self.assertEqual(updated_event["created_at"], "2026-12-01T10:00:00+07:00")
+                self.assertEqual(updated_event["updated_at"], "2026-12-03T10:00:00+07:00")
 
                 # 2. `include_ended = True`: ALL matching active + ended events from DB, STILL excluding U1's `done`
                 res_all = client.post(
@@ -263,6 +284,54 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
                 self.assertEqual(all_ids, {ev_today, ev_multi})
                 self.assertNotIn(ev_too_far, all_ids)
                 self.assertNotIn(ev_yesterday, all_ids)
+
+    def test_discover_hides_non_current_semester_events_by_default(self) -> None:
+        ref_now = "2026-12-04T12:00:00+07:00"  # HK1, 26-27
+
+        ev_cur_sem = self._insert_event(
+            "Current Semester Active",
+            start_iso="2026-12-10T08:00:00+07:00",
+            end_iso="2026-12-10T11:00:00+07:00",
+            semester="HK1, 26-27",
+        )
+        ev_old_sem_no_dates = self._insert_event(
+            "Old Semester Without Dates",
+            semester="HK2, 25-26",
+        )
+        ev_other_sem_future_end = self._insert_event(
+            "Other Semester Future End",
+            start_iso="2027-02-10T08:00:00+07:00",
+            end_iso="2027-02-10T11:00:00+07:00",
+            semester="HK2, 26-27",
+        )
+        ev_cur_sem_ended = self._insert_event(
+            "Current Semester Ended",
+            start_iso="2026-11-20T08:00:00+07:00",
+            end_iso="2026-11-20T11:00:00+07:00",
+            semester="HK1, 26-27",
+        )
+
+        with patch.object(client_ctrl, "get_drl_db", return_value=self.db):
+            with TestClient(self.app) as client:
+                res = client.post("/api/client/discover", json={"reference_now": ref_now})
+                self.assertEqual(res.status_code, 200)
+                ids = {int(e["event_id"]) for e in res.json()["events"]}
+                self.assertEqual(ids, {ev_cur_sem})
+
+                res_inc = client.post(
+                    "/api/client/discover",
+                    json={"reference_now": ref_now, "include_ended": True},
+                )
+                self.assertEqual(res_inc.status_code, 200)
+                by_id = {int(e["event_id"]): e for e in res_inc.json()["events"]}
+                self.assertEqual(
+                    set(by_id.keys()),
+                    {ev_cur_sem, ev_old_sem_no_dates, ev_other_sem_future_end, ev_cur_sem_ended},
+                )
+                self.assertFalse(by_id[ev_cur_sem]["is_ended"])
+                self.assertTrue(by_id[ev_old_sem_no_dates]["is_ended"])
+                self.assertTrue(by_id[ev_other_sem_future_end]["is_ended"])
+                self.assertTrue(by_id[ev_cur_sem_ended]["is_ended"])
 
 
 if __name__ == "__main__":

@@ -27,10 +27,10 @@ def normalize_vi_ascii(text: str) -> str:
 # ---------------------------------------------------------------------------
 LIFECYCLE_SIGNAL_RE = re.compile(
     r"(?:"
-    r"\btam\s+hoan\b|\bhoan\s+to\s+chuc\b|\bhuy\s+to\s+chuc\b|\bhuy\s+su\s+kien\b"
-    r"|\bthong\s+bao\s+hoan\b|\bthong\s+bao\s+huy\b|\bdoi\s+lich\b|\bdoi\s+thoi\s+gian\b"
-    r"|\bthay\s+doi\s+dia\s+diem\b|\bthay\s+doi\s+thoi\s+gian\b|\bcap\s+nhat\s+dia\s+diem\b"
-    r"|\bgia\s+han\s+dang\s+ky\b|\bkeo\s+dai\s+thoi\s+gian\s+dang\s+ky\b"
+    r"\btam\s+hoan\b|\bhoan\s+to\s+chuc\b|\bhuy\s+to\s+chuc\b|\bhuy\s+su\s+kien\b|\bhuy\s+chuong\s+trinh\b|\bngung\s+to\s+chuc\b"
+    r"|\bthong\s+bao\s+hoan\b|\bthong\s+bao\s+huy\b|\bdoi\s+(?:lich|thoi\s+gian|ngay|gio|dia\s+diem)\b|\blui\s+lich\b"
+    r"|\bthay\s+doi\s+(?:dia\s+diem|thoi\s+gian|lich|ngay|gio)\b|\bcap\s+nhat\s+(?:dia\s+diem|thoi\s+gian|lich|ngay|gio)\b"
+    r"|\bgia\s+han\s+(?:dang\s+ky|thoi\s+gian|nop|form|don|han\s+chot)\b|\bkeo\s+dai\s+thoi\s+gian\s+dang\s+ky\b"
     r"|\bpostponed\b|\bcancelled\b|\bcanceled\b|\brescheduled\b"
     r")",
     re.IGNORECASE,
@@ -47,7 +47,7 @@ ACTIVE_REGISTRATION_CTA_RE = re.compile(
 )
 
 GENUINE_REG_URL_RE = re.compile(
-    r"https?://(?!(?:www\.|m\.)?(?:facebook\.com|fb\.com)/(?:[^/\s]+/)?(?:posts|videos|reel|photos|permalink|story|\s|$))"
+    r"https?://(?!(?:www\.|m\.)?(?:facebook\.com|fb\.com)/(?:[^/\s]+/)?(?:posts|videos|reels?|photos|permalink|story|\s|$))"
     r"(?!(?:www\.)?(?:tiktok\.com|instagram\.com|youtube\.com))[^\s<>()\"'\]]+",
     re.IGNORECASE,
 )

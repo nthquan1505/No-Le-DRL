@@ -15,41 +15,45 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from database import DRLDatabaseManager, now_iso_utc7
+from database.drl_db_manager import infer_semester_label
 
 from .contracts import ExtractedEventDraft, PersistenceAction, RawIngestionItem
 from .prefilter import normalize_vi_ascii
 
 TITLE_TAG_STRIP_RE = re.compile(
-    r"\b(?:thong\s*bao|cap\s*nhat|update|nhac\s*nho|reminder|tam\s*hoan|huy\s*to\s*chuc|huy\s*su\s*kien|gia\s*han)\b",
+    r"\b(?:thong\s*bao|cap\s*nhat|update|nhac\s*nho|reminder|tam\s*hoan|huy\s*to\s*chuc|huy\s*su\s*kien|huy\s*chuong\s*trinh|gia\s*han|doi\s*lich|doi\s*dia\s*diem|doi\s*thoi\s*gian)\b",
     re.IGNORECASE,
 )
 CAMPUS_NUMBER_RE = re.compile(r"\bco\s+so\s+0?\d+\b", re.IGNORECASE)
+_ROMAN_TO_INT: Dict[str, int] = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5}
 SERIES_EPISODE_RE = re.compile(
-    r"\b(so|tap|phan|ky|chang|tuan|ngay|buoi|dot|episode|ep|part|round|vong|stage|phase|day|week)\s*[\[\(#]?\s*(\d+)\s*[\]\)]?\b",
+    r"\b(so|tap|phan|ky|chang|tuan|ngay|buoi|dot|episode|ep|part|round|vong|stage|phase|day|week)\s*[\[\(#]?\s*(\d+|i{1,3}|iv|v)\s*[\]\)]?\b",
     re.IGNORECASE,
 )
 SUBEVENT_NUMBERED_RE = re.compile(
-    r"\b(vong|round|chang|stage|phase|tuan|week|ngay|day|buoi|dot)\s*[\[\(#]?\s*(\d+)\s*[\]\)]?\b",
+    r"\b(vong|round|chang|stage|phase|tuan|week|ngay|day|buoi|dot)\s*[\[\(#]?\s*(\d+|i{1,3}|iv|v)\s*[\]\)]?\b",
     re.IGNORECASE,
 )
 SUBEVENT_NAMED_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("stage:so_loai", re.compile(r"\b(?:vong\s+so\s+loai|so\s+loai|so\s+khao)\b", re.I)),
     ("stage:vong_loai", re.compile(r"\bvong\s+loai\b", re.I)),
     ("stage:vong_bang", re.compile(r"\bvong\s+bang\b", re.I)),
+    ("stage:tu_ket", re.compile(r"\b(?:vong\s+tu\s+ket|tu\s+ket|quarter\s*final)\b", re.I)),
     ("stage:ban_ket", re.compile(r"\b(?:vong\s+ban\s+ket|ban\s+ket|semi\s*final)\b", re.I)),
     ("stage:chung_ket", re.compile(r"\b(?:vong\s+chung\s+ket|chung\s+ket|chung\s+khao|grand\s+final|final\s+round)\b", re.I)),
     ("sub:minigame", re.compile(r"\bmini\s*[- ]?\s*game\b", re.I)),
     ("sub:side_event", re.compile(r"\b(?:side\s*event|sub\s*event|su\s+kien\s+dong\s+hanh|hoat\s+dong\s+dong\s+hanh)\b", re.I)),
-    ("sub:kickoff", re.compile(r"\b(?:tien\s+su\s+kien|pre\s*[- ]?event|kick\s*[- ]?off|le\s+phat\s+dong)\b", re.I)),
+    ("sub:kickoff", re.compile(r"\b(?:tien\s+su\s+kien|pre\s*[- ]?event|kick\s*[- ]?off|le\s+phat\s+dong|le\s+khai\s+mac)\b", re.I)),
+    ("sub:closing", re.compile(r"\b(?:le\s+be\s+mac|le\s+trao\s+giai|le\s+tong\s+ket)\b", re.I)),
     ("sub:training", re.compile(r"\b(?:info\s*session|buoi\s+gioi\s+thieu|huong\s+dan\s+du\s+thi|training|tap\s+huan)\b", re.I)),
 )
 SUBEVENT_STRIP_RE = re.compile(
     r"\b(?:"
-    r"(?:vong|round|chang|stage|phase|tuan|week|ngay|day|buoi|dot)\s*[\[\(#]?\s*\d+\s*[\]\)]?"
-    r"|vong\s+so\s+loai|so\s+loai|so\s+khao|vong\s+loai|vong\s+bang"
+    r"(?:vong|round|chang|stage|phase|tuan|week|ngay|day|buoi|dot)\s*[\[\(#]?\s*(?:\d+|i{1,3}|iv|v)\s*[\]\)]?"
+    r"|vong\s+so\s+loai|so\s+loai|so\s+khao|vong\s+loai|vong\s+bang|vong\s+tu\s+ket|tu\s+ket|quarter\s*final"
     r"|vong\s+ban\s+ket|ban\s+ket|semi\s*final|vong\s+chung\s+ket|chung\s+ket|chung\s+khao|grand\s+final|final\s+round"
     r"|mini\s*[- ]?\s*game|side\s*event|sub\s*event|su\s+kien\s+dong\s+hanh|hoat\s+dong\s+dong\s+hanh"
-    r"|tien\s+su\s+kien|pre\s*[- ]?event|kick\s*[- ]?off|le\s+phat\s+dong"
+    r"|tien\s+su\s+kien|pre\s*[- ]?event|kick\s*[- ]?off|le\s+phat\s+dong|le\s+khai\s+mac|le\s+be\s+mac|le\s+trao\s+giai|le\s+tong\s+ket"
     r"|info\s*session|buoi\s+gioi\s+thieu|huong\s+dan\s+du\s+thi|training|tap\s+huan"
     r")\b",
     re.IGNORECASE,
@@ -78,14 +82,24 @@ _GENERIC_TITLE_STOPWORDS: frozenset[str] = frozenset(
 )
 
 
+def _parse_episode_int(raw: str) -> Optional[int]:
+    low = (raw or "").strip().lower()
+    if low.isdigit():
+        return int(low)
+    return _ROMAN_TO_INT.get(low)
+
+
 def _extract_series_episodes(title: str) -> Dict[str, set[int]]:
     ascii_t = normalize_vi_ascii(title or "")
     cleaned = CAMPUS_NUMBER_RE.sub(" ", ascii_t)
     episodes: Dict[str, set[int]] = {}
     for m in SERIES_EPISODE_RE.finditer(cleaned):
+        num = _parse_episode_int(m.group(2))
+        if num is None:
+            continue
         raw_kind = m.group(1).lower()
         kind = _NUMBERED_KIND_ALIASES.get(raw_kind, raw_kind)
-        episodes.setdefault(kind, set()).add(int(m.group(2)))
+        episodes.setdefault(kind, set()).add(num)
     return episodes
 
 
@@ -94,9 +108,12 @@ def _extract_subevent_markers(title: str) -> Set[str]:
     ascii_t = CAMPUS_NUMBER_RE.sub(" ", normalize_vi_ascii(title or ""))
     markers: Set[str] = set()
     for m in SUBEVENT_NUMBERED_RE.finditer(ascii_t):
+        num = _parse_episode_int(m.group(2))
+        if num is None:
+            continue
         raw_kind = m.group(1).lower()
         kind = _NUMBERED_KIND_ALIASES.get(raw_kind, raw_kind)
-        markers.add(f"{kind}:{int(m.group(2))}")
+        markers.add(f"{kind}:{num}")
     for tag, pat in SUBEVENT_NAMED_PATTERNS:
         if pat.search(ascii_t):
             markers.add(tag)
@@ -318,7 +335,7 @@ def find_parent_event(
 ) -> Optional[int]:
     """Find an overarching `parent_event_id` (root event) when `draft` is a sub-event/round of an ongoing event."""
     candidates = db.fetch_all(
-        "SELECT * FROM events WHERE parent_event_id IS NULL AND is_cancelled = 0 ORDER BY event_id DESC LIMIT ?;",
+        "SELECT * FROM events WHERE parent_event_id IS NULL AND COALESCE(is_cancelled, FALSE) = FALSE ORDER BY event_id DESC LIMIT ?;",
         (candidate_limit,),
         table="events",
     )
@@ -394,12 +411,22 @@ def _relink_orphan_subevents_to_parent(
         rid = int(row["event_id"])
         row_title = str(row.get("title") or "")
         row_sub = _extract_subevent_markers(row_title)
-        if not row_sub:
+        row_as_draft = ExtractedEventDraft(
+            source_id=str(rid),
+            classification="new_or_active_event",
+            title=row_title,
+            event_start_datetime=row.get("event_start_datetime"),
+            event_end_datetime=row.get("event_end_datetime"),
+            registration_url=row.get("registration_url"),
+            semester=row.get("semester"),
+        )
+        is_companion_sub = _is_container_parent_vs_subevent(pseudo_parent_row, row_as_draft)
+        if not row_sub and not is_companion_sub:
             continue
         if not _dates_compatible_for_series(pseudo_parent_row, row.get("event_start_datetime"), row.get("semester")):
             continue
         base_sim, distinct_shared = _compute_base_series_similarity(parent_draft.title, row_title)
-        if base_sim >= 0.68 and distinct_shared >= 1:
+        if (base_sim >= 0.68 and distinct_shared >= 1) or is_companion_sub:
             db.update_records("events", {"parent_event_id": new_parent_id}, {"event_id": rid})
             db.update_records("events", {"parent_event_id": new_parent_id}, {"parent_event_id": rid})
 
@@ -583,6 +610,34 @@ def persist_extracted_draft(
             if str(new_val) != str(old_val):
                 updates[col] = new_val
                 changed_fields.append(col)
+
+    # Clear stale event_end_datetime if event_start_datetime moved past the previous end time
+    if (
+        "event_start_datetime" in updates
+        and "event_end_datetime" not in updates
+        and existing.get("event_end_datetime")
+        and str(existing["event_end_datetime"]) < str(updates["event_start_datetime"])
+    ):
+        updates["event_end_datetime"] = None
+        if "event_end_datetime" not in changed_fields:
+            changed_fields.append("event_end_datetime")
+
+    # Keep `semester` synchronized whenever schedule dates change or `semester` was missing
+    effective_anchor_dt = (
+        updates.get("event_start_datetime")
+        or existing.get("event_start_datetime")
+        or updates.get("reg_end_datetime")
+        or existing.get("reg_end_datetime")
+        or updates.get("reg_start_datetime")
+        or existing.get("reg_start_datetime")
+    )
+    if effective_anchor_dt:
+        inferred_sem = infer_semester_label(str(effective_anchor_dt))
+        if inferred_sem and inferred_sem != (existing.get("semester") or ""):
+            updates["semester"] = inferred_sem
+            if any(k in updates for k in ("event_start_datetime", "reg_end_datetime", "reg_start_datetime")):
+                if "semester" not in changed_fields:
+                    changed_fields.append("semester")
 
     # Reactivate if a previously soft-cancelled event announces a rescheduled date!
     if is_explicit_update and bool(existing.get("is_cancelled", False)) and draft.event_start_datetime:

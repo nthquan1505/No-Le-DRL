@@ -22,12 +22,71 @@ VALID_BEHAVIOR_ACTIONS: Tuple[str, ...] = ("click", "save", "joined", "dismiss")
 WEIGHT_KEYS: Tuple[str, ...] = ("w1_gain", "w2_interest", "w3_fit", "w4_urgency")
 
 
+def _build_chip_lookup(
+    chips_cfg: Dict[str, Any],
+    aliases_cfg: Dict[str, Any],
+) -> Dict[str, str]:
+    """Build case-insensitive map of canonical IDs, labels, and aliases -> canonical ID."""
+    lookup: Dict[str, str] = {}
+    for cid, meta in (chips_cfg or {}).items():
+        canon = str(cid).strip()
+        if not canon:
+            continue
+        lookup[canon] = canon
+        lookup[canon.lower()] = canon
+        if isinstance(meta, dict) and meta.get("label"):
+            lbl = str(meta["label"]).strip()
+            if lbl:
+                lookup[lbl] = canon
+                lookup[lbl.lower()] = canon
+    for alias, target in (aliases_cfg or {}).items():
+        a_str = str(alias).strip()
+        t_str = str(target).strip()
+        if a_str and t_str in chips_cfg:
+            lookup[a_str] = t_str
+            lookup[a_str.lower()] = t_str
+    return lookup
+
+
+def resolve_interest_chip_id(
+    raw: str,
+    config: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Resolve canonical ID, legacy alias, or Vietnamese label to a configured `interest_chips` key."""
+    clean = str(raw or "").strip()
+    if not clean:
+        return None
+    cfg = config if config is not None else load_recommendation_config()
+    lookup = _build_chip_lookup(
+        cfg.get("interest_chips") or {},
+        cfg.get("interest_chip_aliases") or {},
+    )
+    return lookup.get(clean) or lookup.get(clean.lower())
+
+
+def resolve_format_chip_id(
+    raw: str,
+    config: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Resolve canonical format chip ID, alias, or label to a configured `format_chips` key."""
+    clean = str(raw or "").strip()
+    if not clean:
+        return None
+    cfg = config if config is not None else load_recommendation_config()
+    lookup = _build_chip_lookup(
+        cfg.get("format_chips") or {},
+        cfg.get("format_chip_aliases") or {},
+    )
+    return lookup.get(clean) or lookup.get(clean.lower())
+
+
 @dataclass(frozen=True)
 class OnboardingInput:
     """Cold-start onboarding selections provided by a student."""
 
     user_id: str
     interest_chips: Sequence[str] = ()
+    format_chips: Sequence[str] = ()
     free_text: Optional[str] = None
     weight_preset: str = "balanced"
     custom_weights: Optional[ScoringWeights] = None
@@ -101,6 +160,7 @@ class UserProfileState:
     weight_attribution: Dict[str, AttributionEntry] = field(default_factory=dict)
     free_text: Optional[str] = None
     u_free_text: Optional[List[float]] = None
+    format_chips: List[str] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         p = self.profile
@@ -135,6 +195,7 @@ class UserProfileState:
             },
             "free_text": self.free_text,
             "u_free_text": list(self.u_free_text) if self.u_free_text is not None else None,
+            "format_chips": list(self.format_chips),
         }
 
     @classmethod
@@ -196,6 +257,7 @@ class UserProfileState:
             weight_attribution=weight_attribution,
             free_text=free_text,
             u_free_text=u_free_text,
+            format_chips=[str(x) for x in (data.get("format_chips") or []) if str(x).strip()],
         )
 
 
@@ -275,9 +337,22 @@ class UserProfileManager:
             str(k): {"id": str(k), "label": str(v["label"]), "text": str(v["text"])}
             for k, v in (self._cfg.get("interest_chips") or {}).items()
         }
+        self._chip_lookup: Dict[str, str] = _build_chip_lookup(
+            self._chips,
+            self._cfg.get("interest_chip_aliases") or {},
+        )
+        self._format_chips: Dict[str, Dict[str, str]] = {
+            str(k): {"id": str(k), "label": str(v["label"]), "text": str(v["text"])}
+            for k, v in (self._cfg.get("format_chips") or {}).items()
+        }
+        self._format_lookup: Dict[str, str] = _build_chip_lookup(
+            self._format_chips,
+            self._cfg.get("format_chip_aliases") or {},
+        )
         self._presets: Dict[str, Dict[str, Any]] = dict(self._cfg.get("weight_presets") or {})
         self._profile_cfg: Dict[str, Any] = dict(self._cfg.get("profile") or {})
         self._chip_vec_cache: Dict[str, List[float]] = {}
+        self._format_vec_cache: Dict[str, List[float]] = {}
 
     def _get_embedder(self) -> BaseEmbedder:
         if self._embedder is None:
@@ -313,59 +388,149 @@ class UserProfileManager:
         )
         return weight_preset, weights
 
+    def _resolve_chip_id(self, raw_id: str) -> str:
+        clean = str(raw_id).strip()
+        canon = self._chip_lookup.get(clean) or self._chip_lookup.get(clean.lower())
+        if canon is None:
+            raise ValueError(
+                f"Unknown interest chip '{raw_id}'. Available: {sorted(self._chips.keys())}"
+            )
+        return canon
+
+    def _resolve_format_chip_id(self, raw_id: str) -> Optional[str]:
+        clean = str(raw_id).strip()
+        if not clean:
+            return None
+        return self._format_lookup.get(clean) or self._format_lookup.get(clean.lower())
+
+    @staticmethod
+    def _mean_l2_vectors(vectors: Sequence[Sequence[float]]) -> Optional[List[float]]:
+        if not vectors:
+            return None
+        dim = len(vectors[0])
+        summed = [0.0] * dim
+        for vec in vectors:
+            for i in range(dim):
+                summed[i] += float(vec[i])
+        return l2_normalize(summed) if l2_norm(summed) > 1e-12 else None
+
     def _encode_cold_start_vectors(
         self,
         chip_ids: Sequence[str],
         free_text: Optional[str],
+        format_chips: Sequence[str] = (),
     ) -> Tuple[Optional[List[float]], Optional[List[float]]]:
-        unique_chips = list(dict.fromkeys(str(c).strip() for c in chip_ids if str(c).strip()))
-        for cid in unique_chips:
-            if cid not in self._chips:
-                raise ValueError(
-                    f"Unknown interest chip '{cid}'. Available: {sorted(self._chips.keys())}"
-                )
+        unique_raw_chips = list(dict.fromkeys(str(c).strip() for c in chip_ids if str(c).strip()))
+        resolved_pairs: List[Tuple[str, str]] = [
+            (raw_id, self._resolve_chip_id(raw_id)) for raw_id in unique_raw_chips
+        ]
+
+        unique_raw_fmts = list(dict.fromkeys(str(f).strip() for f in format_chips if str(f).strip()))
+        resolved_fmts: List[str] = []
+        extra_fmt_texts: List[str] = []
+        for raw_f in unique_raw_fmts:
+            fid = self._resolve_format_chip_id(raw_f)
+            if fid is not None and fid not in resolved_fmts:
+                resolved_fmts.append(fid)
+            elif fid is None:
+                extra_fmt_texts.append(raw_f)
 
         clean_free = (free_text or "").strip()
-        if not unique_chips and not clean_free:
+        if extra_fmt_texts:
+            fmt_note = f"Hình thức: {', '.join(extra_fmt_texts)}"
+            clean_free = f"{clean_free}. {fmt_note}" if clean_free else fmt_note
+
+        if not resolved_pairs and not clean_free and not resolved_fmts:
             return None, None
 
         embedder = self._get_embedder()
-        vectors_to_avg: List[List[float]] = []
 
-        missing_chips = [cid for cid in unique_chips if cid not in self._chip_vec_cache]
-        if missing_chips:
-            texts = [self._chips[cid]["text"] for cid in missing_chips]
+        # 1. Topic chip vectors (cached under canonical ID & alias for seamless trace lookup)
+        missing_canon = list(
+            dict.fromkeys(canon for _, canon in resolved_pairs if canon not in self._chip_vec_cache)
+        )
+        if missing_canon:
+            texts = [self._chips[cid]["text"] for cid in missing_canon]
             encoded = embedder.encode_queries(texts)
-            for cid, vec in zip(missing_chips, encoded):
+            for cid, vec in zip(missing_canon, encoded):
                 self._chip_vec_cache[cid] = l2_normalize(vec)
+        topic_vecs: List[List[float]] = []
+        for raw_id, canon in resolved_pairs:
+            vec = self._chip_vec_cache[canon]
+            if raw_id != canon and raw_id not in self._chip_vec_cache:
+                self._chip_vec_cache[raw_id] = list(vec)
+            topic_vecs.append(vec)
+        v_topics = self._mean_l2_vectors(topic_vecs)
 
-        for cid in unique_chips:
-            vectors_to_avg.append(self._chip_vec_cache[cid])
+        # 2. Format chip vectors
+        missing_fmts = [fid for fid in resolved_fmts if fid not in self._format_vec_cache]
+        if missing_fmts:
+            fmt_texts = [self._format_chips[fid]["text"] for fid in missing_fmts]
+            encoded_fmts = embedder.encode_queries(fmt_texts)
+            for fid, vec in zip(missing_fmts, encoded_fmts):
+                self._format_vec_cache[fid] = l2_normalize(vec)
+        v_formats = self._mean_l2_vectors([self._format_vec_cache[fid] for fid in resolved_fmts])
 
+        # 3. Free text vector
         u_free_text: Optional[List[float]] = None
         if clean_free:
             u_free_text = l2_normalize(embedder.encode_query(clean_free))
-            vectors_to_avg.append(u_free_text)
 
-        dim = len(vectors_to_avg[0])
+        # Weighted fusion normalized over active signal groups (Step B)
+        comp_weights = self._profile_cfg.get("declared_component_weights") or {}
+        w_topic = float(comp_weights.get("topics", 0.65))
+        w_free = float(comp_weights.get("free_text", 0.20))
+        w_fmt = float(comp_weights.get("formats", 0.15))
+
+        weighted_parts: List[Tuple[float, Sequence[float]]] = []
+        if v_topics is not None and w_topic > 0:
+            weighted_parts.append((w_topic, v_topics))
+        if u_free_text is not None and w_free > 0:
+            weighted_parts.append((w_free, u_free_text))
+        if v_formats is not None and w_fmt > 0:
+            weighted_parts.append((w_fmt, v_formats))
+
+        if not weighted_parts:
+            return None, None
+
+        dim = len(weighted_parts[0][1])
         summed = [0.0] * dim
-        for vec in vectors_to_avg:
+        for w, vec in weighted_parts:
             for i in range(dim):
-                summed[i] += vec[i]
-        return l2_normalize(summed), (list(u_free_text) if u_free_text is not None else None)
+                summed[i] += w * float(vec[i])
+        u_declared = l2_normalize(summed) if l2_norm(summed) > 1e-12 else None
+        return u_declared, (list(u_free_text) if u_free_text is not None else None)
 
     def _encode_cold_start_vector(
         self,
         chip_ids: Sequence[str],
         free_text: Optional[str],
+        format_chips: Sequence[str] = (),
     ) -> Optional[List[float]]:
-        u_declared, _ = self._encode_cold_start_vectors(chip_ids, free_text)
+        u_declared, _ = self._encode_cold_start_vectors(chip_ids, free_text, format_chips=format_chips)
         return u_declared
+
+    def compute_effective_blend_weight(self, u_learned_accum: Optional[Sequence[float]]) -> float:
+        """Compute `beta(N)` decaying smoothly from `beta0` toward `beta_min` as behavior accumulates."""
+        static_beta = max(0.0, min(1.0, float(self._profile_cfg.get("declared_blend_weight", 0.70))))
+        if not bool(self._profile_cfg.get("dynamic_blend_enabled", True)):
+            return static_beta
+        if u_learned_accum is None:
+            return static_beta
+        mag = l2_norm(u_learned_accum)
+        if mag <= 1e-12:
+            return static_beta
+        beta0 = float(self._profile_cfg.get("dynamic_blend_beta0", 0.80))
+        beta_min = float(self._profile_cfg.get("dynamic_blend_beta_min", 0.20))
+        tau = max(1e-6, float(self._profile_cfg.get("dynamic_blend_tau", 6.0)))
+        return max(beta_min, min(1.0, beta0 / (1.0 + mag / tau)))
 
     def _blend_user_vector(
         self,
         u_declared: Optional[List[float]],
         u_learned: Optional[List[float]],
+        *,
+        u_learned_accum: Optional[Sequence[float]] = None,
     ) -> Optional[List[float]]:
         if u_declared is None and u_learned is None:
             return None
@@ -374,8 +539,7 @@ class UserProfileManager:
         if u_declared is None:
             return list(u_learned)
 
-        beta = float(self._profile_cfg.get("declared_blend_weight", 0.70))
-        beta = max(0.0, min(1.0, beta))
+        beta = self.compute_effective_blend_weight(u_learned_accum)
         dim = len(u_declared)
         blended = [beta * u_declared[i] + (1.0 - beta) * u_learned[i] for i in range(dim)]
         if l2_norm(blended) <= 1e-12:
@@ -461,8 +625,13 @@ class UserProfileManager:
             onboarding.custom_weights,
         )
         chip_tags = list(dict.fromkeys(str(c).strip() for c in onboarding.interest_chips if str(c).strip()))
+        fmt_tags = list(dict.fromkeys(str(f).strip() for f in onboarding.format_chips if str(f).strip()))
         clean_free = (onboarding.free_text or "").strip() or None
-        u_declared, u_free_text = self._encode_cold_start_vectors(chip_tags, clean_free)
+        u_declared, u_free_text = self._encode_cold_start_vectors(
+            chip_tags,
+            clean_free,
+            format_chips=fmt_tags,
+        )
 
         profile = UserProfile(
             user_id=str(onboarding.user_id).strip(),
@@ -490,6 +659,7 @@ class UserProfileManager:
             weight_attribution={},
             free_text=clean_free,
             u_free_text=u_free_text,
+            format_chips=fmt_tags,
         )
 
     def record_behavior(
@@ -515,8 +685,9 @@ class UserProfileManager:
         elif action == "dismiss" and eid not in p.hidden_event_ids:
             p.hidden_event_ids.append(eid)
 
-        # 2. Update Rocchio learned vector (u_learned)
+        # 2. Update Rocchio learned vector (u_learned) with recency decay
         vec_weights = self._profile_cfg.get("behavior_vector_weights") or {}
+        decay = max(0.0, min(1.0, float(self._profile_cfg.get("learned_recency_decay", 0.92))))
         if signal.event_vector is not None:
             if len(signal.event_vector) != EMBEDDING_DIMENSION:
                 raise ValueError(
@@ -526,15 +697,22 @@ class UserProfileManager:
             alpha = float(vec_weights.get(action, 0.0))
             if state.u_learned_accum is None:
                 state.u_learned_accum = [0.0] * EMBEDDING_DIMENSION
-            for i in range(EMBEDDING_DIMENSION):
-                state.u_learned_accum[i] += alpha * ev_vec[i]
+                for i in range(EMBEDDING_DIMENSION):
+                    state.u_learned_accum[i] = alpha * ev_vec[i]
+            else:
+                for i in range(EMBEDDING_DIMENSION):
+                    state.u_learned_accum[i] = decay * state.u_learned_accum[i] + alpha * ev_vec[i]
 
             if l2_norm(state.u_learned_accum) > 1e-12:
                 state.u_learned = l2_normalize(state.u_learned_accum)
             else:
                 state.u_learned = None
 
-            p.user_vec = self._blend_user_vector(state.u_declared, state.u_learned)
+            p.user_vec = self._blend_user_vector(
+                state.u_declared,
+                state.u_learned,
+                u_learned_accum=state.u_learned_accum,
+            )
 
         # 3. Behavior-driven adaptation of w1..w4 + exact weight attribution
         updated_weights, weights_changed, source_deltas = self._adapt_weights(
@@ -613,6 +791,74 @@ class UserProfileManager:
             for i in range(4):
                 override.acc[i] += diff[i]
             override.count += 1
+        return state
+
+    def update_declared_preferences(
+        self,
+        state: UserProfileState,
+        *,
+        interest_chips: Optional[Sequence[str]] = None,
+        format_chips: Optional[Sequence[str]] = None,
+        free_text: Optional[str] = None,
+        declared_weights: Optional[ScoringWeights] = None,
+        weight_preset: Optional[str] = None,
+        reset_current_weights: bool = False,
+        target_total: Optional[float] = None,
+        cohort: Optional[str] = None,
+        faculty: Optional[str] = None,
+        home_campus: Optional[str] = None,
+    ) -> UserProfileState:
+        """Selectively update declared onboarding anchors while preserving learned behavior."""
+        if target_total is not None:
+            state.profile.target_total = max(0.0, min(100.0, float(target_total)))
+        if cohort is not None:
+            state.profile.cohort = cohort or None
+        if faculty is not None:
+            state.profile.faculty = faculty or None
+        if home_campus is not None:
+            state.home_campus = home_campus or None
+
+        recompute_vec = False
+        if interest_chips is not None:
+            new_chips = list(dict.fromkeys(str(c).strip() for c in interest_chips if str(c).strip()))
+            if new_chips != state.profile.interest_tags:
+                state.profile.interest_tags = new_chips
+                recompute_vec = True
+        if format_chips is not None:
+            new_fmts = list(dict.fromkeys(str(f).strip() for f in format_chips if str(f).strip()))
+            if new_fmts != state.format_chips:
+                state.format_chips = new_fmts
+                recompute_vec = True
+        if free_text is not None:
+            clean_free = str(free_text).strip() or None
+            if clean_free != state.free_text:
+                state.free_text = clean_free
+                recompute_vec = True
+
+        if recompute_vec or (state.profile.interest_tags and state.u_declared is None):
+            u_declared, u_free_text = self._encode_cold_start_vectors(
+                state.profile.interest_tags,
+                state.free_text,
+                format_chips=state.format_chips,
+            )
+            state.u_declared = u_declared
+            state.u_free_text = u_free_text
+            state.profile.user_vec = self._blend_user_vector(
+                state.u_declared,
+                state.u_learned,
+                u_learned_accum=state.u_learned_accum,
+            )
+
+        if declared_weights is not None:
+            norm_decl = _normalize_weights_strict(declared_weights)
+            state.declared_weights = norm_decl
+            if weight_preset:
+                state.weight_preset = str(weight_preset)
+            if reset_current_weights:
+                state.profile.weights = ScoringWeights(**norm_decl.to_dict())
+                state.weight_attribution.clear()
+                state.weight_update_count = 0
+
         return state
 
     def reset_learned_behavior(self, state: UserProfileState) -> UserProfileState:

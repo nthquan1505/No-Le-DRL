@@ -39,7 +39,7 @@ from database import (
     normalize_fb_url,
     now_iso_utc7,
 )
-from database.drl_db_manager import UTC7_TIMEZONE, parse_event_category
+from database.drl_db_manager import UTC7_TIMEZONE, infer_semester_label, parse_event_category
 from src.backend.recommendation_controller import get_prototype_service
 from src.backend.runtime import manager, trigger_unified_scrape
 from src.credit_calculation.credit_calculator import (
@@ -130,7 +130,12 @@ def _is_subscription_done(sub_row: Optional[Dict[str, Any]]) -> bool:
 
 
 def _is_event_ended(ev_row: Dict[str, Any], now_dt: datetime) -> bool:
-    """Return True if an event is already past its end datetime (or past its start-day/deadline fallback when end is omitted)."""
+    """Return True if an event is from a non-current semester or past its end datetime (or start-day/deadline fallback when end is omitted)."""
+    current_sem = infer_semester_label(now_dt)
+    ev_sem = str(ev_row.get("semester") or "").strip()
+    if current_sem and ev_sem and ev_sem.lower() != current_sem.lower():
+        return True
+
     ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
     if ev_end is not None:
         return ev_end < now_dt
@@ -405,6 +410,7 @@ def _format_event_for_client(
         "post_url": ev_row.get("post_url"),
         "images_url": decode_json_list(ev_row.get("images_url"), []),
         "created_at": ev_row.get("created_at"),
+        "updated_at": ev_row.get("updated_at"),
         "semester": str(ev_row["semester"]).strip() if ev_row.get("semester") is not None and str(ev_row["semester"]).strip() else None,
         "category": cat_int,
         "category_raw": str(raw_cat_val).strip() if raw_cat_val is not None and str(raw_cat_val).strip() else None,
@@ -579,7 +585,9 @@ def _build_dashboard_payload(
     raw_sum = sum(user_credits)
     penalty_points = 0
     total_score = min(100, max(0, raw_sum + penalty_points))
-    target_score = 90 if total_score < 90 else 100
+    raw_user_target = u_row.get("target_score")
+    user_target_score = max(0, min(100, int(raw_user_target))) if raw_user_target is not None else None
+    target_score = user_target_score if user_target_score is not None else (90 if total_score < 90 else 100)
 
     notifs = db.fetch_all(
         "SELECT * FROM notifications WHERE user_id = ? ORDER BY notification_id DESC LIMIT 50;",
@@ -703,6 +711,7 @@ def _build_dashboard_payload(
             "credits": user_credits,
             "preferred_topics": decode_json_list(u_row.get("preferred_topics"), []),
             "preferred_formats": decode_json_list(u_row.get("preferred_formats"), []),
+            "target_score": user_target_score,
         },
         "rubric": {
             "school_id": school_id,
@@ -735,6 +744,36 @@ def _build_dashboard_payload(
             "events": list(upcoming_unique_events.values()),
         },
     }
+
+
+def _record_client_behavior_safe(
+    user_id: str,
+    event_id: int,
+    action: str,
+    *,
+    score_components: Optional[Dict[str, Optional[float]]] = None,
+    event_title: Optional[str] = None,
+) -> None:
+    """Best-effort bridge from `/api/client/*` actions into P4 `UserProfileManager` & `rec_behavior_log`."""
+    try:
+        clean_sc: Optional[Dict[str, float]] = None
+        if score_components:
+            vals = {k: float(v) for k, v in score_components.items() if v is not None}
+            if vals:
+                clean_sc = vals
+        svc = get_prototype_service()
+        svc.record_recommendation_behavior(
+            {
+                "user_id": user_id,
+                "event_id": f"db_{int(event_id)}",
+                "action": action,
+                "score_components": clean_sc,
+                "event_title": event_title,
+                "dedup": True,
+            }
+        )
+    except Exception:
+        pass
 
 
 @router.get("/api/client/dashboard")
@@ -829,8 +868,19 @@ async def api_discover_events(
         calc = CreditCalculator(db=db)
 
         req = dict(payload or {})
+        req["use_db_user"] = True
+        req["user_id"] = user.user_id
+        req["use_learned_profile"] = True
+        req.pop("persona_id", None)
         ref_now = _parse_iso_utc7(req.get("reference_now")) or now
+        req.setdefault("reference_now", ref_now.isoformat())
+        mmr_cfg = dict(req.get("mmr") or {})
+        mmr_cfg.setdefault("enabled", True)
+        mmr_cfg.setdefault("top_n", 24)
+        req["mmr"] = mmr_cfg
+
         include_ended = bool(req.get("include_ended", req.get("include_completed", False)))
+        include_hidden = bool(req.get("include_hidden", False))
         sem_raw = str(req.get("semester") or "").strip()
         sem_filter = sem_raw if (sem_raw and sem_raw.lower() != "all") else ""
         if sem_filter:
@@ -891,9 +941,21 @@ async def api_discover_events(
 
         rec_out: Dict[str, Any] = {}
         rec_by_db_id: Dict[int, Dict[str, Any]] = {}
+        hidden_db_ids: set[int] = set()
         if visible_rows:
             try:
                 svc = get_prototype_service()
+                loaded_p4 = svc.profile_store.load_state(user.user_id)
+                if loaded_p4 is not None and not include_hidden:
+                    for hid in loaded_p4[0].profile.hidden_event_ids:
+                        hid_str = str(hid or "")
+                        if hid_str.startswith("db_") and hid_str[3:].isdigit():
+                            hidden_db_ids.add(int(hid_str[3:]))
+                        elif hid_str.isdigit():
+                            hidden_db_ids.add(int(hid_str))
+                    if hidden_db_ids:
+                        visible_rows = [r for r in visible_rows if int(r["event_id"]) not in hidden_db_ids]
+
                 rec_out = svc.run_recommendation(req, calendar_token=calendar_token)
                 mmr_ranks: Dict[str, int] = {
                     str(ev["event_id"]): idx
@@ -969,6 +1031,7 @@ async def api_discover_events(
             "explanation_banner": (rec_out.get("explanation") or {}).get("banner") if rec_out else None,
             "why_not_summary": rec_out.get("why_not_summary") if rec_out else None,
             "calendar_status": (rec_out.get("demo_module4_state") or {}).get("calendar_status") if rec_out else None,
+            "profile_learning": rec_out.get("profile_learning") if rec_out else None,
         }
 
     return await asyncio.to_thread(_run_discover)
@@ -1031,8 +1094,31 @@ async def api_update_client_profile(
         if "credits" in body and isinstance(body["credits"], list) and len(body["credits"]) == 5:
             updates["credits"] = [max(0, int(x)) for x in body["credits"]]
 
+        if "target_score" in body:
+            raw_target = body["target_score"]
+            if raw_target is None or raw_target == "":
+                updates["target_score"] = None
+            elif isinstance(raw_target, bool):
+                raise HTTPException(status_code=400, detail="Mục tiêu điểm rèn luyện không hợp lệ.")
+            else:
+                try:
+                    new_target = int(raw_target)
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=400, detail="Mục tiêu điểm rèn luyện không hợp lệ.")
+                if not (0 <= new_target <= 100):
+                    raise HTTPException(status_code=400, detail="Mục tiêu điểm rèn luyện phải từ 0 đến 100.")
+                updates["target_score"] = new_target
+
         if updates:
             db.update_records("users", updates, {"user_id": user.user_id})
+            try:
+                svc = get_prototype_service()
+                svc.sync_db_user_profile(
+                    user.user_id,
+                    reset_current_weights=("weights" in updates),
+                )
+            except Exception:
+                pass
         return _build_dashboard_payload(db, user.user_id)
 
     return await asyncio.to_thread(_update)
@@ -1089,6 +1175,24 @@ async def api_subscribe_event(
         db.insert_record("event_subscription", record, or_replace=True, raise_on_error=True)
         if record["status"] == "done" and record["credit"] is None:
             finalize_completed_subscriptions(user.user_id, db=db)
+
+        behavior_action = (
+            "joined"
+            if record["status"] in ("registered", "in_progress", "done")
+            else "save"
+        )
+        _record_client_behavior_safe(
+            user.user_id,
+            eid,
+            behavior_action,
+            score_components={
+                "gain": record.get("gain"),
+                "fit": record.get("fit"),
+                "interest": record.get("interested"),
+                "urgency": record.get("urgency"),
+            },
+            event_title=str(ev.get("title") or "").strip() or None,
+        )
 
         return {
             "ok": True,
@@ -1180,6 +1284,21 @@ async def api_update_subscription_lifecycle(
         finalized = []
         if updates.get("status") == "done" or (existing.get("status") == "done" and existing.get("credit") is None):
             finalized = finalize_completed_subscriptions(user.user_id, db=db)
+
+        if updates.get("status") in ("registered", "done"):
+            ev_meta = db.fetch_one("SELECT title FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+            _record_client_behavior_safe(
+                user.user_id,
+                int(event_id),
+                "joined",
+                score_components={
+                    "gain": existing.get("gain"),
+                    "fit": existing.get("fit"),
+                    "interest": existing.get("interested"),
+                    "urgency": existing.get("urgency"),
+                },
+                event_title=str(ev_meta.get("title") or "").strip() if ev_meta else None,
+            )
 
         return {
             "ok": True,

@@ -8,30 +8,89 @@
 config_status: provisional_not_evaluated
 
 interest_chips:
-  ai_tech:
-    label: "AI & Công nghệ"
-    text: "Hội thảo AI Machine Learning lập trình an toàn thông tin CTF Hackathon khoa CNTT"
+  it_ai:
+    label: "CNTT, AI & Công nghệ số"
+    text: "Chủ đề: AI, lập trình, an toàn thông tin, điện tử viễn thông, kỹ năng số. Machine Learning, Agentic AI, Coding Challenge, Hackathon, Web3, CTF, phát triển phần mềm, công nghệ thông tin."
+  natural_sci:
+    label: "Khoa học Tự nhiên & Môi trường"
+    text: "Chủ đề: toán học, vật lý, hóa học, sinh học, môi trường. Thí nghiệm khoa học, vật liệu mới, công nghệ sinh học, bảo vệ môi trường, Green Day, lối sống xanh."
   academic_nckh:
-    label: "Học thuật & NCKH"
-    text: "Seminar học thuật nghiên cứu khoa học sinh viên Olympic Toán Tin học ICPC"
-  soft_skills:
-    label: "Kỹ năng mềm & Hướng nghiệp"
-    text: "Workshop kỹ năng mềm viết CV phỏng vấn tuyển dụng người trong nghề hành trang sinh viên"
-  volunteering:
-    label: "Tình nguyện & Cộng đồng"
-    text: "Chiến dịch tình nguyện Mùa Hè Xanh Xuân Tình Nguyện thiện nguyện hiến máu quyên góp cộng đồng"
-  arts_sports:
-    label: "Văn nghệ & Thể thao"
-    text: "Hội thao bóng đá chạy bộ giải thể thao văn nghệ âm nhạc sinh viên khỏe"
-  english_global:
-    label: "Ngoại ngữ & Hội nhập"
-    text: "Thi thử TOEIC tiếng Anh Star Awards CLB Anh văn hội nhập quốc tế sinh viên 5 tốt"
-  startup_career:
-    label: "Khởi nghiệp & Đổi mới sáng tạo"
-    text: "Khởi nghiệp đổi mới sáng tạo cuộc thi ý tưởng sáng tạo kết nối doanh nghiệp thực tập"
-  student_union:
-    label: "Công tác Đoàn – Hội & Kỹ năng tổ chức"
-    text: "Đoàn Thanh niên Hội Sinh viên tập huấn cán bộ Đoàn Hội đại hội kỹ năng tổ chức sự kiện"
+    label: "Học thuật, NCKH & Học bổng"
+    text: "Chủ đề: học thuật, nghiên cứu khoa học, học bổng, sinh viên 5 tốt. Phương pháp nghiên cứu khoa học, báo cáo khoa học, seminar chuyên đề, Olympic môn học, ôn tập thi cử."
+  career_startup:
+    label: "Hướng nghiệp, Kỹ năng & Khởi nghiệp"
+    text: "Chủ đề: hướng nghiệp, việc làm thực tập, kỹ năng mềm, khởi nghiệp, đổi mới sáng tạo. Viết CV, phỏng vấn tuyển dụng, tham quan doanh nghiệp, startup, pitching, quản lý thời gian, giao tiếp."
+  volunteer_health:
+    label: "Tình nguyện, Thiện nguyện & Sức khỏe"
+    text: "Chủ đề: thiện nguyện, tình nguyện, quyên góp, y tế, sức khỏe. Mùa hè xanh, Xuân tình nguyện, hiến máu nhân đạo, gây quỹ, mái ấm, chăm sóc sức khỏe thể chất và tinh thần."
+  arts_culture:
+    label: "Văn nghệ, Thiết kế & Văn hóa"
+    text: "Chủ đề: âm nhạc, văn nghệ, mỹ thuật thiết kế, nhiếp ảnh, văn hóa truyền thống. Biểu diễn ca nhạc, diễn ca, ngày hội văn hóa Việt Nam, trang phục truyền thống, vẽ, làm phim, văn hóa đọc."
+  sports_games:
+    label: "Thể thao, Esports & Giải trí"
+    text: "Chủ đề: thể thao đồng đội, thể thao cá nhân, thể thao điện tử, giải trí. Giải bóng đá, kéo co, cầu lông, chạy bộ, hội thao, cờ vua, Esports giải đấu game, board game."
+  language_global:
+    label: "Ngoại ngữ & Hội nhập quốc tế"
+    text: "Chủ đề: tiếng Anh, ngoại ngữ, hội nhập quốc tế. Thi thử TOEIC, IELTS, giao lưu sinh viên quốc tế, ASEAN, văn hóa đa quốc gia, tranh biện tiếng Anh."
+  civic_union:
+    label: "Đoàn – Hội, Chính trị & Pháp luật"
+    text: "Chủ đề: công tác Đoàn Hội, lý luận chính trị, pháp luật, tuyển cộng tác viên. Tập huấn cán bộ Đoàn Hội, lớp lý luận chính trị, đại hội, pháp luật công dân, kỹ năng tổ chức sự kiện."
+
+interest_chip_aliases:
+  ai_tech: it_ai
+  soft_skills: career_startup
+  startup_career: career_startup
+  volunteering: volunteer_health
+  arts_sports: arts_culture
+  english_global: language_global
+  student_union: civic_union
+  "AI & Công nghệ": it_ai
+  "Kỹ năng mềm & Hướng nghiệp": career_startup
+  "Tình nguyện & Cộng đồng": volunteer_health
+  "Văn nghệ & Thể thao": arts_culture
+  "Ngoại ngữ & Hội nhập": language_global
+  "Khởi nghiệp & Đổi mới sáng tạo": career_startup
+  "Công tác Đoàn - Hội": civic_union
+  "Công tác Đoàn – Hội & Kỹ năng tổ chức": civic_union
+
+format_chips:
+  fmt_workshop:
+    label: "Workshop / Tập huấn"
+    text: "Hình thức: workshop, tập huấn, lớp học. Thực hành chuyên đề trực tiếp với công cụ, kỹ năng ngắn ngày."
+  fmt_seminar:
+    label: "Hội thảo / Tọa đàm"
+    text: "Hình thức: seminar, tọa đàm, talkshow, diễn đàn, hội nghị. Giao lưu chia sẻ chuyên sâu với diễn giả, chuyên gia."
+  fmt_contest:
+    label: "Cuộc thi / Hackathon"
+    text: "Hình thức: cuộc thi, hackathon, giải đấu, hội thao, thử thách. Sân chơi tranh tài, giải đấu, trao giải thưởng."
+  fmt_festival:
+    label: "Ngày hội / Tham quan"
+    text: "Hình thức: ngày hội, triển lãm, tham quan thực tế, cắm trại, đêm nhạc. Trưng bày gian hàng, company tour, dã ngoại."
+  fmt_volunteer:
+    label: "Tình nguyện / Hiến máu / CTV"
+    text: "Hình thức: chiến dịch, hoạt động tình nguyện, hiến máu, tuyển cộng tác viên, quyên góp."
+  fmt_online:
+    label: "Online / Trực tuyến"
+    text: "Hình thức: online, hybrid, khảo sát. Tham dự trực tuyến qua Zoom, Meet, website hoặc biểu mẫu trực tuyến."
+
+format_chip_aliases:
+  workshop: fmt_workshop
+  "Workshop": fmt_workshop
+  "Workshop / Thực hành": fmt_workshop
+  "Workshop / Tập huấn": fmt_workshop
+  seminar: fmt_seminar
+  "Hội thảo / Talkshow": fmt_seminar
+  "Hội thảo / Tọa đàm": fmt_seminar
+  contest: fmt_contest
+  "Cuộc thi / Hackathon": fmt_contest
+  festival: fmt_festival
+  "Ngày hội / Tham quan": fmt_festival
+  volunteer: fmt_volunteer
+  "Chiến dịch tình nguyện": fmt_volunteer
+  "Tình nguyện / Hiến máu / CTV": fmt_volunteer
+  online: fmt_online
+  "Online": fmt_online
+  "Online / Trực tuyến": fmt_online
 
 weight_presets:
   balanced:
@@ -65,6 +124,15 @@ weight_presets:
 
 profile:
   declared_blend_weight: 0.70
+  dynamic_blend_enabled: true
+  dynamic_blend_beta0: 0.80
+  dynamic_blend_beta_min: 0.20
+  dynamic_blend_tau: 6.0
+  learned_recency_decay: 0.92
+  declared_component_weights:
+    topics: 0.65
+    free_text: 0.20
+    formats: 0.15
   behavior_vector_weights:
     click: 0.3
     save: 1.0
@@ -189,6 +257,8 @@ scoring:
     fixed_c_min: 0.72
     fixed_c_max: 0.90
     cold_start_default: 0.50
+    multi_prototype_enabled: true
+    multi_prototype_max_weight: 0.70
     event_embedding_fields: ["title", "description", "topic", "format"]
     event_embedding_prefix: "passage: "
     rec_embeddings_path: "data/generated/events_rec_embeddings.npy"

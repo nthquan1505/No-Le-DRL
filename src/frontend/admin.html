@@ -113,13 +113,21 @@
           </div>
 
           <div class="filter-group">
-            <label for="adminEventSemesterSelect" class="filter-label">Học kỳ</label>
-            <select id="adminEventSemesterSelect" class="filter-select" onchange="onAdminSemesterChange()">
-              <option value="all" selected>Tất cả học kỳ</option>
-              <option value="HK1, 26-27">HK1, 26-27</option>
-              <option value="HK2, 25-26">HK2, 25-26</option>
-              <option value="HK1, 25-26">HK1, 25-26</option>
-            </select>
+            <span class="filter-label">Học kỳ &amp; Năm học</span>
+            <div class="semester-split-row">
+              <select id="adminTermSelect" class="filter-select" aria-label="Chọn học kỳ" onchange="onAdminSemesterChange()">
+                <option value="all" selected>Tất cả HK</option>
+                <option value="HK1">HK1</option>
+                <option value="HK2">HK2</option>
+                <option value="HK3">HK3</option>
+              </select>
+              <select id="adminYearSelect" class="filter-select" aria-label="Chọn năm học" onchange="onAdminSemesterChange()">
+                <option value="all" selected>Tất cả năm</option>
+                <option value="26-27">26-27</option>
+                <option value="25-26">25-26</option>
+                <option value="24-25">24-25</option>
+              </select>
+            </div>
           </div>
 
           <div class="filter-divider"></div>
@@ -172,6 +180,10 @@
               <label class="check-row">
                 <input type="checkbox" class="admin-cat-cb" value="5" onchange="onToggleAdminCategory()" />
                 <span>Mục 5 · Công tác đoàn thể</span>
+              </label>
+              <label class="check-row">
+                <input type="checkbox" class="admin-cat-cb" value="null" onchange="onToggleAdminCategory()" />
+                <span>Chưa phân loại (Null)</span>
               </label>
             </div>
           </div>

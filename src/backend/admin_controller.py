@@ -9,7 +9,7 @@ import sqlite3
 import tempfile
 from typing import Any, List, Optional, Tuple
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
 
 from config import DRL_DB_PATH, FEEDS_DIR, LOCAL_TIMEZONE, SCROLL_COUNT
 from database.drl_db_manager import (
@@ -525,6 +525,77 @@ async def admin_update_fanpage(fanpage_id: int, body: UpdateFanpageRequest):
         {"event": "status", "message": f"Updated fanpage: {updated.name or updated.slug}", "refresh_tree": True}
     )
     return {"fanpage": updated.to_dict()}
+
+
+@router.patch("/api/admin/events/{event_id}", dependencies=[Depends(require_admin)])
+async def admin_update_event_classification(
+    event_id: int,
+    body: dict = Body(default_factory=dict),
+):
+    """Manually update an event's rubric `category` (Mục 1..5 or criterion code like '1.6') and optional `min_credit`."""
+    raw_cat = body.get("category")
+    cat_str = str(raw_cat).strip() if raw_cat is not None else ""
+    if not cat_str or cat_str.lower() == "null":
+        new_category: Optional[str] = None
+    else:
+        import re as _re
+        if not _re.match(r"^[1-5](?:\.\d+)?$", cat_str):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid category. Expected '1'..'5', criterion code like '1.6', or null.",
+            )
+        new_category = cat_str
+
+    raw_credit = body.get("min_credit")
+    explicit_credit: Optional[int] = None
+    if raw_credit is not None and str(raw_credit).strip() != "":
+        try:
+            explicit_credit = max(0, int(raw_credit))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="min_credit must be a non-negative integer.")
+
+    def _apply() -> dict:
+        from database import get_drl_db
+        from src.credit_calculation.credit_calculator import CreditCalculator
+
+        db = get_drl_db()
+        row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+        if not row:
+            raise HTTPException(status_code=404, detail="Event not found.")
+
+        if new_category is None:
+            new_credit: Optional[int] = explicit_credit
+        elif explicit_credit is not None:
+            new_credit = explicit_credit
+        else:
+            calc = CreditCalculator(db=db)
+            ev_for_calc = {**row, "category": new_category}
+            new_credit = int(calc.credit_calc(ev_for_calc, role="participant"))
+
+        now_ts = now_iso_utc7()
+        db.execute_write(
+            "UPDATE events SET category = ?, min_credit = ?, updated_at = ? WHERE event_id = ?;",
+            (new_category, new_credit, now_ts, int(event_id)),
+        )
+        return {
+            "ok": True,
+            "event_id": int(event_id),
+            "category": new_category,
+            "min_credit": new_credit,
+            "updated_at": now_ts,
+        }
+
+    result = await asyncio.to_thread(_apply)
+    invalidate_prototype_event_cache(event_id)
+    await asyncio.to_thread(sync_all_event_folders)
+    await manager.broadcast_to_all(
+        {
+            "event": "status",
+            "message": f"Updated classification for event #{event_id} -> {result['category']} (+{result['min_credit'] or 0} ĐRL)",
+            "refresh_tree": True,
+        }
+    )
+    return result
 
 
 @router.delete("/api/admin/events/{event_id}", dependencies=[Depends(require_admin)])

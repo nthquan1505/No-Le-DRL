@@ -12,7 +12,7 @@ import urllib.error
 from urllib.parse import urlparse
 import urllib.request
 
-from .heuristics import NON_REGISTRATION_FB_PATH_RE, clean_registration_url
+from .heuristics import NON_REGISTRATION_FB_PATH_RE, PREFERRED_REG_HOST_HINTS, clean_registration_url
 from .url_safety import validate_fetchable_image_url
 
 logger = logging.getLogger(__name__)
@@ -75,8 +75,29 @@ def _default_image_fetcher(url: str, timeout: float = DEFAULT_DOWNLOAD_TIMEOUT) 
         return None
 
 
+def _is_usable_registration_qr_url(url: str) -> bool:
+    parsed = urlparse(url)
+    host = (parsed.netloc or "").lower()
+    if "facebook.com" in host or "fb.com" in host:
+        segments = [seg for seg in (parsed.path or "").split("/") if seg]
+        # Reject fanpage profile QR links (/slug), post/photo/reel permalinks, or bare facebook.com
+        if not segments or segments[0].lower() != "events" or NON_REGISTRATION_FB_PATH_RE.search(parsed.path or ""):
+            return False
+    return True
+
+
+def _has_usable_qr(candidates: Sequence[str]) -> bool:
+    for raw in candidates:
+        cleaned = clean_registration_url(raw)
+        if cleaned and _is_usable_registration_qr_url(cleaned):
+            return True
+    return False
+
+
 def _opencv_decode_qr_bytes(image_bytes: bytes) -> List[str]:
-    """Decode one or more QR strings from raw image bytes using OpenCV if installed."""
+    """Decode one or more QR strings from raw image bytes using multi-pass OpenCV preprocessing."""
+    if not image_bytes:
+        return []
     try:
         import cv2  # type: ignore[import-not-found]
         import numpy as np  # type: ignore[import-not-found]
@@ -98,7 +119,6 @@ def _opencv_decode_qr_bytes(image_bytes: bytes) -> List[str]:
                 for t in texts:
                     if t and t.strip() and t.strip() not in decoded:
                         decoded.append(t.strip())
-                return
         except Exception:
             pass
         try:
@@ -108,33 +128,55 @@ def _opencv_decode_qr_bytes(image_bytes: bytes) -> List[str]:
         except Exception:
             pass
 
-    # Pass 1: original color image
+    # Pass 1: original color image + grayscale
     _collect(img)
-    if decoded:
-        return decoded
-
-    # Pass 2: grayscale + 1.5x upscale for small corner QR codes on student posters
     try:
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-        _collect(gray)
-        if not decoded:
-            upscaled = cv2.resize(gray, None, fx=1.5, fy=1.5, interpolation=cv2.INTER_CUBIC)
+    except Exception:
+        return decoded
+
+    _collect(gray)
+    if _has_usable_qr(decoded):
+        return decoded
+
+    # Pass 2: Otsu binarization, inverted (white-on-dark poster QRs), and 1.6x full upscale
+    try:
+        _, otsu = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+        _collect(otsu)
+        _collect(255 - otsu)
+        if _has_usable_qr(decoded):
+            return decoded
+
+        h, w = gray.shape[:2]
+        if max(h, w) <= 2200:
+            upscaled = cv2.resize(gray, None, fx=1.6, fy=1.6, interpolation=cv2.INTER_CUBIC)
             _collect(upscaled)
+            if _has_usable_qr(decoded):
+                return decoded
+
+        # Pass 3: Corner & bottom sub-crops upscaled 2.5x with quiet-zone white borders
+        crops = (
+            gray[h // 2 :, :],
+            gray[h // 2 :, w // 2 :],
+            gray[h // 2 :, : w // 2],
+            gray[: h // 2, w // 2 :],
+            gray[int(h * 0.58) :, int(w * 0.58) :],
+            gray[int(h * 0.58) :, : int(w * 0.42)],
+        )
+        for crop in crops:
+            if crop.size == 0 or min(crop.shape[:2]) < 24:
+                continue
+            up = cv2.resize(crop, None, fx=2.5, fy=2.5, interpolation=cv2.INTER_CUBIC)
+            _collect(cv2.copyMakeBorder(up, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255))
+            _, crop_otsu = cv2.threshold(up, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            _collect(cv2.copyMakeBorder(crop_otsu, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255))
+            _collect(cv2.copyMakeBorder(255 - crop_otsu, 24, 24, 24, 24, cv2.BORDER_CONSTANT, value=255))
+            if _has_usable_qr(decoded):
+                return decoded
     except Exception:
         pass
 
     return decoded
-
-
-def _is_usable_registration_qr_url(url: str) -> bool:
-    parsed = urlparse(url)
-    host = (parsed.netloc or "").lower()
-    if "facebook.com" in host or "fb.com" in host:
-        segments = [seg for seg in (parsed.path or "").split("/") if seg]
-        # Reject fanpage profile QR links (/slug), post/photo/reel permalinks, or bare facebook.com
-        if not segments or segments[0].lower() != "events" or NON_REGISTRATION_FB_PATH_RE.search(parsed.path or ""):
-            return False
-    return True
 
 
 def resolve_registration_url_from_posters(
@@ -144,13 +186,14 @@ def resolve_registration_url_from_posters(
     image_fetcher: Optional[ImageFetcherCallable] = None,
     qr_decoder: Optional[QrBytesDecoderCallable] = None,
 ) -> Optional[str]:
-    """Scan up to `max_images` poster URLs and return the first valid registration URL."""
+    """Scan up to `max_images` poster URLs and return the best valid registration URL."""
     if not images_url:
         return None
 
     fetcher = image_fetcher or _default_image_fetcher
     decoder = qr_decoder or _opencv_decode_qr_bytes
 
+    usable_candidates: List[str] = []
     for img_url in list(images_url)[: max(1, max_images)]:
         raw_bytes = fetcher(img_url, timeout)
         if not raw_bytes:
@@ -158,5 +201,8 @@ def resolve_registration_url_from_posters(
         for raw_qr in decoder(raw_bytes):
             cleaned = clean_registration_url(raw_qr)
             if cleaned and _is_usable_registration_qr_url(cleaned):
-                return cleaned
-    return None
+                if any(hint in cleaned.lower() for hint in PREFERRED_REG_HOST_HINTS):
+                    return cleaned
+                if cleaned not in usable_candidates:
+                    usable_candidates.append(cleaned)
+    return usable_candidates[0] if usable_candidates else None

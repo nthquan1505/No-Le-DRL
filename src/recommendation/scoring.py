@@ -225,6 +225,86 @@ class ScoredCandidate:
         return result
 
 
+def _normalize_np_vec(vec: Optional[Sequence[float]]) -> Optional[np.ndarray]:
+    if vec is None:
+        return None
+    arr = np.asarray(vec, dtype=np.float32)
+    if arr.ndim != 1 or arr.shape[0] == 0:
+        return None
+    norm = float(np.linalg.norm(arr))
+    if norm <= 1e-12:
+        return None
+    return arr / norm
+
+
+def _collect_declared_prototype_matrix(
+    interest_chips: Sequence[str],
+    chip_vec_cache: Optional[Dict[str, Sequence[float]]],
+    u_free_text: Optional[Sequence[float]],
+    aliases_cfg: Optional[Dict[str, Any]] = None,
+) -> Optional[np.ndarray]:
+    """Collect unit prototype vectors for active declared topic chips + optional free_text."""
+    if not chip_vec_cache and u_free_text is None:
+        return None
+    protos: List[np.ndarray] = []
+    cache = chip_vec_cache or {}
+    aliases = aliases_cfg or {}
+    seen_keys = set()
+    for raw_cid in interest_chips:
+        cid = str(raw_cid or "").strip()
+        if not cid or cid in seen_keys:
+            continue
+        seen_keys.add(cid)
+        vec = cache.get(cid)
+        if vec is None:
+            canon = aliases.get(cid) or aliases.get(cid.lower())
+            if canon:
+                vec = cache.get(str(canon))
+        arr = _normalize_np_vec(vec)
+        if arr is not None:
+            protos.append(arr)
+    ft_arr = _normalize_np_vec(u_free_text)
+    if ft_arr is not None:
+        protos.append(ft_arr)
+    if len(protos) < 2:
+        return None
+    return np.vstack(protos)
+
+
+def _compute_multi_prototype_similarity(
+    event_vec: Optional[Sequence[float]],
+    *,
+    user_vec: Optional[Sequence[float]],
+    proto_matrix: Optional[np.ndarray],
+    u_declared: Optional[Sequence[float]],
+    u_learned: Optional[Sequence[float]],
+    blend_beta: float,
+    max_weight: float,
+) -> Optional[float]:
+    """Compute Multi-Prototype Max-Sim (`max_w * max_k cos(v_k, e) + (1 - max_w) * cos(u_declared, e)`)."""
+    ev_arr = _normalize_np_vec(event_vec)
+    if ev_arr is None:
+        return None
+    if proto_matrix is None or proto_matrix.shape[0] < 2:
+        u_arr = _normalize_np_vec(user_vec)
+        if u_arr is None:
+            return None
+        return float(np.dot(u_arr, ev_arr))
+
+    sims_p = proto_matrix @ ev_arr
+    sim_max = float(np.max(sims_p))
+    u_decl_arr = _normalize_np_vec(u_declared) if u_declared is not None else _normalize_np_vec(user_vec)
+    sim_cent = float(np.dot(u_decl_arr, ev_arr)) if u_decl_arr is not None else sim_max
+    mw = max(0.0, min(1.0, float(max_weight)))
+    sim_declared = mw * sim_max + (1.0 - mw) * sim_cent
+
+    u_learn_arr = _normalize_np_vec(u_learned)
+    if u_learn_arr is not None:
+        beta = max(0.0, min(1.0, float(blend_beta)))
+        return beta * sim_declared + (1.0 - beta) * float(np.dot(u_learn_arr, ev_arr))
+    return sim_declared
+
+
 def compute_interest_calibration_range(
     user_vec: Optional[Sequence[float]],
     sample_embeddings: Optional[np.ndarray],
@@ -232,9 +312,15 @@ def compute_interest_calibration_range(
     mode: str = "per_user_samples_minmax",
     fixed_c_min: float = 0.72,
     fixed_c_max: float = 0.90,
+    proto_matrix: Optional[np.ndarray] = None,
+    u_declared: Optional[Sequence[float]] = None,
+    u_learned: Optional[Sequence[float]] = None,
+    blend_beta: float = 0.70,
+    max_weight: float = 0.70,
 ) -> InterestCalibrationRange:
     """Scan all reference sample embeddings to determine empirical `[c_min, c_max]`."""
-    if mode == "fixed" or user_vec is None or sample_embeddings is None or sample_embeddings.size == 0:
+    has_multi = proto_matrix is not None and proto_matrix.shape[0] >= 2
+    if mode == "fixed" or (user_vec is None and not has_multi) or sample_embeddings is None or sample_embeddings.size == 0:
         c_lo = float(fixed_c_min)
         c_hi = float(fixed_c_max)
         if c_hi <= c_lo:
@@ -246,18 +332,32 @@ def compute_interest_calibration_range(
             sample_count=int(sample_embeddings.shape[0]) if sample_embeddings is not None else 0,
         )
 
-    u = np.asarray(user_vec, dtype=np.float32)
-    u_norm = float(np.linalg.norm(u))
-    if u_norm <= 1e-12:
-        return InterestCalibrationRange(
-            c_min=float(fixed_c_min),
-            c_max=float(fixed_c_max),
-            mode="fixed_fallback",
-            sample_count=int(sample_embeddings.shape[0]),
-        )
-    u = u / u_norm
+    if has_multi and proto_matrix is not None:
+        sims_p = sample_embeddings @ proto_matrix.T
+        sims_max = np.max(sims_p, axis=1)
+        u_decl_arr = _normalize_np_vec(u_declared) if u_declared is not None else _normalize_np_vec(user_vec)
+        sims_cent = (sample_embeddings @ u_decl_arr) if u_decl_arr is not None else sims_max
+        mw = max(0.0, min(1.0, float(max_weight)))
+        sims_decl = mw * sims_max + (1.0 - mw) * sims_cent
+        u_learn_arr = _normalize_np_vec(u_learned)
+        if u_learn_arr is not None:
+            beta = max(0.0, min(1.0, float(blend_beta)))
+            sims = beta * sims_decl + (1.0 - beta) * (sample_embeddings @ u_learn_arr)
+        else:
+            sims = sims_decl
+    else:
+        u = np.asarray(user_vec, dtype=np.float32)
+        u_norm = float(np.linalg.norm(u))
+        if u_norm <= 1e-12:
+            return InterestCalibrationRange(
+                c_min=float(fixed_c_min),
+                c_max=float(fixed_c_max),
+                mode="fixed_fallback",
+                sample_count=int(sample_embeddings.shape[0]),
+            )
+        u = u / u_norm
+        sims = sample_embeddings @ u
 
-    sims = sample_embeddings @ u
     if mode == "per_user_samples_p1_p99":
         c_lo = float(np.percentile(sims, 1))
         c_hi = float(np.percentile(sims, 99))
@@ -365,6 +465,7 @@ def build_score_traces(
     config: Optional[Dict[str, Any]] = None,
     explain_config: Optional[Dict[str, Any]] = None,
     interest_chips_config: Optional[Dict[str, Any]] = None,
+    interest_chip_aliases_config: Optional[Dict[str, str]] = None,
     chip_vec_cache: Optional[Dict[str, Sequence[float]]] = None,
     u_learned: Optional[Sequence[float]] = None,
     u_free_text: Optional[Sequence[float]] = None,
@@ -396,6 +497,24 @@ def build_score_traces(
             chips_cfg = dict(load_recommendation_config().get("interest_chips") or {})
         except Exception:
             chips_cfg = {}
+
+    if interest_chip_aliases_config is not None:
+        aliases_cfg = dict(interest_chip_aliases_config)
+    elif config is not None:
+        aliases_cfg = dict(config.get("interest_chip_aliases") or {})
+    elif interest_chips_config is None:
+        try:
+            aliases_cfg = dict(load_recommendation_config().get("interest_chip_aliases") or {})
+        except Exception:
+            aliases_cfg = {}
+    else:
+        aliases_cfg = {}
+
+    alias_map = {
+        str(k).strip().lower(): str(v).strip()
+        for k, v in aliases_cfg.items()
+        if str(k).strip() and str(v).strip()
+    }
 
     high_prio_min = float(exp_cfg.get("high_priority_min_weight", 0.25))
 
@@ -592,6 +711,8 @@ def build_score_traces(
                 for cid in user_chips:
                     c_vec = chip_vec_cache.get(cid)
                     if c_vec is None:
+                        c_vec = chip_vec_cache.get(alias_map.get(cid.lower(), ""))
+                    if c_vec is None:
                         continue
                     c_cos = _cosine_similarity(ev_vec, c_vec)
                     if c_cos is None:
@@ -606,8 +727,11 @@ def build_score_traces(
                     best_chip_id = None
                     best_chip_label = None
                 else:
+                    chip_entry = chips_cfg.get(best_chip_id)
+                    if chip_entry is None:
+                        chip_entry = chips_cfg.get(alias_map.get(best_chip_id.lower(), ""))
                     best_chip_label = str(
-                        (chips_cfg.get(best_chip_id) or {}).get("label", best_chip_id)
+                        (chip_entry or {}).get("label", best_chip_id)
                     )
 
             if u_learned is not None:
@@ -686,9 +810,10 @@ def build_score_traces(
             "similar_event_cos": similar_event_cos,
         }
 
-        # Evidence: fit (§3.3)
-        sub_scores = fit_res.sub_scores if isinstance(fit_res, DemoFitAssessment) else {}
-        nearest_slack = fit_res.nearest_slack_min if isinstance(fit_res, DemoFitAssessment) else None
+        # Evidence: fit (§3.3) — support both DemoFitAssessment and production Module4FitAssessment
+        raw_sub_scores = getattr(fit_res, "sub_scores", None)
+        sub_scores = raw_sub_scores if isinstance(raw_sub_scores, dict) else {}
+        nearest_slack = getattr(fit_res, "nearest_slack_min", None)
         online_mode = (
             ev.online_mode
             if ev.online_mode is not None
@@ -747,7 +872,9 @@ class MultiCriteriaScorer:
     def __init__(self, config: Optional[Dict[str, Any]] = None) -> None:
         cfg = config if config is not None else load_recommendation_config()
         self._scoring_cfg: Dict[str, Any] = dict(cfg.get("scoring") or {})
+        self._profile_cfg: Dict[str, Any] = dict(cfg.get("profile") or {})
         self._interest_chips_cfg: Dict[str, Any] = dict(cfg.get("interest_chips") or {})
+        self._interest_chip_aliases_cfg: Dict[str, Any] = dict(cfg.get("interest_chip_aliases") or {})
         self._explain_cfg: Dict[str, Any] = dict(cfg.get("explain") or {})
         sched_cfg = cfg.get("schedule") or {}
         tz_hours = int(sched_cfg.get("default_timezone_offset_hours", 7))
@@ -860,22 +987,28 @@ class MultiCriteriaScorer:
         user_vec: Optional[Sequence[float]],
         event_vec: Optional[Sequence[float]],
         cal_range: InterestCalibrationRange,
+        *,
+        proto_matrix: Optional[np.ndarray] = None,
+        u_declared: Optional[Sequence[float]] = None,
+        u_learned: Optional[Sequence[float]] = None,
+        blend_beta: float = 0.70,
+        max_weight: float = 0.70,
     ) -> Tuple[float, Optional[float]]:
-        """Compute Clipped Min-Max Interest in [0, 1] from E5 cosine similarity."""
+        """Compute Clipped Min-Max Interest in [0, 1] from E5 cosine or multi-prototype Max-Sim."""
         int_cfg = self._scoring_cfg.get("interest") or {}
         cold_default = float(int_cfg.get("cold_start_default", 0.50))
 
-        if user_vec is None or event_vec is None:
+        cos_sim = _compute_multi_prototype_similarity(
+            event_vec,
+            user_vec=user_vec,
+            proto_matrix=proto_matrix,
+            u_declared=u_declared,
+            u_learned=u_learned,
+            blend_beta=blend_beta,
+            max_weight=max_weight,
+        )
+        if cos_sim is None:
             return cold_default, None
-
-        u = np.asarray(user_vec, dtype=np.float32)
-        e = np.asarray(event_vec, dtype=np.float32)
-        u_n = float(np.linalg.norm(u))
-        e_n = float(np.linalg.norm(e))
-        if u_n <= 1e-12 or e_n <= 1e-12:
-            return cold_default, None
-
-        cos_sim = float(np.dot(u, e) / (u_n * e_n))
         return scale_interest_clipped_minmax(cos_sim, cal_range), cos_sim
 
     def compute_urgency(
@@ -1200,6 +1333,8 @@ class MultiCriteriaScorer:
         chip_vec_cache: Optional[Dict[str, Sequence[float]]] = None,
         u_learned: Optional[Sequence[float]] = None,
         u_free_text: Optional[Sequence[float]] = None,
+        u_declared: Optional[Sequence[float]] = None,
+        blend_beta: Optional[float] = None,
         saved_event_ids: Optional[Sequence[str]] = None,
         participated_event_ids: Optional[Sequence[str]] = None,
         event_lookup: Optional[Any] = None,
@@ -1212,12 +1347,35 @@ class MultiCriteriaScorer:
 
         int_cfg = self._scoring_cfg.get("interest") or {}
         cal_mode = interest_mode_override or str(int_cfg.get("calibration_mode", "per_user_samples_minmax"))
+        multi_enabled = bool(int_cfg.get("multi_prototype_enabled", True))
+        multi_max_w = float(int_cfg.get("multi_prototype_max_weight", 0.70))
+        eff_beta = float(
+            blend_beta
+            if blend_beta is not None
+            else self._profile_cfg.get("declared_blend_weight", 0.70)
+        )
+        proto_matrix = (
+            _collect_declared_prototype_matrix(
+                profile.interest_chips,
+                chip_vec_cache,
+                u_free_text,
+                aliases_cfg=self._interest_chip_aliases_cfg,
+            )
+            if multi_enabled
+            else None
+        )
+        effective_u_decl = u_declared if u_declared is not None else profile.user_vec
         cal_range = compute_interest_calibration_range(
             user_vec=profile.user_vec,
             sample_embeddings=sample_embeddings,
             mode=cal_mode,
             fixed_c_min=float(int_cfg.get("fixed_c_min", 0.72)),
             fixed_c_max=float(int_cfg.get("fixed_c_max", 0.90)),
+            proto_matrix=proto_matrix,
+            u_declared=effective_u_decl,
+            u_learned=u_learned,
+            blend_beta=eff_beta,
+            max_weight=multi_max_w,
         )
 
         weights: ScoringWeights = profile.weights
@@ -1233,7 +1391,16 @@ class MultiCriteriaScorer:
                 user_id=profile.user_id,
                 event=cand.event,
             )
-            interest, cos_raw = self.compute_interest(profile.user_vec, cand.event_vec, cal_range)
+            interest, cos_raw = self.compute_interest(
+                profile.user_vec,
+                cand.event_vec,
+                cal_range,
+                proto_matrix=proto_matrix,
+                u_declared=effective_u_decl,
+                u_learned=u_learned,
+                blend_beta=eff_beta,
+                max_weight=multi_max_w,
+            )
 
             if cand.fit_assessment is not None:
                 fit_res: Union[FitAssessment, Module4FitAssessment] = cand.fit_assessment
@@ -1315,6 +1482,7 @@ class MultiCriteriaScorer:
             cal_range=cal_range,
             explain_config=self._explain_cfg,
             interest_chips_config=self._interest_chips_cfg,
+            interest_chip_aliases_config=self._interest_chip_aliases_cfg,
             chip_vec_cache=chip_vec_cache,
             u_learned=u_learned,
             u_free_text=u_free_text,
