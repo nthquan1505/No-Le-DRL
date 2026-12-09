@@ -15,8 +15,10 @@ const DISCOVER_PAGE_SIZE = 6;
 /* Client-side data cache (stale-while-revalidate, survives full page loads in this tab) */
 const CACHE_DASH_KEY = 'nole_drl_cache_dashboard';
 const CACHE_DISCOVER_KEY = 'nole_drl_cache_discover';
+const CACHE_FANPAGES_KEY = 'nole_drl_cache_fanpages';
 const DASH_FRESH_MS = 60 * 1000; // dashboard: refetch in background if older than 1 min
 const DISCOVER_FRESH_MS = 5 * 60 * 1000; // discover feed: refetch if older than 5 min
+const FANPAGES_FRESH_MS = 15 * 60 * 1000; // fanpage list: keep cached for 15 min across feed refreshes
 
 function cacheRead(key) {
   try {
@@ -39,7 +41,8 @@ function clearClientCache() {
   try {
     sessionStorage.removeItem(CACHE_DASH_KEY);
     sessionStorage.removeItem(CACHE_DISCOVER_KEY);
-  } catch (_) {}
+    sessionStorage.removeItem(CACHE_FANPAGES_KEY);
+  } catch (_) { }
 }
 
 function invalidateDiscoverCache() {
@@ -47,7 +50,7 @@ function invalidateDiscoverCache() {
   state.discoverLoadedIncludeEnded = null;
   try {
     sessionStorage.removeItem(CACHE_DISCOVER_KEY);
-  } catch (_) {}
+  } catch (_) { }
 }
 
 const state = {
@@ -59,11 +62,11 @@ const state = {
   discoverSubTab: 'all',
   discoverRightTab: 'interested',
   fanpages: [],
+  fanpagesLoadedAt: 0,
+  fanpagesSignature: '',
   selectedFanpageIds: new Set(),
   followedFanpagesOnly: false,
   openOnly: false,
-  eligibleOnly: false,
-  discoverFaculty: 'all',
   formatOnline: false,
   formatOffline: false,
   includeEnded: false,
@@ -141,7 +144,7 @@ function safeExternalUrl(raw) {
     if ((u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password) {
       return u.href;
     }
-  } catch (_) {}
+  } catch (_) { }
   return '';
 }
 
@@ -312,7 +315,7 @@ function statusLabelVN(status) {
     case 'registered':
       return 'Đã đăng ký';
     case 'interested':
-      return 'Quan tâm';
+      return 'Đang theo dõi';
     case 'missed':
       return 'Đã bỏ lỡ';
     default:
@@ -381,9 +384,11 @@ function _applyActiveTabUi(tabName) {
   const isSubFollowing = isInterestedSub || isRegisteredSub;
   const mainTab = isSubFollowing ? 'discover' : tabName === 'plan' ? 'timetable' : tabName;
   if (mainTab === 'discover') {
-    state.discoverSubTab = 'all';
-    if (isInterestedSub) state.discoverRightTab = 'interested';
-    else if (isRegisteredSub) state.discoverRightTab = 'registered';
+    if (isInterestedSub) state.discoverSubTab = 'interested';
+    else if (isRegisteredSub) state.discoverSubTab = 'registered';
+    else if (!['all', 'interested', 'registered'].includes(state.discoverSubTab)) {
+      state.discoverSubTab = 'all';
+    }
   }
   state.activeTab = mainTab;
 
@@ -402,36 +407,47 @@ function _applyActiveTabUi(tabName) {
 }
 
 function _syncDiscoverRightTabButtons() {
-  const rightTab = state.discoverRightTab === 'registered' ? 'registered' : 'interested';
+  const curTab = ['all', 'interested', 'registered'].includes(state.discoverSubTab)
+    ? state.discoverSubTab
+    : 'all';
+  const subAllBtn = document.getElementById('discoverSubTabAll');
   const subIntBtn = document.getElementById('discoverSubTabInterested');
   const subRegBtn = document.getElementById('discoverSubTabRegistered');
+  if (subAllBtn) {
+    const active = curTab === 'all';
+    subAllBtn.classList.toggle('active', active);
+    subAllBtn.setAttribute('aria-selected', active ? 'true' : 'false');
+  }
   if (subIntBtn) {
-    const active = rightTab === 'interested';
+    const active = curTab === 'interested';
     subIntBtn.classList.toggle('active', active);
     subIntBtn.setAttribute('aria-selected', active ? 'true' : 'false');
   }
   if (subRegBtn) {
-    const active = rightTab === 'registered';
+    const active = curTab === 'registered';
     subRegBtn.classList.toggle('active', active);
     subRegBtn.setAttribute('aria-selected', active ? 'true' : 'false');
   }
 }
 
 function switchDiscoverRightTab(tab) {
-  state.discoverRightTab = tab === 'registered' ? 'registered' : 'interested';
-  _syncDiscoverRightTabButtons();
-  renderFollowingTab();
+  switchDiscoverSubTab(tab === 'registered' ? 'registered' : 'interested');
 }
 
 function switchDiscoverSubTab(subTab, opts = {}) {
-  if (subTab === 'interested' || subTab === 'registered' || subTab === 'following') {
-    state.discoverRightTab = subTab === 'interested' ? 'interested' : 'registered';
-    _syncDiscoverRightTabButtons();
-    renderFollowingTab();
-    if (state.activeTab !== 'discover') switchTab('discover', opts);
-    return;
+  const next =
+    subTab === 'interested'
+      ? 'interested'
+      : subTab === 'registered' || subTab === 'following'
+      ? 'registered'
+      : 'all';
+  state.discoverSubTab = next;
+  state.discoverRightTab = next === 'registered' ? 'registered' : 'interested';
+  _syncDiscoverRightTabButtons();
+  if (state.activeTab !== 'discover') {
+    switchTab('discover', opts);
   }
-  switchTab('discover', opts);
+  applyDiscoverFiltersAndRender(true);
 }
 
 function switchTab(tabName, opts = {}) {
@@ -443,10 +459,9 @@ function switchTab(tabName, opts = {}) {
   }
   _applyActiveTabUi(tabName);
   closePopovers();
-  if (tabName === 'discover') {
+  if (tabName === 'discover' || tabName === 'following' || tabName === 'interested' || tabName === 'registered') {
     ensureDiscoverLoaded(); // fetches only if never loaded or older than DISCOVER_FRESH_MS
-  } else if (tabName === 'following' || tabName === 'interested' || tabName === 'registered') {
-    renderFollowingTab();
+    applyDiscoverFiltersAndRender(true);
   } else if (tabName === 'history') {
     renderHistoryTab();
   } else if (tabName === 'plan' || tabName === 'timetable') {
@@ -463,8 +478,65 @@ window.addEventListener('popstate', () => {
 function closePopovers() {
   const np = document.getElementById('notifPopover');
   const ud = document.getElementById('userDropdown');
+  const fp = document.getElementById('fanpagePopover');
+  const fpBtn = document.getElementById('fanpagePopoverBtn');
   if (np) np.hidden = true;
   if (ud) ud.hidden = true;
+  if (fp) fp.hidden = true;
+  if (fpBtn) fpBtn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleFanpagePopover(ev) {
+  if (ev) ev.stopPropagation();
+  const fp = document.getElementById('fanpagePopover');
+  const fpBtn = document.getElementById('fanpagePopoverBtn');
+  if (!fp) return;
+  const willOpen = fp.hidden;
+  closePopovers();
+  fp.hidden = !willOpen;
+  if (fpBtn) fpBtn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) {
+    renderDiscoverFanpageFilter();
+    const searchInp = document.getElementById('discoverFanpageSearch');
+    if (searchInp) setTimeout(() => searchInp.focus(), 20);
+  }
+}
+
+function switchDiscoverSidebarTab(mode) {
+  const isFp = mode === 'fanpages';
+  const fBtn = document.getElementById('sidebarTabFilters');
+  const fpBtn = document.getElementById('sidebarTabFanpages');
+  const fPane = document.getElementById('sidebarPaneFilters');
+  const fpPane = document.getElementById('sidebarPaneFanpages');
+  if (fBtn) {
+    fBtn.classList.toggle('active', !isFp);
+    fBtn.setAttribute('aria-selected', !isFp ? 'true' : 'false');
+  }
+  if (fpBtn) {
+    fpBtn.classList.toggle('active', isFp);
+    fpBtn.setAttribute('aria-selected', isFp ? 'true' : 'false');
+  }
+  if (fPane) fPane.hidden = isFp;
+  if (fpPane) fpPane.hidden = !isFp;
+  if (isFp) {
+    renderDiscoverFanpageFilter();
+  }
+}
+
+function _syncFanpageQuickBtnUi() {
+  const badge = document.getElementById('fanpageSelectedBadge');
+  if (!badge) return;
+  const selCount = state.selectedFanpageIds ? state.selectedFanpageIds.size : 0;
+  const followedOnly = Boolean(state.followedFanpagesOnly);
+  if (selCount > 0) {
+    badge.textContent = String(selCount);
+    badge.hidden = false;
+  } else if (followedOnly) {
+    badge.textContent = '★';
+    badge.hidden = false;
+  } else {
+    badge.hidden = true;
+  }
 }
 
 function toggleNotifPopover(ev) {
@@ -509,7 +581,7 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     closePopovers();
-    ['detailModal', 'evidenceModal', 'settingsModal', 'calendarEventModal', 'onboardingModal'].forEach(closeModal);
+    ['detailModal', 'evidenceModal', 'dismissConfirmModal', 'settingsModal', 'calendarEventModal', 'onboardingModal'].forEach(closeModal);
   }
 });
 
@@ -849,7 +921,7 @@ function wirePetDragging() {
     moved = false;
     try {
       btn.setPointerCapture(ev.pointerId);
-    } catch (_) {}
+    } catch (_) { }
   });
 
   btn.addEventListener('pointermove', (ev) => {
@@ -885,7 +957,7 @@ function wirePetDragging() {
     if (activePointerId === null || ev.pointerId !== activePointerId) return;
     try {
       btn.releasePointerCapture(ev.pointerId);
-    } catch (_) {}
+    } catch (_) { }
     activePointerId = null;
     widget.classList.remove('is-dragging');
 
@@ -904,7 +976,7 @@ function wirePetDragging() {
             state.dashboard.pet_state = res.pet_state;
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }
   };
 
@@ -930,7 +1002,7 @@ function startPetAnimationLoop() {
         petCompanion.framesByMood = { ...PET_DEFAULT_FRAMES, ...data };
       }
     })
-    .catch(() => {});
+    .catch(() => { });
 
   fetch('/assets/pet/frames_bundle.json')
     .then((r) => (r.ok ? r.json() : null))
@@ -939,7 +1011,7 @@ function startPetAnimationLoop() {
         petCompanion.frameDataUrls = bundle;
       }
     })
-    .catch(() => {});
+    .catch(() => { });
 
   petCompanion.timerId = window.setInterval(() => {
     if (document.hidden) return;
@@ -1166,7 +1238,7 @@ async function onClickNotification(notificationId, eventId) {
     renderNotifications(res);
     const dash = state.dashboard || {};
     updatePetCompanion(dash.summary, res, dash.prg_prompts || []);
-  } catch (_) {}
+  } catch (_) { }
   closePopovers();
   if (eventId) {
     openEventDetailModal(eventId);
@@ -1200,33 +1272,23 @@ function renderPrgPrompts(prompts) {
   // Show top PRG check-in prompt cleanly above active tab
   const p = prompts[0];
   const eid = Number(p.event_id);
-  const penCredit = Number(p.penalty_credit || 0);
-  const isMand = Boolean(p.is_mandatory) || penCredit < 0;
-  const penAbs = Math.abs(Math.min(0, penCredit));
-  const bannerCls = isMand ? 'prg-banner mandatory-warning' : 'prg-banner';
   if (p.prompt_type === 'confirm_registration') {
-    const missActionHtml = isMand
-      ? `<button type="button" class="btn btn-outline btn-sm" onclick="updateSubscriptionLifecycle(${eid}, 'missed')">${penAbs > 0 ? `Chưa đăng ký (-${penAbs}đ)` : 'Chưa đăng ký'}</button>`
-      : `<button type="button" class="btn btn-outline btn-sm" onclick="removeSubscription(${eid})">Chưa đăng ký (Xóa)</button>`;
     container.innerHTML = `
-      <div class="${bannerCls}">
+      <div class="prg-banner">
         <div class="prg-banner-text">
-          <strong>${isMand ? 'Cảnh báo bắt buộc · Kiểm tra đăng ký:' : 'Kiểm tra đăng ký:'}</strong> ${escapeHtml(p.message)}
+          <strong>Kiểm tra đăng ký:</strong> ${escapeHtml(p.message)}
         </div>
         <div class="prg-banner-actions">
           <button type="button" class="btn btn-primary btn-sm" onclick="updateSubscriptionLifecycle(${eid}, 'registered')">Đã đăng ký</button>
-          ${missActionHtml}
+          <button type="button" class="btn btn-outline btn-sm" onclick="removeSubscription(${eid})">Chưa đăng ký (Xóa)</button>
         </div>
       </div>
     `;
   } else {
-    const missBtnHtml = isMand
-      ? `<button type="button" class="btn btn-outline btn-sm" onclick="updateSubscriptionLifecycle(${eid}, 'missed')">${penAbs > 0 ? `Bỏ lỡ (-${penAbs}đ)` : 'Không tham gia (Bỏ lỡ)'}</button>`
-      : `<button type="button" class="btn btn-outline btn-sm" onclick="removeSubscription(${eid})">Không tham gia</button>`;
     container.innerHTML = `
-      <div class="${bannerCls}">
+      <div class="prg-banner">
         <div class="prg-banner-text">
-          <strong>${isMand ? 'Cảnh báo bắt buộc · Xác nhận hoàn thành:' : 'Xác nhận hoàn thành:'}</strong> ${escapeHtml(p.message)}
+          <strong>Xác nhận hoàn thành:</strong> ${escapeHtml(p.message)}
         </div>
         <div class="prg-banner-actions">
           <select id="prgRoleSelect_${eid}" class="filter-select" style="width:auto; padding:5px 28px 5px 10px; background-color:#fff;">
@@ -1234,8 +1296,8 @@ function renderPrgPrompts(prompts) {
             <option value="volunteer" ${p.current_role === 'volunteer' ? 'selected' : ''}>Cộng tác viên</option>
             <option value="organizer" ${p.current_role === 'organizer' || p.current_role === 'host' ? 'selected' : ''}>Ban tổ chức</option>
           </select>
-          <button type="button" class="btn btn-primary btn-sm" onclick="confirmPrgCompletion(${eid})">${isMand ? 'Đã hoàn thành' : 'Hoàn thành &amp; Cộng điểm'}</button>
-          ${missBtnHtml}
+          <button type="button" class="btn btn-primary btn-sm" onclick="confirmPrgCompletion(${eid})">Hoàn thành &amp; Cộng điểm</button>
+          <button type="button" class="btn btn-outline btn-sm" onclick="removeSubscription(${eid})">Không tham gia</button>
         </div>
       </div>
     `;
@@ -1301,6 +1363,13 @@ function renderUpcoming3DaysAgenda(upcoming3Days) {
     if (first && last) rangeEl.textContent = `${first} – ${last}`;
   }
 
+  const trackedIds = new Set(
+    (state.dashboard?.subscriptions || [])
+      .filter((s) => ['interested', 'registered', 'in_progress', 'done'].includes(_normalizeSubStatus(s.status)))
+      .map((s) => Number(s.event_id || s.event?.event_id))
+      .filter(Boolean)
+  );
+
   const tones = ['tone-amber', 'tone-coral', 'tone-mint', 'tone-sky'];
   let colorIdx = 0;
 
@@ -1315,7 +1384,9 @@ function renderUpcoming3DaysAgenda(upcoming3Days) {
       const dayNum = dt.getDate();
       const relLabel = dayObj.label || defaultRelLabels[idx] || '';
       const isToday = idx === 0;
-      const rawEvs = Array.isArray(dayObj.events) ? dayObj.events : [];
+      const rawEvs = (Array.isArray(dayObj.events) ? dayObj.events : []).filter((ev) =>
+        trackedIds.has(Number(ev?.event_id))
+      );
       const hiddenParentIds = new Set(
         rawEvs
           .map((ev) => ev?.parent_event_id)
@@ -1326,18 +1397,18 @@ function renderUpcoming3DaysAgenda(upcoming3Days) {
 
       const eventsHtml = evs.length
         ? evs
-            .map((ev) => {
-              const tone = tones[colorIdx % tones.length];
-              colorIdx += 1;
-              const timeStr = formatAgendaTimeRange(ev, dayObj.date);
-              return `
+          .map((ev) => {
+            const tone = tones[colorIdx % tones.length];
+            colorIdx += 1;
+            const timeStr = formatAgendaTimeRange(ev, dayObj.date);
+            return `
                 <button type="button" class="agenda-event-pill ${tone}" onclick="openEventDetailModal(${Number(ev.event_id)})">
                   <span class="agenda-event-title">${escapeHtml(ev.title || 'Hoạt động')}</span>
                   <span class="agenda-event-time">${escapeHtml(timeStr)}</span>
                 </button>
               `;
-            })
-            .join('')
+          })
+          .join('')
         : '<div class="agenda-empty-day">Không có sự kiện nào diễn ra</div>';
 
       return `
@@ -1362,14 +1433,8 @@ function renderOverviewTab(summary, upcoming3Days = null) {
 
   const totalEl = document.getElementById('overviewTotalScore');
   const rankEl = document.getElementById('overviewRankBadge');
-  const penEl = document.getElementById('overviewPenaltyVal');
   if (totalEl) totalEl.textContent = String(total);
   if (rankEl) rankEl.textContent = rank;
-  if (penEl) {
-    const penPts = Number(summary.penalty_points || 0);
-    penEl.hidden = penPts >= 0;
-    penEl.textContent = `Điểm trừ: ${penPts}đ`;
-  }
 
   renderHorseshoeGauge(categories);
   renderUpcoming3DaysAgenda(upcoming3Days || state.dashboard?.upcoming_3days || null);
@@ -1518,9 +1583,12 @@ async function loadDiscoverEvents(force = false) {
       if (Array.isArray(res.semesters) && res.semesters.length) {
         syncSemesterDropdownOptions(res.semesters);
       }
-      if (Array.isArray(res.fanpages)) {
-        state.fanpages = res.fanpages;
-        renderDiscoverFanpageFilter();
+      if (Array.isArray(res.fanpages) && res.fanpages.length) {
+        const isAllSem = !semVal || semVal === 'all';
+        const fpFresh = state.fanpages.length > 0 && Date.now() - (state.fanpagesLoadedAt || 0) < FANPAGES_FRESH_MS;
+        if (!fpFresh || (isAllSem && _fanpagesSignature(res.fanpages) !== state.fanpagesSignature)) {
+          _applyFanpagesCache(res.fanpages, true);
+        }
       }
       const events = Array.isArray(res.events) ? res.events : [];
       state.discoverLoadedAt = Date.now();
@@ -1596,6 +1664,7 @@ function onToggleAllCategories(checked) {
     });
   }
   syncCategoryCheckRowStyles();
+  applyDiscoverFilterCard();
 }
 
 function onToggleCategoryCheckbox() {
@@ -1604,6 +1673,7 @@ function onToggleCategoryCheckbox() {
   const allCb = document.getElementById('catCheckAll');
   if (allCb) allCb.checked = !anyChecked;
   syncCategoryCheckRowStyles();
+  applyDiscoverFilterCard();
 }
 
 function toggleOpenOnlyFilter() {
@@ -1628,6 +1698,7 @@ function onFormatFilterToggle() {
   const offline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
   document.getElementById('formatOnlineRow')?.classList.toggle('checked', online);
   document.getElementById('formatOfflineRow')?.classList.toggle('checked', offline);
+  applyDiscoverFilterCard();
 }
 
 function matchesFormatFilter(ev) {
@@ -1648,39 +1719,7 @@ function onShowCompletedToggle(checked) {
 
 function onOpenOnlyCheckToggle(checked) {
   document.getElementById('openOnlyRow')?.classList.toggle('checked', Boolean(checked));
-}
-
-function onEligibleOnlyToggle(checked) {
-  document.getElementById('eligibleOnlyRow')?.classList.toggle('checked', Boolean(checked));
-}
-
-function initDiscoverFacultyFilterSelect() {
-  const sel = document.getElementById('discoverFacultySelect');
-  if (!sel) return;
-  const current = state.discoverFaculty || sel.value || 'all';
-  const opts = [
-    `<option value="all"${current === 'all' ? ' selected' : ''}>Tất cả các khoa</option>`,
-    ...PREF_FACULTIES.filter((f) => Boolean(f.value)).map(
-      (f) => `<option value="${escapeHtml(f.value)}"${current === f.value ? ' selected' : ''}>${escapeHtml(f.label)}</option>`
-    ),
-  ];
-  sel.innerHTML = opts.join('');
-}
-
-function _eventMatchesSchoolEligibility(ev, userSchool) {
-  const schools = Array.isArray(ev.eligible_schools) ? ev.eligible_schools.filter(Boolean) : [];
-  if (!schools.length) return true;
-  const uSchool = String(userSchool || 'HCMUS').trim().toUpperCase();
-  if (schools.includes(uSchool)) return true;
-  const vnuMembers = ['HCMUS', 'UIT', 'HCMUT', 'USSH', 'UEL', 'IU', 'UHS', 'AGU'];
-  return schools.includes('VNU-HCM') && vnuMembers.includes(uSchool);
-}
-
-function _eventMatchesFacultyFilter(ev, targetFaculty, userSchool) {
-  if (!_eventMatchesSchoolEligibility(ev, userSchool)) return false;
-  const facs = Array.isArray(ev.eligible_faculties) ? ev.eligible_faculties.filter(Boolean) : [];
-  if (!facs.length) return true;
-  return facs.includes(targetFaculty);
+  applyDiscoverFilterCard();
 }
 
 async function applyDiscoverFilterCard() {
@@ -1693,8 +1732,6 @@ async function applyDiscoverFilterCard() {
   state.includeEnded = nextIncludeEnded;
   state.openOnly = Boolean(document.getElementById('openOnlyCheck')?.checked);
   document.getElementById('openOnlyPill')?.classList.toggle('active', state.openOnly);
-  state.eligibleOnly = Boolean(document.getElementById('eligibleOnlyCheck')?.checked);
-  state.discoverFaculty = (document.getElementById('discoverFacultySelect')?.value || 'all').trim() || 'all';
   state.formatOnline = Boolean(document.getElementById('formatOnlineCheck')?.checked);
   state.formatOffline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
   state.followingIncludeMissed = Boolean(document.getElementById('followingIncludeMissedCheck')?.checked);
@@ -1770,13 +1807,6 @@ function resetDiscoverFilters() {
   }
 
   state.openOnly = false;
-  state.eligibleOnly = false;
-  const eligCb = document.getElementById('eligibleOnlyCheck');
-  if (eligCb) eligCb.checked = false;
-  document.getElementById('eligibleOnlyRow')?.classList.remove('checked');
-  state.discoverFaculty = 'all';
-  const facSel = document.getElementById('discoverFacultySelect');
-  if (facSel) facSel.value = 'all';
   state.selectedFanpageIds = new Set();
   state.followedFanpagesOnly = false;
   const fpOnlyCb = document.getElementById('followedFanpagesOnlyCheck');
@@ -1813,16 +1843,50 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
   const followedSet = new Set(
     (state.fanpages || []).filter((fp) => fp.is_followed).map((fp) => Number(fp.fanpage_id))
   );
+  const subTab = ['all', 'interested', 'registered'].includes(state.discoverSubTab)
+    ? state.discoverSubTab
+    : 'all';
 
-  const userSchool = state.dashboard?.user?.school_name || 'HCMUS';
+  // Update badge for `Tất cả hoạt động`
+  const allBadge = document.getElementById('navAllEventsBadge');
+  if (allBadge) {
+    const activeTotal = (state.allEvents || []).filter(
+      (e) => _normalizeSubStatus(e?.subscription?.status) !== 'done'
+    ).length;
+    allBadge.textContent = String(activeTotal);
+    allBadge.hidden = activeTotal === 0;
+  }
+  _syncFanpageQuickBtnUi();
 
-  let items = state.allEvents.filter((ev) => {
-    if (isUserTrackedEvent(ev)) return false;
+  // Build candidate source:
+  // - `interested`: strictly events whose current subscription status is `'interested'`
+  // - `registered`: strictly events whose current subscription status is `'registered'` or `'in_progress'`
+  let sourcePool = state.allEvents.slice();
+  if (subTab === 'interested' || subTab === 'registered') {
+    const allById = new Map(state.allEvents.map((e) => [Number(e.event_id), e]));
+    const dashSubs = Array.isArray(state.dashboard?.subscriptions) ? state.dashboard.subscriptions : [];
+    const subItems = [];
+    const seen = new Set();
+    dashSubs.forEach((s) => {
+      const st = _normalizeSubStatus(s.status);
+      const wants =
+        subTab === 'interested'
+          ? st === 'interested'
+          : st === 'registered' || st === 'in_progress';
+      if (!wants) return;
+      const eid = Number(s.event_id || s.event?.event_id);
+      if (!eid || seen.has(eid)) return;
+      seen.add(eid);
+      const baseEv = allById.get(eid) || s.event || { event_id: eid };
+      subItems.push({ ...baseEv, subscription: s });
+    });
+    sourcePool = subItems;
+  }
+
+  let items = sourcePool.filter((ev) => {
+    const inlineSt = _normalizeSubStatus(ev?.subscription?.status);
+    if (inlineSt === 'done') return false;
     if (state.openOnly && !ev.is_open) return false;
-    if (state.eligibleOnly && ev.eligibility_status === 'ineligible') return false;
-    if (state.discoverFaculty && state.discoverFaculty !== 'all') {
-      if (!_eventMatchesFacultyFilter(ev, state.discoverFaculty, userSchool)) return false;
-    }
     if (!matchesFormatFilter(ev)) return false;
     if (catSet && !catSet.has(Number(ev.category || 0))) return false;
     if (noConflict && ev.fit != null && Number(ev.fit) < 0.35) return false;
@@ -1930,22 +1994,6 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
   const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
   const pts = Number(displayPoints ?? ev.min_credit ?? 0);
   const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
-  const evPenalty = Math.min(0, Number(ev.penalty_credit || 0));
-  const isMandatory = Boolean(ev.is_mandatory) || evPenalty < 0;
-  const mandatoryBadgeHtml = isMandatory
-    ? `<span class="badge-mandatory">${evPenalty < 0 ? `Bắt buộc · Trừ ${Math.abs(evPenalty)} ĐRL nếu bỏ lỡ` : 'Bắt buộc'}</span>`
-    : '';
-  const isIneligible = ev.eligibility_status === 'ineligible';
-  const eligSchools = Array.isArray(ev.eligible_schools) ? ev.eligible_schools.filter(Boolean) : [];
-  const eligFaculties = Array.isArray(ev.eligible_faculties) ? ev.eligible_faculties.filter(Boolean) : [];
-  let eligBadgeHtml = '';
-  if (isIneligible) {
-    const reasonText = ev.eligibility_reason ? `Ngoài đối tượng · ${ev.eligibility_reason}` : 'Ngoài đối tượng';
-    eligBadgeHtml = `<span class="badge-ineligible" title="${escapeHtml(reasonText)}">${escapeHtml(reasonText)}</span>`;
-  } else if (ev.is_audience_restricted && (eligSchools.length || eligFaculties.length)) {
-    const scopeLabel = [...eligSchools, ...eligFaculties].join(' · ');
-    eligBadgeHtml = `<span class="badge-eligibility-scope" title="${escapeHtml(ev.eligibility_reason || scopeLabel)}">${escapeHtml(scopeLabel)}</span>`;
-  }
   const isOnline = Boolean(ev.is_online);
   const isEnded = isClientEventEnded(ev);
   const isRegClosed = isEnded || !ev.is_open;
@@ -1960,8 +2008,8 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
   const regDeadlineStr = ev.reg_end_datetime
     ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, ev.is_open)}`
     : ev.is_open
-    ? 'Hạn đăng ký: Mở tự do / Không giới hạn'
-    : 'Hạn đăng ký: Đã đóng';
+      ? 'Hạn đăng ký: Mở tự do / Không giới hạn'
+      : 'Hạn đăng ký: Đã đóng';
 
   const topics = Array.isArray(ev.topic) ? ev.topic.filter(Boolean) : [];
   const formats = Array.isArray(ev.format) ? ev.format.filter(Boolean) : [];
@@ -2008,12 +2056,14 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
     extLinks.push(`<span style="font-size:12px; color:var(--muted);">Nhấn để xem chi tiết hoạt động</span>`);
   }
 
-  const actionLabel = ev.registration_url ? 'Quan tâm' : 'Đăng ký';
+  const actionLabel = ev.registration_url ? 'Theo dõi' : 'Đăng ký';
   let subBtnHtml;
-  if (isRegistered) {
-    subBtnHtml = `<button type="button" class="event-sub-btn registered" disabled aria-disabled="true" onclick="event.stopPropagation()">Đã đăng ký</button>`;
+  if (subStatus === 'done') {
+    subBtnHtml = `<button type="button" class="event-sub-btn registered" disabled aria-disabled="true" onclick="event.stopPropagation()">Đã hoàn thành</button>`;
+  } else if (isRegistered) {
+    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="unfollowEventFromCard(event, ${eid})">Hủy đăng ký</button>`;
   } else if (isInterested) {
-    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="unfollowEventFromCard(event, ${eid})">Bỏ quan tâm</button>`;
+    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="unfollowEventFromCard(event, ${eid})">Bỏ theo dõi</button>`;
   } else if (isMissed) {
     subBtnHtml = `<button type="button" class="event-sub-btn ended" disabled aria-disabled="true" onclick="event.stopPropagation()">Đã bỏ lỡ</button>`;
   } else if (isRegClosed) {
@@ -2028,8 +2078,6 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
       <div class="event-card-top">
         <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
         <div class="event-top-badges">
-          ${eligBadgeHtml}
-          ${mandatoryBadgeHtml}
           <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
         </div>
       </div>
@@ -2082,25 +2130,10 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
       <div class="event-card-footer">
         <div class="event-ext-links">${extLinks.join('')}</div>
         <div class="event-card-actions">
-          ${!isRegistered ? `<button type="button" class="event-dismiss-btn" onclick="toggleDismissReasonBar(event, ${eid})">Ẩn</button>` : ''}
+          <button type="button" class="event-dismiss-btn" onclick="openDismissConfirmModal(event, ${eid})">Ẩn</button>
           ${subBtnHtml}
         </div>
       </div>
-      ${
-        !isRegistered
-          ? `<div id="dismissBar-${eid}" class="event-dismiss-bar" hidden onclick="event.stopPropagation()">
-               <span class="event-dismiss-prompt">Lý do ít phù hợp (giúp AI tinh chỉnh gợi ý):</span>
-               <div class="event-dismiss-chips">
-                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, 'too_far')">Xa / Khó đi</button>
-                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, 'inconvenient_time')">Trùng giờ / Bận</button>
-                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, 'low_points')">Ít điểm ĐRL</button>
-                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, 'not_interested')">Không hợp gu</button>
-                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, 'deadline_too_close')">Sát hạn</button>
-                 <button type="button" class="dismiss-reason-chip" onclick="dismissDiscoverEvent(event, ${eid}, null)">Ẩn nhanh</button>
-               </div>
-             </div>`
-          : ''
-      }
     </article>
   `;
 }
@@ -2125,7 +2158,14 @@ function renderDiscoverFeed() {
   if (!feedEl) return;
 
   if (!pageItems.length) {
-    feedEl.innerHTML = `<div class="card empty-box">Không tìm thấy hoạt động phù hợp với bộ lọc hiện tại.</div>`;
+    const curSub = state.discoverSubTab || 'all';
+    const emptyMsg =
+      curSub === 'interested'
+        ? 'Chưa có hoạt động nào đang theo dõi khớp với bộ lọc hiện tại.'
+        : curSub === 'registered'
+        ? 'Chưa có hoạt động nào đã đăng ký hoặc đang tham gia khớp với bộ lọc hiện tại.'
+        : 'Không tìm thấy hoạt động phù hợp với bộ lọc hiện tại.';
+    feedEl.innerHTML = `<div class="card empty-box">${emptyMsg}</div>`;
     renderDiscoverPagination(0, 1);
     return;
   }
@@ -2252,13 +2292,34 @@ function clearFanpageSelection() {
   document.getElementById('followedFanpagesOnlyRow')?.classList.remove('checked');
   const searchEl = document.getElementById('discoverFanpageSearch');
   if (searchEl) searchEl.value = '';
+  _syncFanpageQuickBtnUi();
   renderDiscoverFanpageFilter();
   applyDiscoverFiltersAndRender(true);
+}
+
+function _fanpagesSignature(fps) {
+  if (!Array.isArray(fps)) return '';
+  return fps
+    .map((f) => `${Number(f.fanpage_id)}:${f.name || ''}:${f.is_followed ? 1 : 0}:${Number(f.ongoing_event_count || 0)}`)
+    .sort()
+    .join('|');
+}
+
+function _applyFanpagesCache(fps, persist = true) {
+  const list = Array.isArray(fps) ? fps : [];
+  const sig = _fanpagesSignature(list);
+  const changed = sig !== state.fanpagesSignature || state.fanpages.length !== list.length;
+  state.fanpages = list;
+  state.fanpagesLoadedAt = Date.now();
+  state.fanpagesSignature = sig;
+  if (persist) cacheWrite(CACHE_FANPAGES_KEY, list);
+  if (changed) renderDiscoverFanpageFilter();
 }
 
 function renderDiscoverFanpageFilter() {
   const listEl = document.getElementById('discoverFanpageList');
   if (!listEl) return;
+  const prevScrollTop = listEl.scrollTop;
   const rawFps = Array.isArray(state.fanpages) ? state.fanpages.slice() : [];
   if (!rawFps.length) {
     listEl.innerHTML = `<span style="font-size:12.5px; color:var(--muted);">Chưa có fanpage nào.</span>`;
@@ -2323,18 +2384,23 @@ function renderDiscoverFanpageFilter() {
     parts.push(otherFps.map(renderItem).join(''));
   }
   listEl.innerHTML = parts.join('');
+  listEl.scrollTop = prevScrollTop;
 }
 
 function onFanpageFilterChange() {
   const cbs = Array.from(document.querySelectorAll('.fp-filter-cb'));
   state.selectedFanpageIds = new Set(cbs.filter((cb) => cb.checked).map((cb) => Number(cb.value)));
-  renderDiscoverFanpageFilter();
+  cbs.forEach((cb) => {
+    cb.closest('.discover-fp-item')?.classList.toggle('is-selected', cb.checked);
+  });
+  _syncFanpageQuickBtnUi();
   applyDiscoverFiltersAndRender(true);
 }
 
 function onFollowedFanpagesOnlyToggle(checked) {
   state.followedFanpagesOnly = Boolean(checked);
   document.getElementById('followedFanpagesOnlyRow')?.classList.toggle('checked', state.followedFanpagesOnly);
+  _syncFanpageQuickBtnUi();
   applyDiscoverFiltersAndRender(true);
 }
 
@@ -2349,6 +2415,9 @@ async function toggleFollowFanpage(fanpageId, domEvent) {
       method: nextFollow ? 'POST' : 'DELETE',
     });
     fp.is_followed = nextFollow;
+    state.fanpagesSignature = _fanpagesSignature(state.fanpages);
+    state.fanpagesLoadedAt = Date.now();
+    cacheWrite(CACHE_FANPAGES_KEY, state.fanpages);
     renderDiscoverFanpageFilter();
     if (state.followedFanpagesOnly) applyDiscoverFiltersAndRender(true);
     showToast(nextFollow ? `Đã theo dõi fanpage "${fp.name}".` : `Đã bỏ theo dõi fanpage "${fp.name}".`);
@@ -2384,8 +2453,12 @@ async function unfollowEventFromCard(domEvent, eventId) {
   const eid = Number(eventId);
   const { subEntry } = findEventAndSubscription(eid);
   const st = _normalizeSubStatus(subEntry?.status);
-  if (st && st !== 'interested') return;
-  await removeSubscription(eid, 'Đã bỏ quan tâm hoạt động.');
+  if (st === 'done') return;
+  const msg =
+    st === 'registered' || st === 'in_progress'
+      ? 'Đã hủy đăng ký hoạt động.'
+      : 'Đã bỏ theo dõi hoạt động.';
+  await removeSubscription(eid, msg);
 }
 
 function renderFollowingTab() {
@@ -2420,8 +2493,8 @@ function renderFollowingTab() {
   if (!items.length) {
     const emptyMsg =
       rightTab === 'interested'
-        ? 'Chưa có hoạt động nào ở mục Quan tâm.'
-        : 'Chưa có hoạt động nào đã đăng ký hoặc đang diễn ra.';
+        ? 'Chưa có hoạt động nào ở mục Theo dõi.'
+        : 'Chưa có hoạt động nào đã đăng ký hoặc đang tham gia.';
     feedEl.innerHTML = `<div class="empty-box" style="padding:20px 14px; font-size:13px; color:var(--muted); text-align:center;">${emptyMsg}</div>`;
     return;
   }
@@ -2516,12 +2589,9 @@ function renderHistoryTab() {
 
   const activeData = state.progressResult || dash;
   const summary = activeData.summary || dash.summary;
-  const subs = (activeData.subscriptions || []).filter((s) => {
-    const st = String(s.status || '').trim().toLowerCase();
-    const ev = s.event || {};
-    const hasPen = Number(s.penalty_credit || 0) < 0 || Number(ev.penalty_credit || 0) < 0 || Boolean(ev.is_mandatory);
-    return st === 'done' || (st === 'missed' && hasPen);
-  });
+  const subs = (activeData.subscriptions || []).filter(
+    (s) => String(s.status || '').trim().toLowerCase() === 'done'
+  );
   const categories = summary.categories || [];
 
   // Left card score + rank + missing evidence callout (completed events only)
@@ -2530,9 +2600,7 @@ function renderHistoryTab() {
   if (hScore) hScore.textContent = String(summary.total_score || 0);
   if (hRank) hRank.textContent = summary.rank_label || 'Chưa xếp loại';
 
-  const missingCount = subs.filter(
-    (s) => String(s.status || '').trim().toLowerCase() === 'done' && Number(s.evidence_count || 0) === 0
-  ).length;
+  const missingCount = subs.filter((s) => Number(s.evidence_count || 0) === 0).length;
   const callout = document.getElementById('missingEvidenceCallout');
   const calloutDesc = document.getElementById('missingEvidenceDesc');
   if (callout) {
@@ -2546,74 +2614,19 @@ function renderHistoryTab() {
   const q = (document.getElementById('historySearchInput')?.value || '').trim().toLowerCase();
 
   const byCat = new Map([[1, []], [2, []], [3, []], [4, []], [5, []]]);
-  const mandatoryRows = [];
   subs.forEach((s) => {
     const ev = s.event || {};
     if (q) {
       const hay = `${ev.title || ''} ${ev.organizer || ''} ${ev.rubric_item_id || ''} ${ev.category_raw || ''} ${ev.semester || ''}`.toLowerCase();
       if (!hay.includes(q)) return;
     }
-    const rawCatNum = Number(ev.category);
-    if ([1, 2, 3, 4, 5].includes(rawCatNum)) {
-      byCat.get(rawCatNum).push(s);
-    } else {
-      mandatoryRows.push(s);
-    }
+    const cat = [1, 2, 3, 4, 5].includes(Number(ev.category)) ? Number(ev.category) : 1;
+    byCat.get(cat).push(s);
   });
-
-  const renderHistoryRow = (s, defaultCatNum) => {
-    const ev = s.event || {};
-    const eid = Number(s.event_id);
-    const subRef = ev.rubric_item_id || (defaultCatNum <= 5 ? `${defaultCatNum}.1` : '6.4');
-    const datePart = formatDateVN(ev.event_start_datetime || ev.created_at) || 'Đang cập nhật';
-    const evCount = Number(s.evidence_count || 0);
-    const evPill =
-      evCount > 0
-        ? `<span class="badge-mint">${evCount} minh chứng</span>`
-        : `<span class="badge-amber">Chưa có</span>`;
-
-    const isDone = s.status === 'done';
-    const isMissed = s.status === 'missed';
-    const rowPen = Math.min(0, Number(s.penalty_credit || 0));
-    const pts = isMissed && rowPen < 0 ? rowPen : Number(s.display_points || 0);
-    const ptsColor = isMissed && rowPen < 0 ? 'var(--danger)' : isDone ? 'var(--brand)' : 'var(--text-secondary)';
-    const ptsLabel = isMissed && rowPen < 0 ? `${pts} (trừ)` : `${pts}${isDone ? '' : ' (tạm tính)'}`;
-
-    return `
-      <tr>
-        <td>
-          <div class="hist-act-cell">
-            <span class="hist-sub-ref">${escapeHtml(subRef)}</span>
-            <div>
-              <div class="hist-act-title">${escapeHtml(ev.title)}</div>
-              <div class="hist-act-sub">
-                ${escapeHtml(datePart)} · ${escapeHtml(ev.organizer || 'Nhà trường')}
-                · <span class="badge-neutral">${escapeHtml(statusLabelVN(s.status))} (${escapeHtml(roleLabelVN(s.role))})</span>
-              </div>
-            </div>
-          </div>
-        </td>
-        <td>${evPill}</td>
-        <td>
-          <div class="hist-actions">
-            <button type="button" class="icon-btn" title="Xem chi tiết & cập nhật trạng thái" onclick="openEventDetailModal(${eid})">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-            </button>
-            <button type="button" class="icon-btn doc-btn" title="Quản lý minh chứng" onclick="openEvidenceModal(${eid})">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
-            </button>
-          </div>
-        </td>
-        <td style="font-weight:700; color:${ptsColor}; font-variant-numeric:tabular-nums;">
-          ${escapeHtml(ptsLabel)}
-        </td>
-      </tr>
-    `;
-  };
 
   const stack = document.getElementById('historyAccordionStack');
   if (stack) {
-    const sectionsHtml = categories
+    stack.innerHTML = categories
       .map((catMeta) => {
         const cNum = Number(catMeta.category);
         const rows = byCat.get(cNum) || [];
@@ -2629,7 +2642,54 @@ function renderHistoryTab() {
         if (!rows.length) {
           bodyHtml = `<div class="empty-box" style="padding:20px 10px;">Chưa có hoạt động nào được ghi nhận ở mục này.</div>`;
         } else {
-          const trs = rows.map((s) => renderHistoryRow(s, cNum)).join('');
+          const trs = rows
+            .map((s) => {
+              const ev = s.event || {};
+              const eid = Number(s.event_id);
+              const subRef = ev.rubric_item_id || `${cNum}.1`;
+              const datePart = formatDateVN(ev.event_start_datetime || ev.created_at) || 'Đang cập nhật';
+              const evCount = Number(s.evidence_count || 0);
+              const evPill =
+                evCount > 0
+                  ? `<span class="badge-mint">${evCount} minh chứng</span>`
+                  : `<span class="badge-amber">Chưa có</span>`;
+
+              const pts = Number(s.display_points || 0);
+              const isDone = s.status === 'done';
+
+              return `
+                <tr>
+                  <td>
+                    <div class="hist-act-cell">
+                      <span class="hist-sub-ref">${escapeHtml(subRef)}</span>
+                      <div>
+                        <div class="hist-act-title">${escapeHtml(ev.title)}</div>
+                        <div class="hist-act-sub">
+                          ${escapeHtml(datePart)} · ${escapeHtml(ev.organizer || 'Nhà trường')}
+                          · <span class="badge-neutral">${escapeHtml(statusLabelVN(s.status))} (${escapeHtml(roleLabelVN(s.role))})</span>
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  <td>${evPill}</td>
+                  <td>
+                    <div class="hist-actions">
+                      <button type="button" class="icon-btn" title="Xem chi tiết & cập nhật trạng thái" onclick="openEventDetailModal(${eid})">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+                      </button>
+                      <button type="button" class="icon-btn doc-btn" title="Quản lý minh chứng" onclick="openEvidenceModal(${eid})">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+                      </button>
+                    </div>
+                  </td>
+                  <td style="font-weight:700; color:${isDone ? 'var(--brand)' : 'var(--text-secondary)'}; font-variant-numeric:tabular-nums;">
+                    ${pts}${isDone ? '' : ' (tạm tính)'}
+                  </td>
+                </tr>
+              `;
+            })
+            .join('');
+
           bodyHtml = `
             <table class="history-table">
               <thead>
@@ -2657,100 +2717,13 @@ function renderHistoryTab() {
             <div class="acc-body">${bodyHtml}</div>
           </div>
         `;
-      });
-
-    if (mandatoryRows.length > 0) {
-      const mandPenSum = mandatoryRows.reduce(
-        (acc, s) => acc + (s.status === 'missed' ? Math.min(0, Number(s.penalty_credit || 0)) : 0),
-        0
-      );
-      const mandTrs = mandatoryRows.map((s) => renderHistoryRow(s, 6)).join('');
-      const isMandOpen = state.openAccordions.has(6) || mandPenSum < 0;
-      const mandChevron = isMandOpen
-        ? `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`
-        : `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`;
-      sectionsHtml.push(`
-        <div class="acc-section ${isMandOpen ? 'open' : ''}">
-          <button type="button" class="acc-header" onclick="toggleAccordion(6)">
-            <span class="acc-title-wrap">
-              <span style="color:var(--muted); display:inline-flex;">${mandChevron}</span>
-              <span>Mục 6 · Hoạt động bắt buộc / Điểm trừ</span>
-            </span>
-            <span class="acc-pts" style="color:var(--danger);">${mandPenSum} đ</span>
-          </button>
-          <div class="acc-body">
-            <table class="history-table">
-              <thead>
-                <tr>
-                  <th>HOẠT ĐỘNG</th>
-                  <th style="width:140px;">MINH CHỨNG</th>
-                  <th style="width:96px;">THAO TÁC</th>
-                  <th style="width:105px;">ĐIỂM</th>
-                </tr>
-              </thead>
-              <tbody>${mandTrs}</tbody>
-            </table>
-          </div>
-        </div>
-      `);
-    }
-
-    stack.innerHTML = sectionsHtml.join('');
+      })
+      .join('');
   }
 
-  // Bottom Footer Strip (Penalty breakdown & manual manipulation)
+  // Bottom Footer Strip (Penalty only)
   const penEl = document.getElementById('historyPenaltyLabel');
-  const penTotal = Number(summary.penalty_points || 0);
-  const evPenTotal = Number(summary.event_penalty || 0);
-  const manPenTotal = Number(summary.manual_penalty || 0);
-  if (penEl) {
-    penEl.textContent =
-      penTotal < 0
-        ? `Điểm trừ: ${penTotal} (Hoạt động: ${evPenTotal} · Thủ công: ${manPenTotal})`
-        : 'Điểm trừ: 0';
-  }
-  const manInput = document.getElementById('manualPenaltyInput');
-  if (manInput && document.activeElement !== manInput) {
-    manInput.value = String(Math.abs(manPenTotal));
-  }
-}
-
-function toggleManualPenaltyEditor() {
-  const editor = document.getElementById('manualPenaltyEditor');
-  if (!editor) return;
-  editor.hidden = !editor.hidden;
-  if (!editor.hidden) {
-    const manInput = document.getElementById('manualPenaltyInput');
-    if (manInput) manInput.focus();
-  }
-}
-
-async function saveManualPenaltyAdjustment() {
-  const input = document.getElementById('manualPenaltyInput');
-  const saveBtn = document.getElementById('saveManualPenaltyBtn');
-  if (!input) return;
-  const rawNum = Math.round(Number(input.value || 0));
-  if (!Number.isFinite(rawNum) || rawNum < 0 || rawNum > 100) {
-    showToast('Điểm trừ thủ công phải nằm trong khoảng từ 0 đến 100.');
-    return;
-  }
-  const negVal = rawNum === 0 ? 0 : -rawNum;
-  if (saveBtn) saveBtn.disabled = true;
-  try {
-    const dash = await apiJson('/api/client/profile', {
-      method: 'PATCH',
-      body: JSON.stringify({ manual_penalty: negVal }),
-    });
-    state.progressResult = null;
-    applyDashboardPayload(dash);
-    const editor = document.getElementById('manualPenaltyEditor');
-    if (editor) editor.hidden = true;
-    showToast('Đã cập nhật điểm trừ thủ công.');
-  } catch (err) {
-    showToast(err.message || 'Không thể lưu điểm trừ thủ công.');
-  } finally {
-    if (saveBtn) saveBtn.disabled = false;
-  }
+  if (penEl) penEl.textContent = `Điểm trừ: ${summary.penalty_points || 0}`;
 }
 
 function exportEvidenceDossier() {
@@ -2922,16 +2895,16 @@ function applyOptimisticSubscription(eventId, nextSub) {
   state.allEvents = state.allEvents.map((item) =>
     Number(item.event_id) === eid
       ? {
-          ...item,
-          subscription: nextSub
-            ? {
-                status: nextSub.status,
-                role: nextSub.role || 'participant',
-                credit: nextSub.credit ?? subEntry?.credit ?? null,
-                evidence_count: subEntry?.evidence_count || 0,
-              }
-            : null,
-        }
+        ...item,
+        subscription: nextSub
+          ? {
+            status: nextSub.status,
+            role: nextSub.role || 'participant',
+            credit: nextSub.credit ?? subEntry?.credit ?? null,
+            evidence_count: subEntry?.evidence_count || 0,
+          }
+          : null,
+      }
       : item
   );
 
@@ -3033,6 +3006,7 @@ async function onClickRegisterLink(domEvent, eventId) {
     showToast(err.message);
   } finally {
     state.pendingSubEventIds.delete(eid);
+    if (state.allEvents.length) renderDiscoverFeed();
   }
 }
 
@@ -3055,7 +3029,7 @@ async function quickSubscribeEvent(domEvent, eventId) {
   });
   showToast(
     ev.registration_url
-      ? 'Đã lưu vào Quan tâm! Nhấn "Đăng ký ↗" để điền biểu mẫu.'
+      ? 'Đã theo dõi hoạt động! Nhấn "Đăng ký ↗" để điền biểu mẫu.'
       : 'Đã đăng ký tham gia hoạt động!'
   );
 
@@ -3077,6 +3051,7 @@ async function quickSubscribeEvent(domEvent, eventId) {
     showToast(err.message);
   } finally {
     state.pendingSubEventIds.delete(eid);
+    if (state.allEvents.length) renderDiscoverFeed();
   }
 }
 
@@ -3274,11 +3249,7 @@ function openEventDetailModal(eventId) {
 
   const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
   const pts = subEntry ? Number(subEntry.display_points || ev.min_credit || 0) : Number(ev.min_credit || 0);
-  const evPenDetail = Math.min(0, Number(ev.penalty_credit || 0));
-  const isMandDetail = Boolean(ev.is_mandatory) || evPenDetail < 0;
-  document.getElementById('detailModalBadge').textContent = isMandDetail && evPenDetail < 0
-    ? `Bắt buộc · Trừ ${Math.abs(evPenDetail)}đ nếu bỏ lỡ`
-    : `+${pts} điểm ĐRL · ${catText}`;
+  document.getElementById('detailModalBadge').textContent = `+${pts} điểm ĐRL · ${catText}`;
 
   const timelineEl = document.getElementById('detailMetaTimeline');
   if (timelineEl) timelineEl.innerHTML = buildDetailTimelineHtml(ev);
@@ -3294,19 +3265,9 @@ function openEventDetailModal(eventId) {
   document.getElementById('detailMetaLocation').textContent =
     ev.location || (ev.is_online ? 'Trực tuyến (Online)' : 'Đang cập nhật');
 
-  const audParts = [];
-  if (Array.isArray(ev.eligible_schools) && ev.eligible_schools.length) {
-    audParts.push(`Trường: ${ev.eligible_schools.join(', ')}`);
-  }
-  if (Array.isArray(ev.eligible_faculties) && ev.eligible_faculties.length) {
-    audParts.push(`Khoa: ${ev.eligible_faculties.join(', ')}`);
-  }
-  let audList = Array.isArray(ev.target_audience) && ev.target_audience.length
+  const audList = Array.isArray(ev.target_audience) && ev.target_audience.length
     ? ev.target_audience.join(', ')
-    : (audParts.length ? audParts.join(' · ') : 'Toàn thể sinh viên');
-  if (ev.eligibility_status === 'ineligible' && ev.eligibility_reason) {
-    audList += ` — Ngoài đối tượng (${ev.eligibility_reason})`;
-  }
+    : 'Toàn thể sinh viên';
   document.getElementById('detailMetaAudience').textContent = audList;
 
   const ownDesc = String(ev.description || '').trim();
@@ -3340,8 +3301,8 @@ function openEventDetailModal(eventId) {
       subEntry?.role === 'organizer'
         ? 'host'
         : subEntry?.role === 'volunteer'
-        ? 'collaborator'
-        : subEntry?.role || 'participant';
+          ? 'collaborator'
+          : subEntry?.role || 'participant';
     roleSelect.disabled = !subEntry && isRegClosed;
     roleSelect.onchange = () => {
       if (subEntry) {
@@ -3388,19 +3349,15 @@ function openEventDetailModal(eventId) {
       } else {
         btns.push(`<span class="badge-mint">✓ Đã cộng điểm ĐRL</span>`);
       }
-      if ((isMandDetail || st === 'missed') && st !== 'missed') {
-        btns.push(
-          `<button type="button" class="btn btn-outline btn-sm" onclick="updateSubscriptionLifecycle(${ev.event_id}, 'missed')">${evPenDetail < 0 ? `Đánh dấu Bỏ lỡ (${evPenDetail}đ)` : 'Đánh dấu Bỏ lỡ'}</button>`
-        );
-      } else if (st === 'missed' && Number(subEntry.penalty_credit || 0) < 0) {
-        btns.push(`<span class="badge-mandatory">Đã trừ ${Math.abs(Number(subEntry.penalty_credit))}đ</span>`);
-      }
       btns.push(
         `<button type="button" class="btn btn-outline btn-sm" onclick="closeModal('detailModal'); openEvidenceModal(${ev.event_id})">Minh chứng (${subEntry.evidence_count || 0})</button>`
       );
-      btns.push(
-        `<button type="button" class="icon-btn danger" title="Xóa khỏi lịch sử" onclick="removeSubscription(${ev.event_id})">✕</button>`
-      );
+      const normSt = _normalizeSubStatus(st);
+      if (normSt !== 'interested' && normSt !== 'registered' && normSt !== 'in_progress') {
+        btns.push(
+          `<button type="button" class="icon-btn danger" title="Xóa khỏi lịch sử" onclick="removeSubscription(${ev.event_id})">✕</button>`
+        );
+      }
       lcBox.innerHTML = btns.join('');
     }
   }
@@ -3424,10 +3381,10 @@ function openEventDetailModal(eventId) {
     linkEl.setAttribute('aria-disabled', useClosedRegOnly ? 'true' : 'false');
     linkEl.onclick = isWarnLink
       ? (e) => {
-          if (!confirmExternalUrlNavigation(linkTrust)) {
-            e.preventDefault();
-          }
+        if (!confirmExternalUrlNavigation(linkTrust)) {
+          e.preventDefault();
         }
+      }
       : null;
     linkTxt.textContent = linkUrl.replace(/^https?:\/\//i, '').slice(0, 68);
     if (linkNoticeEl) {
@@ -3447,15 +3404,28 @@ function openEventDetailModal(eventId) {
 
   // Footer status & Primary CTA (grey out & lock registration when ended or past registration deadline)
   const footerNote = document.getElementById('detailFooterStatus');
+  const cancelSubBtn = document.getElementById('detailCancelSubBtn');
   const primaryBtn = document.getElementById('detailPrimaryBtn');
   if (footerNote) {
     footerNote.textContent = subEntry
       ? `Trạng thái của bạn: ${statusLabelVN(subEntry.status)}`
       : isEnded
-      ? 'Hoạt động đã kết thúc'
-      : !ev.is_open
-      ? 'Đã quá hạn đăng ký'
-      : 'Đang mở đăng ký';
+        ? 'Hoạt động đã kết thúc'
+        : !ev.is_open
+          ? 'Đã quá hạn đăng ký'
+          : 'Đang mở đăng ký';
+  }
+  if (cancelSubBtn) {
+    const subNorm = _normalizeSubStatus(subEntry?.status);
+    if (subNorm === 'interested') {
+      cancelSubBtn.hidden = false;
+      cancelSubBtn.textContent = 'Bỏ theo dõi';
+    } else if (subNorm === 'registered' || subNorm === 'in_progress') {
+      cancelSubBtn.hidden = false;
+      cancelSubBtn.textContent = 'Hủy đăng ký';
+    } else {
+      cancelSubBtn.hidden = true;
+    }
   }
   if (primaryBtn) {
     if (!subEntry) {
@@ -3477,6 +3447,19 @@ function openEventDetailModal(eventId) {
   }
 
   document.getElementById('detailModal').hidden = false;
+}
+
+async function onDetailCancelSubscription() {
+  const eid = Number(state.activeDetailEventId);
+  if (!eid) return;
+  const { subEntry } = findEventAndSubscription(eid);
+  const st = _normalizeSubStatus(subEntry?.status);
+  if (st === 'done') return;
+  const msg =
+    st === 'registered' || st === 'in_progress'
+      ? 'Đã hủy đăng ký hoạt động.'
+      : 'Đã bỏ theo dõi hoạt động.';
+  await removeSubscription(eid, msg);
 }
 
 async function onDetailPrimaryAction() {
@@ -3538,6 +3521,7 @@ async function onDetailPrimaryAction() {
     showToast(err.message);
   } finally {
     state.pendingSubEventIds.delete(eid);
+    if (state.allEvents.length) renderDiscoverFeed();
   }
 }
 
@@ -3562,7 +3546,6 @@ async function updateSubscriptionLifecycle(eventId, status, explicitRole = null)
       method: 'PATCH',
       body: JSON.stringify(body),
     });
-    state.progressResult = null;
     applyDashboardPayload(res.dashboard);
     if (wasDone && status && status !== 'done') {
       invalidateDiscoverCache();
@@ -3583,6 +3566,7 @@ async function updateSubscriptionLifecycle(eventId, status, explicitRole = null)
     showToast(err.message);
   } finally {
     state.pendingSubEventIds.delete(eid);
+    if (state.allEvents.length) renderDiscoverFeed();
   }
 }
 
@@ -3599,7 +3583,6 @@ async function removeSubscription(eventId, customToastMsg = null) {
     const res = await apiJson(`/api/client/subscriptions/${eid}`, {
       method: 'DELETE',
     });
-    state.progressResult = null;
     applyDashboardPayload(res.dashboard);
     if (wasDone) {
       invalidateDiscoverCache();
@@ -3615,6 +3598,7 @@ async function removeSubscription(eventId, customToastMsg = null) {
     showToast(err.message);
   } finally {
     state.pendingSubEventIds.delete(eid);
+    if (state.allEvents.length) renderDiscoverFeed();
   }
 }
 
@@ -3676,13 +3660,12 @@ function renderEvidenceModalList(files) {
             </div>
           </div>
           <div class="hist-actions">
-            ${
-              f.url
-                ? `<a class="icon-btn" href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" title="Xem minh chứng">
+            ${f.url
+          ? `<a class="icon-btn" href="${escapeHtml(f.url)}" target="_blank" rel="noopener noreferrer" title="Xem minh chứng">
                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
                    </a>`
-                : ''
-            }
+          : ''
+        }
             <button type="button" class="icon-btn danger" title="Xóa minh chứng" onclick="deleteEvidenceFile(${eid}, '${escapeHtml(f.file_id)}')">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
             </button>
@@ -3791,8 +3774,8 @@ function openSettingsModal(mode = 'profile') {
   document.getElementById('settingsModalTitle').textContent = isEmail
     ? 'Chuyển tiếp Email hoạt động'
     : isFanpage
-    ? 'Đóng góp Fanpage Facebook'
-    : 'Hồ sơ & Sở thích cá nhân';
+      ? 'Đóng góp Fanpage Facebook'
+      : 'Hồ sơ & Sở thích cá nhân';
   document.getElementById('settingsProfilePane').hidden = isEmail || isFanpage;
   document.getElementById('settingsEmailPane').hidden = !isEmail;
   const fanpagePane = document.getElementById('settingsFanpagePane');
@@ -3800,8 +3783,8 @@ function openSettingsModal(mode = 'profile') {
   document.getElementById('settingsPrimaryBtn').textContent = isEmail
     ? 'Gửi & Trích xuất sự kiện'
     : isFanpage
-    ? 'Gửi Fanpage'
-    : 'Lưu thiết lập';
+      ? 'Gửi Fanpage'
+      : 'Lưu thiết lập';
   document.getElementById('settingsFooterMsg').textContent = '';
 
   if (isFanpage) {
@@ -3965,7 +3948,7 @@ function closeOutlookPopup() {
   if (_outlookPopupWin && !_outlookPopupWin.closed) {
     try {
       _outlookPopupWin.close();
-    } catch (_) {}
+    } catch (_) { }
   }
   _outlookPopupWin = null;
 }
@@ -4011,7 +3994,7 @@ function openOutlookVerification() {
       .then(() => {
         showToast(`Đã copy mã ${code} — hãy dán vào cửa sổ Microsoft vừa mở.`);
       })
-      .catch(() => {});
+      .catch(() => { });
   }
 }
 
@@ -4078,7 +4061,7 @@ async function startOutlookDeviceFlow() {
         clearInterval(_outlookPollTimer);
         _outlookPollTimer = null;
       }
-    } catch (_) {}
+    } catch (_) { }
   }, pollMs);
 }
 
@@ -4160,7 +4143,7 @@ async function logoutStudent() {
   clearClientCache();
   try {
     await apiJson('/api/auth/logout', { method: 'POST' });
-  } catch (_) {}
+  } catch (_) { }
   window.location.href = '/login';
 }
 
@@ -4171,13 +4154,19 @@ async function logoutStudent() {
 async function bootstrapClientApp() {
   const initialTab = _resolveClientTabFromPath();
   _applyActiveTabUi(initialTab);
-  initDiscoverFacultyFilterSelect();
   wireEvidenceDropzone();
 
   // 1) Paint instantly from the tab-session cache (if any) ...
   const cachedDash = cacheRead(CACHE_DASH_KEY);
   const cachedDiscover = cacheRead(CACHE_DISCOVER_KEY);
+  const cachedFanpages = cacheRead(CACHE_FANPAGES_KEY);
   if (cachedDash && cachedDash.data) applyDashboardPayload(cachedDash.data, true);
+  if (cachedFanpages && Array.isArray(cachedFanpages.data) && cachedFanpages.data.length) {
+    state.fanpages = cachedFanpages.data;
+    state.fanpagesLoadedAt = cachedFanpages.at || 0;
+    state.fanpagesSignature = _fanpagesSignature(cachedFanpages.data);
+    renderDiscoverFanpageFilter();
+  }
   if (cachedDiscover && cachedDiscover.data) {
     const isEnvelope =
       !Array.isArray(cachedDiscover.data) &&
@@ -4213,10 +4202,9 @@ async function bootstrapClientApp() {
       const dash = await apiJson('/api/client/dashboard', { method: 'GET' });
       applyDashboardPayload(dash);
     }
-    if (initialTab === 'discover') {
+    if (initialTab === 'discover' || initialTab === 'following' || initialTab === 'interested' || initialTab === 'registered') {
       await ensureDiscoverLoaded();
-    } else if (initialTab === 'following' || initialTab === 'interested' || initialTab === 'registered') {
-      renderFollowingTab();
+      applyDiscoverFiltersAndRender(true);
     } else if (initialTab === 'plan' || initialTab === 'timetable') {
       ensureTimetableInit();
       ensurePlanInit();
@@ -4658,14 +4646,14 @@ function renderTimetableWeek() {
       const isToday = b.ymd === todayYmd;
       const cardsHtml = b.items.length
         ? b.items
-            .map(({ ev, idx }) => {
-              const isFree = ev.transparency === 'transparent';
-              const readonlyCls = ev.editable ? '' : ' is-readonly';
-              const clickAttr = ev.editable ? `onclick="openCalendarEventModal(${idx})"` : '';
-              const locHtml = ev.location
-                ? `<div class="tt-event-loc" title="${escapeHtml(ev.location)}">${escapeHtml(ev.location)}</div>`
-                : '';
-              return `
+          .map(({ ev, idx }) => {
+            const isFree = ev.transparency === 'transparent';
+            const readonlyCls = ev.editable ? '' : ' is-readonly';
+            const clickAttr = ev.editable ? `onclick="openCalendarEventModal(${idx})"` : '';
+            const locHtml = ev.location
+              ? `<div class="tt-event-loc" title="${escapeHtml(ev.location)}">${escapeHtml(ev.location)}</div>`
+              : '';
+            return `
                 <button type="button" class="tt-event-card${isFree ? ' is-free' : ''}${readonlyCls}"
                   ${clickAttr} aria-label="${escapeHtml(ev.summary)} (${escapeHtml(_formatEventTimeRange(ev))})">
                   <div class="tt-event-time">${escapeHtml(_formatEventTimeRange(ev))}</div>
@@ -4673,8 +4661,8 @@ function renderTimetableWeek() {
                   ${locHtml}
                 </button>
               `;
-            })
-            .join('')
+          })
+          .join('')
         : '<div class="tt-day-empty">Trống</div>';
 
       return `
@@ -5611,8 +5599,7 @@ function hydrateProfileSettingsForm(u) {
   const uInp = document.getElementById('setUsernameInput');
   if (uInp) uInp.value = u.username || '';
 
-  const { faculty: legacyFaculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
-  const faculty = String(u.faculty || '').trim() || legacyFaculty;
+  const { faculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
   const { selectedFormats, customFormats } = _splitFormats(u.preferred_formats);
   profileEditState.topics = selectedTopics;
   profileEditState.formats = selectedFormats;
@@ -5722,7 +5709,6 @@ function collectProfileSettingsPayload() {
 
   const payload = {
     username,
-    faculty,
     default_coordinate,
     preferred_topics,
     preferred_formats,
@@ -5753,8 +5739,7 @@ function openOnboardingModal() {
   const modal = document.getElementById('onboardingModal');
   if (!modal) return;
   const u = state.dashboard?.user || {};
-  const { faculty: legacyFaculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
-  const faculty = String(u.faculty || '').trim() || legacyFaculty;
+  const { faculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
   const { selectedFormats, customFormats } = _splitFormats(u.preferred_formats);
 
   onboardState.step = 1;
@@ -5891,7 +5876,7 @@ function _syncOnboardStepUi() {
 function dismissOnboardingModal() {
   try {
     sessionStorage.setItem(ONBOARD_DISMISSED_KEY, '1');
-  } catch (_) {}
+  } catch (_) { }
   closeModal('onboardingModal');
 }
 
@@ -5938,7 +5923,6 @@ async function onboardPrimaryAction() {
     const dash = await apiJson('/api/client/profile', {
       method: 'PATCH',
       body: JSON.stringify({
-        faculty: facultyVal,
         start_year: onboardState.startYear,
         default_coordinate: onboardState.campusCoord,
         preferred_topics,
@@ -5997,17 +5981,73 @@ function trackClientBehavior(eventId, action, ev = null, dismissReason = null) {
   }).catch(() => null);
 }
 
-function toggleDismissReasonBar(event, eventId) {
+function openDismissConfirmModal(event, eventId) {
   if (event) event.stopPropagation();
   const eid = Number(eventId);
-  const bar = document.getElementById(`dismissBar-${eid}`);
-  if (!bar) return;
-  const willOpen = bar.hidden;
-  document.querySelectorAll('.event-dismiss-bar').forEach((el) => {
-    el.hidden = true;
+  const { ev, subEntry } = findEventAndSubscription(eid);
+  state.pendingDismissEventId = eid;
+  state.pendingDismissReason = null;
+
+  const modal = document.getElementById('dismissConfirmModal');
+  if (!modal) {
+    dismissDiscoverEvent(null, eid, null);
+    return;
+  }
+  const titleEl = document.getElementById('dismissModalEventName');
+  if (titleEl) {
+    titleEl.textContent = ev?.title || `Hoạt động #${eid}`;
+  }
+  const descEl = document.getElementById('dismissModalDesc');
+  if (descEl) {
+    const st = _normalizeSubStatus(subEntry?.status || ev?.subscription?.status);
+    if (st === 'registered' || st === 'in_progress') {
+      descEl.textContent =
+        'Bạn đang ở trạng thái Đã đăng ký hoạt động này. Xác nhận ẩn sẽ chỉ ẩn thẻ khỏi trang Khám phá (không hủy đăng ký của bạn).';
+    } else if (st === 'interested') {
+      descEl.textContent =
+        'Bạn đang theo dõi hoạt động này. Xác nhận ẩn sẽ chỉ ẩn thẻ khỏi trang Khám phá (không bỏ theo dõi hoạt động).';
+    } else {
+      descEl.textContent = 'Bạn có chắc chắn muốn ẩn hoạt động này khỏi trang Khám phá không?';
+    }
+  }
+  document.querySelectorAll('#dismissModalReasonChips .dismiss-reason-chip').forEach((btn) => {
+    btn.classList.remove('active');
+    btn.setAttribute('aria-pressed', 'false');
   });
-  bar.hidden = !willOpen;
-  state.openDismissEventId = willOpen ? eid : null;
+  modal.hidden = false;
+}
+
+function selectDismissModalReason(btn, reason) {
+  const isSame = state.pendingDismissReason === reason;
+  state.pendingDismissReason = isSame ? null : reason;
+  document.querySelectorAll('#dismissModalReasonChips .dismiss-reason-chip').forEach((el) => {
+    const active = !isSame && el === btn;
+    el.classList.toggle('active', active);
+    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+}
+
+async function confirmDismissEvent() {
+  const eid = Number(state.pendingDismissEventId);
+  if (!eid) {
+    closeModal('dismissConfirmModal');
+    return;
+  }
+  const reason = state.pendingDismissReason || null;
+  const confirmBtn = document.getElementById('dismissConfirmBtn');
+  if (confirmBtn) confirmBtn.disabled = true;
+  try {
+    await dismissDiscoverEvent(null, eid, reason);
+    closeModal('dismissConfirmModal');
+  } finally {
+    if (confirmBtn) confirmBtn.disabled = false;
+    state.pendingDismissEventId = null;
+    state.pendingDismissReason = null;
+  }
+}
+
+function toggleDismissReasonBar(event, eventId) {
+  openDismissConfirmModal(event, eventId);
 }
 
 async function dismissDiscoverEvent(event, eventId, reason) {
@@ -6107,7 +6147,7 @@ const USER_TOUR_STEPS = [
     tab: 'discover',
     selector: '#discoverSubTabInterested',
     title: '2. Khám phá & Phân mục theo dõi',
-    body: 'Xem các sự kiện đang mở và chưa kết thúc, đồng thời theo dõi nhanh 2 mục "Quan tâm" và "Đã ĐK / Đang diễn ra" ở cột bên phải.',
+    body: 'Xem các sự kiện đang mở và chưa kết thúc, đồng thời theo dõi nhanh 2 mục "Theo dõi" và "Đã đăng ký / Đang tham gia" ở cột bên phải.',
   },
   {
     tab: 'discover',
@@ -6177,7 +6217,7 @@ function endUserTour(markCompleted = true) {
   if (markCompleted) {
     localStorage.setItem('nole_drl_tour_done', '1');
     if (state.dashboard?.user) state.dashboard.user.has_completed_tour = true;
-    apiJson('/api/client/tour/complete', { method: 'POST', body: '{}' }).catch(() => {});
+    apiJson('/api/client/tour/complete', { method: 'POST', body: '{}' }).catch(() => { });
   }
 }
 

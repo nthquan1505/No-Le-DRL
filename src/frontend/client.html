@@ -43,16 +43,16 @@
       </a>
 
       <nav class="nav-tabs" aria-label="Điều hướng chính">
-        <button type="button" id="navTabOverview" class="nav-tab-btn" onclick="switchTab('overview')">
+        <button type="button" id="navTabOverview" class="nav-tab-btn" data-label="Tổng quan" onclick="switchTab('overview')">
           Tổng quan
         </button>
-        <button type="button" id="navTabDiscover" class="nav-tab-btn" onclick="switchTab('discover')">
+        <button type="button" id="navTabDiscover" class="nav-tab-btn" data-label="Khám phá" onclick="switchTab('discover')">
           Khám phá
         </button>
-        <button type="button" id="navTabHistory" class="nav-tab-btn" onclick="switchTab('history')">
+        <button type="button" id="navTabHistory" class="nav-tab-btn" data-label="Lịch sử" onclick="switchTab('history')">
           Lịch sử
         </button>
-        <button type="button" id="navTabTimetable" class="nav-tab-btn" onclick="switchTab('timetable')">
+        <button type="button" id="navTabTimetable" class="nav-tab-btn" data-label="Thời khóa biểu &amp; Kế hoạch" onclick="switchTab('timetable')">
           Thời khóa biểu &amp; Kế hoạch
         </button>
       </nav>
@@ -208,7 +208,6 @@
                 <div id="overviewTotalScore" class="gauge-score">0</div>
                 <div class="gauge-denom">/ 100 điểm</div>
                 <span id="overviewRankBadge" class="badge-mint">Chưa xếp loại</span>
-                <div id="overviewPenaltyVal" class="gauge-penalty" hidden>Điểm trừ: 0đ</div>
               </div>
             </div>
 
@@ -284,133 +283,94 @@
     </section>
 
     <!-- ====================================================================
-         TAB 2: KHÁM PHÁ (4-column wide layout: Fanpages | Bộ lọc | Feed | Quan tâm & Đã ĐK)
+         TAB 2: KHÁM PHÁ (Design A: 2-column airy layout + Top Tabs + Fanpage Popover)
          ==================================================================== -->
     <section id="tab-discover" class="tab-view" aria-labelledby="navTabDiscover">
-      <div class="page-header-row discover-header-row">
+      <div class="page-header-row discover-header-row discover-a-header">
         <h1 class="page-title">Khám phá</h1>
+        <div class="discover-top-tabs" role="tablist" aria-label="Phân mục khám phá">
+          <button type="button" id="discoverSubTabAll" class="discover-top-tab-btn active" role="tab"
+            aria-selected="true" data-label="Tất cả hoạt động" onclick="switchDiscoverSubTab('all')">
+            Tất cả hoạt động
+          </button>
+          <button type="button" id="discoverSubTabInterested" class="discover-top-tab-btn" role="tab"
+            aria-selected="false" data-label="Đang theo dõi" onclick="switchDiscoverSubTab('interested')">
+            Đang theo dõi
+          </button>
+          <button type="button" id="discoverSubTabRegistered" class="discover-top-tab-btn" role="tab"
+            aria-selected="false" data-label="Đã đăng ký / Đang tham gia" onclick="switchDiscoverSubTab('registered')">
+            Đã đăng ký / Đang tham gia
+          </button>
+        </div>
       </div>
 
-      <div class="discover-wide-layout">
-        <!-- Far-Left Column: Dedicated Fanpages Panel -->
-        <aside class="card discover-fanpage-panel" aria-label="Danh sách Fanpage">
-          <div class="sidebar-head" style="margin-bottom: 12px;">
-            <h2 class="sidebar-title">Fanpages</h2>
-            <button type="button" class="link-btn" onclick="clearFanpageSelection()">Bỏ chọn</button>
+      <div class="discover-a-layout">
+        <!-- Left Column (Design B): Single Unified Sidebar with [Bộ lọc | Fanpages] Switch -->
+        <aside class="card sidebar-card discover-a-sidebar discover-b-sidebar" aria-label="Bộ lọc và Fanpages">
+          <div class="sidebar-mode-tabs" role="tablist" aria-label="Chuyển đổi Bộ lọc và Fanpages">
+            <button type="button" id="sidebarTabFilters" class="sidebar-mode-btn active" role="tab"
+              aria-selected="true" data-label="Bộ lọc" onclick="switchDiscoverSidebarTab('filters')">
+              Bộ lọc
+            </button>
+            <button type="button" id="sidebarTabFanpages" class="sidebar-mode-btn" role="tab"
+              aria-selected="false" data-label="Fanpages" onclick="switchDiscoverSidebarTab('fanpages')">
+              Fanpages
+            </button>
           </div>
 
-          <label id="followedFanpagesOnlyRow" class="check-row discover-fp-followed-toggle">
-            <input type="checkbox" id="followedFanpagesOnlyCheck" onchange="onFollowedFanpagesOnlyToggle(this.checked)" />
-            <span>Chỉ hiện đang theo dõi</span>
-          </label>
-
-          <div class="discover-fp-search-wrap">
-            <input type="search" id="discoverFanpageSearch" class="filter-select" style="width:100%;"
-              placeholder="Tìm tên fanpage..." oninput="renderDiscoverFanpageFilter()" />
-          </div>
-
-          <div id="discoverFanpageList" class="discover-fp-list">
-            <span style="font-size: 12.5px; color: var(--muted);">Đang tải danh sách fanpage...</span>
-          </div>
-        </aside>
-
-        <!-- Inner-Left Column: Filter Card -->
-        <aside class="card sidebar-card" aria-label="Bộ lọc hoạt động">
-          <div class="sidebar-head">
-            <h2 class="sidebar-title">Bộ lọc</h2>
-            <button type="button" class="link-btn" onclick="resetDiscoverFilters()">Đặt lại</button>
-          </div>
-
-          <div class="filter-group">
-            <span class="filter-label">Học kỳ &amp; Năm học</span>
-            <div class="semester-split-row">
-              <select id="discoverTermSelect" class="filter-select" aria-label="Chọn học kỳ">
-                <option value="all" selected>Tất cả HK</option>
-                <option value="HK1">HK1</option>
-                <option value="HK2">HK2</option>
-                <option value="HK3">HK3</option>
-              </select>
-              <select id="discoverYearSelect" class="filter-select" aria-label="Chọn năm học">
-                <option value="all" selected>Tất cả năm</option>
-                <option value="26-27">26-27</option>
-                <option value="25-26">25-26</option>
-                <option value="24-25">24-25</option>
-              </select>
+          <!-- Pane 1: Compact Zero-Scroll Filters -->
+          <div id="sidebarPaneFilters" class="sidebar-mode-pane active">
+            <div class="sidebar-head" style="margin-bottom: 12px; padding-bottom: 10px;">
+              <h2 class="sidebar-title">Bộ lọc</h2>
+              <button type="button" class="link-btn" onclick="resetDiscoverFilters()">Đặt lại</button>
             </div>
-          </div>
 
-          <div class="filter-divider"></div>
-
-          <div class="filter-group">
-            <label for="discoverSortSelect" class="filter-label">Sắp xếp theo</label>
-            <select id="discoverSortSelect" class="filter-select">
-              <option value="newest">Mới nhất</option>
-              <option value="deadline">Hạn đăng ký gần nhất</option>
-              <option value="event_start">Ngày diễn ra gần nhất</option>
-              <option value="credit">Điểm rèn luyện cao nhất</option>
-            </select>
-          </div>
-
-          <div class="filter-divider"></div>
-
-          <div class="filter-group">
-            <span class="filter-label">Tiêu chí rèn luyện</span>
-            <div class="check-list">
-              <label id="catRowAll" class="check-row checked">
-                <input type="checkbox" id="catCheckAll" checked onchange="onToggleAllCategories(this.checked)" />
-                <span>Tất cả tiêu chí</span>
-              </label>
-              <label id="catRow1" class="check-row">
-                <input type="checkbox" class="cat-filter-cb" value="1" onchange="onToggleCategoryCheckbox()" />
-                <span>Mục 1 · Học tập</span>
-              </label>
-              <label id="catRow2" class="check-row">
-                <input type="checkbox" class="cat-filter-cb" value="2" onchange="onToggleCategoryCheckbox()" />
-                <span>Mục 2 · Nội quy, quy chế</span>
-              </label>
-              <label id="catRow3" class="check-row">
-                <input type="checkbox" class="cat-filter-cb" value="3" onchange="onToggleCategoryCheckbox()" />
-                <span>Mục 3 · Hoạt động xã hội</span>
-              </label>
-              <label id="catRow4" class="check-row">
-                <input type="checkbox" class="cat-filter-cb" value="4" onchange="onToggleCategoryCheckbox()" />
-                <span>Mục 4 · Cộng đồng</span>
-              </label>
-              <label id="catRow5" class="check-row">
-                <input type="checkbox" class="cat-filter-cb" value="5" onchange="onToggleCategoryCheckbox()" />
-                <span>Mục 5 · Công tác đoàn thể</span>
-              </label>
-            </div>
-          </div>
-
-          <div class="filter-divider"></div>
-
-          <div class="filter-group">
-            <span class="filter-label">Hình thức</span>
-            <div class="check-list">
-              <label id="formatOnlineRow" class="check-row">
-                <input type="checkbox" id="formatOnlineCheck" onchange="onFormatFilterToggle()" />
-                <span>Online</span>
-              </label>
-              <label id="formatOfflineRow" class="check-row">
-                <input type="checkbox" id="formatOfflineCheck" onchange="onFormatFilterToggle()" />
-                <span>Offline</span>
-              </label>
-            </div>
-          </div>
-
-          <div id="discoverOnlyFilters">
-            <div class="filter-divider"></div>
             <div class="filter-group">
-              <span class="filter-label">Trạng thái</span>
+              <span class="filter-label">Học kỳ &amp; Năm học</span>
+              <div class="semester-split-row">
+                <select id="discoverTermSelect" class="filter-select" aria-label="Chọn học kỳ" onchange="applyDiscoverFilterCard()">
+                  <option value="all" selected>Tất cả HK</option>
+                  <option value="HK1">HK1</option>
+                  <option value="HK2">HK2</option>
+                  <option value="HK3">HK3</option>
+                </select>
+                <select id="discoverYearSelect" class="filter-select" aria-label="Chọn năm học" onchange="applyDiscoverFilterCard()">
+                  <option value="all" selected>Tất cả năm</option>
+                  <option value="26-27">26-27</option>
+                  <option value="25-26">25-26</option>
+                  <option value="24-25">24-25</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="filter-divider"></div>
+
+            <div class="filter-group">
+              <span class="filter-label">Tiêu chí rèn luyện</span>
               <div class="check-list">
-                <label id="openOnlyRow" class="check-row">
-                  <input type="checkbox" id="openOnlyCheck" onchange="onOpenOnlyCheckToggle(this.checked)" />
-                  <span>Hiển thị hoạt động đang mở đăng ký</span>
+                <label id="catRowAll" class="check-row checked">
+                  <input type="checkbox" id="catCheckAll" checked onchange="onToggleAllCategories(this.checked)" />
+                  <span>Tất cả tiêu chí</span>
                 </label>
-                <label id="eligibleOnlyRow" class="check-row">
-                  <input type="checkbox" id="eligibleOnlyCheck" onchange="onEligibleOnlyToggle(this.checked)" />
-                  <span>Chỉ hoạt động phù hợp đối tượng</span>
+                <label id="catRow1" class="check-row">
+                  <input type="checkbox" class="cat-filter-cb" value="1" onchange="onToggleCategoryCheckbox()" />
+                  <span>Mục 1 · Học tập</span>
+                </label>
+                <label id="catRow2" class="check-row">
+                  <input type="checkbox" class="cat-filter-cb" value="2" onchange="onToggleCategoryCheckbox()" />
+                  <span>Mục 2 · Nội quy, quy chế</span>
+                </label>
+                <label id="catRow3" class="check-row">
+                  <input type="checkbox" class="cat-filter-cb" value="3" onchange="onToggleCategoryCheckbox()" />
+                  <span>Mục 3 · Hoạt động xã hội</span>
+                </label>
+                <label id="catRow4" class="check-row">
+                  <input type="checkbox" class="cat-filter-cb" value="4" onchange="onToggleCategoryCheckbox()" />
+                  <span>Mục 4 · Cộng đồng</span>
+                </label>
+                <label id="catRow5" class="check-row">
+                  <input type="checkbox" class="cat-filter-cb" value="5" onchange="onToggleCategoryCheckbox()" />
+                  <span>Mục 5 · Công tác đoàn thể</span>
                 </label>
               </div>
             </div>
@@ -418,19 +378,54 @@
             <div class="filter-divider"></div>
 
             <div class="filter-group">
-              <label for="discoverFacultySelect" class="filter-label">Đối tượng theo khoa</label>
-              <select id="discoverFacultySelect" class="filter-select" aria-label="Lọc theo khoa">
-                <option value="all" selected>Tất cả các khoa</option>
-              </select>
+              <span class="filter-label">Hình thức</span>
+              <div class="format-pill-row">
+                <label id="formatOnlineRow" class="format-pill-toggle">
+                  <input type="checkbox" id="formatOnlineCheck" onchange="onFormatFilterToggle()" />
+                  <span>Online</span>
+                </label>
+                <label id="formatOfflineRow" class="format-pill-toggle">
+                  <input type="checkbox" id="formatOfflineCheck" onchange="onFormatFilterToggle()" />
+                  <span>Offline</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="filter-divider"></div>
+
+            <div class="filter-group">
+              <span class="filter-label">Trạng thái</span>
+              <label id="openOnlyRow" class="check-row">
+                <input type="checkbox" id="openOnlyCheck" onchange="onOpenOnlyCheckToggle(this.checked)" />
+                <span>Đang mở đăng ký</span>
+              </label>
             </div>
           </div>
 
-          <div class="filter-apply-wrap">
-            <button type="button" id="applyDiscoverFiltersBtn" class="btn btn-primary filter-apply-btn" onclick="applyDiscoverFilterCard()">Áp dụng</button>
+          <!-- Pane 2: Dedicated Fanpages List -->
+          <div id="sidebarPaneFanpages" class="sidebar-mode-pane" hidden>
+            <div class="sidebar-head" style="margin-bottom: 10px; padding-bottom: 10px;">
+              <h2 class="sidebar-title">Fanpages</h2>
+              <button type="button" class="link-btn" onclick="clearFanpageSelection()">Bỏ chọn</button>
+            </div>
+
+            <label id="followedFanpagesOnlyRow" class="check-row discover-fp-followed-toggle">
+              <input type="checkbox" id="followedFanpagesOnlyCheck" onchange="onFollowedFanpagesOnlyToggle(this.checked)" />
+              <span>Chỉ hiện đang theo dõi</span>
+            </label>
+
+            <div class="discover-fp-search-wrap">
+              <input type="search" id="discoverFanpageSearch" class="filter-select" style="width:100%;"
+                placeholder="Tìm tên fanpage..." oninput="renderDiscoverFanpageFilter()" />
+            </div>
+
+            <div id="discoverFanpageList" class="discover-fp-list">
+              <span style="font-size: 12.5px; color: var(--muted);">Đang tải danh sách fanpage...</span>
+            </div>
           </div>
         </aside>
 
-        <!-- Center Column: Search + Main Event Feed -->
+        <!-- Right Main Column: Search + Quick Bar (Sort Left, Range Right) + Feed -->
         <div class="discover-main-col">
           <div class="search-box">
             <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -442,11 +437,26 @@
               placeholder="Tìm tên hoạt động, đơn vị tổ chức..." oninput="onDiscoverSearchInput()" />
           </div>
 
-          <div id="discoverSubViewAll" class="discover-subview active">
-            <div class="feed-meta-row">
-              <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
+          <!-- Quick Horizontal Bar: Sort on Left, Range on Right -->
+          <div class="discover-quickbar">
+            <div class="discover-quickbar-left">
+              <div class="quick-sort-wrap">
+                <label for="discoverSortSelect" class="quick-sort-label">Sắp xếp:</label>
+                <select id="discoverSortSelect" class="filter-select quick-sort-select" onchange="applyDiscoverFilterCard()">
+                  <option value="newest">Mới nhất</option>
+                  <option value="deadline">Hạn đăng ký gần nhất</option>
+                  <option value="event_start">Ngày diễn ra gần nhất</option>
+                  <option value="credit">Điểm rèn luyện cao nhất</option>
+                </select>
+              </div>
             </div>
 
+            <div class="discover-quickbar-right">
+              <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
+            </div>
+          </div>
+
+          <div id="discoverSubViewAll" class="discover-subview active">
             <div id="discoverFeedList" class="event-feed-list">
               <div class="card empty-box">Đang tải danh sách hoạt động...</div>
             </div>
@@ -454,26 +464,6 @@
             <div id="discoverPagination" class="pagination-bar"></div>
           </div>
         </div>
-
-        <!-- Far-Right Column: Compact Interested & Registered/In-Progress Panel -->
-        <aside class="card discover-right-panel" aria-label="Hoạt động Quan tâm và Đã đăng ký">
-          <div class="discover-right-tabs" role="tablist" aria-label="Phân mục theo dõi">
-            <button type="button" id="discoverSubTabInterested" class="discover-right-tab-btn active" role="tab" aria-selected="true"
-              onclick="switchDiscoverRightTab('interested')">
-              <span>Quan tâm</span>
-              <span id="navInterestedBadge" class="nav-tab-count" hidden>0</span>
-            </button>
-            <button type="button" id="discoverSubTabRegistered" class="discover-right-tab-btn" role="tab" aria-selected="false"
-              onclick="switchDiscoverRightTab('registered')">
-              <span>Đã ĐK / Đang diễn ra</span>
-              <span id="navRegisteredBadge" class="nav-tab-count" hidden>0</span>
-            </button>
-          </div>
-
-          <div id="followingFeedList" class="discover-mini-list">
-            <div class="empty-box" style="padding:18px; font-size:13px;">Đang tải...</div>
-          </div>
-        </aside>
       </div>
     </section>
 
@@ -532,22 +522,7 @@
           <div id="historyAccordionStack" class="accordion-stack"></div>
 
           <div class="history-footer-strip">
-            <div class="history-penalty-summary">
-              <span id="historyPenaltyLabel" style="color: var(--danger); font-weight: 600;">Điểm trừ: 0</span>
-              <button type="button" id="toggleManualPenaltyBtn" class="btn btn-outline btn-sm"
-                onclick="toggleManualPenaltyEditor()">
-                Điều chỉnh điểm trừ thủ công
-              </button>
-            </div>
-            <div id="manualPenaltyEditor" class="manual-penalty-editor" hidden>
-              <label for="manualPenaltyInput" class="manual-penalty-label">Điểm trừ ngoài hệ thống (0–100):</label>
-              <input type="number" id="manualPenaltyInput" class="manual-penalty-input" min="0" max="100" step="1"
-                value="0" />
-              <button type="button" id="saveManualPenaltyBtn" class="btn btn-primary btn-sm"
-                onclick="saveManualPenaltyAdjustment()">
-                Lưu
-              </button>
-            </div>
+            <span id="historyPenaltyLabel" style="color: var(--danger); font-weight: 600;">Điểm trừ: 0</span>
           </div>
         </div>
       </div>
@@ -872,7 +847,10 @@
         <div class="modal-footer">
           <span id="detailFooterStatus" class="modal-footer-note">Đang mở đăng ký</span>
           <div class="modal-footer-btns">
-            <button type="button" class="btn btn-outline" onclick="closeModal('detailModal')">Đóng</button>
+            <button type="button" id="detailCancelSubBtn" class="btn btn-outline" hidden
+              onclick="onDetailCancelSubscription()">
+              Hủy đăng ký
+            </button>
             <button type="button" id="detailPrimaryBtn" class="btn btn-primary" onclick="onDetailPrimaryAction()">
               Đăng ký tham gia ↗
             </button>
@@ -931,6 +909,56 @@
         <span id="evidenceUploadStatus" class="modal-footer-note">Các thay đổi được lưu tự động.</span>
         <div class="modal-footer-btns">
           <button type="button" class="btn btn-primary" onclick="closeModal('evidenceModal')">Hoàn tất</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ======================================================================
+       MODAL 2B: XÁC NHẬN ẨN HOẠT ĐỘNG KHỎI TRANG KHÁM PHÁ
+       ====================================================================== -->
+  <div id="dismissConfirmModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'dismissConfirmModal')">
+    <div class="modal-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="dismissModalTitle">
+      <div class="modal-top">
+        <div class="modal-eyebrow-row">
+          <span class="modal-eyebrow">XÁC NHẬN ẨN HOẠT ĐỘNG</span>
+          <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('dismissConfirmModal')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <h2 id="dismissModalTitle" class="modal-title">Ẩn hoạt động khỏi trang Khám phá?</h2>
+        <div class="modal-sub-row">
+          <span id="dismissModalEventName" class="modal-org">Tên hoạt động</span>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <p id="dismissModalDesc" style="margin:0 0 12px; font-size:13.5px; color:var(--text-secondary); line-height:1.5;">
+          Hoạt động này sẽ được ẩn khỏi danh sách Khám phá của bạn.
+        </p>
+        <div class="dismiss-modal-reasons">
+          <div style="font-size:12.5px; font-weight:600; color:var(--muted); margin-bottom:8px;">
+            Lý do ít phù hợp (tùy chọn — giúp AI tinh chỉnh gợi ý):
+          </div>
+          <div id="dismissModalReasonChips" class="event-dismiss-chips">
+            <button type="button" class="dismiss-reason-chip" data-reason="too_far" onclick="selectDismissModalReason(this, 'too_far')">Xa / Khó đi</button>
+            <button type="button" class="dismiss-reason-chip" data-reason="inconvenient_time" onclick="selectDismissModalReason(this, 'inconvenient_time')">Trùng giờ / Bận</button>
+            <button type="button" class="dismiss-reason-chip" data-reason="low_points" onclick="selectDismissModalReason(this, 'low_points')">Ít điểm ĐRL</button>
+            <button type="button" class="dismiss-reason-chip" data-reason="not_interested" onclick="selectDismissModalReason(this, 'not_interested')">Không hợp gu</button>
+            <button type="button" class="dismiss-reason-chip" data-reason="deadline_too_close" onclick="selectDismissModalReason(this, 'deadline_too_close')">Sát hạn</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="modal-footer-note">Bạn có thể bật lại trong bộ lọc nếu cần.</span>
+        <div class="modal-footer-btns">
+          <button type="button" class="btn btn-outline" onclick="closeModal('dismissConfirmModal')">Hủy</button>
+          <button type="button" id="dismissConfirmBtn" class="btn btn-primary" onclick="confirmDismissEvent()">Xác nhận ẩn</button>
         </div>
       </div>
     </div>
