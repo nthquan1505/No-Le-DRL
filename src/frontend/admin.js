@@ -286,7 +286,7 @@ async function loadAdminEvents() {
   const yearSel = document.getElementById('adminYearSelect');
   try {
     const semQuery = semVal !== 'all' ? `&semester=${encodeURIComponent(semVal)}` : '';
-    const data = await adminApiJson(`/api/events?limit=500${semQuery}`);
+    const data = await adminApiJson(`/api/events?limit=200${semQuery}`);
     const rawEvents = data.events || [];
     if (yearSel && semVal === 'all') {
       const yearSet = new Set(['26-27', '25-26', '24-25']);
@@ -644,7 +644,10 @@ function openAdminEventModal(eventId) {
 
   const imgs = Array.isArray(ev.images_url) ? ev.images_url.filter(Boolean) : [];
   const imgsHtml = imgs.length
-    ? `<div class="event-detail-images">${imgs.map((u) => `<img src="${escapeHtml(u)}" alt="Poster" loading="lazy" />`).join('')}</div>`
+    ? `<div class="event-detail-images">${imgs.map((u) => {
+        const proxied = /^https?:\/\//i.test(u) ? `/api/media/proxy?url=${encodeURIComponent(u)}` : u;
+        return `<img src="${escapeHtml(proxied)}" alt="Poster" loading="lazy" decoding="async" />`;
+      }).join('')}</div>`
     : '';
 
   const audience = Array.isArray(ev.target_audience) && ev.target_audience.length

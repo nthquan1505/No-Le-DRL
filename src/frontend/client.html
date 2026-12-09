@@ -5,7 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>No lệ ĐRL — Không còn rơi lệ vì ĐRL</title>
-  <link rel="stylesheet" href="/client.css?v=21" />
+  <link rel="stylesheet" href="/client.css?v=22" />
 </head>
 
 <body>
@@ -283,31 +283,37 @@
     </section>
 
     <!-- ====================================================================
-         TAB 2: KHÁM PHÁ (`ui_2_khampha.png` + sub-tab `Đang theo dõi`)
+         TAB 2: KHÁM PHÁ (4-column wide layout: Fanpages | Bộ lọc | Feed | Quan tâm & Đã ĐK)
          ==================================================================== -->
     <section id="tab-discover" class="tab-view" aria-labelledby="navTabDiscover">
       <div class="page-header-row discover-header-row">
         <h1 class="page-title">Khám phá</h1>
-        <div class="discover-subtabs" role="tablist" aria-label="Chế độ xem Khám phá">
-          <button type="button" id="discoverSubTabAll" class="discover-subtab-btn active" role="tab" aria-selected="true"
-            onclick="switchDiscoverSubTab('all')">
-            <span>Tất cả hoạt động</span>
-          </button>
-          <button type="button" id="discoverSubTabInterested" class="discover-subtab-btn" role="tab" aria-selected="false"
-            onclick="switchDiscoverSubTab('interested')">
-            <span>Quan tâm</span>
-            <span id="navInterestedBadge" class="nav-tab-count" hidden>0</span>
-          </button>
-          <button type="button" id="discoverSubTabRegistered" class="discover-subtab-btn" role="tab" aria-selected="false"
-            onclick="switchDiscoverSubTab('registered')">
-            <span>Đã đăng ký / Đang diễn ra</span>
-            <span id="navRegisteredBadge" class="nav-tab-count" hidden>0</span>
-          </button>
-        </div>
       </div>
 
-      <div class="sidebar-layout">
-        <!-- Shared Filter Card (applies to both `Tất cả hoạt động` and `Đang theo dõi`) -->
+      <div class="discover-wide-layout">
+        <!-- Far-Left Column: Dedicated Fanpages Panel -->
+        <aside class="card discover-fanpage-panel" aria-label="Danh sách Fanpage">
+          <div class="sidebar-head" style="margin-bottom: 12px;">
+            <h2 class="sidebar-title">Fanpages</h2>
+            <button type="button" class="link-btn" onclick="clearFanpageSelection()">Bỏ chọn</button>
+          </div>
+
+          <label id="followedFanpagesOnlyRow" class="check-row discover-fp-followed-toggle">
+            <input type="checkbox" id="followedFanpagesOnlyCheck" onchange="onFollowedFanpagesOnlyToggle(this.checked)" />
+            <span>Chỉ hiện đang theo dõi</span>
+          </label>
+
+          <div class="discover-fp-search-wrap">
+            <input type="search" id="discoverFanpageSearch" class="filter-select" style="width:100%;"
+              placeholder="Tìm tên fanpage..." oninput="renderDiscoverFanpageFilter()" />
+          </div>
+
+          <div id="discoverFanpageList" class="discover-fp-list">
+            <span style="font-size: 12.5px; color: var(--muted);">Đang tải danh sách fanpage...</span>
+          </div>
+        </aside>
+
+        <!-- Inner-Left Column: Filter Card -->
         <aside class="card sidebar-card" aria-label="Bộ lọc hoạt động">
           <div class="sidebar-head">
             <h2 class="sidebar-title">Bộ lọc</h2>
@@ -342,25 +348,6 @@
               <option value="event_start">Ngày diễn ra gần nhất</option>
               <option value="credit">Điểm rèn luyện cao nhất</option>
             </select>
-          </div>
-
-          <!-- Following-only: subscription status -->
-          <div id="followingOnlyFilters" hidden>
-            <div class="filter-divider"></div>
-            <div class="filter-group">
-              <label for="followingStatusSelect" class="filter-label">Trạng thái theo dõi</label>
-              <select id="followingStatusSelect" class="filter-select">
-                <option value="active" selected>Tất cả đang theo dõi</option>
-                <option value="interested">Quan tâm (chưa đăng ký)</option>
-                <option value="registered">Đã đăng ký</option>
-                <option value="in_progress">Đang diễn ra</option>
-                <option value="missed">Đã bỏ lỡ</option>
-              </select>
-              <label id="followingIncludeMissedRow" class="check-row" style="margin-top: 10px;">
-                <input type="checkbox" id="followingIncludeMissedCheck" onchange="onFollowingIncludeMissedToggle(this.checked)" />
-                <span>Xem thêm hoạt động đã bỏ lỡ</span>
-              </label>
-            </div>
           </div>
 
           <div class="filter-divider"></div>
@@ -411,20 +398,7 @@
             </div>
           </div>
 
-          <!-- All-activities-only: open registration & fanpage follow/filter -->
           <div id="discoverOnlyFilters">
-            <div class="filter-divider"></div>
-            <div class="filter-group">
-              <span class="filter-label">Fanpage / Nguồn</span>
-              <label id="followedFanpagesOnlyRow" class="check-row" style="margin-bottom: 6px;">
-                <input type="checkbox" id="followedFanpagesOnlyCheck" onchange="onFollowedFanpagesOnlyToggle(this.checked)" />
-                <span>Chỉ hiện fanpage đang theo dõi</span>
-              </label>
-              <div id="discoverFanpageList" class="check-list" style="max-height: 170px; overflow-y: auto; padding-right: 4px;">
-                <span style="font-size: 12px; color: var(--muted);">Đang tải danh sách fanpage...</span>
-              </div>
-            </div>
-
             <div class="filter-divider"></div>
             <div class="filter-group">
               <span class="filter-label">Trạng thái</span>
@@ -438,20 +412,10 @@
           <div class="filter-apply-wrap">
             <button type="button" id="applyDiscoverFiltersBtn" class="btn btn-primary filter-apply-btn" onclick="applyDiscoverFilterCard()">Áp dụng</button>
           </div>
-
-          <!-- Following-only: summary -->
-          <div id="followingSummaryBlock" class="history-score-block" hidden>
-            <div class="history-score-eyebrow">TỔNG QUAN THEO DÕI</div>
-            <div class="following-summary-count">
-              <strong id="followingSummaryCount">0</strong>
-              <span>hoạt động</span>
-            </div>
-            <span id="followingSummaryPoints" class="badge-mint">Dự kiến +0 điểm ĐRL</span>
-          </div>
         </aside>
 
-        <!-- Right: Shared Search + Sub-view Feeds -->
-        <div>
+        <!-- Center Column: Search + Main Event Feed -->
+        <div class="discover-main-col">
           <div class="search-box">
             <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -462,7 +426,6 @@
               placeholder="Tìm tên hoạt động, đơn vị tổ chức..." oninput="onDiscoverSearchInput()" />
           </div>
 
-          <!-- SUB-VIEW 2A: TẤT CẢ HOẠT ĐỘNG -->
           <div id="discoverSubViewAll" class="discover-subview active">
             <div class="feed-meta-row">
               <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
@@ -474,18 +437,27 @@
 
             <div id="discoverPagination" class="pagination-bar"></div>
           </div>
-
-          <!-- SUB-VIEW 2B: ĐANG THEO DÕI -->
-          <div id="discoverSubViewFollowing" class="discover-subview">
-            <div class="feed-meta-row">
-              <span id="followingRangeLabel" class="feed-range-muted">Hiển thị 0 hoạt động</span>
-            </div>
-
-            <div id="followingFeedList" class="event-feed-list">
-              <div class="card empty-box">Đang tải danh sách theo dõi...</div>
-            </div>
-          </div>
         </div>
+
+        <!-- Far-Right Column: Compact Interested & Registered/In-Progress Panel -->
+        <aside class="card discover-right-panel" aria-label="Hoạt động Quan tâm và Đã đăng ký">
+          <div class="discover-right-tabs" role="tablist" aria-label="Phân mục theo dõi">
+            <button type="button" id="discoverSubTabInterested" class="discover-right-tab-btn active" role="tab" aria-selected="true"
+              onclick="switchDiscoverRightTab('interested')">
+              <span>Quan tâm</span>
+              <span id="navInterestedBadge" class="nav-tab-count" hidden>0</span>
+            </button>
+            <button type="button" id="discoverSubTabRegistered" class="discover-right-tab-btn" role="tab" aria-selected="false"
+              onclick="switchDiscoverRightTab('registered')">
+              <span>Đã ĐK / Đang diễn ra</span>
+              <span id="navRegisteredBadge" class="nav-tab-count" hidden>0</span>
+            </button>
+          </div>
+
+          <div id="followingFeedList" class="discover-mini-list">
+            <div class="empty-box" style="padding:18px; font-size:13px;">Đang tải...</div>
+          </div>
+        </aside>
       </div>
     </section>
 
@@ -1466,7 +1438,14 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=21"></script>
+  <script src="/client.js?v=22"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
+  </script>
 </body>
 
 </html>

@@ -321,6 +321,43 @@ class TestExistingProblemsFixes(unittest.TestCase):
         self.assertEqual(draft.event_start_datetime, "2026-12-20T08:00:00+07:00")
         self.assertEqual(draft.event_end_datetime, "2026-12-22T17:00:00+07:00")
 
+    def test_07_resource_optimizations_sw_media_proxy_and_pagination(self) -> None:
+        # 1. Service Worker served at root scope
+        sw_res = self.client.get("/sw.js")
+        self.assertEqual(sw_res.status_code, 200)
+        self.assertEqual(sw_res.headers.get("service-worker-allowed"), "/")
+
+        # 2. Media proxy rejects private/localhost SSRF URLs
+        bad_proxy = self.client.get("/api/media/proxy", params={"url": "http://127.0.0.1:8000/secret.png"})
+        self.assertEqual(bad_proxy.status_code, 400)
+
+        # 3. Discover pagination
+        for i in range(3):
+            self.db.insert_record(
+                "events",
+                {
+                    "title": f"Paginated Event {i}",
+                    "event_start_datetime": f"2027-04-0{i + 1}T08:00:00+07:00",
+                    "event_end_datetime": f"2027-04-0{i + 1}T11:00:00+07:00",
+                },
+                raise_on_error=True,
+            )
+
+        class _DummyRec:
+            def run_recommendation(self, req, calendar_token=None):
+                return {"ranked_events": [], "selected_events": []}
+
+        with patch("src.backend.client_controller.get_prototype_service", return_value=_DummyRec()):
+            p1 = self.client.post(
+                "/api/client/discover",
+                json={"page": 1, "page_size": 2, "reference_now": "2026-12-09T12:00:00+07:00"},
+            )
+            self.assertEqual(p1.status_code, 200)
+            body = p1.json()
+            self.assertEqual(body["count"], 2)
+            self.assertEqual(body["total_count"], 3)
+            self.assertTrue(body["has_more"])
+
 
 if __name__ == "__main__":
     unittest.main()

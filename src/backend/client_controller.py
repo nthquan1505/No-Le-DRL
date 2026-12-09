@@ -950,19 +950,34 @@ async def api_discover_events(
         keep_ended = include_ended
         visible_rows = []
         matched_fp_by_eid: Dict[int, List[int]] = {}
+        ongoing_counts_by_fp: Dict[int, int] = {int(fp["fanpage_id"]): 0 for fp in fanpages_list}
         for r in rows:
             eid = int(r["event_id"])
-            if _is_subscription_done(subs_map.get(eid)):
-                continue
-            if not keep_ended and _is_event_ended(r, ref_now):
-                continue
+            is_ended = _is_event_ended(r, ref_now)
             m_fps = _match_event_fanpage_ids(r, fanpages_list)
             matched_fp_by_eid[eid] = m_fps
+            if not is_ended:
+                for fid in m_fps:
+                    ongoing_counts_by_fp[fid] = ongoing_counts_by_fp.get(fid, 0) + 1
+            if _is_subscription_done(subs_map.get(eid)):
+                continue
+            if not keep_ended and is_ended:
+                continue
             if selected_fp_ids and not (selected_fp_ids.intersection(m_fps)):
                 continue
             if followed_only and not (followed_fp_ids.intersection(m_fps)):
                 continue
             visible_rows.append(r)
+
+        for fp in fanpages_list:
+            fp["ongoing_event_count"] = int(ongoing_counts_by_fp.get(int(fp["fanpage_id"]), 0))
+        fanpages_list.sort(
+            key=lambda fp: (
+                0 if fp.get("is_followed") else 1,
+                -int(fp.get("ongoing_event_count") or 0),
+                str(fp.get("name") or "").lower(),
+            )
+        )
 
         rec_out: Dict[str, Any] = {}
         rec_by_db_id: Dict[int, Dict[str, Any]] = {}
@@ -1049,8 +1064,30 @@ async def api_discover_events(
                 )
             events_out.append(item)
 
+        total_count = len(events_out)
+        raw_page = req.get("page")
+        raw_page_size = req.get("page_size")
+        page_num: Optional[int] = None
+        page_size_num: Optional[int] = None
+        has_more = False
+        if raw_page is not None or raw_page_size is not None:
+            try:
+                page_num = max(1, int(raw_page or 1))
+                page_size_num = max(1, min(100, int(raw_page_size or 24)))
+                start_idx = (page_num - 1) * page_size_num
+                end_idx = start_idx + page_size_num
+                has_more = end_idx < total_count
+                events_out = events_out[start_idx:end_idx]
+            except (TypeError, ValueError):
+                page_num = None
+                page_size_num = None
+
         return {
             "count": len(events_out),
+            "total_count": total_count,
+            "page": page_num,
+            "page_size": page_size_num,
+            "has_more": has_more,
             "events": events_out,
             "fanpages": fanpages_list,
             "semesters": _list_available_semesters(db),
@@ -1845,8 +1882,10 @@ def _list_fanpages_with_follow_state(db: DRLDatabaseManager, user_id: str) -> Li
                 "slug": slug,
                 "url": url,
                 "is_followed": fid in followed_set,
+                "ongoing_event_count": 0,
             }
         )
+    out.sort(key=lambda fp: (0 if fp["is_followed"] else 1, fp["name"].lower()))
     return out
 
 

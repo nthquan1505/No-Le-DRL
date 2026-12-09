@@ -57,6 +57,7 @@ const state = {
   filteredEvents: [],
   discoverPage: 1,
   discoverSubTab: 'all',
+  discoverRightTab: 'interested',
   fanpages: [],
   selectedFanpageIds: new Set(),
   followedFanpagesOnly: false,
@@ -378,7 +379,9 @@ function _applyActiveTabUi(tabName) {
   const isSubFollowing = isInterestedSub || isRegisteredSub;
   const mainTab = isSubFollowing ? 'discover' : tabName === 'plan' ? 'timetable' : tabName;
   if (mainTab === 'discover') {
-    state.discoverSubTab = isInterestedSub ? 'interested' : isRegisteredSub ? 'registered' : 'all';
+    state.discoverSubTab = 'all';
+    if (isInterestedSub) state.discoverRightTab = 'interested';
+    else if (isRegisteredSub) state.discoverRightTab = 'registered';
   }
   state.activeTab = mainTab;
 
@@ -390,47 +393,43 @@ function _applyActiveTabUi(tabName) {
   document.getElementById('navTabOverview')?.classList.toggle('active', mainTab === 'overview');
   document.getElementById('navTabDiscover')?.classList.toggle('active', mainTab === 'discover');
   document.getElementById('navTabHistory')?.classList.toggle('active', mainTab === 'history');
-  document.getElementById('navTabPlan')?.classList.toggle('active', mainTab === 'plan');
   document.getElementById('navTabTimetable')?.classList.toggle('active', mainTab === 'timetable');
 
-  const showFollowingSub = state.discoverSubTab === 'interested' || state.discoverSubTab === 'registered';
-  document.getElementById('discoverSubViewAll')?.classList.toggle('active', !showFollowingSub);
-  document.getElementById('discoverSubViewFollowing')?.classList.toggle('active', showFollowingSub);
-  const folOnly = document.getElementById('followingOnlyFilters');
-  const folSummary = document.getElementById('followingSummaryBlock');
-  const discOnly = document.getElementById('discoverOnlyFilters');
-  if (folOnly) folOnly.hidden = true;
-  if (folSummary) folSummary.hidden = !showFollowingSub;
-  if (discOnly) discOnly.hidden = showFollowingSub;
+  document.getElementById('discoverSubViewAll')?.classList.add('active');
+  _syncDiscoverRightTabButtons();
+}
 
-  const subAllBtn = document.getElementById('discoverSubTabAll');
+function _syncDiscoverRightTabButtons() {
+  const rightTab = state.discoverRightTab === 'registered' ? 'registered' : 'interested';
   const subIntBtn = document.getElementById('discoverSubTabInterested');
   const subRegBtn = document.getElementById('discoverSubTabRegistered');
-  if (subAllBtn) {
-    const active = state.discoverSubTab === 'all';
-    subAllBtn.classList.toggle('active', active);
-    subAllBtn.setAttribute('aria-selected', active ? 'true' : 'false');
-  }
   if (subIntBtn) {
-    const active = state.discoverSubTab === 'interested';
+    const active = rightTab === 'interested';
     subIntBtn.classList.toggle('active', active);
     subIntBtn.setAttribute('aria-selected', active ? 'true' : 'false');
   }
   if (subRegBtn) {
-    const active = state.discoverSubTab === 'registered';
+    const active = rightTab === 'registered';
     subRegBtn.classList.toggle('active', active);
     subRegBtn.setAttribute('aria-selected', active ? 'true' : 'false');
   }
 }
 
+function switchDiscoverRightTab(tab) {
+  state.discoverRightTab = tab === 'registered' ? 'registered' : 'interested';
+  _syncDiscoverRightTabButtons();
+  renderFollowingTab();
+}
+
 function switchDiscoverSubTab(subTab, opts = {}) {
-  const targetTab =
-    subTab === 'interested'
-      ? 'interested'
-      : subTab === 'registered' || subTab === 'following'
-      ? 'registered'
-      : 'discover';
-  switchTab(targetTab, opts);
+  if (subTab === 'interested' || subTab === 'registered' || subTab === 'following') {
+    state.discoverRightTab = subTab === 'interested' ? 'interested' : 'registered';
+    _syncDiscoverRightTabButtons();
+    renderFollowingTab();
+    if (state.activeTab !== 'discover') switchTab('discover', opts);
+    return;
+  }
+  switchTab('discover', opts);
 }
 
 function switchTab(tabName, opts = {}) {
@@ -2148,32 +2147,85 @@ function updateFollowingNavBadge() {
   }
 }
 
+function clearFanpageSelection() {
+  state.selectedFanpageIds = new Set();
+  state.followedFanpagesOnly = false;
+  const fpOnlyCb = document.getElementById('followedFanpagesOnlyCheck');
+  if (fpOnlyCb) fpOnlyCb.checked = false;
+  document.getElementById('followedFanpagesOnlyRow')?.classList.remove('checked');
+  const searchEl = document.getElementById('discoverFanpageSearch');
+  if (searchEl) searchEl.value = '';
+  renderDiscoverFanpageFilter();
+  applyDiscoverFiltersAndRender(true);
+}
+
 function renderDiscoverFanpageFilter() {
   const listEl = document.getElementById('discoverFanpageList');
   if (!listEl) return;
-  const fps = Array.isArray(state.fanpages) ? state.fanpages : [];
-  if (!fps.length) {
-    listEl.innerHTML = `<span style="font-size:12px; color:var(--muted);">Chưa có fanpage nào.</span>`;
+  const rawFps = Array.isArray(state.fanpages) ? state.fanpages.slice() : [];
+  if (!rawFps.length) {
+    listEl.innerHTML = `<span style="font-size:12.5px; color:var(--muted);">Chưa có fanpage nào.</span>`;
     return;
   }
-  listEl.innerHTML = fps
-    .map((fp) => {
-      const fid = Number(fp.fanpage_id);
-      const checked = state.selectedFanpageIds.has(fid);
-      const followed = Boolean(fp.is_followed);
-      return `
-        <div class="check-row ${checked ? 'checked' : ''}" style="justify-content:space-between; gap:6px; padding:4px 6px;">
-          <label style="display:flex; align-items:center; gap:7px; flex:1; min-width:0; cursor:pointer;">
-            <input type="checkbox" class="fp-filter-cb" value="${fid}" ${checked ? 'checked' : ''} onchange="onFanpageFilterChange()" />
-            <span style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:12.5px;" title="${escapeHtml(fp.name)}">${escapeHtml(fp.name)}</span>
-          </label>
-          <button type="button" class="icon-btn" style="width:24px; height:24px; flex-shrink:0; color:${followed ? '#E8A317' : 'var(--muted)'};"
-            title="${followed ? 'Bỏ theo dõi fanpage' : 'Theo dõi fanpage'}"
-            onclick="toggleFollowFanpage(${fid}, event)">${followed ? '★' : '☆'}</button>
-        </div>
-      `;
-    })
-    .join('');
+
+  // Prioritize followed fanpages on top, then by ongoing event count descending, then name
+  rawFps.sort((a, b) => {
+    const fa = a.is_followed ? 0 : 1;
+    const fb = b.is_followed ? 0 : 1;
+    if (fa !== fb) return fa - fb;
+    const ca = Number(a.ongoing_event_count || 0);
+    const cb = Number(b.ongoing_event_count || 0);
+    if (cb !== ca) return cb - ca;
+    return String(a.name || '').localeCompare(String(b.name || ''), 'vi');
+  });
+
+  const fpQuery = (document.getElementById('discoverFanpageSearch')?.value || '').trim().toLowerCase();
+  const fps = fpQuery
+    ? rawFps.filter((fp) => `${fp.name || ''} ${fp.slug || ''}`.toLowerCase().includes(fpQuery))
+    : rawFps;
+
+  if (!fps.length) {
+    listEl.innerHTML = `<span style="font-size:12.5px; color:var(--muted); padding:6px;">Không tìm thấy fanpage phù hợp.</span>`;
+    return;
+  }
+
+  const followedFps = fps.filter((fp) => fp.is_followed);
+  const otherFps = fps.filter((fp) => !fp.is_followed);
+
+  const renderItem = (fp) => {
+    const fid = Number(fp.fanpage_id);
+    const checked = state.selectedFanpageIds.has(fid);
+    const followed = Boolean(fp.is_followed);
+    const ongoing = Number(fp.ongoing_event_count || 0);
+    const ongoingText = ongoing > 0 ? `${ongoing} sự kiện đang diễn ra` : '0 sự kiện đang mở';
+    return `
+      <div class="discover-fp-item ${checked ? 'is-selected' : ''}">
+        <label class="discover-fp-label">
+          <input type="checkbox" class="fp-filter-cb" value="${fid}" ${checked ? 'checked' : ''} onchange="onFanpageFilterChange()" />
+          <span class="discover-fp-name-wrap">
+            <span class="discover-fp-name" title="${escapeHtml(fp.name)}">${escapeHtml(fp.name)}</span>
+            <span class="discover-fp-ongoing ${ongoing > 0 ? 'has-events' : ''}">${escapeHtml(ongoingText)}</span>
+          </span>
+        </label>
+        <button type="button" class="discover-fp-star ${followed ? 'is-followed' : ''}"
+          title="${followed ? 'Bỏ theo dõi fanpage' : 'Theo dõi fanpage'}"
+          onclick="toggleFollowFanpage(${fid}, event)">${followed ? '★' : '☆'}</button>
+      </div>
+    `;
+  };
+
+  const parts = [];
+  if (followedFps.length) {
+    parts.push(`<div class="discover-fp-section-label">Đang theo dõi (${followedFps.length})</div>`);
+    parts.push(followedFps.map(renderItem).join(''));
+    if (otherFps.length) {
+      parts.push(`<div class="discover-fp-section-label">Fanpage khác (${otherFps.length})</div>`);
+    }
+  }
+  if (otherFps.length) {
+    parts.push(otherFps.map(renderItem).join(''));
+  }
+  listEl.innerHTML = parts.join('');
 }
 
 function onFanpageFilterChange() {
@@ -2242,142 +2294,64 @@ async function unfollowEventFromCard(domEvent, eventId) {
 function renderFollowingTab() {
   const feedEl = document.getElementById('followingFeedList');
   if (!feedEl) return;
+  _syncDiscoverRightTabButtons();
 
   if (!state.dashboard) {
-    feedEl.innerHTML = `<div class="card empty-box">Đang tải danh sách theo dõi...</div>`;
+    feedEl.innerHTML = `<div class="empty-box" style="padding:18px; font-size:13px;">Đang tải...</div>`;
     return;
   }
 
+  const rightTab = state.discoverRightTab === 'registered' ? 'registered' : 'interested';
   const allSubs = (state.dashboard.subscriptions || []).filter(
     (s) => _normalizeSubStatus(s.status) !== 'done'
   );
 
-  // Shared sidebar controls (same as `Tất cả hoạt động`) + following-only status filters
-  const semVal = (state.discoverSemester || getDiscoverSemesterValue() || 'all').trim();
-  const subTabMode = state.discoverSubTab; // 'interested' | 'registered' | 'all'
-  const sortMode = (document.getElementById('discoverSortSelect')?.value || 'newest').trim();
-  const query = (document.getElementById('discoverSearchInput')?.value || '').trim().toLowerCase();
-  const catSet = getSelectedCategories();
-
-  let items = allSubs.filter((s) => {
-    const st = _normalizeSubStatus(s.status);
-    const ev = s.event || {};
-
-    if (subTabMode === 'interested') {
-      if (st !== 'interested') return false;
-    } else if (subTabMode === 'registered') {
-      if (st !== 'registered' && st !== 'in_progress') return false;
-    } else {
-      if (!ACTIVE_FOLLOWING_STATUSES.has(st)) return false;
-    }
-
-    if (semVal && semVal !== 'all') {
-      const evSem = String(ev.semester || '').toLowerCase();
-      if (!evSem.includes(semVal.toLowerCase())) return false;
-    }
-
-    if (catSet && !catSet.has(Number(ev.category || 0))) return false;
-
-    if (!matchesFormatFilter(ev)) return false;
-
-    if (query) {
-      const hay = `${ev.title || ''} ${ev.organizer || ''} ${ev.tag_label || ''} ${ev.location || ''} ${ev.description || ''}`.toLowerCase();
-      if (!hay.includes(query)) return false;
-    }
-
-    return true;
-  });
-
-  items = items.slice().sort((a, b) => {
-    const evA = a.event || {};
-    const evB = b.event || {};
-    if (sortMode === 'newest') {
-      return Number(b.event_id || 0) - Number(a.event_id || 0);
-    }
-    if (sortMode === 'credit') {
-      const pa = Number(a.display_points ?? evA.min_credit ?? 0);
-      const pb = Number(b.display_points ?? evB.min_credit ?? 0);
-      return pb - pa || Number(b.event_id || 0) - Number(a.event_id || 0);
-    }
-    if (sortMode === 'event_start') {
+  const items = allSubs
+    .filter((s) => {
+      const st = _normalizeSubStatus(s.status);
+      if (rightTab === 'interested') return st === 'interested';
+      return st === 'registered' || st === 'in_progress';
+    })
+    .sort((a, b) => {
+      const evA = a.event || {};
+      const evB = b.event || {};
       const sa = parseIsoDate(evA.event_start_datetime || evA.reg_end_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
       const sb = parseIsoDate(evB.event_start_datetime || evB.reg_end_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
       return sa - sb || Number(b.event_id || 0) - Number(a.event_id || 0);
-    }
-    // Default `deadline`: open/upcoming deadlines first, then chronological
-    const endedA = isClientEventEnded(evA) ? 1 : 0;
-    const endedB = isClientEventEnded(evB) ? 1 : 0;
-    if (endedA !== endedB) return endedA - endedB;
-    const da = parseIsoDate(evA.reg_end_datetime || evA.event_start_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
-    const db = parseIsoDate(evB.reg_end_datetime || evB.event_start_datetime)?.getTime() ?? Number.MAX_SAFE_INTEGER;
-    return da - db || Number(b.event_id || 0) - Number(a.event_id || 0);
-  });
-
-  const expectedPoints = items.reduce((acc, s) => {
-    const st = _normalizeSubStatus(s.status);
-    if (st === 'missed') return acc;
-    const ev = s.event || {};
-    const pts = Number(s.display_points ?? ev.min_credit ?? 0);
-    return acc + Math.max(0, pts);
-  }, 0);
-
-  const countEl = document.getElementById('followingSummaryCount');
-  const pointsEl = document.getElementById('followingSummaryPoints');
-  const rangeEl = document.getElementById('followingRangeLabel');
-  if (countEl) countEl.textContent = String(items.length);
-  if (pointsEl) pointsEl.textContent = `Dự kiến +${expectedPoints} điểm ĐRL`;
-  if (rangeEl) {
-    rangeEl.textContent =
-      items.length === 0
-        ? 'Hiển thị 0 hoạt động'
-        : `Hiển thị ${items.length} hoạt động đang theo dõi`;
-  }
-
-  if (!allSubs.length) {
-    feedEl.innerHTML = `
-      <div class="card empty-box">
-        <div>Bạn chưa theo dõi hoạt động nào. Hãy khám phá các sự kiện phù hợp và nhấn <strong>Quan tâm</strong> hoặc <strong>Đăng ký</strong> để lưu vào đây.</div>
-        <div style="margin-top: 14px;">
-          <button type="button" class="btn btn-primary" onclick="switchDiscoverSubTab('all')">
-            Tất cả hoạt động <span aria-hidden="true">→</span>
-          </button>
-        </div>
-      </div>
-    `;
-    return;
-  }
+    });
 
   if (!items.length) {
-    const missedCount = allSubs.filter((s) => _normalizeSubStatus(s.status) === 'missed').length;
-    if (statusMode === 'active' && !includeMissed && !query && semVal === 'all' && missedCount > 0) {
-      feedEl.innerHTML = `
-        <div class="card empty-box">
-          <div>Hiện không có hoạt động nào đang chờ tham gia (có ${missedCount} hoạt động ở mục <strong>Đã bỏ lỡ</strong>).</div>
-          <div style="margin-top: 14px;">
-            <button type="button" class="btn btn-primary" onclick="switchDiscoverSubTab('all')">
-              Tất cả hoạt động <span aria-hidden="true">→</span>
-            </button>
-          </div>
-        </div>
-      `;
-      return;
-    }
-    feedEl.innerHTML = `<div class="card empty-box">Không tìm thấy hoạt động đang theo dõi phù hợp với bộ lọc hiện tại.</div>`;
+    const emptyMsg =
+      rightTab === 'interested'
+        ? 'Chưa có hoạt động nào ở mục Quan tâm.'
+        : 'Chưa có hoạt động nào đã đăng ký hoặc đang diễn ra.';
+    feedEl.innerHTML = `<div class="empty-box" style="padding:20px 14px; font-size:13px; color:var(--muted); text-align:center;">${emptyMsg}</div>`;
     return;
   }
 
   feedEl.innerHTML = items
-    .map((s) =>
-      renderDiscoverEventCard(s.event || { event_id: s.event_id }, {
-        sub: {
-          status: s.status,
-          role: s.role,
-          credit: s.credit,
-          evidence_count: s.evidence_count,
-        },
-        displayPoints: s.display_points,
-      })
-    )
+    .map((s) => {
+      const ev = s.event || { event_id: s.event_id };
+      const eid = Number(ev.event_id || s.event_id);
+      const title = ev.title || `Hoạt động #${eid}`;
+      const timeLabel = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime) || 'Đang cập nhật thời gian';
+      const locLabel = (ev.location || '').trim() || (ev.is_online ? 'Online' : 'Đang cập nhật địa điểm');
+      return `
+        <button type="button" class="discover-mini-card" onclick="openEventDetailModal(${eid})">
+          <div class="discover-mini-title">${escapeHtml(title)}</div>
+          <div class="discover-mini-meta">
+            <span class="discover-mini-meta-row">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="4" rx="2"/><line x1="16" x2="16" y1="2" y2="6"/><line x1="8" x2="8" y1="2" y2="6"/><line x1="3" x2="21" y1="10" y2="10"/></svg>
+              <span>${escapeHtml(timeLabel)}</span>
+            </span>
+            <span class="discover-mini-meta-row">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>
+              <span>${escapeHtml(locLabel)}</span>
+            </span>
+          </div>
+        </button>
+      `;
+    })
     .join('');
 }
 
@@ -2708,7 +2682,12 @@ function renderDetailImageStage() {
     }
     renderDetailImageStage();
   };
-  img.src = urls[idx];
+  const rawImgUrl = String(urls[idx] || '').trim();
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  img.src = /^https?:\/\//i.test(rawImgUrl)
+    ? `/api/media/proxy?url=${encodeURIComponent(rawImgUrl)}`
+    : rawImgUrl;
 
   const multi = urls.length > 1;
   if (prevBtn) prevBtn.hidden = !multi;
@@ -5899,9 +5878,9 @@ const USER_TOUR_STEPS = [
   },
   {
     tab: 'discover',
-    selector: '#discoverSubTabAll',
+    selector: '#discoverSubTabInterested',
     title: '2. Khám phá & Phân mục theo dõi',
-    body: 'Xem các sự kiện đang mở và chưa kết thúc, đồng thời chuyển nhanh giữa 2 mục "Quan tâm" và "Đã đăng ký / Đang diễn ra" ngay trên trang Khám phá.',
+    body: 'Xem các sự kiện đang mở và chưa kết thúc, đồng thời theo dõi nhanh 2 mục "Quan tâm" và "Đã ĐK / Đang diễn ra" ở cột bên phải.',
   },
   {
     tab: 'discover',
