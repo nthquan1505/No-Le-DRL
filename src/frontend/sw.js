@@ -1,5 +1,5 @@
 /* Lightweight App-Shell & Media Cache Service Worker for No-Le-DRL (#7) */
-const CACHE_NAME = 'nole-drl-static-v2';
+const CACHE_NAME = 'nole-drl-static-v3';
 
 function isCacheableStaticRequest(url) {
   const path = url.pathname || '';
@@ -15,7 +15,9 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
-      cache.addAll(['/assets/pet/states.json', '/assets/pet/frames_bundle.json']).catch(() => {})
+      cache
+        .addAll(['/assets/pet/states.json', '/assets/pet/frames_bundle.json', '/assets/pet/loading_raccoon.png'])
+        .catch(() => {})
     )
   );
 });

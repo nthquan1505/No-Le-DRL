@@ -2208,6 +2208,76 @@ button, input, select, textarea {
   color: var(--brand);
 }
 
+@keyframes raccoonSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.raccoon-loader {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px 16px;
+  text-align: center;
+  color: var(--text-secondary);
+}
+
+.raccoon-loader.is-compact {
+  padding: 20px 12px;
+  gap: 8px;
+}
+
+.raccoon-loader-ring {
+  width: 72px;
+  height: 72px;
+  border-radius: 50%;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--brand-soft);
+  box-shadow: 0 4px 16px rgba(232, 99, 60, 0.14);
+}
+
+.raccoon-loader.is-compact .raccoon-loader-ring {
+  width: 52px;
+  height: 52px;
+  padding: 3px;
+}
+
+.raccoon-loader-img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  animation: raccoonSpin 1.35s linear infinite;
+  display: block;
+}
+
+.raccoon-loader-text {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.raccoon-loader.is-compact .raccoon-loader-text {
+  font-size: 12.5px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .raccoon-loader-img {
+    animation-duration: 3.5s;
+  }
+}
+
 /* ==========================================================================
    MODALS (CHI TIẾT HOẠT ĐỘNG, QUẢN LÝ MINH CHỨNG, CÀI ĐẶT / EMAIL)
    ========================================================================== */
@@ -2246,6 +2316,202 @@ button, input, select, textarea {
   width: min(1020px, 96vw);
   display: grid;
   grid-template-columns: minmax(310px, 44%) minmax(0, 1fr);
+}
+
+/* Detail Modal + Right Progress/Role Side Panel Layout */
+.detail-modal-layout {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
+  max-width: 96vw;
+  pointer-events: none;
+}
+
+.detail-modal-layout > .modal-dialog,
+.detail-modal-layout > .detail-progress-panel {
+  pointer-events: auto;
+}
+
+.detail-modal-layout.has-progress-panel > .modal-dialog.has-image {
+  width: min(920px, calc(96vw - 336px));
+}
+
+.detail-modal-layout.has-progress-panel > .modal-dialog:not(.has-image) {
+  width: min(640px, calc(96vw - 336px));
+}
+
+.detail-progress-panel {
+  width: 320px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-modal);
+  padding: 20px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  border: 1px solid var(--border);
+}
+
+.detail-progress-panel[hidden] {
+  display: none !important;
+}
+
+.detail-progress-header {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.detail-progress-label {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+.detail-progress-status {
+  color: var(--text);
+  font-weight: 800;
+}
+
+.detail-role-picker {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: start;
+}
+
+.detail-role-circle-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 4px 2px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  border-radius: 14px;
+  transition: transform 0.14s ease, opacity 0.14s ease;
+}
+
+.detail-role-circle-btn:hover {
+  transform: translateY(-2px);
+}
+
+.detail-role-circle-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.detail-role-avatar-frame {
+  width: 74px;
+  height: 74px;
+  border-radius: 16px;
+  border: 2.5px solid transparent;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.detail-role-circle-btn:hover .detail-role-avatar-frame {
+  background: var(--surface-subtle);
+  border-color: var(--border-strong);
+}
+
+.detail-role-circle-btn.is-selected .detail-role-avatar-frame {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  box-shadow: 0 4px 12px rgba(232, 99, 60, 0.18);
+}
+
+.detail-role-avatar-img {
+  width: 62px;
+  height: 62px;
+  display: block;
+  object-fit: contain;
+  image-rendering: pixelated;
+  border-radius: 50%;
+}
+
+.detail-role-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  color: var(--text-secondary);
+  transition: color 0.16s ease;
+}
+
+.detail-role-circle-btn.is-selected .detail-role-label {
+  color: var(--brand);
+  font-weight: 700;
+}
+
+.detail-progress-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.detail-progress-cancel-btn {
+  flex: 1;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 10px;
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+}
+
+.detail-progress-cancel-btn:hover {
+  background: #fdf0ed;
+  border-color: #f3c4b8;
+  color: #c2412d;
+}
+
+.detail-progress-complete-btn {
+  flex: 1.2;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 9px 12px;
+  white-space: nowrap;
+}
+
+.detail-progress-complete-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1080px) {
+  .detail-modal-layout.has-progress-panel {
+    flex-direction: column;
+    align-items: center;
+    max-height: 92vh;
+    overflow-y: auto;
+  }
+
+  .detail-modal-layout.has-progress-panel > .modal-dialog.has-image,
+  .detail-modal-layout.has-progress-panel > .modal-dialog:not(.has-image) {
+    width: min(920px, 96vw);
+  }
+
+  .detail-progress-panel {
+    width: min(440px, 96vw);
+  }
 }
 
 .modal-image-pane {

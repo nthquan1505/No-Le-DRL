@@ -306,6 +306,24 @@ function formatBytes(bytes) {
   return `${(n / (1024 * 1024)).toFixed(1).replace('.', ',')} MB`;
 }
 
+const DEFAULT_LOADING_TEXT = 'Trang đang tải, bạn đợi chút nhé.';
+
+function buildRaccoonLoaderHtml(options = {}) {
+  const { text = DEFAULT_LOADING_TEXT, compact = false, card = false, extraStyle = '' } = options;
+  const classes = ['raccoon-loader'];
+  if (compact) classes.push('is-compact');
+  if (card) classes.push('card');
+  const styleAttr = extraStyle ? ` style="${escapeHtml(extraStyle)}"` : '';
+  return `
+    <div class="${classes.join(' ')}" role="status" aria-live="polite"${styleAttr}>
+      <div class="raccoon-loader-ring">
+        <img src="/assets/pet/loading_raccoon.png" class="raccoon-loader-img" alt="Đang tải" />
+      </div>
+      <div class="raccoon-loader-text">${escapeHtml(text)}</div>
+    </div>
+  `;
+}
+
 function statusLabelVN(status) {
   switch (status) {
     case 'done':
@@ -1573,6 +1591,15 @@ async function loadDiscoverEvents(force = false) {
   }
   state.discoverLoadingIncludeEnded = reqIncludeEnded;
   state.discoverLoadingSemester = semVal;
+  const discoverModeChanged =
+    state.discoverLoadedIncludeEnded !== reqIncludeEnded ||
+    (state.discoverLoadedSemester || 'all') !== semVal;
+  if (!state.allEvents.length || discoverModeChanged) {
+    const feedEl = document.getElementById('discoverFeedList');
+    if (feedEl) {
+      feedEl.innerHTML = buildRaccoonLoaderHtml({ card: true });
+    }
+  }
   const promise = (async () => {
     try {
       const res = await apiJson('/api/client/discover', {
@@ -2467,7 +2494,7 @@ function renderFollowingTab() {
   _syncDiscoverRightTabButtons();
 
   if (!state.dashboard) {
-    feedEl.innerHTML = `<div class="empty-box" style="padding:18px; font-size:13px;">Đang tải...</div>`;
+    feedEl.innerHTML = buildRaccoonLoaderHtml({ compact: true });
     return;
   }
 
@@ -3295,14 +3322,59 @@ function openEventDetailModal(eventId) {
     ev.award || 'Tham gia đầy đủ thời lượng và điểm danh theo quy định của Ban tổ chức để được ghi nhận điểm rèn luyện.';
 
   // Role select & lifecycle quick actions
+  const subNorm = _normalizeSubStatus(subEntry?.status);
+  const showProgressPanel = subNorm === 'registered' || subNorm === 'in_progress';
+  const normalizedRole =
+    subEntry?.role === 'organizer'
+      ? 'host'
+      : subEntry?.role === 'volunteer'
+        ? 'collaborator'
+        : subEntry?.role || 'participant';
+
+  const endRaw = ev.event_end_datetime || null;
+  const startRaw = ev.event_start_datetime || null;
+  let effEndMs = endRaw ? Date.parse(endRaw) : NaN;
+  if (Number.isNaN(effEndMs) && startRaw) {
+    const sMs = Date.parse(startRaw);
+    if (!Number.isNaN(sMs)) effEndMs = sMs + 3 * 3600 * 1000;
+  }
+  const hasEnded = Number.isNaN(effEndMs) ? true : Date.now() >= effEndMs;
+  const canComplete = subNorm === 'in_progress' && hasEnded;
+  const cannotCompleteReason =
+    subNorm !== 'in_progress'
+      ? 'Cần đăng ký tham gia và chờ sự kiện chuyển sang trạng thái Đang diễn ra'
+      : `Chỉ có thể hoàn thành sau khi sự kiện kết thúc (${formatDateVN(new Date(effEndMs).toISOString())})`;
+
+  const roleRow = document.getElementById('detailRoleRow');
+  if (roleRow) {
+    roleRow.style.display = showProgressPanel ? 'none' : 'flex';
+  }
+
+  const modalLayout = document.getElementById('detailModalLayout');
+  if (modalLayout) {
+    modalLayout.classList.toggle('has-progress-panel', showProgressPanel);
+  }
+
+  const progressPanel = document.getElementById('detailProgressPanel');
+  if (progressPanel) {
+    progressPanel.hidden = !showProgressPanel;
+    if (showProgressPanel) {
+      const statusTextEl = document.getElementById('detailProgressStatusText');
+      if (statusTextEl) {
+        statusTextEl.textContent = subNorm === 'in_progress' ? 'Đang tham gia' : 'Đã đăng ký';
+      }
+      _syncDetailRoleCircleButtons(normalizedRole);
+      const completeBtn = document.getElementById('detailProgressCompleteBtn');
+      if (completeBtn) {
+        completeBtn.disabled = !canComplete;
+        completeBtn.title = canComplete ? '' : cannotCompleteReason;
+      }
+    }
+  }
+
   const roleSelect = document.getElementById('detailRoleSelect');
   if (roleSelect) {
-    roleSelect.value =
-      subEntry?.role === 'organizer'
-        ? 'host'
-        : subEntry?.role === 'volunteer'
-          ? 'collaborator'
-          : subEntry?.role || 'participant';
+    roleSelect.value = normalizedRole;
     roleSelect.disabled = !subEntry && isRegClosed;
     roleSelect.onchange = () => {
       if (subEntry) {
@@ -3315,7 +3387,7 @@ function openEventDetailModal(eventId) {
   if (lcBox) {
     if (!subEntry) {
       lcBox.innerHTML = `<span class="badge-neutral">Chưa lưu vào lịch sử</span>`;
-    } else {
+    } else if (!showProgressPanel) {
       const st = subEntry.status;
       const btns = [];
       if (st === 'interested') {
@@ -3324,26 +3396,13 @@ function openEventDetailModal(eventId) {
         );
       }
       if (st !== 'done') {
-        const endRaw = ev.event_end_datetime || null;
-        const startRaw = ev.event_start_datetime || null;
-        let effEndMs = endRaw ? Date.parse(endRaw) : NaN;
-        if (Number.isNaN(effEndMs) && startRaw) {
-          const sMs = Date.parse(startRaw);
-          if (!Number.isNaN(sMs)) effEndMs = sMs + 3 * 3600 * 1000;
-        }
-        const hasEnded = Number.isNaN(effEndMs) ? true : Date.now() >= effEndMs;
-        const canComplete = st === 'in_progress' && hasEnded;
         if (canComplete) {
           btns.push(
             `<button type="button" class="btn btn-primary btn-sm" onclick="updateSubscriptionLifecycle(${ev.event_id}, 'done')">Đánh dấu Hoàn thành</button>`
           );
         } else {
-          const reason =
-            st !== 'in_progress'
-              ? 'Cần đăng ký tham gia và chờ sự kiện chuyển sang trạng thái Đang diễn ra'
-              : `Chỉ có thể hoàn thành sau khi sự kiện kết thúc (${formatDateVN(new Date(effEndMs).toISOString())})`;
           btns.push(
-            `<button type="button" class="btn btn-primary btn-sm" disabled title="${escapeHtml(reason)}" style="opacity:0.55; cursor:not-allowed;">Đánh dấu Hoàn thành</button>`
+            `<button type="button" class="btn btn-primary btn-sm" disabled title="${escapeHtml(cannotCompleteReason)}" style="opacity:0.55; cursor:not-allowed;">Đánh dấu Hoàn thành</button>`
           );
         }
       } else {
@@ -3359,6 +3418,8 @@ function openEventDetailModal(eventId) {
         );
       }
       lcBox.innerHTML = btns.join('');
+    } else {
+      lcBox.innerHTML = '';
     }
   }
 
@@ -3404,6 +3465,7 @@ function openEventDetailModal(eventId) {
 
   // Footer status & Primary CTA (grey out & lock registration when ended or past registration deadline)
   const footerNote = document.getElementById('detailFooterStatus');
+  const closeFooterBtn = document.getElementById('detailCloseBtn');
   const cancelSubBtn = document.getElementById('detailCancelSubBtn');
   const primaryBtn = document.getElementById('detailPrimaryBtn');
   if (footerNote) {
@@ -3415,19 +3477,21 @@ function openEventDetailModal(eventId) {
           ? 'Đã quá hạn đăng ký'
           : 'Đang mở đăng ký';
   }
+  if (closeFooterBtn) {
+    closeFooterBtn.hidden = !showProgressPanel;
+  }
   if (cancelSubBtn) {
-    const subNorm = _normalizeSubStatus(subEntry?.status);
-    if (subNorm === 'interested') {
+    if (showProgressPanel) {
+      cancelSubBtn.hidden = true;
+    } else if (subNorm === 'interested') {
       cancelSubBtn.hidden = false;
       cancelSubBtn.textContent = 'Bỏ theo dõi';
-    } else if (subNorm === 'registered' || subNorm === 'in_progress') {
-      cancelSubBtn.hidden = false;
-      cancelSubBtn.textContent = 'Hủy đăng ký';
     } else {
       cancelSubBtn.hidden = true;
     }
   }
   if (primaryBtn) {
+    primaryBtn.hidden = showProgressPanel;
     if (!subEntry) {
       primaryBtn.textContent = ev.registration_url ? 'Đăng ký tham gia ↗' : 'Đăng ký tham gia';
       primaryBtn.disabled = isRegClosed;
@@ -3449,6 +3513,32 @@ function openEventDetailModal(eventId) {
   document.getElementById('detailModal').hidden = false;
 }
 
+function _syncDetailRoleCircleButtons(activeRole) {
+  const btns = document.querySelectorAll('#detailProgressPanel .detail-role-circle-btn');
+  btns.forEach((btn) => {
+    const isSel = btn.getAttribute('data-role') === activeRole;
+    btn.classList.toggle('is-selected', isSel);
+    btn.setAttribute('aria-checked', isSel ? 'true' : 'false');
+  });
+}
+
+async function onDetailSelectRole(roleValue) {
+  const eid = Number(state.activeDetailEventId);
+  if (!eid) return;
+  const { subEntry } = findEventAndSubscription(eid);
+  if (!subEntry) return;
+  _syncDetailRoleCircleButtons(roleValue);
+  const roleSelect = document.getElementById('detailRoleSelect');
+  if (roleSelect) roleSelect.value = roleValue;
+  await updateSubscriptionLifecycle(eid, null, roleValue);
+}
+
+async function onDetailMarkComplete() {
+  const eid = Number(state.activeDetailEventId);
+  if (!eid) return;
+  await updateSubscriptionLifecycle(eid, 'done');
+}
+
 async function onDetailCancelSubscription() {
   const eid = Number(state.activeDetailEventId);
   if (!eid) return;
@@ -3457,7 +3547,7 @@ async function onDetailCancelSubscription() {
   if (st === 'done') return;
   const msg =
     st === 'registered' || st === 'in_progress'
-      ? 'Đã hủy đăng ký hoạt động.'
+      ? 'Đã hủy tham gia hoạt động.'
       : 'Đã bỏ theo dõi hoạt động.';
   await removeSubscription(eid, msg);
 }
@@ -4266,7 +4356,7 @@ async function loadWeeklyPlan() {
     btn.disabled = true;
     btn.textContent = 'Đang lập kế hoạch...';
   }
-  container.innerHTML = '<div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">Đang tính toán lịch gợi ý...</div>';
+  container.innerHTML = buildRaccoonLoaderHtml({ card: true });
 
   try {
     const data = await apiJson('/api/recommendation/plan', {
@@ -4564,7 +4654,7 @@ async function loadTimetableWeek(force = false) {
   }
   if (refreshBtn) refreshBtn.disabled = true;
   if (grid && !ttState.loadedOnce) {
-    grid.innerHTML = '<div class="empty-box" style="grid-column:1/-1;">Đang tải lịch Google Calendar...</div>';
+    grid.innerHTML = buildRaccoonLoaderHtml({ extraStyle: 'grid-column:1/-1;' });
   }
 
   try {

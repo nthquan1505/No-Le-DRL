@@ -235,7 +235,12 @@
           </div>
 
           <div id="overviewUpcomingAgenda" class="agenda-days-list">
-            <div class="empty-box" style="padding: 28px 12px;">Đang tải lịch sự kiện...</div>
+            <div class="raccoon-loader is-compact" role="status" aria-live="polite">
+              <div class="raccoon-loader-ring">
+                <img src="/assets/pet/loading_raccoon.png" class="raccoon-loader-img" alt="Đang tải" />
+              </div>
+              <div class="raccoon-loader-text">Trang đang tải, bạn đợi chút nhé.</div>
+            </div>
           </div>
 
           <div class="overview-upcoming-footer">
@@ -420,7 +425,12 @@
             </div>
 
             <div id="discoverFanpageList" class="discover-fp-list">
-              <span style="font-size: 12.5px; color: var(--muted);">Đang tải danh sách fanpage...</span>
+              <div class="raccoon-loader is-compact" role="status" aria-live="polite">
+                <div class="raccoon-loader-ring">
+                  <img src="/assets/pet/loading_raccoon.png" class="raccoon-loader-img" alt="Đang tải" />
+                </div>
+                <div class="raccoon-loader-text">Trang đang tải, bạn đợi chút nhé.</div>
+              </div>
             </div>
           </div>
         </aside>
@@ -458,7 +468,12 @@
 
           <div id="discoverSubViewAll" class="discover-subview active">
             <div id="discoverFeedList" class="event-feed-list">
-              <div class="card empty-box">Đang tải danh sách hoạt động...</div>
+              <div class="card raccoon-loader" role="status" aria-live="polite">
+                <div class="raccoon-loader-ring">
+                  <img src="/assets/pet/loading_raccoon.png" class="raccoon-loader-img" alt="Đang tải" />
+                </div>
+                <div class="raccoon-loader-text">Trang đang tải, bạn đợi chút nhé.</div>
+              </div>
             </div>
 
             <div id="discoverPagination" class="pagination-bar"></div>
@@ -519,7 +534,14 @@
               oninput="renderHistoryTab()" />
           </div>
 
-          <div id="historyAccordionStack" class="accordion-stack"></div>
+          <div id="historyAccordionStack" class="accordion-stack">
+            <div class="card raccoon-loader" role="status" aria-live="polite">
+              <div class="raccoon-loader-ring">
+                <img src="/assets/pet/loading_raccoon.png" class="raccoon-loader-img" alt="Đang tải" />
+              </div>
+              <div class="raccoon-loader-text">Trang đang tải, bạn đợi chút nhé.</div>
+            </div>
+          </div>
 
           <div class="history-footer-strip">
             <span id="historyPenaltyLabel" style="color: var(--danger); font-weight: 600;">Điểm trừ: 0</span>
@@ -685,7 +707,8 @@
        MODAL 1: CHI TIẾT HOẠT ĐỘNG (`ui_4_modal_detail.png`)
        ====================================================================== -->
   <div id="detailModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'detailModal')">
-    <div id="detailModalDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+    <div id="detailModalLayout" class="detail-modal-layout">
+      <div id="detailModalDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
       <!-- Left Event Image Column (shown only when `images_url` is non-empty) -->
       <div id="detailImagePane" class="modal-image-pane" hidden>
         <div class="modal-image-stage">
@@ -847,6 +870,10 @@
         <div class="modal-footer">
           <span id="detailFooterStatus" class="modal-footer-note">Đang mở đăng ký</span>
           <div class="modal-footer-btns">
+            <button type="button" id="detailCloseBtn" class="btn btn-outline" hidden
+              onclick="closeModal('detailModal')">
+              Đóng
+            </button>
             <button type="button" id="detailCancelSubBtn" class="btn btn-outline" hidden
               onclick="onDetailCancelSubscription()">
               Hủy đăng ký
@@ -857,6 +884,52 @@
           </div>
         </div>
       </div>
+    </div>
+
+      <!-- Right Progress & Role Side Panel (shown for in-progress / participating events) -->
+      <aside id="detailProgressPanel" class="detail-progress-panel" hidden aria-label="Trạng thái & vai trò tham gia">
+        <div class="detail-progress-header">
+          <span class="detail-progress-label">Trạng thái:</span>
+          <span id="detailProgressStatusText" class="detail-progress-status">Đang tham gia</span>
+        </div>
+
+        <div class="detail-role-picker" role="radiogroup" aria-label="Chọn vai trò tham gia">
+          <button type="button" class="detail-role-circle-btn" data-role="participant" role="radio"
+            aria-checked="true" onclick="onDetailSelectRole('participant')">
+            <span class="detail-role-avatar-frame">
+              <img src="/assets/pet/role_participant.png" class="detail-role-avatar-img" alt="Người tham gia" />
+            </span>
+            <span class="detail-role-label">Người tham gia</span>
+          </button>
+
+          <button type="button" class="detail-role-circle-btn" data-role="host" role="radio"
+            aria-checked="false" onclick="onDetailSelectRole('host')">
+            <span class="detail-role-avatar-frame">
+              <img src="/assets/pet/role_host.png" class="detail-role-avatar-img" alt="Ban tổ chức" />
+            </span>
+            <span class="detail-role-label">Ban tổ chức</span>
+          </button>
+
+          <button type="button" class="detail-role-circle-btn" data-role="collaborator" role="radio"
+            aria-checked="false" onclick="onDetailSelectRole('collaborator')">
+            <span class="detail-role-avatar-frame">
+              <img src="/assets/pet/role_collaborator.png" class="detail-role-avatar-img" alt="Cộng tác viên" />
+            </span>
+            <span class="detail-role-label">Cộng tác viên</span>
+          </button>
+        </div>
+
+        <div class="detail-progress-actions">
+          <button type="button" id="detailProgressCancelBtn" class="btn detail-progress-cancel-btn"
+            onclick="onDetailCancelSubscription()">
+            Hủy tham gia
+          </button>
+          <button type="button" id="detailProgressCompleteBtn" class="btn btn-primary detail-progress-complete-btn"
+            onclick="onDetailMarkComplete()">
+            Đã hoàn thành
+          </button>
+        </div>
+      </aside>
     </div>
   </div>
 
