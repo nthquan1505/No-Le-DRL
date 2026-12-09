@@ -1278,6 +1278,15 @@ button, input, select, textarea {
   color: #fff;
 }
 
+.event-sub-btn.registered,
+.event-sub-btn.registered:hover,
+.event-sub-btn.registered:disabled {
+  background: var(--brand-soft);
+  border-color: var(--brand-banner-border);
+  color: var(--brand-hover);
+  cursor: default;
+}
+
 .event-sub-btn.subscribed {
   background: #edf4f0;
   border-color: #cfe2d9;
