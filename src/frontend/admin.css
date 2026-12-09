@@ -141,6 +141,25 @@
   background: #fafcfb;
 }
 
+.fanpage-table tbody tr.fp-row-selected {
+  background: var(--brand-soft, #eaf6f1);
+}
+
+.fp-select-col {
+  width: 42px;
+  text-align: center !important;
+  padding-left: 14px !important;
+  padding-right: 6px !important;
+}
+
+.fp-checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand);
+  cursor: pointer;
+  vertical-align: middle;
+}
+
 .fp-name {
   font-weight: 700;
   color: var(--text);

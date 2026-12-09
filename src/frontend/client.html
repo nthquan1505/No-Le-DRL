@@ -295,16 +295,19 @@
         <h1 class="page-title">Khám phá</h1>
         <div class="discover-top-tabs" role="tablist" aria-label="Phân mục khám phá">
           <button type="button" id="discoverSubTabAll" class="discover-top-tab-btn active" role="tab"
-            aria-selected="true" data-label="Tất cả hoạt động" onclick="switchDiscoverSubTab('all')">
-            Tất cả hoạt động
+            aria-selected="true" onclick="switchDiscoverSubTab('all')">
+            <span>Tất cả hoạt động</span>
+            <span id="navAllEventsBadge" class="nav-tab-count" hidden>0</span>
           </button>
           <button type="button" id="discoverSubTabInterested" class="discover-top-tab-btn" role="tab"
-            aria-selected="false" data-label="Đang theo dõi" onclick="switchDiscoverSubTab('interested')">
-            Đang theo dõi
+            aria-selected="false" onclick="switchDiscoverSubTab('interested')">
+            <span>Đang theo dõi</span>
+            <span id="navInterestedBadge" class="nav-tab-count" hidden>0</span>
           </button>
           <button type="button" id="discoverSubTabRegistered" class="discover-top-tab-btn" role="tab"
-            aria-selected="false" data-label="Đã đăng ký / Đang tham gia" onclick="switchDiscoverSubTab('registered')">
-            Đã đăng ký / Đang tham gia
+            aria-selected="false" onclick="switchDiscoverSubTab('registered')">
+            <span>Đã đăng ký / Đang tham gia</span>
+            <span id="navRegisteredBadge" class="nav-tab-count" hidden>0</span>
           </button>
         </div>
       </div>
@@ -314,12 +317,13 @@
         <aside class="card sidebar-card discover-a-sidebar discover-b-sidebar" aria-label="Bộ lọc và Fanpages">
           <div class="sidebar-mode-tabs" role="tablist" aria-label="Chuyển đổi Bộ lọc và Fanpages">
             <button type="button" id="sidebarTabFilters" class="sidebar-mode-btn active" role="tab"
-              aria-selected="true" data-label="Bộ lọc" onclick="switchDiscoverSidebarTab('filters')">
-              Bộ lọc
+              aria-selected="true" onclick="switchDiscoverSidebarTab('filters')">
+              <span>Bộ lọc</span>
             </button>
             <button type="button" id="sidebarTabFanpages" class="sidebar-mode-btn" role="tab"
-              aria-selected="false" data-label="Fanpages" onclick="switchDiscoverSidebarTab('fanpages')">
-              Fanpages
+              aria-selected="false" onclick="switchDiscoverSidebarTab('fanpages')">
+              <span>Fanpages</span>
+              <span id="fanpageSelectedBadge" class="quick-filter-badge" hidden>0</span>
             </button>
           </div>
 
@@ -395,16 +399,6 @@
                 </label>
               </div>
             </div>
-
-            <div class="filter-divider"></div>
-
-            <div class="filter-group">
-              <span class="filter-label">Trạng thái</span>
-              <label id="openOnlyRow" class="check-row">
-                <input type="checkbox" id="openOnlyCheck" onchange="onOpenOnlyCheckToggle(this.checked)" />
-                <span>Đang mở đăng ký</span>
-              </label>
-            </div>
           </div>
 
           <!-- Pane 2: Dedicated Fanpages List -->
@@ -447,9 +441,17 @@
               placeholder="Tìm tên hoạt động, đơn vị tổ chức..." oninput="onDiscoverSearchInput()" />
           </div>
 
-          <!-- Quick Horizontal Bar: Sort on Left, Range on Right -->
+          <!-- Quick Horizontal Bar: Open-only on Left, Range + Sort on Right -->
           <div class="discover-quickbar">
             <div class="discover-quickbar-left">
+              <label id="openOnlyRow" class="quick-filter-pill">
+                <input type="checkbox" id="openOnlyCheck" onchange="onOpenOnlyCheckToggle(this.checked)" />
+                <span>Đang mở đăng ký</span>
+              </label>
+            </div>
+
+            <div class="discover-quickbar-right">
+              <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
               <div class="quick-sort-wrap">
                 <label for="discoverSortSelect" class="quick-sort-label">Sắp xếp:</label>
                 <select id="discoverSortSelect" class="filter-select quick-sort-select" onchange="applyDiscoverFilterCard()">
@@ -459,10 +461,6 @@
                   <option value="credit">Điểm rèn luyện cao nhất</option>
                 </select>
               </div>
-            </div>
-
-            <div class="discover-quickbar-right">
-              <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
             </div>
           </div>
 

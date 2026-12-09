@@ -3,6 +3,8 @@
    ========================================================================== */
 
 const ADMIN_EVENTS_PAGE_SIZE = 6;
+const ADMIN_FANPAGES_CACHE_KEY = 'admin_fanpages_cache_v1';
+const ADMIN_FANPAGES_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const adminState = {
   tab: 'events',
@@ -12,6 +14,12 @@ const adminState = {
   openOnly: false,
   selectedCategories: new Set(),
   fanpages: [],
+  fanpagesLoaded: false,
+  fanpagesLoadedAt: 0,
+  fanpagesPromise: null,
+  fanpagesRefreshTimer: null,
+  selectedFanpages: new Set(),
+  batchScrapeRunning: false,
   inboxMessages: [],
   ws: null,
 };
@@ -258,6 +266,7 @@ async function logoutAdmin() {
     await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
   } catch (e) {}
   sessionStorage.removeItem('adminToken');
+  invalidateFanpagesCache();
   window.location.href = '/login';
 }
 
@@ -808,7 +817,10 @@ async function deleteAdminEvent(eventId) {
     adminState.events = adminState.events.filter((e) => Number(e.event_id) !== eid);
     applyAdminEventFilters(false);
     showAdminToast(`Đã xóa bài viết ${label}.`);
-    loadFanpages();
+    invalidateFanpagesCache();
+    if (adminState.tab === 'fanpages') {
+      loadFanpages({ force: true });
+    }
   } catch (err) {
     showAdminToast(err.message, 'error');
     if (cardBtn) {
@@ -822,57 +834,220 @@ async function deleteAdminEvent(eventId) {
    TAB 2: FANPAGES MANAGEMENT (Ongoing events, last checked, add/edit/delete, rescrape)
    ========================================================================== */
 
-async function loadFanpages() {
-  const tbody = document.getElementById('fanpagesTableBody');
+function readFanpagesSessionCache() {
   try {
-    const fps = await adminApiJson('/api/admin/fanpages');
-    adminState.fanpages = Array.isArray(fps) ? fps : [];
-    const badge = document.getElementById('fanpagesCountBadge');
-    if (badge) badge.textContent = `${adminState.fanpages.length} fanpage`;
+    const raw = sessionStorage.getItem(ADMIN_FANPAGES_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Array.isArray(parsed.data) || typeof parsed.ts !== 'number') return null;
+    if (Date.now() - parsed.ts >= ADMIN_FANPAGES_CACHE_TTL_MS) {
+      sessionStorage.removeItem(ADMIN_FANPAGES_CACHE_KEY);
+      return null;
+    }
+    return parsed;
+  } catch (_) {
+    return null;
+  }
+}
 
-    if (!adminState.fanpages.length) {
-      tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:28px; color:var(--muted);">Chưa có fanpage nào được theo dõi. Nhấn "+ Thêm Fanpage" để bắt đầu.</td></tr>`;
-      return;
+function writeFanpagesSessionCache(fps, ts) {
+  try {
+    sessionStorage.setItem(ADMIN_FANPAGES_CACHE_KEY, JSON.stringify({ data: fps, ts }));
+  } catch (_) {}
+}
+
+function invalidateFanpagesCache() {
+  adminState.fanpagesLoaded = false;
+  adminState.fanpagesLoadedAt = 0;
+  try {
+    sessionStorage.removeItem(ADMIN_FANPAGES_CACHE_KEY);
+  } catch (_) {}
+}
+
+function scheduleFanpagesRefresh() {
+  if (adminState.fanpagesRefreshTimer) {
+    clearTimeout(adminState.fanpagesRefreshTimer);
+  }
+  adminState.fanpagesRefreshTimer = setTimeout(() => {
+    adminState.fanpagesRefreshTimer = null;
+    if (adminState.tab === 'fanpages' && !adminState.batchScrapeRunning) {
+      loadFanpages({ force: true });
+    }
+  }, 800);
+}
+
+function renderFanpagesTable() {
+  const tbody = document.getElementById('fanpagesTableBody');
+  const validIds = new Set(adminState.fanpages.map((fp) => Number(fp.id)));
+  for (const id of Array.from(adminState.selectedFanpages)) {
+    if (!validIds.has(id)) adminState.selectedFanpages.delete(id);
+  }
+
+  const badge = document.getElementById('fanpagesCountBadge');
+  if (badge) badge.textContent = `${adminState.fanpages.length} fanpage`;
+
+  if (!tbody) {
+    updateFanpageSelectionUI();
+    return;
+  }
+
+  if (!adminState.fanpages.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:28px; color:var(--muted);">Chưa có fanpage nào được theo dõi. Nhấn "+ Thêm Fanpage" để bắt đầu.</td></tr>`;
+    updateFanpageSelectionUI();
+    return;
+  }
+
+  tbody.innerHTML = adminState.fanpages
+    .map((fp) => {
+      const fpId = Number(fp.id);
+      const isSelected = adminState.selectedFanpages.has(fpId);
+      const ongoing = Number(fp.ongoing_event_count ?? 0);
+      const totalEv = Number(fp.number_of_events ?? fp.event_count ?? 0);
+      const lastChecked = fp.last_checked_at ? formatDateTimeFull(fp.last_checked_at) : 'Chưa kiểm tra';
+      return `
+        <tr data-fp-row="${fpId}" class="${isSelected ? 'fp-row-selected' : ''}">
+          <td class="fp-select-col">
+            <input
+              type="checkbox"
+              class="fp-checkbox fp-row-checkbox"
+              data-fp-id="${fpId}"
+              aria-label="Chọn ${escapeHtml(fp.name || fp.slug)}"
+              onchange="toggleFanpageSelection(${fpId}, this.checked)"
+              ${isSelected ? 'checked' : ''}
+            />
+          </td>
+          <td>
+            <div class="fp-name">${escapeHtml(fp.name || fp.slug)}</div>
+            ${safeExternalUrl(fp.url) ? `<a class="fp-url" href="${escapeHtml(safeExternalUrl(fp.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(fp.url)}</a>` : `<span class="fp-url">${escapeHtml(fp.url)}</span>`}
+          </td>
+          <td>
+            <span class="badge-mint">${ongoing} đang diễn ra</span>
+            <div style="font-size:11.5px; color:var(--muted); margin-top:4px;">Tổng sự kiện: ${totalEv}</div>
+          </td>
+          <td>
+            <span style="font-size:13px; color:var(--text-secondary);">${escapeHtml(lastChecked)}</span>
+          </td>
+          <td>
+            <div class="fp-rescrape-group">
+              <input type="number" class="fp-limit-input" id="fpLimit_${fpId}" min="1" max="50" value="5" title="Số bài viết cần rescrape" />
+              <button type="button" class="btn btn-outline btn-sm" id="fpRescrapeBtn_${fpId}" onclick="rescrapeSingleFanpage(${fpId}, '${escapeHtml(fp.slug)}')">
+                Rescrape
+              </button>
+            </div>
+          </td>
+          <td>
+            <div class="fp-actions">
+              <button type="button" class="btn btn-outline btn-sm" onclick="openEditFanpageModal(${fpId})">Sửa</button>
+              <button type="button" class="btn btn-danger-soft btn-sm" onclick="deleteFanpage(${fpId}, '${escapeHtml(fp.name || fp.slug)}')">Xóa</button>
+            </div>
+          </td>
+        </tr>
+      `;
+    })
+    .join('');
+  updateFanpageSelectionUI();
+}
+
+async function loadFanpages({ force = false } = {}) {
+  const tbody = document.getElementById('fanpagesTableBody');
+
+  if (!force) {
+    const isMemoryFresh =
+      adminState.fanpagesLoaded &&
+      Date.now() - adminState.fanpagesLoadedAt < ADMIN_FANPAGES_CACHE_TTL_MS;
+    if (isMemoryFresh) {
+      renderFanpagesTable();
+      return adminState.fanpages;
     }
 
-    tbody.innerHTML = adminState.fanpages
-      .map((fp) => {
-        const ongoing = Number(fp.ongoing_event_count ?? 0);
-        const totalEv = Number(fp.number_of_events ?? fp.event_count ?? 0);
-        const lastChecked = fp.last_checked_at ? formatDateTimeFull(fp.last_checked_at) : 'Chưa kiểm tra';
-        return `
-          <tr>
-            <td>
-              <div class="fp-name">${escapeHtml(fp.name || fp.slug)}</div>
-              ${safeExternalUrl(fp.url) ? `<a class="fp-url" href="${escapeHtml(safeExternalUrl(fp.url))}" target="_blank" rel="noopener noreferrer">${escapeHtml(fp.url)}</a>` : `<span class="fp-url">${escapeHtml(fp.url)}</span>`}
-            </td>
-            <td>
-              <span class="badge-mint">${ongoing} đang diễn ra</span>
-              <div style="font-size:11.5px; color:var(--muted); margin-top:4px;">Tổng sự kiện: ${totalEv}</div>
-            </td>
-            <td>
-              <span style="font-size:13px; color:var(--text-secondary);">${escapeHtml(lastChecked)}</span>
-            </td>
-            <td>
-              <div class="fp-rescrape-group">
-                <input type="number" class="fp-limit-input" id="fpLimit_${fp.id}" min="1" max="50" value="5" title="Số bài viết cần rescrape" />
-                <button type="button" class="btn btn-outline btn-sm" id="fpRescrapeBtn_${fp.id}" onclick="rescrapeSingleFanpage(${fp.id}, '${escapeHtml(fp.slug)}')">
-                  Rescrape
-                </button>
-              </div>
-            </td>
-            <td>
-              <div class="fp-actions">
-                <button type="button" class="btn btn-outline btn-sm" onclick="openEditFanpageModal(${fp.id})">Sửa</button>
-                <button type="button" class="btn btn-danger-soft btn-sm" onclick="deleteFanpage(${fp.id}, '${escapeHtml(fp.name || fp.slug)}')">Xóa</button>
-              </div>
-            </td>
-          </tr>
-        `;
-      })
-      .join('');
-  } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" style="text-align:center; padding:24px; color:var(--danger);">Lỗi tải fanpages: ${escapeHtml(err.message)}</td></tr>`;
+    const cached = readFanpagesSessionCache();
+    if (cached) {
+      adminState.fanpages = cached.data;
+      adminState.fanpagesLoaded = true;
+      adminState.fanpagesLoadedAt = cached.ts;
+      renderFanpagesTable();
+      return adminState.fanpages;
+    }
+
+    if (adminState.fanpagesPromise) {
+      return adminState.fanpagesPromise;
+    }
+  }
+
+  const fetchPromise = (async () => {
+    try {
+      const url = force ? '/api/admin/fanpages?force=1' : '/api/admin/fanpages';
+      const fps = await adminApiJson(url);
+      const now = Date.now();
+      adminState.fanpages = Array.isArray(fps) ? fps : [];
+      adminState.fanpagesLoaded = true;
+      adminState.fanpagesLoadedAt = now;
+      writeFanpagesSessionCache(adminState.fanpages, now);
+      renderFanpagesTable();
+      return adminState.fanpages;
+    } catch (err) {
+      if (tbody) {
+        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center; padding:24px; color:var(--danger);">Lỗi tải fanpages: ${escapeHtml(err.message)}</td></tr>`;
+      }
+      updateFanpageSelectionUI();
+      return [];
+    } finally {
+      if (adminState.fanpagesPromise === fetchPromise) {
+        adminState.fanpagesPromise = null;
+      }
+    }
+  })();
+
+  adminState.fanpagesPromise = fetchPromise;
+  return fetchPromise;
+}
+
+function toggleFanpageSelection(fanpageId, checked) {
+  const id = Number(fanpageId);
+  if (checked) {
+    adminState.selectedFanpages.add(id);
+  } else {
+    adminState.selectedFanpages.delete(id);
+  }
+  updateFanpageSelectionUI();
+}
+
+function toggleSelectAllFanpages(checked) {
+  adminState.selectedFanpages.clear();
+  if (checked) {
+    for (const fp of adminState.fanpages) {
+      adminState.selectedFanpages.add(Number(fp.id));
+    }
+  }
+  updateFanpageSelectionUI();
+}
+
+function updateFanpageSelectionUI() {
+  const total = adminState.fanpages.length;
+  const count = adminState.selectedFanpages.size;
+
+  const selectAllEl = document.getElementById('fpSelectAllCheckbox');
+  if (selectAllEl) {
+    selectAllEl.disabled = total === 0 || adminState.batchScrapeRunning;
+    selectAllEl.checked = total > 0 && count === total;
+    selectAllEl.indeterminate = count > 0 && count < total;
+  }
+
+  document.querySelectorAll('.fp-row-checkbox').forEach((cb) => {
+    const id = Number(cb.getAttribute('data-fp-id'));
+    const selected = adminState.selectedFanpages.has(id);
+    cb.checked = selected;
+    cb.disabled = adminState.batchScrapeRunning;
+    const row = cb.closest('tr');
+    if (row) row.classList.toggle('fp-row-selected', selected);
+  });
+
+  const btn = document.getElementById('queueSelectedScrapeBtn');
+  if (btn) {
+    btn.disabled = count === 0 || adminState.batchScrapeRunning;
+    btn.textContent = adminState.batchScrapeRunning
+      ? `Đang Scrape (${count})...`
+      : `Scrape đã chọn (${count})`;
   }
 }
 
@@ -923,7 +1098,7 @@ async function saveFanpageModal() {
       showAdminToast(res.message || 'Đã thêm fanpage thành công.');
     }
     closeAdminModal('fanpageModal');
-    await Promise.all([loadFanpages(), loadAdminEvents()]);
+    await Promise.all([loadFanpages({ force: true }), loadAdminEvents()]);
   } catch (err) {
     showAdminToast(err.message, 'error');
   } finally {
@@ -939,7 +1114,7 @@ async function deleteFanpage(fanpageId, displayName) {
       method: 'DELETE',
     });
     showAdminToast(`Đã xóa fanpage ${displayName}.`);
-    await Promise.all([loadFanpages(), loadAdminEvents()]);
+    await Promise.all([loadFanpages({ force: true }), loadAdminEvents()]);
   } catch (err) {
     showAdminToast(err.message, 'error');
   }
@@ -964,7 +1139,7 @@ async function scrapeAndExtractAll() {
     });
     setAdminStatus(res.message || 'Hoàn tất Scrape & Extract All.');
     showAdminToast(res.message || 'Đã hoàn tất Scrape & Extract All!');
-    await Promise.all([loadAdminEvents(), loadFanpages()]);
+    await Promise.all([loadAdminEvents(), loadFanpages({ force: true })]);
   } catch (err) {
     setAdminStatus(`Lỗi: ${err.message}`);
     showAdminToast(err.message, 'error');
@@ -992,7 +1167,7 @@ async function rescrapeSingleFanpage(fanpageId, slug) {
     });
     setAdminStatus(res.message || `Đã rescrape ${slug}.`);
     showAdminToast(res.message || `Đã rescrape ${slug}!`);
-    await Promise.all([loadFanpages(), loadAdminEvents()]);
+    await Promise.all([loadFanpages({ force: true }), loadAdminEvents()]);
   } catch (err) {
     setAdminStatus(`Lỗi rescrape ${slug}: ${err.message}`);
     showAdminToast(err.message, 'error');
@@ -1001,6 +1176,67 @@ async function rescrapeSingleFanpage(fanpageId, slug) {
       btn.disabled = false;
       btn.textContent = 'Rescrape';
     }
+  }
+}
+
+async function rescrapeSelectedFanpages() {
+  const selectedFps = adminState.fanpages.filter((fp) => adminState.selectedFanpages.has(Number(fp.id)));
+  if (!selectedFps.length) {
+    showAdminToast('Vui lòng chọn ít nhất 1 fanpage để scrape.', 'error');
+    return;
+  }
+
+  const defaultLimit = Math.max(1, Math.min(50, Number(document.getElementById('globalScrapeLimit')?.value || 5)));
+  const forceRecheck = Boolean(document.getElementById('globalForceRecheck')?.checked);
+  const fanpages = [];
+  const fanpageLimits = {};
+
+  for (const fp of selectedFps) {
+    const idStr = String(fp.id);
+    fanpages.push(idStr);
+    const limitInput = document.getElementById(`fpLimit_${fp.id}`);
+    const rowLimit = Math.max(1, Math.min(50, Number(limitInput?.value || defaultLimit)));
+    fanpageLimits[idStr] = rowLimit;
+  }
+
+  adminState.batchScrapeRunning = true;
+  updateFanpageSelectionUI();
+  selectedFps.forEach((fp) => {
+    const rowBtn = document.getElementById(`fpRescrapeBtn_${fp.id}`);
+    if (rowBtn) {
+      rowBtn.disabled = true;
+      rowBtn.textContent = 'Đang chờ...';
+    }
+  });
+
+  setAdminStatus(`Đang xếp hàng scrape cho ${selectedFps.length} fanpage đã chọn...`);
+  try {
+    const res = await adminApiJson('/api/admin/refetch-extract', {
+      method: 'POST',
+      body: JSON.stringify({
+        fanpages,
+        limit: defaultLimit,
+        fanpage_limits: fanpageLimits,
+        force_recheck: forceRecheck,
+      }),
+    });
+    adminState.selectedFanpages.clear();
+    setAdminStatus(res.message || `Đã hoàn tất scrape ${selectedFps.length} fanpage.`);
+    showAdminToast(res.message || `Đã hoàn tất scrape ${selectedFps.length} fanpage!`);
+    await Promise.all([loadFanpages({ force: true }), loadAdminEvents()]);
+  } catch (err) {
+    setAdminStatus(`Lỗi scrape hàng loạt: ${err.message}`);
+    showAdminToast(err.message, 'error');
+  } finally {
+    adminState.batchScrapeRunning = false;
+    selectedFps.forEach((fp) => {
+      const rowBtn = document.getElementById(`fpRescrapeBtn_${fp.id}`);
+      if (rowBtn) {
+        rowBtn.disabled = false;
+        rowBtn.textContent = 'Rescrape';
+      }
+    });
+    updateFanpageSelectionUI();
   }
 }
 
@@ -1125,7 +1361,8 @@ function connectAdminWebSocket() {
         if (msg.message) setAdminStatus(msg.message);
         if (msg.event === 'fanpage_submitted') {
           showAdminToast(msg.message || 'Sinh viên vừa đóng góp Fanpage mới!');
-          loadFanpages();
+          invalidateFanpagesCache();
+          scheduleFanpagesRefresh();
           loadAdminEvents();
         } else if (msg.event === 'inbox_updated') {
           loadInboxMessages();
@@ -1133,7 +1370,8 @@ function connectAdminWebSocket() {
           loadAdminEvents();
         } else if (msg.refresh_tree || msg.event === 'new_posts' || msg.event === 'events_updated') {
           loadAdminEvents();
-          loadFanpages();
+          invalidateFanpagesCache();
+          scheduleFanpagesRefresh();
         }
       } catch (e) {}
     };

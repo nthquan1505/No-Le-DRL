@@ -243,9 +243,19 @@
           <h1 class="page-title" style="margin:0;">Quản lý Fanpages</h1>
           <span id="fanpagesCountBadge" class="badge-mint">0 fanpage</span>
         </div>
-        <div style="display:flex; gap:8px;">
-          <button type="button" class="btn btn-outline" onclick="loadFanpages()">Làm mới</button>
-          <button type="button" class="btn btn-primary" onclick="openAddFanpageModal()">+ Thêm Fanpage</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button
+            type="button"
+            id="queueSelectedScrapeBtn"
+            class="btn btn-primary"
+            onclick="rescrapeSelectedFanpages()"
+            disabled
+            title="Chọn ít nhất 1 fanpage để chạy scrape hàng loạt"
+          >
+            Scrape đã chọn (0)
+          </button>
+          <button type="button" class="btn btn-outline" onclick="loadFanpages({ force: true })">Làm mới</button>
+          <button type="button" class="btn btn-outline" onclick="openAddFanpageModal()">+ Thêm Fanpage</button>
         </div>
       </div>
 
@@ -254,6 +264,16 @@
           <table class="fanpage-table">
             <thead>
               <tr>
+                <th class="fp-select-col">
+                  <input
+                    type="checkbox"
+                    id="fpSelectAllCheckbox"
+                    class="fp-checkbox"
+                    aria-label="Chọn tất cả fanpage"
+                    title="Chọn / bỏ chọn tất cả fanpage"
+                    onchange="toggleSelectAllFanpages(this.checked)"
+                  />
+                </th>
                 <th>Fanpage</th>
                 <th>Sự kiện đang diễn ra</th>
                 <th>Kiểm tra lần cuối</th>
@@ -263,7 +283,7 @@
             </thead>
             <tbody id="fanpagesTableBody">
               <tr>
-                <td colspan="5" style="text-align:center; padding:28px; color:var(--muted);">Đang tải danh sách fanpages...</td>
+                <td colspan="6" style="text-align:center; padding:28px; color:var(--muted);">Đang tải danh sách fanpages...</td>
               </tr>
             </tbody>
           </table>

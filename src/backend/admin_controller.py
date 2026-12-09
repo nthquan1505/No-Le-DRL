@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import sqlite3
 import tempfile
+import time
 from typing import Any, List, Optional, Tuple
 
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request, Response
@@ -73,6 +74,16 @@ _SCRAPE_PROGRESS: dict = {
     "updated_at": None,
 }
 _RUBRIC_CRITERIA_CACHE: Optional[dict] = None
+_FANPAGES_CACHE_TTL_SECONDS: float = 30.0
+_FANPAGES_CACHE_DATA: Optional[List[dict]] = None
+_FANPAGES_CACHE_AT: float = 0.0
+
+
+def invalidate_fanpages_cache() -> None:
+    """Clear the cached `/api/admin/fanpages` response."""
+    global _FANPAGES_CACHE_DATA, _FANPAGES_CACHE_AT
+    _FANPAGES_CACHE_DATA = None
+    _FANPAGES_CACHE_AT = 0.0
 
 
 def _update_scrape_progress(**kwargs: Any) -> dict:
@@ -192,6 +203,7 @@ async def admin_moderate_event(event_id: int, body: dict = Body(default_factory=
 
     result = await asyncio.to_thread(_apply_mod)
     invalidate_prototype_event_cache(event_id)
+    invalidate_fanpages_cache()
     await asyncio.to_thread(sync_all_event_folders)
     await manager.broadcast_to_all(
         {
@@ -398,28 +410,70 @@ async def admin_trigger_scrape(target: Optional[str] = Query(None, description="
     return await trigger_unified_scrape(target_slug_or_id=target)
 
 
+def _match_fanpage_rows(all_rows, target: str):
+    """Match active (fanpage, count) rows by ID, slug, exact URL, or URL substring."""
+    cleaned = (target or "").strip()
+    if not cleaned or cleaned.lower() == "all":
+        return list(all_rows)
+    exact_rows = [
+        (fp, cnt)
+        for fp, cnt in all_rows
+        if str(fp.id) == cleaned
+        or fp.slug.lower() == cleaned.lower()
+        or fp.url.lower().rstrip("/") == cleaned.lower().rstrip("/")
+    ]
+    if exact_rows:
+        return exact_rows
+    return [
+        (fp, cnt)
+        for fp, cnt in all_rows
+        if not cleaned.isdigit() and cleaned.lower() in fp.url.lower()
+    ]
+
+
+def _resolve_fanpage_limit(body: RefetchExtractRequest, fp) -> int:
+    """Resolve per-fanpage post limit override (clamped to 1..50), falling back to body.limit."""
+    overrides = body.fanpage_limits or {}
+    raw_val = overrides.get(str(fp.id))
+    if raw_val is None:
+        raw_val = overrides.get(fp.slug)
+    if raw_val is None and fp.slug:
+        slug_lower = fp.slug.lower()
+        for k, v in overrides.items():
+            if str(k).strip().lower() == slug_lower:
+                raw_val = v
+                break
+    if raw_val is None:
+        return body.limit
+    try:
+        return max(1, min(50, int(raw_val)))
+    except (TypeError, ValueError):
+        return body.limit
+
+
 @router.post("/api/admin/refetch-extract", dependencies=[Depends(require_admin)])
 async def admin_refetch_and_extract(body: RefetchExtractRequest):
-    """Refetch the N latest posts from a selected fanpage (or all fanpages) and refeed to Event Extractor."""
-    rows = list_fanpages(active_only=True)
-    target = (body.fanpage or "all").strip()
-    if target and target.lower() != "all":
-        exact_rows = [
-            (fp, cnt)
-            for fp, cnt in rows
-            if str(fp.id) == target
-            or fp.slug.lower() == target.lower()
-            or fp.url.lower().rstrip("/") == target.lower().rstrip("/")
-        ]
-        rows = exact_rows or [
-            (fp, cnt)
-            for fp, cnt in rows
-            if not target.isdigit() and target.lower() in fp.url.lower()
-        ]
-    if not rows:
-        raise HTTPException(status_code=404, detail=f"No active fanpage matching '{target}'.")
+    """Refetch the N latest posts from one, multiple, or all fanpages and refeed to Event Extractor."""
+    all_rows = list_fanpages(active_only=True)
+    if body.fanpages is not None:
+        targets = [str(t).strip() for t in body.fanpages if str(t).strip()]
+        if not targets:
+            raise HTTPException(status_code=400, detail="No fanpages selected for scraping.")
+        rows = []
+        seen_ids = set()
+        for t in targets:
+            for fp, cnt in _match_fanpage_rows(all_rows, t):
+                if fp.id not in seen_ids:
+                    seen_ids.add(fp.id)
+                    rows.append((fp, cnt))
+        if not rows:
+            raise HTTPException(status_code=404, detail=f"No active fanpages matching {targets}.")
+    else:
+        target = (body.fanpage or "all").strip()
+        rows = _match_fanpage_rows(all_rows, target)
+        if not rows:
+            raise HTTPException(status_code=404, detail=f"No active fanpage matching '{target}'.")
 
-    scroll_count = max(SCROLL_COUNT, min(12, (body.limit // 3) + 2))
     total_fetched = 0
     total_new = 0
     total_events = 0
@@ -441,27 +495,29 @@ async def admin_refetch_and_extract(body: RefetchExtractRequest):
             new_posts=0,
             events_found=0,
             errors=0,
-            message=f"Bắt đầu thu thập tối đa {body.limit} bài viết cho {total_fps} fanpage...",
+            message=f"Bắt đầu thu thập bài viết cho {total_fps} fanpage...",
         )
         await manager.broadcast_to_all({"event": "scrape_progress", **prog})
         await manager.broadcast_to_all(
             {
                 "event": "status",
-                "message": f"Refetching up to {body.limit} latest post(s) for {total_fps} fanpage(s)...",
+                "message": f"Refetching latest posts for {total_fps} fanpage(s)...",
             }
         )
         for idx, (fp, _) in enumerate(rows):
             fp_label = fp.name or fp.slug
+            fp_limit = _resolve_fanpage_limit(body, fp)
+            scroll_count = max(SCROLL_COUNT, min(12, (fp_limit // 3) + 2))
             prog = _update_scrape_progress(
                 current_fanpage=fp_label,
                 stage="scraping",
                 percent=int((idx / max(1, total_fps)) * 100),
-                message=f"[{idx + 1}/{total_fps}] Đang thu thập bài viết từ {fp_label}...",
+                message=f"[{idx + 1}/{total_fps}] Đang thu thập tối đa {fp_limit} bài viết từ {fp_label}...",
             )
             await manager.broadcast_to_all({"event": "scrape_progress", **prog})
             try:
                 page_title, scraped_items = await scrape_fanpage(fp.url, scroll_count=scroll_count)
-                latest_items = scraped_items[: body.limit]
+                latest_items = scraped_items[:fp_limit]
                 total_fetched += len(latest_items)
 
                 resolved_name = update_fanpage_metadata(fp.id, name=page_title)
@@ -483,7 +539,7 @@ async def admin_refetch_and_extract(body: RefetchExtractRequest):
                 ev_stats = await asyncio.to_thread(
                     analyze_fanpage_posts,
                     fp.id,
-                    limit=body.limit,
+                    limit=fp_limit,
                     force_recheck=body.force_recheck,
                     scraped_items=latest_items,
                 )
@@ -521,6 +577,7 @@ async def admin_refetch_and_extract(body: RefetchExtractRequest):
         prog = _update_scrape_progress(stage="syncing", percent=99, message="Đang đồng bộ thư mục sự kiện...")
         await manager.broadcast_to_all({"event": "scrape_progress", **prog})
         await asyncio.to_thread(sync_all_event_folders)
+        invalidate_fanpages_cache()
 
     msg = (
         f"Refetched {total_fetched} latest post(s) across {len(rows)} fanpage(s): "
@@ -661,10 +718,19 @@ def _count_ongoing_events_for_fanpage(fp, active_events, now_dt: datetime) -> in
 
 
 @router.get("/api/admin/fanpages", dependencies=[Depends(require_admin)])
-def admin_list_fanpages():
+def admin_list_fanpages(force: bool = Query(False, description="Bypass cache and reload from DB")):
+    global _FANPAGES_CACHE_DATA, _FANPAGES_CACHE_AT
+    now_mono = time.monotonic()
+    if (
+        not force
+        and _FANPAGES_CACHE_DATA is not None
+        and (now_mono - _FANPAGES_CACHE_AT) < _FANPAGES_CACHE_TTL_SECONDS
+    ):
+        return _FANPAGES_CACHE_DATA
+
     active_events = get_all_events(limit=2000)
     now_dt = datetime.now(LOCAL_TIMEZONE)
-    return [
+    payload = [
         {
             **fp.to_dict(),
             "post_count": count,
@@ -673,18 +739,24 @@ def admin_list_fanpages():
         }
         for fp, count in list_fanpages(active_only=False)
     ]
+    _FANPAGES_CACHE_DATA = payload
+    _FANPAGES_CACHE_AT = now_mono
+    return payload
 
 
 @router.post("/api/admin/extract-post", dependencies=[Depends(require_admin)])
 async def admin_extract_post(body: AddFanpageRequest):
     """Fetch a single Facebook post URL, feed it to the extractor, and add its fanpage if it is an event."""
-    return await process_single_post_url(body.url)
+    res = await process_single_post_url(body.url)
+    invalidate_fanpages_cache()
+    return res
 
 
 @router.post("/api/admin/fanpages", dependencies=[Depends(require_admin)])
 async def admin_add_fanpage(body: AddFanpageRequest):
     if is_facebook_post_url(body.url):
         res = await process_single_post_url(body.url)
+        invalidate_fanpages_cache()
         return {
             "created": bool(res.get("fanpage_added")),
             "scrape_mode": "single_post_extract",
@@ -699,6 +771,7 @@ async def admin_add_fanpage(body: AddFanpageRequest):
     scrape_mode = "already_tracked"
     message = "Fanpage already tracked."
     if created:
+        invalidate_fanpages_cache()
         res = await trigger_unified_scrape(fp.slug)
         scrape_mode = res.get("mode", "queued_for_actions")
         message = f"Added. {res.get('message', '')}".strip()
@@ -718,6 +791,7 @@ async def admin_update_fanpage(fanpage_id: int, body: UpdateFanpageRequest):
         raise HTTPException(status_code=400, detail=str(exc))
     if not updated:
         raise HTTPException(status_code=404, detail="Fanpage not found.")
+    invalidate_fanpages_cache()
     await manager.broadcast_to_all(
         {"event": "status", "message": f"Updated fanpage: {updated.name or updated.slug}", "refresh_tree": True}
     )
@@ -889,6 +963,7 @@ async def admin_update_event_classification(
 
     result = await asyncio.to_thread(_apply)
     invalidate_prototype_event_cache(event_id)
+    invalidate_fanpages_cache()
     await asyncio.to_thread(sync_all_event_folders)
     await manager.broadcast_to_all(
         {
@@ -907,6 +982,7 @@ async def admin_delete_event(event_id: int):
     if not deleted:
         raise HTTPException(status_code=404, detail="Event not found.")
     invalidate_prototype_event_cache(event_id)
+    invalidate_fanpages_cache()
     await asyncio.to_thread(sync_all_event_folders)
     await manager.broadcast_to_all(
         {
@@ -925,6 +1001,7 @@ async def admin_remove_fanpage(identifier: str = Query(..., description="Fanpage
         raise HTTPException(status_code=404, detail="Fanpage not found.")
     (FEEDS_DIR / f"{removed.slug}.xml").unlink(missing_ok=True)
     purge_fanpage_events(removed.id, removed.slug, fanpage_name=removed.name)
+    invalidate_fanpages_cache()
     await manager.broadcast_to_all(
         {"event": "status", "message": f"Removed fanpage: {removed.name or removed.slug}", "refresh_tree": True}
     )

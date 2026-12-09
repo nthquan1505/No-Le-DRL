@@ -5092,42 +5092,30 @@ button, input, select, textarea {
 .discover-top-tabs {
   display: inline-flex;
   align-items: center;
-  gap: 24px;
-  padding: 0;
-  border: none;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-subtle);
 }
 
 .discover-top-tab-btn {
   position: relative;
   display: inline-flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 6px 4px 11px;
-  border: none;
-  border-radius: 0;
+  gap: 7px;
+  padding: 7px 14px;
+  border: 1px solid transparent;
+  border-radius: 9px;
   background: transparent;
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 500;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 600;
   font-family: inherit;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.15s ease;
-}
-
-.discover-top-tab-btn::before {
-  content: attr(data-label);
-  font-weight: 700;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  pointer-events: none;
-  user-select: none;
-  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .discover-top-tab-btn:hover {
@@ -5135,49 +5123,36 @@ button, input, select, textarea {
 }
 
 .discover-top-tab-btn.active {
-  background: transparent;
+  background: var(--surface);
+  border-color: var(--border);
   color: var(--brand);
   font-weight: 700;
-  box-shadow: none;
-}
-
-.discover-top-tab-btn.active::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2.5px;
-  background: var(--brand);
-  border-radius: 2px 2px 0 0;
+  box-shadow: 0 1px 4px rgba(45, 36, 36, 0.06);
 }
 
 .discover-top-tab-btn .nav-tab-count {
-  min-width: auto;
-  height: auto;
-  padding: 0;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  font-size: 12.5px;
-  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(45, 36, 36, 0.06);
+  font-size: 11.5px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  color: var(--brand);
-  opacity: 0.82;
+  color: var(--text-secondary);
 }
 
 .discover-top-tab-btn.active .nav-tab-count {
-  background: transparent;
-  border: none;
-  color: var(--brand-hover);
-  opacity: 1;
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 
-.discover-top-tab-btn:not(.active) .nav-tab-count {
-  background: transparent;
-  border: none;
-  color: var(--brand);
+.discover-top-tab-btn .nav-tab-count[hidden] {
+  display: none !important;
 }
 
 .discover-a-layout {
@@ -5200,43 +5175,31 @@ button, input, select, textarea {
 .sidebar-mode-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  padding: 0;
-  border: none;
-  border-bottom: 1px solid var(--border);
-  border-radius: 0;
-  background: transparent;
-  margin-bottom: 14px;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  margin-bottom: 16px;
 }
 
 .sidebar-mode-btn {
   position: relative;
   display: inline-flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 6px 8px 11px;
-  border: none;
-  border-radius: 0;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: transparent;
-  color: var(--muted);
-  font-size: 14px;
-  font-weight: 500;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  font-weight: 600;
   font-family: inherit;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.15s ease;
-}
-
-.sidebar-mode-btn::before {
-  content: attr(data-label);
-  font-weight: 700;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  pointer-events: none;
-  user-select: none;
-  white-space: nowrap;
+  transition: color 0.15s ease, background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .sidebar-mode-btn:hover {
@@ -5244,21 +5207,11 @@ button, input, select, textarea {
 }
 
 .sidebar-mode-btn.active {
-  background: transparent;
+  background: var(--surface);
+  border-color: var(--border);
   color: var(--brand);
   font-weight: 700;
-  box-shadow: none;
-}
-
-.sidebar-mode-btn.active::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2.5px;
-  background: var(--brand);
-  border-radius: 2px 2px 0 0;
+  box-shadow: 0 1px 4px rgba(45, 36, 36, 0.06);
 }
 
 .sidebar-mode-btn.active .quick-filter-badge {

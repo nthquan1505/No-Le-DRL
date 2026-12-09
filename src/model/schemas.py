@@ -1,5 +1,5 @@
 """Pydantic request and response schemas for user/admin sessions, events, inbox, and admin APIs."""
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from pydantic import BaseModel, Field
 
@@ -105,7 +105,15 @@ class ImportCrawlRequest(BaseModel):
 
 class RefetchExtractRequest(BaseModel):
     fanpage: str = Field("all", description="Fanpage ID, slug, URL, or 'all'")
-    limit: int = Field(5, ge=1, le=50, description="Number of latest posts per fanpage to refetch & extract")
+    fanpages: Optional[List[str]] = Field(
+        None,
+        description="Optional list of fanpage IDs, slugs, or URLs to refetch sequentially in one batch",
+    )
+    limit: int = Field(5, ge=1, le=50, description="Default number of latest posts per fanpage to refetch & extract")
+    fanpage_limits: Optional[Dict[str, int]] = Field(
+        None,
+        description="Optional per-fanpage post limit override (1-50) keyed by fanpage ID or slug",
+    )
     force_recheck: bool = Field(True, description="Re-evaluate posts previously marked non-event within the limit")
 
 
