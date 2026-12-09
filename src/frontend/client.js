@@ -3423,44 +3423,101 @@ function openEventDetailModal(eventId) {
     }
   }
 
-  // Related Link Bar (prefer post_url if registration is closed; grey out registration link when closed)
-  const safeDetailRegUrl = safeExternalUrl(ev.registration_url);
+  // Related Links: show Facebook post ('Đường dẫn bài viết') if source is Facebook,
+  // and registration link ('Đường dẫn đăng ký') if registration_url is present.
   const safeDetailPostUrl = safeExternalUrl(ev.post_url);
-  const useClosedRegOnly = isRegClosed && safeDetailRegUrl && !safeDetailPostUrl;
-  const linkUrl = isRegClosed ? safeDetailPostUrl || safeDetailRegUrl || '' : safeDetailRegUrl || safeDetailPostUrl || '';
-  const linkTrust = getExternalUrlTrust(linkUrl);
+  const safeDetailRegUrl = safeExternalUrl(ev.registration_url);
+  const srcType = String(ev.source_type || '').trim().toLowerCase();
+  let isFbHost = false;
+  if (safeDetailPostUrl) {
+    try {
+      const host = new URL(safeDetailPostUrl).hostname.replace(/\.$/, '').toLowerCase();
+      isFbHost = /(?:^|\.)(?:facebook\.com|fb\.com|fb\.watch)$/i.test(host);
+    } catch (_) {}
+  }
+  const isFromFacebook = srcType === 'facebook' || srcType === 'fb' || isFbHost;
+
+  const relatedLinks = [];
+  if (safeDetailPostUrl && isFromFacebook) {
+    relatedLinks.push({
+      label: 'Đường dẫn bài viết',
+      url: safeDetailPostUrl,
+      disabled: false,
+    });
+  }
+  if (safeDetailRegUrl) {
+    const regEndDt = parseIsoDate(ev.reg_end_datetime);
+    const isPastRegEnd = Boolean((regEndDt && regEndDt.getTime() < Date.now()) || isRegClosed);
+    relatedLinks.push({
+      label: isPastRegEnd ? 'Đường dẫn đăng ký (Đã quá hạn)' : 'Đường dẫn đăng ký',
+      url: safeDetailRegUrl,
+      disabled: isPastRegEnd,
+    });
+  }
+
   const linkSec = document.getElementById('detailRelatedLinkSection');
-  const linkEl = document.getElementById('detailRelatedLink');
-  const linkTxt = document.getElementById('detailRelatedLinkText');
-  const linkNoticeEl = document.getElementById('detailRelatedLinkNotice');
-  if (linkUrl && linkSec && linkEl && linkTxt) {
-    const isWarnLink = Boolean(linkTrust && linkTrust.tier !== 'trusted' && !useClosedRegOnly);
+  const linkListEl = document.getElementById('detailRelatedLinksList');
+  if (relatedLinks.length && linkSec && linkListEl) {
     linkSec.hidden = false;
-    linkEl.href = useClosedRegOnly ? '#' : linkUrl;
-    linkEl.classList.toggle('ended', Boolean(useClosedRegOnly));
-    linkEl.classList.toggle('external-warn', isWarnLink);
-    linkEl.setAttribute('aria-disabled', useClosedRegOnly ? 'true' : 'false');
-    linkEl.onclick = isWarnLink
-      ? (e) => {
-        if (!confirmExternalUrlNavigation(linkTrust)) {
-          e.preventDefault();
-        }
+    linkListEl.innerHTML = '';
+    for (const item of relatedLinks) {
+      const linkTrust = getExternalUrlTrust(item.url);
+      const isWarnLink = Boolean(linkTrust && linkTrust.tier !== 'trusted' && !item.disabled);
+
+      const itemWrap = document.createElement('div');
+      itemWrap.className = 'related-link-item';
+
+      const anchor = document.createElement('a');
+      anchor.className = 'related-link-bar';
+      anchor.href = item.disabled ? '#' : item.url;
+      anchor.target = '_blank';
+      anchor.rel = 'noopener noreferrer';
+      anchor.classList.toggle('ended', item.disabled);
+      anchor.classList.toggle('external-warn', isWarnLink);
+      anchor.setAttribute('aria-disabled', item.disabled ? 'true' : 'false');
+      if (isWarnLink) {
+        anchor.onclick = (e) => {
+          if (!confirmExternalUrlNavigation(linkTrust)) {
+            e.preventDefault();
+          }
+        };
       }
-      : null;
-    linkTxt.textContent = linkUrl.replace(/^https?:\/\//i, '').slice(0, 68);
-    if (linkNoticeEl) {
-      if (linkTrust && !useClosedRegOnly) {
-        linkNoticeEl.hidden = false;
-        linkNoticeEl.className = `related-link-trust-notice ${linkTrust.tier === 'trusted' ? 'trusted' : 'warn'}`;
-        linkNoticeEl.textContent =
+
+      const meta = document.createElement('span');
+      meta.className = 'related-link-meta';
+
+      const labelEl = document.createElement('span');
+      labelEl.className = 'related-link-label';
+      labelEl.textContent = item.label;
+
+      const urlEl = document.createElement('span');
+      urlEl.className = 'related-link-url';
+      urlEl.textContent = item.url.replace(/^https?:\/\//i, '').slice(0, 68);
+
+      meta.appendChild(labelEl);
+      meta.appendChild(urlEl);
+
+      const arrow = document.createElement('span');
+      arrow.setAttribute('aria-hidden', 'true');
+      arrow.textContent = '↗';
+
+      anchor.appendChild(meta);
+      anchor.appendChild(arrow);
+      itemWrap.appendChild(anchor);
+
+      if (linkTrust && !item.disabled) {
+        const noticeEl = document.createElement('div');
+        noticeEl.className = `related-link-trust-notice ${linkTrust.tier === 'trusted' ? 'trusted' : 'warn'}`;
+        noticeEl.textContent =
           linkTrust.tier === 'trusted' ? `✓ ${linkTrust.trustedText}` : `⚠ ${linkTrust.warningText}`;
-      } else {
-        linkNoticeEl.hidden = true;
+        itemWrap.appendChild(noticeEl);
       }
+
+      linkListEl.appendChild(itemWrap);
     }
   } else if (linkSec) {
     linkSec.hidden = true;
-    if (linkNoticeEl) linkNoticeEl.hidden = true;
+    if (linkListEl) linkListEl.innerHTML = '';
   }
 
   // Footer status & Primary CTA (grey out & lock registration when ended or past registration deadline)
