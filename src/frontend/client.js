@@ -42,13 +42,45 @@ function clearClientCache() {
   } catch (_) {}
 }
 
+function invalidateRecommendCache() {
+  if (typeof recState !== 'undefined') {
+    recState.loadedAt = 0;
+    recState.dirty = true;
+  }
+}
+
 function invalidateDiscoverCache() {
   state.discoverLoadedAt = 0;
   state.discoverLoadedIncludeEnded = null;
+  invalidateRecommendCache();
   try {
     sessionStorage.removeItem(CACHE_DISCOVER_KEY);
   } catch (_) {}
 }
+
+const recState = {
+  loadedAt: 0,
+  loading: null,
+  requestSeq: 0,
+  requestedTopN: null,
+  appliedTopN: null,
+  eligibleCount: 0,
+  payload: null,
+  eventIndex: new Map(),
+  openExplainIds: new Set(),
+  openDismissId: null,
+  bannerOpen: false,
+  dirty: false,
+  plannerLoadedOnce: false,
+  plannerLoading: false,
+  plannerRequestSeq: 0,
+  plannerPayload: null,
+  plannerPreview: null,
+  plannerPreviewSeq: 0,
+  plannerLastError: null,
+  plannerAdvancedOpen: false,
+  plannerShowPersonal: true,
+};
 
 const state = {
   activeTab: 'overview',
@@ -57,6 +89,7 @@ const state = {
   filteredEvents: [],
   discoverPage: 1,
   discoverSubTab: 'all',
+  recommendSubTab: 'mmr',
   openOnly: false,
   formatOnline: false,
   formatOffline: false,
@@ -353,6 +386,7 @@ const CLIENT_TAB_PATHS = {
   discover: '/client/feeds',
   following: '/client/following',
   history: '/client/progress',
+  recommend: '/client/recommend',
   plan: '/client/plan',
   timetable: '/client/timetable',
 };
@@ -362,6 +396,7 @@ function _resolveClientTabFromPath(pathname = window.location.pathname) {
   if (path === '/client/feeds') return 'discover';
   if (path === '/client/following') return 'following';
   if (path === '/client/progress') return 'history';
+  if (path === '/client/recommend') return 'recommend';
   if (path === '/client/plan') return 'plan';
   if (path === '/client/timetable') return 'timetable';
   return 'overview';
@@ -369,13 +404,17 @@ function _resolveClientTabFromPath(pathname = window.location.pathname) {
 
 function _applyActiveTabUi(tabName) {
   const isFollowingSub = tabName === 'following';
-  const mainTab = isFollowingSub ? 'discover' : tabName;
+  const isPlannerSub = tabName === 'plan';
+  const mainTab = isFollowingSub ? 'discover' : isPlannerSub ? 'recommend' : tabName;
   if (mainTab === 'discover') {
     state.discoverSubTab = isFollowingSub ? 'following' : 'all';
   }
+  if (mainTab === 'recommend') {
+    state.recommendSubTab = isPlannerSub ? 'planner' : 'mmr';
+  }
   state.activeTab = mainTab;
 
-  const tabs = ['overview', 'discover', 'history', 'plan', 'timetable'];
+  const tabs = ['overview', 'discover', 'history', 'recommend', 'timetable'];
   tabs.forEach((t) => {
     const view = document.getElementById(`tab-${t}`);
     if (view) view.classList.toggle('active', t === mainTab);
@@ -383,7 +422,7 @@ function _applyActiveTabUi(tabName) {
   document.getElementById('navTabOverview')?.classList.toggle('active', mainTab === 'overview');
   document.getElementById('navTabDiscover')?.classList.toggle('active', mainTab === 'discover');
   document.getElementById('navTabHistory')?.classList.toggle('active', mainTab === 'history');
-  document.getElementById('navTabPlan')?.classList.toggle('active', mainTab === 'plan');
+  document.getElementById('navTabRecommend')?.classList.toggle('active', mainTab === 'recommend');
   document.getElementById('navTabTimetable')?.classList.toggle('active', mainTab === 'timetable');
 
   const showFollowingSub = state.discoverSubTab === 'following';
@@ -406,10 +445,29 @@ function _applyActiveTabUi(tabName) {
     subFolBtn.classList.toggle('active', showFollowingSub);
     subFolBtn.setAttribute('aria-selected', showFollowingSub ? 'true' : 'false');
   }
+
+  const showPlannerSub = state.recommendSubTab === 'planner';
+  document.getElementById('recSubViewMmr')?.classList.toggle('active', !showPlannerSub);
+  document.getElementById('recSubViewPlanner')?.classList.toggle('active', showPlannerSub);
+  const recMmrBtn = document.getElementById('recSubTabMmr');
+  const recPlanBtn = document.getElementById('recSubTabPlanner');
+  if (recMmrBtn) {
+    recMmrBtn.classList.toggle('active', !showPlannerSub);
+    recMmrBtn.setAttribute('aria-selected', showPlannerSub ? 'false' : 'true');
+  }
+  if (recPlanBtn) {
+    recPlanBtn.classList.toggle('active', showPlannerSub);
+    recPlanBtn.setAttribute('aria-selected', showPlannerSub ? 'true' : 'false');
+  }
 }
 
 function switchDiscoverSubTab(subTab, opts = {}) {
   const targetTab = subTab === 'following' ? 'following' : 'discover';
+  switchTab(targetTab, opts);
+}
+
+function switchRecommendSubTab(subTab, opts = {}) {
+  const targetTab = subTab === 'planner' ? 'plan' : 'recommend';
   switchTab(targetTab, opts);
 }
 
@@ -428,8 +486,10 @@ function switchTab(tabName, opts = {}) {
     renderFollowingTab();
   } else if (tabName === 'history') {
     renderHistoryTab();
+  } else if (tabName === 'recommend') {
+    ensureRecommendMmrLoaded();
   } else if (tabName === 'plan') {
-    ensurePlanInit();
+    ensurePlannerLoaded();
   } else if (tabName === 'timetable') {
     ensureTimetableInit();
   }
@@ -722,6 +782,12 @@ function applyDashboardPayload(payload, fromCache = false) {
       });
     }
     applyDiscoverFiltersAndRender(false);
+  }
+  if (!fromCache) {
+    recState.dirty = true;
+    if (state.activeTab === 'recommend' && state.recommendSubTab === 'mmr' && recState.payload) {
+      renderRecommendMmr();
+    }
   }
 }
 
@@ -2527,7 +2593,8 @@ function findEventAndSubscription(eventId) {
       .flatMap((d) => (Array.isArray(d.events) ? d.events : []))
       .find((e) => Number(e.event_id) === eid) ||
     null;
-  const ev = discoverEv || upcomingEv || subEntry?.event || null;
+  const recEv = recState.eventIndex.get(eid) || null;
+  const ev = discoverEv || upcomingEv || subEntry?.event || recEv || null;
   return { ev, subEntry };
 }
 
@@ -2656,6 +2723,10 @@ function applyOptimisticSubscription(eventId, nextSub) {
   updateFollowingNavBadge();
   renderFollowingTab();
   renderHistoryTab();
+  recState.dirty = true;
+  if (state.activeTab === 'recommend' && state.recommendSubTab === 'mmr' && recState.payload) {
+    renderRecommendMmr();
+  }
   const detailEl = document.getElementById('detailModal');
   if (detailEl && !detailEl.hidden && state.activeDetailEventId === eid && nextSub) {
     openEventDetailModal(eid);
@@ -2670,6 +2741,9 @@ function applyOptimisticSubscription(eventId, nextSub) {
     updateFollowingNavBadge();
     renderFollowingTab();
     renderHistoryTab();
+    if (state.activeTab === 'recommend' && state.recommendSubTab === 'mmr' && recState.payload) {
+      renderRecommendMmr();
+    }
     if (detailEl && !detailEl.hidden && state.activeDetailEventId === eid) {
       openEventDetailModal(eid);
     }
@@ -3865,8 +3939,10 @@ async function bootstrapClientApp() {
       await ensureDiscoverLoaded();
     } else if (initialTab === 'following') {
       renderFollowingTab();
+    } else if (initialTab === 'recommend') {
+      await ensureRecommendMmrLoaded();
     } else if (initialTab === 'plan') {
-      ensurePlanInit();
+      await ensurePlannerLoaded();
     } else if (initialTab === 'timetable') {
       ensureTimetableInit();
     }
@@ -3880,8 +3956,380 @@ async function bootstrapClientApp() {
 window.addEventListener('DOMContentLoaded', bootstrapClientApp);
 
 /* --------------------------------------------------------------------------
-   Tab 4: KẾ HOẠCH TUẦN (`POST /api/recommendation/plan`)
+   Tab 4: ĐỀ XUẤT (`Gợi ý cho bạn` MMR + `Kế hoạch tuần` Planner)
    -------------------------------------------------------------------------- */
+
+function _parseRecNumericId(rawId) {
+  const num = Number(String(rawId || '').replace(/^db_/, ''));
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function _normalizeMmrItemToEvent(item) {
+  const eid = _parseRecNumericId(item?.event_id);
+  if (!eid) return null;
+  const ce = item?.credit_estimate || {};
+  const comps = item?.components || {};
+  const onlineMode = String(item?.online_mode || '').toLowerCase();
+  const catMatch = String(item?.parent_group_id || '').match(/\d+/);
+  const category = catMatch ? Number(catMatch[0]) : null;
+  const effPts = Number(ce.marginal_effective_points ?? ce.expected_points ?? 0);
+  const closeRaw = item.reg_end_datetime || item.end_datetime || item.start_datetime;
+  const closeDate = closeRaw ? parseIsoDate(closeRaw) : null;
+  const isOpen = closeDate ? closeDate.getTime() >= Date.now() : true;
+  return {
+    event_id: eid,
+    title: item.title || 'Hoạt động',
+    description: item.description || '',
+    organizer: item.organizer || 'Nhà trường / Đoàn - Hội',
+    event_start_datetime: item.start_datetime || null,
+    event_end_datetime: item.end_datetime || null,
+    reg_end_datetime: item.reg_end_datetime || null,
+    online_mode: onlineMode || null,
+    is_online: onlineMode === 'online',
+    format: onlineMode ? [onlineMode] : [],
+    location: item.location || '',
+    fee: item.fee_raw || (Number(item.fee_vnd || 0) > 0 ? `${Number(item.fee_vnd).toLocaleString('vi-VN')}đ` : ''),
+    fee_vnd: Number(item.fee_vnd || 0),
+    registration_url: item.registration_url || null,
+    post_url: item.source_url || null,
+    category,
+    min_credit: effPts,
+    is_open: isOpen,
+    gain: comps.gain ?? null,
+    fit: comps.fit ?? null,
+    interested: comps.interest ?? null,
+    urgency: comps.urgency ?? null,
+  };
+}
+
+function _buildSchedulePayloadExtra() {
+  const icsText = localStorage.getItem(LOCAL_ICS_KEY) || '';
+  return icsText.trim() ? { schedule: { ics_text: icsText } } : {};
+}
+
+async function openRecommendEventDetail(eventId) {
+  const eid = _parseRecNumericId(eventId);
+  if (!eid) return;
+  const existing = findEventAndSubscription(eid);
+  if (!existing.ev) {
+    try {
+      await ensureDiscoverLoaded();
+    } catch (_) {}
+  }
+  openEventDetailModal(eid);
+}
+
+/* --- Sub-tab 4A: Gợi ý cho bạn (MMR) --- */
+
+async function ensureRecommendMmrLoaded(force = false) {
+  const age = Date.now() - recState.loadedAt;
+  if (!force && !recState.dirty && recState.loadedAt > 0 && age < DISCOVER_FRESH_MS) {
+    renderRecommendMmr();
+    return;
+  }
+  await loadRecommendMmr({ force: true });
+}
+
+async function loadRecommendMmr({ force = false, topN = null } = {}) {
+  if (recState.loading && !force) return recState.loading;
+  const reqSeq = ++recState.requestSeq;
+  const container = document.getElementById('recMmrList');
+  if (container && !recState.payload) {
+    container.innerHTML = '<div class="card empty-box">Đang tải gợi ý phù hợp cho bạn...</div>';
+  }
+
+  const mmrCfg = { enabled: true };
+  const targetN = topN !== null ? topN : recState.requestedTopN;
+  if (targetN !== null && Number.isFinite(Number(targetN)) && Number(targetN) >= 1) {
+    mmrCfg.top_n = Math.floor(Number(targetN));
+  }
+
+  const payload = {
+    mmr: mmrCfg,
+    ..._buildSchedulePayloadExtra(),
+  };
+
+  const promise = (async () => {
+    try {
+      const res = await apiJson('/api/client/recommend', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      if (reqSeq !== recState.requestSeq) return;
+      recState.payload = res;
+      recState.loadedAt = Date.now();
+      recState.dirty = false;
+      recState.eligibleCount = Number(res?.pipeline_summary?.eligible_after_p5 ?? 0);
+      const selected = Array.isArray(res?.selected_events) ? res.selected_events : [];
+      recState.appliedTopN = selected.length;
+      selected.forEach((item) => {
+        const norm = _normalizeMmrItemToEvent(item);
+        if (norm) recState.eventIndex.set(norm.event_id, norm);
+      });
+      renderRecommendMmr();
+    } catch (err) {
+      if (reqSeq !== recState.requestSeq) return;
+      if (container) {
+        container.innerHTML = `<div class="card empty-box" style="color:var(--danger);">Không thể tải gợi ý: ${escapeHtml(err.message || 'Lỗi không xác định')}</div>`;
+      }
+    } finally {
+      if (reqSeq === recState.requestSeq) {
+        recState.loading = null;
+      }
+    }
+  })();
+
+  recState.loading = promise;
+  return promise;
+}
+
+function applyRecommendTopN() {
+  const input = document.getElementById('recMmrTopNInput');
+  if (!input) return;
+  const maxEligible = Math.max(1, Number(recState.eligibleCount || 0));
+  let parsed = parseInt(input.value, 10);
+  if (!Number.isFinite(parsed) || parsed < 1) parsed = 1;
+  if (recState.eligibleCount > 0 && parsed > maxEligible) parsed = maxEligible;
+  input.value = String(parsed);
+  recState.requestedTopN = parsed;
+  loadRecommendMmr({ force: true, topN: parsed });
+}
+
+function toggleRecommendBanner() {
+  recState.bannerOpen = !recState.bannerOpen;
+  renderRecommendBanner();
+}
+
+function renderRecommendBanner() {
+  const btn = document.getElementById('recBannerToggleBtn');
+  const drawer = document.getElementById('recBannerDrawer');
+  if (btn) btn.setAttribute('aria-expanded', recState.bannerOpen ? 'true' : 'false');
+  if (!drawer) return;
+  if (!recState.bannerOpen) {
+    drawer.hidden = true;
+    return;
+  }
+  const bannerText = recState.payload?.explanation?.banner?.text ||
+    'Danh sách được chọn theo hồ sơ sở thích đã lưu và tương tác gần đây của bạn.';
+  const calStatus = recState.payload?.demo_module4_state?.calendar_status;
+  const calText = calStatus === 'connected' || calStatus === 'google_connected'
+    ? 'Đã đồng bộ Google Calendar'
+    : 'Chưa nối Google Calendar';
+  drawer.innerHTML = `
+    <span>${escapeHtml(bannerText)}</span>
+    <span class="rec-banner-meta">
+      <span>${escapeHtml(calText)}</span>
+      <button type="button" class="link-btn" onclick="openSettingsModal('profile')">Hồ sơ</button>
+    </span>
+  `;
+  drawer.hidden = false;
+}
+
+function toggleRecommendExplain(domEvent, eventId) {
+  if (domEvent) domEvent.stopPropagation();
+  const eid = Number(eventId);
+  if (!Number.isFinite(eid)) return;
+  if (recState.openExplainIds.has(eid)) {
+    recState.openExplainIds.delete(eid);
+  } else {
+    recState.openExplainIds.add(eid);
+    if (!state.trackedClickEventIds.has(eid)) {
+      state.trackedClickEventIds.add(eid);
+      const { ev } = findEventAndSubscription(eid);
+      if (ev) trackClientBehavior(eid, 'click', ev);
+    }
+  }
+  renderRecommendMmr();
+}
+
+function toggleRecommendDismissBar(domEvent, eventId) {
+  if (domEvent) domEvent.stopPropagation();
+  const eid = Number(eventId);
+  recState.openDismissId = recState.openDismissId === eid ? null : eid;
+  renderRecommendMmr();
+}
+
+async function dismissRecommendEvent(domEvent, eventId, reason) {
+  if (domEvent) domEvent.stopPropagation();
+  const eid = Number(eventId);
+  const { ev } = findEventAndSubscription(eid);
+  try {
+    await apiJson('/api/client/behavior', {
+      method: 'POST',
+      body: JSON.stringify({
+        event_id: `db_${eid}`,
+        action: 'dismiss',
+        dismiss_reason: reason || null,
+        score_components: _extractScoreComponentsForBehavior(ev),
+        event_title: ev?.title || null,
+        dedup: true,
+      }),
+    });
+    recState.openDismissId = null;
+    recState.openExplainIds.delete(eid);
+    showToast('Đã ẩn hoạt động và cập nhật gợi ý.');
+    await loadRecommendMmr({ force: true });
+  } catch (err) {
+    showToast(err.message || 'Không thể ghi nhận phản hồi.');
+  }
+}
+
+function _buildMmrExplainDrawerHtml(item) {
+  const exp = item?.explanation || null;
+  if (!exp) {
+    return '<div class="rec-explain-primary">Phù hợp với hồ sơ ĐRL và lịch trình hiện tại của bạn.</div>';
+  }
+  const primaryText = exp.primary?.text || exp.summary_text || '';
+  const secondary = Array.isArray(exp.secondary) ? exp.secondary.filter((s) => s?.text) : [];
+  const tradeoffText = exp.tradeoff?.text || '';
+  const warnings = Array.isArray(exp.warnings) ? exp.warnings.filter((w) => w?.text) : [];
+  const notes = [tradeoffText, ...warnings.map((w) => w.text)].filter(Boolean);
+
+  return `
+    ${primaryText ? `<div class="rec-explain-primary">${escapeHtml(primaryText)}</div>` : ''}
+    ${secondary.length ? `<ul class="rec-explain-secondary">${secondary.map((s) => `<li>${escapeHtml(s.text)}</li>`).join('')}</ul>` : ''}
+    ${notes.length ? `<div class="rec-explain-note">${notes.map((n) => escapeHtml(n)).join(' · ')}</div>` : ''}
+  `;
+}
+
+function _renderMmrCard(item) {
+  const eid = _parseRecNumericId(item?.event_id);
+  if (!eid) return '';
+  const ev = _normalizeMmrItemToEvent(item);
+  const subEntry = (state.dashboard?.subscriptions || []).find((s) => Number(s.event_id) === eid) || null;
+  const subStatus = subEntry?.status ? _normalizeSubStatus(subEntry.status) : '';
+  const isRegistered = ['registered', 'in_progress', 'done'].includes(subStatus);
+  const isInterested = subStatus === 'interested';
+  const isPending = state.pendingSubEventIds.has(eid);
+
+  const ce = item.credit_estimate || {};
+  const pts = Number(ce.marginal_effective_points ?? ce.expected_points ?? 0);
+  const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
+  const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
+
+  const slotType = item.selection_trace?.slot_type || '';
+  let slotPill = '';
+  if (item.is_mandatory || slotType === 'mandatory') {
+    slotPill = '<span class="rec-slot-pill is-mandatory">Bắt buộc</span>';
+  } else if (slotType === 'exploration') {
+    slotPill = '<span class="rec-slot-pill is-exploration">Khám phá mới</span>';
+  }
+
+  const timeStr = formatEventDateTimeShort(ev.event_start_datetime, ev.event_end_datetime);
+  const locStr = ev.location || (ev.is_online ? 'Trực tuyến (Online)' : 'Đang cập nhật');
+  const feeStr = ev.fee_vnd > 0 ? `${ev.fee_vnd.toLocaleString('vi-VN')}đ` : '';
+  const deadlineStr = ev.reg_end_datetime ? `Hạn ĐK: ${formatDeadlineLabel(ev.reg_end_datetime, ev.is_open)}` : '';
+  const metaParts = [timeStr, locStr, feeStr, deadlineStr].filter(Boolean);
+
+  const regTrust = getExternalUrlTrust(ev.registration_url);
+  let regHtml = '';
+  if (regTrust && !isRegistered) {
+    regHtml = regTrust.tier === 'trusted'
+      ? `<a class="event-ext-link" href="${escapeHtml(regTrust.url)}" title="${escapeHtml(regTrust.trustedText)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">Đăng ký ↗</a>`
+      : `<a class="event-ext-link external-warn" href="${escapeHtml(regTrust.url)}" title="${escapeHtml(regTrust.warningText)}" target="_blank" rel="noopener noreferrer" onclick="onClickRegisterLink(event, ${eid})">⚠ Đăng ký ↗</a>`;
+  }
+
+  const actionLabel = ev.registration_url ? 'Quan tâm' : 'Đăng ký';
+  let subBtnHtml;
+  if (isRegistered) {
+    subBtnHtml = '<button type="button" class="event-sub-btn registered" disabled aria-disabled="true" onclick="event.stopPropagation()">Đã đăng ký</button>';
+  } else if (isInterested) {
+    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="unfollowEventFromCard(event, ${eid})">Bỏ quan tâm</button>`;
+  } else {
+    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="quickSubscribeEvent(event, ${eid})">${actionLabel}</button>`;
+  }
+
+  const explainOpen = recState.openExplainIds.has(eid);
+  const dismissOpen = recState.openDismissId === eid;
+
+  return `
+    <article class="rec-card" onclick="openRecommendEventDetail(${eid})">
+      <div class="rec-card-top">
+        <div class="rec-card-org-wrap">
+          <span class="rec-card-org">${escapeHtml(ev.organizer)}</span>
+          ${slotPill}
+        </div>
+        <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
+      </div>
+
+      <h3 class="rec-card-title">${escapeHtml(ev.title)}</h3>
+      <div class="rec-card-meta">${metaParts.map((p) => escapeHtml(p)).join(' · ')}</div>
+
+      <div class="rec-card-footer">
+        <div class="rec-card-footer-left">
+          <button type="button" class="rec-explain-toggle" aria-expanded="${explainOpen ? 'true' : 'false'}"
+            onclick="toggleRecommendExplain(event, ${eid})">
+            Tại sao đề xuất? <span class="rec-chevron" aria-hidden="true">${explainOpen ? '▴' : '▾'}</span>
+          </button>
+          ${regHtml}
+        </div>
+        <div class="rec-card-footer-right">
+          <button type="button" class="rec-dismiss-btn" onclick="toggleRecommendDismissBar(event, ${eid})">Ẩn</button>
+          ${subBtnHtml}
+        </div>
+      </div>
+
+      <div class="rec-explain-drawer" ${explainOpen ? '' : 'hidden'} onclick="event.stopPropagation()">
+        ${explainOpen ? _buildMmrExplainDrawerHtml(item) : ''}
+      </div>
+
+      <div class="rec-dismiss-bar" ${dismissOpen ? '' : 'hidden'} onclick="event.stopPropagation()">
+        <span class="rec-dismiss-prompt">Lý do ẩn:</span>
+        <button type="button" class="rec-dismiss-chip" onclick="dismissRecommendEvent(event, ${eid}, 'inconvenient_time')">Trùng lịch</button>
+        <button type="button" class="rec-dismiss-chip" onclick="dismissRecommendEvent(event, ${eid}, 'not_interested')">Không hứng thú</button>
+        <button type="button" class="rec-dismiss-chip" onclick="dismissRecommendEvent(event, ${eid}, 'too_far')">Quá xa</button>
+        <button type="button" class="rec-dismiss-chip" onclick="dismissRecommendEvent(event, ${eid}, 'low_points')">Ít điểm</button>
+      </div>
+    </article>
+  `;
+}
+
+function renderRecommendMmr() {
+  const container = document.getElementById('recMmrList');
+  const countInput = document.getElementById('recMmrTopNInput');
+  const totalEl = document.getElementById('recMmrEligibleTotal');
+  if (!container) return;
+
+  const eligible = Number(recState.eligibleCount || 0);
+  const selected = Array.isArray(recState.payload?.selected_events) ? recState.payload.selected_events : [];
+
+  if (countInput) {
+    countInput.max = String(Math.max(1, eligible));
+    countInput.disabled = eligible === 0;
+    countInput.value = eligible === 0 ? '0' : String(selected.length || recState.requestedTopN || 5);
+  }
+  if (totalEl) {
+    totalEl.textContent = `/ ${eligible} hoạt động hợp lệ`;
+  }
+
+  renderRecommendBanner();
+
+  if (!recState.payload) return;
+
+  if (!selected.length) {
+    const topReasons = recState.payload?.why_not_summary?.top_reasons || [];
+    const reasonsHtml = topReasons.length
+      ? `<ul class="rec-whynot-list">${topReasons
+          .map((r) => `<li><strong>${escapeHtml(r.label || r.code)}</strong> (${Number(r.count || 0)}): ${escapeHtml(r.suggestion || '')}</li>`)
+          .join('')}</ul>`
+      : '';
+    container.innerHTML = `
+      <div class="card empty-box">
+        <div>Hiện chưa có hoạt động nào phù hợp để đề xuất.</div>
+        ${reasonsHtml}
+        <button type="button" class="btn btn-outline btn-sm" style="margin-top:14px;" onclick="switchTab('discover')">
+          Xem tất cả tại Khám phá
+        </button>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = selected.map(_renderMmrCard).join('');
+}
+
+/* --- Sub-tab 4B: Kế hoạch tuần (Planner) --- */
+
 function ensurePlanInit() {
   const input = document.getElementById('planWeekStart');
   if (input && !input.value) {
@@ -3894,6 +4342,154 @@ function ensurePlanInit() {
     const dd = String(monday.getDate()).padStart(2, '0');
     input.value = `${yyyy}-${mm}-${dd}`;
   }
+}
+
+async function ensurePlannerLoaded(force = false) {
+  ensurePlanInit();
+  const currentWeek = document.getElementById('planWeekStart')?.value || '';
+  const planWeek = recState.plannerPayload?.planner_result?.week_start || '';
+  if (!force && !recState.dirty && recState.plannerPayload && (!currentWeek || !planWeek || currentWeek === planWeek)) {
+    renderWeeklyPlan(recState.plannerPayload);
+    return;
+  }
+  await previewPlannerWeek();
+}
+
+function stepPlanWeek(deltaDays) {
+  ensurePlanInit();
+  const input = document.getElementById('planWeekStart');
+  if (!input || !input.value) return;
+  input.value = _addDaysYmd(input.value, deltaDays);
+  previewPlannerWeek();
+}
+
+function onPlanWeekInputChange() {
+  previewPlannerWeek();
+}
+
+function _normalizeCalendarPreviewEvents(calEvents) {
+  return (Array.isArray(calEvents) ? calEvents : []).map((ev, idx) => ({
+    event_id: String(ev.id || `gcal_${idx}`),
+    title: ev.summary || 'Lịch cá nhân',
+    start_datetime: ev.start || '',
+    end_datetime: ev.end || ev.start || '',
+    is_all_day: Boolean(ev.all_day),
+    busy_status: ev.transparency === 'transparent' ? 'free' : 'busy',
+    blocks_schedule: !ev.all_day && ev.transparency !== 'transparent',
+    source: 'google_calendar',
+    location: ev.location || null,
+    is_exam: false,
+  }));
+}
+
+function _collectSubscribedTimedEventsForWeek(weekDays) {
+  if (!weekDays.length) return [];
+  const daySet = new Set(weekDays);
+  const subs = Array.isArray(state.dashboard?.subscriptions) ? state.dashboard.subscriptions : [];
+  const out = [];
+  subs.forEach((s) => {
+    const st = _normalizeSubStatus(s?.status);
+    if (st !== 'registered' && st !== 'in_progress') return;
+    const ev = s?.event;
+    if (!ev?.event_start_datetime) return;
+    const p = _parseIsoParts(ev.event_start_datetime);
+    if (!p || !p.hasTime || !daySet.has(p.date)) return;
+    out.push({
+      event_id: `db_${Number(s.event_id)}`,
+      title: ev.title || 'Hoạt động đã đăng ký',
+      tier: 'pinned',
+      parent_group_id: ev.category ? `C${ev.category}` : '',
+      marginal_effective_points: Number(s.display_points ?? ev.min_credit ?? 0),
+      expected_points: Number(s.display_points ?? ev.min_credit ?? 0),
+      start_datetime: ev.event_start_datetime,
+      end_datetime: ev.event_end_datetime || null,
+      duration_min: 120,
+      is_interested: false,
+      conflicts_with_personal_calendar: false,
+    });
+  });
+  return out;
+}
+
+async function previewPlannerWeek() {
+  ensurePlanInit();
+  const container = document.getElementById('planContent');
+  if (!container) return;
+
+  const pickedDate = document.getElementById('planWeekStart')?.value || _toYmdLocal(new Date());
+  const dt = _parseYmd(pickedDate);
+  const diffToMon = dt.getDay() === 0 ? -6 : 1 - dt.getDay();
+  const mondayYmd = _addDaysYmd(pickedDate, diffToMon);
+  const weekDays = [];
+  for (let i = 0; i < 7; i += 1) weekDays.push(_addDaysYmd(mondayYmd, i));
+
+  recState.plannerPayload = null;
+  recState.plannerLastError = null;
+  const seq = ++recState.plannerPreviewSeq;
+
+  let calConnected = ttState.connected;
+  let personalEvents = [];
+  try {
+    const data = await apiJson(`/api/client/calendar/events?day=${encodeURIComponent(mondayYmd)}`, { method: 'GET' });
+    if (seq !== recState.plannerPreviewSeq) return;
+    calConnected = Boolean(data?.connected);
+    _applyGoogleCalendarConnectionUi(calConnected);
+    personalEvents = _normalizeCalendarPreviewEvents(data?.events);
+  } catch (_) {
+    if (seq !== recState.plannerPreviewSeq) return;
+  }
+
+  const preview = {
+    isPreview: true,
+    calendarStatus: calConnected ? 'synced' : 'local',
+    weekStart: mondayYmd,
+    weekEnd: _addDaysYmd(mondayYmd, 7),
+    weekDays,
+    personalEvents,
+    timedPlanEvents: _collectSubscribedTimedEventsForWeek(weekDays),
+    flexEvents: [],
+    coreEvents: [],
+    optEvents: [],
+  };
+  recState.plannerPreview = preview;
+  renderPlannerPreview(preview);
+}
+
+function renderPlannerPreview(preview) {
+  const container = document.getElementById('planContent');
+  if (!container || !preview) return;
+  const timelineHtml = _renderWeeklyTimelineHtml(preview, { showPersonal: recState.plannerShowPersonal });
+  const legendHtml = _renderPlanLegendHtml(preview);
+  const calStatusHtml = _renderPlanCalendarStatusHtml(preview);
+  const calLayoutCls = legendHtml ? 'rec-cal-layout' : 'rec-cal-layout no-legend';
+  const displayWeekEnd = _addDaysYmd(preview.weekStart, 6);
+  const weekLabel = `Tuần ${_formatDdMm(preview.weekStart)} – ${_formatDdMm(displayWeekEnd)}`;
+
+  container.innerHTML = `
+    <div class="card rec-plan-section-card">
+      <div class="rec-plan-section-head">
+        <div>
+          <h3 class="rec-plan-section-title">${escapeHtml(weekLabel)}</h3>
+          <div style="font-size:12.5px; color:var(--muted); margin-top:2px;">
+            Đang xem lịch tuần — nhấn <strong>Lập kế hoạch</strong> để gợi ý hoạt động ĐRL cho tuần này.
+          </div>
+        </div>
+        ${calStatusHtml}
+      </div>
+      <div class="${calLayoutCls}">
+        ${timelineHtml}
+        ${legendHtml}
+      </div>
+    </div>
+  `;
+}
+
+function togglePlanAdvanced() {
+  recState.plannerAdvancedOpen = !recState.plannerAdvancedOpen;
+  const row = document.getElementById('planAdvancedRow');
+  const btn = document.getElementById('planAdvancedToggleBtn');
+  if (row) row.hidden = !recState.plannerAdvancedOpen;
+  if (btn) btn.setAttribute('aria-expanded', recState.plannerAdvancedOpen ? 'true' : 'false');
 }
 
 async function loadWeeklyPlan() {
@@ -3922,148 +4518,720 @@ async function loadWeeklyPlan() {
     planner.max_budget_vnd = Number(budgetRaw);
   }
 
+  const reqSeq = ++recState.plannerRequestSeq;
+  recState.plannerLoading = true;
   if (btn) {
     btn.disabled = true;
-    btn.textContent = 'Đang lập kế hoạch...';
+    btn.textContent = 'Đang tính...';
   }
-  container.innerHTML = '<div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">Đang tính toán lịch gợi ý...</div>';
+  if (!recState.plannerPayload) {
+    container.innerHTML = '<div class="card empty-box">Đang lập kế hoạch tuần cho bạn...</div>';
+  }
 
   try {
-    const data = await apiJson('/api/recommendation/plan', {
+    const data = await apiJson('/api/client/plan', {
       method: 'POST',
-      body: JSON.stringify({ use_db_user: true, planner }),
+      body: JSON.stringify({
+        planner,
+        ..._buildSchedulePayloadExtra(),
+      }),
     });
-    renderWeeklyPlan(data?.planner_result || {});
+    if (reqSeq !== recState.plannerRequestSeq) return;
+    recState.plannerPayload = data;
+    recState.plannerPreview = null;
+    recState.plannerLastError = null;
+    recState.plannerLoadedOnce = true;
+    recState.dirty = false;
+    renderWeeklyPlan(data);
   } catch (err) {
-    container.innerHTML = `<div class="card" style="padding:20px; color:var(--danger);">Không thể lập kế hoạch: ${escapeHtml(err.message || 'Lỗi không xác định')}</div>`;
+    if (reqSeq !== recState.plannerRequestSeq) return;
+    recState.plannerLastError = err.message || 'Lỗi không xác định';
+    container.innerHTML = `<div class="card empty-box" style="color:var(--danger);">Không thể lập kế hoạch: ${escapeHtml(recState.plannerLastError)}</div>`;
   } finally {
-    if (btn) {
-      btn.disabled = false;
-      btn.textContent = 'Lập kế hoạch';
+    if (reqSeq === recState.plannerRequestSeq) {
+      recState.plannerLoading = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = 'Lập kế hoạch';
+      }
     }
   }
 }
 
-async function openPlanEventDetail(eventId) {
-  await ensureDiscoverLoaded();
-  openEventDetailModal(Number(eventId));
+/**
+ * Adapter layer decoupling Planner UI from raw `/api/client/plan` payload schema (v2.0).
+ * Update here when Planner backend fields evolve.
+ */
+function normalizePlannerResult(rawResponse) {
+  const pr = rawResponse?.planner_result || rawResponse || {};
+  const m6 = rawResponse?.module6_state || rawResponse?.demo_module6_state || {};
+  const mc = pr.metrics_core || {};
+  const mt = pr.metrics_total || {};
+  const coreEvents = Array.isArray(pr.core_events) ? pr.core_events : [];
+  const optEvents = Array.isArray(pr.optional_events) ? pr.optional_events : [];
+  const flexEvents = Array.isArray(pr.flexible_events) ? pr.flexible_events : [];
+  const timedPlanEvents = Array.isArray(pr.timed_plan_events) ? pr.timed_plan_events : [];
+  const personalEvents = Array.isArray(pr.personal_events) ? pr.personal_events : [];
+  const flexIds = new Set(flexEvents.map((e) => String(e?.event_id || '')));
+
+  const weekStart = pr.week_start || '';
+  const weekDays = [];
+  if (weekStart) {
+    for (let i = 0; i < 7; i += 1) {
+      weekDays.push(_addDaysYmd(weekStart, i));
+    }
+  }
+
+  return {
+    status: pr.status || 'empty_pool',
+    isTargetFeasible: Boolean(pr.is_target_feasible || pr.status === 'optimal'),
+    calendarStatus: rawResponse?.demo_module4_state?.calendar_status || 'local',
+    weekStart,
+    weekEnd: pr.week_end || '',
+    weekDays,
+    targetPoints: Number(pr.target_points ?? 0),
+    corePoints: Number(mc.total_points_gained ?? pr.max_achievable_points ?? 0),
+    totalPoints: Number(mt.total_points_gained ?? mc.total_points_gained ?? 0),
+    projectedTotal: Number(mt.projected_total_score ?? mc.projected_total_score ?? 0),
+    totalFeeVnd: Number(mt.total_fee_vnd ?? 0),
+    totalDurationMin: Number(mt.total_duration_min ?? 0),
+    totalTravelMin: Number(mt.total_travel_min ?? 0),
+    timedCount: Number(mt.timed_event_count ?? timedPlanEvents.length),
+    flexCount: Number(mt.flexible_event_count ?? flexEvents.length),
+    groupCaps: m6.group_caps || { C1: 30, C2: 20, C3: 25, C4: 25, C5: 30 },
+    gainedByGroup: mt.points_gained_by_group || {},
+    projectedByGroup: mt.projected_by_group || {},
+    timedPlanEvents,
+    personalEvents,
+    coreEvents,
+    optEvents,
+    flexEvents,
+    scheduledEvents: [...coreEvents, ...optEvents].filter((e) => !flexIds.has(String(e?.event_id || ''))),
+    warnings: Array.isArray(pr.warnings) ? pr.warnings : [],
+  };
 }
 
-function renderWeeklyPlan(plan) {
+const PLANNER_TIER_UI = {
+  mandatory: { label: 'Bắt buộc', cls: 'tier-mandatory' },
+  pinned: { label: 'Đã đăng ký', cls: 'tier-pinned' },
+  core: { label: 'Đề xuất', cls: 'tier-core' },
+  optional: { label: 'Tùy chọn', cls: 'tier-optional' },
+};
+
+const PLANNER_WARN_UI = {
+  target_capped_by_remaining_total: 'Mục tiêu tuần vượt trần 100 điểm nên đã tự điều chỉnh.',
+  partial_target_shortfall: 'Chưa đủ hoạt động hợp lệ trong tuần để đạt mục tiêu.',
+  conflicts_with_personal_calendar: 'Có hoạt động đã xác nhận/bắt buộc trùng lịch cá nhân.',
+  missing_exact_time: 'Một số hoạt động thiếu giờ cụ thể nên tách sang mục linh hoạt.',
+  long_campaign_unblocked: 'Chiến dịch nhiều ngày không khóa lịch giờ.',
+  online_no_fixed_time: 'Hoạt động online không cố định giờ.',
+  fee_unknown: 'Một số hoạt động chưa rõ lệ phí.',
+};
+
+function _formatPlanGridHeader(ymd) {
+  const dt = _parseYmd(ymd);
+  const dows = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  return {
+    dow: dows[dt.getDay()] || ymd,
+    dm: _formatDdMm(ymd),
+  };
+}
+
+function _parseIsoParts(iso) {
+  const m = String(iso || '').trim().match(/^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?/);
+  if (!m) return null;
+  const date = m[1];
+  const hasTime = m[2] !== undefined && m[3] !== undefined;
+  const min = hasTime ? Number(m[2]) * 60 + Number(m[3]) : null;
+  const hm = hasTime ? `${m[2]}:${m[3]}` : '';
+  return { date, hasTime, min, hm };
+}
+
+function _layoutDayOverlapColumns(items) {
+  const sorted = items.slice().sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+  const active = [];
+  const groups = [];
+  let curGroup = null;
+
+  sorted.forEach((it) => {
+    for (let i = active.length - 1; i >= 0; i -= 1) {
+      if (active[i].endMin <= it.startMin) active.splice(i, 1);
+    }
+    if (!active.length) {
+      curGroup = [];
+      groups.push(curGroup);
+    }
+    const usedCols = new Set(active.map((a) => a.col));
+    let col = 0;
+    while (usedCols.has(col)) col += 1;
+    it.col = col;
+    active.push(it);
+    curGroup.push(it);
+  });
+
+  groups.forEach((grp) => {
+    const maxCols = Math.max(1, ...grp.map((x) => x.col + 1));
+    grp.forEach((x) => {
+      x.colCount = maxCols;
+    });
+  });
+  return sorted;
+}
+
+const FLEX_DONE_STORAGE_KEY = 'drl_plan_done_flex_tasks_v1';
+
+function _loadDoneFlexTasks() {
+  try {
+    const raw = localStorage.getItem(FLEX_DONE_STORAGE_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.map((x) => String(x)) : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function _saveDoneFlexTasks(doneSet) {
+  try {
+    localStorage.setItem(FLEX_DONE_STORAGE_KEY, JSON.stringify(Array.from(doneSet)));
+  } catch (_) {}
+}
+
+function toggleFlexTaskDone(eventId) {
+  const key = String(eventId || '').trim();
+  if (!key) return;
+  const doneSet = _loadDoneFlexTasks();
+  if (doneSet.has(key)) {
+    doneSet.delete(key);
+  } else {
+    doneSet.add(key);
+  }
+  _saveDoneFlexTasks(doneSet);
+  if (recState.plannerPayload) renderWeeklyPlan(recState.plannerPayload);
+}
+
+function _resolveFlexTaskDayIndices(ev, weekDays) {
+  if (ev.display_track === 'online_flexible') {
+    return weekDays.map((_, i) => i);
+  }
+  const s = _parseIsoParts(ev.start_datetime);
+  const e = _parseIsoParts(ev.end_datetime);
+  const startDate = s?.date || null;
+  const endDate = e?.date || startDate;
+  if (startDate && endDate) {
+    const hits = [];
+    weekDays.forEach((d, idx) => {
+      if (d >= startDate && d <= endDate) hits.push(idx);
+    });
+    if (hits.length) return hits;
+  }
+  return weekDays.map((_, i) => i);
+}
+
+function _renderPlanLegendHtml(plan) {
+  const showPersonal = recState.plannerShowPersonal;
+  const doneFlexSet = _loadDoneFlexTasks();
+  const personal = showPersonal ? (plan.personalEvents || []) : [];
+  const hasPersonalBusy = personal.some((pe) => !pe.is_exam && (pe.is_all_day || pe.busy_status !== 'free'));
+  const hasPersonalFree = personal.some((pe) => !pe.is_exam && !pe.is_all_day && pe.busy_status === 'free');
+  const hasPersonalExam = personal.some((pe) => Boolean(pe.is_exam));
+
+  const activeDrl = [
+    ...(plan.timedPlanEvents || []),
+    ...(plan.flexEvents || []).filter((ev) => !doneFlexSet.has(String(ev.event_id || ''))),
+  ];
+  const hasPinned = activeDrl.some((ev) => ev.tier === 'pinned');
+  const hasMandatory = activeDrl.some((ev) => ev.tier === 'mandatory');
+  const hasCore = activeDrl.some((ev) => !ev.tier || ev.tier === 'core');
+  const hasOptional = activeDrl.some((ev) => ev.tier === 'optional');
+  const hasDoneTask = (plan.flexEvents || []).some((ev) => doneFlexSet.has(String(ev.event_id || '')));
+  const hasConflict = (plan.timedPlanEvents || []).some((ev) => Boolean(ev.conflicts_with_personal_calendar));
+
+  const items = [];
+  if (hasPersonalBusy) items.push('<div class="rec-cal-legend-item"><span class="rec-legend-swatch is-personal-busy"></span><span>Lịch cá nhân (Bận)</span></div>');
+  if (hasPersonalFree) items.push('<div class="rec-cal-legend-item"><span class="rec-legend-swatch is-personal-free"></span><span>Lịch cá nhân (Rảnh)</span></div>');
+  if (hasPersonalExam) items.push('<div class="rec-cal-legend-item"><span class="rec-legend-swatch is-personal-exam"></span><span>Lịch thi</span></div>');
+  if (hasPinned) items.push('<div class="rec-cal-legend-item"><span class="rec-legend-swatch is-pinned"></span><span>Đã đăng ký trước</span></div>');
+  if (hasMandatory) items.push('<div class="rec-cal-legend-item"><span class="rec-legend-swatch is-mandatory"></span><span>Bắt buộc (6.4)</span></div>');
+  if (hasCore) items.push('<div class="rec-cal-legend-item"><span class="rec-legend-swatch is-core"></span><span>Đề xuất chính</span></div>');
+  if (hasOptional) items.push('<div class="rec-cal-legend-item"><span class="rec-legend-swatch is-optional"></span><span>Tùy chọn thêm</span></div>');
+  if (hasDoneTask) items.push('<div class="rec-cal-legend-item"><span class="rec-legend-swatch is-done">✓</span><span>Task linh hoạt đã xong</span></div>');
+  if (hasConflict) items.push('<div class="rec-cal-legend-item"><span class="rec-legend-swatch is-conflict">⚠</span><span>Trùng lịch cá nhân</span></div>');
+
+  if (!items.length && !plan.personalEvents.length) return '';
+
+  return `
+    <aside class="rec-cal-legend-panel" aria-label="Chú thích màu lịch">
+      ${items.length ? `
+        <div class="rec-cal-legend-title">Chú thích</div>
+        <div class="rec-cal-legend-list">${items.join('')}</div>
+      ` : ''}
+      ${plan.personalEvents.length ? `
+        ${items.length ? '<div class="rec-cal-legend-divider"></div>' : ''}
+        <label class="rec-cal-toggle-label">
+          <input type="checkbox" ${showPersonal ? 'checked' : ''} onchange="togglePlanPersonalLayer()" />
+          <span>Hiện lịch cá nhân (${plan.personalEvents.length})</span>
+        </label>
+      ` : ''}
+    </aside>
+  `;
+}
+
+function _renderPlanCalendarStatusHtml(plan) {
+  if (plan.calendarStatus === 'synced' || ttState.connected) {
+    return '<span class="rec-cal-sync-pill">Google Calendar đã đồng bộ</span>';
+  }
+  return `
+    <span class="rec-cal-sync-status">
+      <span>Chưa kết nối Google Calendar</span>
+      <a href="/auth/google?connect=true" class="link-btn">Kết nối ngay</a>
+    </span>
+  `;
+}
+
+function togglePlanPersonalLayer() {
+  recState.plannerShowPersonal = !recState.plannerShowPersonal;
+  if (recState.plannerPayload) {
+    renderWeeklyPlan(recState.plannerPayload);
+  } else if (recState.plannerPreview) {
+    renderPlannerPreview(recState.plannerPreview);
+  }
+}
+
+function _renderWeeklyTimelineHtml(plan, { showPersonal = true } = {}) {
+  const weekDays = plan.weekDays;
+  if (!weekDays.length) return '';
+  const dayIndex = new Map(weekDays.map((d, idx) => [d, idx]));
+  const doneFlexSet = _loadDoneFlexTasks();
+
+  const allDayItemsByDay = weekDays.map(() => []);
+  const timedByDay = weekDays.map(() => []);
+  let minHour = 7;
+  let maxHour = 22;
+
+  if (showPersonal) {
+    plan.personalEvents.forEach((pe) => {
+      const s = _parseIsoParts(pe.start_datetime);
+      const e = _parseIsoParts(pe.end_datetime);
+      if (!s) return;
+      if (pe.is_all_day || !s.hasTime) {
+        const endDate = e?.date || s.date;
+        weekDays.forEach((d, idx) => {
+          if (d >= s.date && (e ? d < endDate || d === s.date : d === s.date)) {
+            allDayItemsByDay[idx].push({
+              kind: 'personal',
+              title: pe.title || 'Lịch cá nhân',
+            });
+          }
+        });
+        return;
+      }
+      const idx = dayIndex.get(s.date);
+      if (idx === undefined) return;
+      const startMin = Math.max(0, s.min);
+      const rawEnd = e && e.date === s.date && e.hasTime ? e.min : startMin + 60;
+      const endMin = Math.min(24 * 60, Math.max(startMin + 25, rawEnd));
+      minHour = Math.min(minHour, Math.floor(startMin / 60));
+      maxHour = Math.max(maxHour, Math.ceil(endMin / 60));
+      timedByDay[idx].push({
+        kind: 'personal',
+        pe,
+        startMin,
+        endMin,
+        timeLabel: `${s.hm}${e?.hm ? `–${e.hm}` : ''}`,
+      });
+    });
+  }
+
+  plan.flexEvents.forEach((ev) => {
+    const eidStr = String(ev.event_id || '');
+    const isDone = doneFlexSet.has(eidStr);
+    const indices = _resolveFlexTaskDayIndices(ev, weekDays);
+    indices.forEach((idx) => {
+      allDayItemsByDay[idx].push({
+        kind: 'flex_task',
+        ev,
+        eidStr,
+        isDone,
+        title: ev.title || 'Hoạt động',
+      });
+    });
+  });
+
+  plan.timedPlanEvents.forEach((ev) => {
+    const s = _parseIsoParts(ev.start_datetime);
+    const e = _parseIsoParts(ev.end_datetime);
+    if (!s || !s.hasTime) return;
+    const idx = dayIndex.get(s.date);
+    if (idx === undefined) return;
+    const startMin = Math.max(0, s.min);
+    const rawEnd = e && e.date === s.date && e.hasTime ? e.min : startMin + (ev.duration_min || 90);
+    const endMin = Math.min(24 * 60, Math.max(startMin + 30, rawEnd));
+    minHour = Math.min(minHour, Math.floor(startMin / 60));
+    maxHour = Math.max(maxHour, Math.ceil(endMin / 60));
+    timedByDay[idx].push({
+      kind: 'drl',
+      ev,
+      startMin,
+      endMin,
+      timeLabel: `${s.hm}${e?.hm ? `–${e.hm}` : ''}`,
+    });
+  });
+
+  const hasAllDay = allDayItemsByDay.some((arr) => arr.length > 0);
+  const pxPerHour = 58;
+  const totalHours = Math.max(1, maxHour - minHour);
+  const bodyHeight = totalHours * pxPerHour + 16;
+  const startOriginMin = minHour * 60;
+
+  const hourLabelsHtml = [];
+  for (let h = minHour; h < maxHour; h += 1) {
+    const topPx = (h - minHour) * pxPerHour + 6;
+    hourLabelsHtml.push(
+      `<div class="rec-cal-hour-label" style="top:${topPx}px;">${String(h).padStart(2, '0')}:00</div>`
+    );
+  }
+
+  const dayColsHtml = timedByDay.map((items) => {
+    const laidOut = _layoutDayOverlapColumns(items);
+    const blocksHtml = laidOut.map((item) => {
+      const topPx = ((item.startMin - startOriginMin) / 60) * pxPerHour;
+      const naturalHeight = Math.max(46, ((item.endMin - item.startMin) / 60) * pxPerHour - 2);
+      const nextSameCol = laidOut.find(
+        (other) => other !== item && other.col === item.col && other.startMin >= item.endMin
+      );
+      const maxAvailPx = nextSameCol
+        ? Math.max(naturalHeight, ((nextSameCol.startMin - startOriginMin) / 60) * pxPerHour - topPx - 4)
+        : Math.max(naturalHeight, bodyHeight - topPx - 4);
+      const widthPct = 100 / item.colCount;
+      const leftPct = item.col * widthPct;
+      const style = `top:${topPx.toFixed(1)}px; min-height:${naturalHeight.toFixed(1)}px; max-height:${maxAvailPx.toFixed(1)}px; height:auto; left:calc(${leftPct.toFixed(2)}% + 2px); width:calc(${widthPct.toFixed(2)}% - 4px);`;
+
+      if (item.kind === 'personal') {
+        const pe = item.pe;
+        const cls = pe.is_exam
+          ? 'is-personal-exam'
+          : pe.busy_status === 'free'
+          ? 'is-personal-free'
+          : 'is-personal-busy';
+        const tip = `${pe.title || 'Lịch cá nhân'} (${item.timeLabel})${pe.location ? ` · ${pe.location}` : ''}`;
+        return `
+          <div class="rec-cal-block ${cls}" style="${style}" title="${escapeHtml(tip)}">
+            <div class="rec-cal-block-top"><span>${escapeHtml(item.timeLabel)}</span></div>
+            <div class="rec-cal-block-title">${escapeHtml(pe.title || 'Bận')}</div>
+          </div>
+        `;
+      }
+
+      const ev = item.ev;
+      const tierKey = PLANNER_TIER_UI[ev.tier] ? ev.tier : 'core';
+      const pts = Number(ev.marginal_effective_points ?? ev.expected_points ?? 0);
+      const numId = _parseRecNumericId(ev.event_id);
+      const conflictCls = ev.conflicts_with_personal_calendar ? ' is-conflict' : '';
+      const tip = `${ev.title || ''} (${item.timeLabel})${ev.conflicts_with_personal_calendar ? ` · Trùng lịch: ${ev.personal_conflict_detail || ''}` : ''}`;
+      return `
+        <button type="button" class="rec-cal-block tier-${tierKey}${conflictCls}" style="${style}"
+          title="${escapeHtml(tip)}" ${numId ? `onclick="openRecommendEventDetail(${numId})"` : ''}>
+          <div class="rec-cal-block-top">
+            <span>${escapeHtml(ev.parent_group_id || '')} +${pts}đ</span>
+            <span>${ev.conflicts_with_personal_calendar ? '⚠' : ev.is_interested ? '★' : ''}</span>
+          </div>
+          <div class="rec-cal-block-title">${escapeHtml(ev.title || '')}</div>
+        </button>
+      `;
+    }).join('');
+    return `<div class="rec-cal-day-col" style="height:${bodyHeight}px;">${blocksHtml}</div>`;
+  }).join('');
+
+  return `
+    <div class="rec-cal-wrap">
+      <div class="rec-cal-inner">
+        <div class="rec-cal-head">
+          <div class="rec-cal-head-cell is-axis">Giờ</div>
+          ${weekDays.map((dk) => {
+            const h = _formatPlanGridHeader(dk);
+            return `<div class="rec-cal-head-cell"><div>${escapeHtml(h.dow)}</div><div class="rec-grid-date-sub">${escapeHtml(h.dm)}</div></div>`;
+          }).join('')}
+        </div>
+        ${hasAllDay ? `
+          <div class="rec-cal-allday">
+            <div class="rec-cal-allday-axis">Task / Ngày</div>
+            ${allDayItemsByDay.map((arr) => `
+              <div class="rec-cal-allday-cell">
+                ${arr.map((it) => {
+                  if (it.kind === 'flex_task') {
+                    const ev = it.ev;
+                    const tierKey = PLANNER_TIER_UI[ev.tier] ? ev.tier : 'core';
+                    const numId = _parseRecNumericId(it.eidStr);
+                    const doneCls = it.isDone ? ' is-task-done' : '';
+                    return `
+                      <div class="rec-cal-task-chip tier-${tierKey}${doneCls}" title="${escapeHtml(it.title)}">
+                        <input type="checkbox" class="rec-cal-task-cb" ${it.isDone ? 'checked' : ''}
+                          aria-label="Đánh dấu hoàn thành ${escapeHtml(it.title)}"
+                          onclick="event.stopPropagation()"
+                          onchange="toggleFlexTaskDone('${escapeHtml(it.eidStr)}')" />
+                        <button type="button" class="rec-cal-task-btn" ${numId ? `onclick="openRecommendEventDetail(${numId})"` : ''}>
+                          <div class="rec-cal-task-title">${escapeHtml(it.title)}</div>
+                        </button>
+                      </div>
+                    `;
+                  }
+                  return `<div class="rec-cal-allday-chip" title="${escapeHtml(it.title)}">${escapeHtml(it.title)}</div>`;
+                }).join('')}
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+        <div class="rec-cal-body">
+          <div class="rec-cal-hours" style="height:${bodyHeight}px;">${hourLabelsHtml.join('')}</div>
+          ${dayColsHtml}
+        </div>
+      </div>
+    </div>
+    ${_renderMobileAgendaHtml(plan, weekDays, allDayItemsByDay, timedByDay, doneFlexSet)}
+  `;
+}
+
+function _renderMobileAgendaHtml(plan, weekDays, allDayItemsByDay, timedByDay, doneFlexSet) {
+  const flexHtml = plan.flexEvents.length
+    ? `
+      <div class="rec-cal-mobile-tasks">
+        ${plan.flexEvents.map((ev) => {
+          const eidStr = String(ev.event_id || '');
+          const isDone = doneFlexSet.has(eidStr);
+          const tierKey = PLANNER_TIER_UI[ev.tier] ? ev.tier : 'core';
+          const numId = _parseRecNumericId(eidStr);
+          return `
+            <div class="rec-cal-task-chip tier-${tierKey}${isDone ? ' is-task-done' : ''}">
+              <input type="checkbox" class="rec-cal-task-cb" ${isDone ? 'checked' : ''}
+                aria-label="Đánh dấu hoàn thành ${escapeHtml(ev.title || '')}"
+                onclick="event.stopPropagation()"
+                onchange="toggleFlexTaskDone('${escapeHtml(eidStr)}')" />
+              <button type="button" class="rec-cal-task-btn" ${numId ? `onclick="openRecommendEventDetail(${numId})"` : ''}>
+                <div class="rec-cal-task-title">${escapeHtml(ev.title || '')}</div>
+              </button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `
+    : '';
+
+  const daysHtml = weekDays.map((dk, idx) => {
+    const h = _formatPlanGridHeader(dk);
+    const personalAllDay = allDayItemsByDay[idx].filter((it) => it.kind === 'personal');
+    const timed = timedByDay[idx].slice().sort((a, b) => a.startMin - b.startMin);
+    if (!personalAllDay.length && !timed.length) return '';
+
+    const itemsHtml = [
+      ...personalAllDay.map((it) => `<div class="rec-cal-mobile-item is-personal-busy"><strong>Cả ngày:</strong> ${escapeHtml(it.title)}</div>`),
+      ...timed.map((item) => {
+        if (item.kind === 'personal') {
+          const pe = item.pe;
+          const cls = pe.is_exam ? 'is-personal-exam' : pe.busy_status === 'free' ? 'is-personal-free' : 'is-personal-busy';
+          return `<div class="rec-cal-mobile-item ${cls}"><strong>${escapeHtml(item.timeLabel)}</strong> · ${escapeHtml(pe.title || 'Lịch cá nhân')}</div>`;
+        }
+        const ev = item.ev;
+        const tierKey = PLANNER_TIER_UI[ev.tier] ? ev.tier : 'core';
+        const pts = Number(ev.marginal_effective_points ?? ev.expected_points ?? 0);
+        const numId = _parseRecNumericId(ev.event_id);
+        const conflictCls = ev.conflicts_with_personal_calendar ? ' is-conflict' : '';
+        return `
+          <button type="button" class="rec-cal-mobile-item tier-${tierKey}${conflictCls}" ${numId ? `onclick="openRecommendEventDetail(${numId})"` : ''}>
+            <div><strong>${escapeHtml(item.timeLabel)}</strong> · ${escapeHtml(ev.parent_group_id || '')} +${pts}đ ${ev.conflicts_with_personal_calendar ? '⚠' : ev.is_interested ? '★' : ''}</div>
+            <div>${escapeHtml(ev.title || '')}</div>
+          </button>
+        `;
+      }),
+    ].join('');
+
+    return `
+      <div class="rec-cal-mobile-day">
+        <div class="rec-cal-mobile-day-head">
+          <span>${escapeHtml(h.dow)}</span>
+          <span style="font-weight:500; color:var(--muted);">${escapeHtml(h.dm)}</span>
+        </div>
+        <div class="rec-cal-mobile-day-list">${itemsHtml}</div>
+      </div>
+    `;
+  }).filter(Boolean).join('');
+
+  return `
+    <div class="rec-cal-mobile-agenda">
+      ${flexHtml}
+      ${daysHtml || '<div class="empty-box" style="padding:18px;">Chưa có lịch cố định trong tuần này.</div>'}
+    </div>
+  `;
+}
+
+function _renderPlanEventRow(ev, { isFlex = false } = {}) {
+  const tierKey = PLANNER_TIER_UI[ev.tier] ? ev.tier : 'core';
+  const tierMeta = PLANNER_TIER_UI[tierKey];
+  const pts = Number(ev.marginal_effective_points ?? ev.expected_points ?? 0);
+  const fee = Number(ev.fee_vnd || 0);
+  const crit = ev.parent_group_id || '';
+  const timeStr = ev.display_track === 'date_only_unscheduled'
+    ? `${ev.start_datetime ? formatDateVN(ev.start_datetime) : 'Trong tuần'} · Chưa rõ giờ`
+    : ev.start_datetime
+    ? formatEventDateTimeShort(ev.start_datetime, ev.end_datetime)
+    : 'Linh hoạt trong tuần';
+  const feeStr = ev.fee_unknown ? 'Lệ phí chưa rõ' : fee > 0 ? `${fee.toLocaleString('vi-VN')}đ` : 'Miễn phí';
+  const numId = _parseRecNumericId(ev.event_id);
+  const eidStr = String(ev.event_id || '');
+  const isDone = isFlex && eidStr ? _loadDoneFlexTasks().has(eidStr) : false;
+  const metaParts = [crit, timeStr, feeStr].filter(Boolean);
+
+  return `
+    <div class="rec-plan-row${isDone ? ' is-task-done' : ''}"${numId ? ` onclick="openRecommendEventDetail(${numId})"` : ''}>
+      <div style="display:flex; align-items:flex-start; gap:10px; min-width:0;">
+        ${isFlex && eidStr ? `
+          <input type="checkbox" class="rec-plan-task-check" style="margin-top:3px;" ${isDone ? 'checked' : ''}
+            aria-label="Đánh dấu hoàn thành ${escapeHtml(ev.title || 'Hoạt động')}"
+            onclick="event.stopPropagation()"
+            onchange="toggleFlexTaskDone('${escapeHtml(eidStr)}')" />
+        ` : ''}
+        <div>
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
+            <span class="rec-plan-tier-badge ${tierMeta.cls}">${escapeHtml(tierMeta.label)}</span>
+            ${ev.is_interested ? '<span class="rec-plan-interested-badge">★ Quan tâm</span>' : ''}
+            ${ev.online_mode === 'online' ? '<span class="rec-plan-tier-badge tier-pinned">Online</span>' : ''}
+          </div>
+          <div class="rec-plan-row-title" style="font-weight:600; color:var(--text);">${escapeHtml(ev.title || 'Hoạt động')}</div>
+          <div style="font-size:12.5px; color:var(--text-secondary); margin-top:3px;">${metaParts.map((p) => escapeHtml(p)).join(' · ')}</div>
+          ${ev.conflicts_with_personal_calendar ? `<div class="rec-plan-conflict-note">⚠ Trùng lịch cá nhân${ev.personal_conflict_detail ? `: ${escapeHtml(ev.personal_conflict_detail)}` : ''}</div>` : ''}
+        </div>
+      </div>
+      <div class="rec-plan-row-pts">+${pts}đ</div>
+    </div>
+  `;
+}
+
+function renderWeeklyPlan(rawResponse) {
   const container = document.getElementById('planContent');
   if (!container) return;
 
-  if (!plan || plan.status === 'empty_pool') {
-    container.innerHTML = '<div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">Không có hoạt động phù hợp trong tuần đã chọn.</div>';
+  const plan = normalizePlannerResult(rawResponse);
+  const timelineHtml = _renderWeeklyTimelineHtml(plan, { showPersonal: recState.plannerShowPersonal });
+  const legendHtml = _renderPlanLegendHtml(plan);
+  const calStatusHtml = _renderPlanCalendarStatusHtml(plan);
+  const calLayoutCls = legendHtml ? 'rec-cal-layout' : 'rec-cal-layout no-legend';
+  const displayWeekEnd = plan.weekEnd ? _addDaysYmd(plan.weekEnd, -1) : '';
+  const weekLabel = plan.weekStart && displayWeekEnd
+    ? `Tuần ${_formatDdMm(plan.weekStart)} – ${_formatDdMm(displayWeekEnd)}`
+    : 'Kế hoạch tuần';
+
+  if (plan.status === 'empty_pool') {
+    container.innerHTML = `
+      <div class="card empty-box">
+        <div>Không có hoạt động ĐRL phù hợp trong ${escapeHtml(weekLabel.toLowerCase())}. Thử chuyển sang tuần khác hoặc mở rộng tùy chỉnh.</div>
+        ${!(plan.calendarStatus === 'synced' || ttState.connected) ? `<div style="margin-top:10px;">${calStatusHtml}</div>` : ''}
+      </div>
+      ${plan.personalEvents.length && timelineHtml ? `
+        <div class="card rec-plan-section-card">
+          <div class="rec-plan-section-head">
+            <h3 class="rec-plan-section-title">Lịch cá nhân trong tuần</h3>
+            ${calStatusHtml}
+          </div>
+          <div class="${calLayoutCls}">
+            ${timelineHtml}
+            ${legendHtml}
+          </div>
+        </div>
+      ` : ''}
+    `;
     return;
   }
 
-  const core = Array.isArray(plan.core_events) ? plan.core_events : [];
-  const opt = Array.isArray(plan.optional_events) ? plan.optional_events : [];
-  const flex = Array.isArray(plan.flexible_events) ? plan.flexible_events : [];
-  const grid = plan.session_grid || {};
-  const eventById = {};
-  [...core, ...opt, ...flex].forEach((ev) => {
-    if (ev && ev.event_id) eventById[ev.event_id] = ev;
-  });
-
-  const corePts = Number(plan.core_points ?? plan.max_achievable_points ?? 0);
-  const totalPts = Number(plan.total_points ?? corePts);
-  const targetPts = Number(plan.target_points ?? 0);
-  const statusOk = plan.status === 'optimal' || plan.is_target_feasible;
-  const statusText = statusOk ? 'Đạt mục tiêu' : 'Chưa đủ mục tiêu';
-  const statusBg = statusOk ? 'var(--mint-bg, #dcfce7)' : 'var(--amber-bg, #fef3c7)';
-  const statusColor = statusOk ? 'var(--mint-text, #166534)' : 'var(--amber-text, #92400e)';
-
-  // 7x3 weekly grid: session_grid is keyed by YYYY-MM-DD -> { morning, afternoon, evening }
-  const dayNames = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-  const dateKeys = Object.keys(grid).sort().slice(0, 7);
-  const sessions = [
-    { key: 'morning', label: 'Sáng' },
-    { key: 'afternoon', label: 'Chiều' },
-    { key: 'evening', label: 'Tối' },
-  ];
-  const gridRows = sessions.map((s) => {
-    const cells = (dateKeys.length ? dateKeys : dayNames).map((dk) => {
-      const slot = grid[dk]?.[s.key] || null;
-      if (!slot) return '<td style="padding:8px; border:1px solid var(--border, #e2e8f0); text-align:center; color:var(--text-muted);">—</td>';
-      const ev = eventById[slot.event_id] || slot;
-      const isOpt = slot.tier === 'optional' || ev.tier === 'optional' || ev.is_optional;
-      const borderStyle = isOpt ? '1px dashed #94a3b8' : '1px solid #0d9488';
-      const bg = isOpt ? '#f8fafc' : '#f0fdfa';
-      const crit = ev.parent_group_id || ev.criterion || '';
-      const pts = Number(ev.expected_points ?? ev.marginal_effective_points ?? ev.points ?? 0);
-      return `<td style="padding:6px; border:1px solid var(--border, #e2e8f0); vertical-align:top;">
-        <div style="padding:6px 8px; border-radius:6px; border:${borderStyle}; background:${bg}; font-size:12px;">
-          <div style="font-weight:600; color:#0f766e;">${escapeHtml(crit)} +${pts}đ</div>
-          <div style="margin-top:2px; line-height:1.3;">${escapeHtml(ev.title || ev.name || slot.event_id || '')}</div>
+  const groupStripHtml = ['C1', 'C2', 'C3', 'C4', 'C5'].map((grp) => {
+    const proj = Number(plan.projectedByGroup[grp] || 0);
+    const cap = Number(plan.groupCaps[grp] || 25);
+    const gained = Number(plan.gainedByGroup[grp] || 0);
+    return `
+      <div class="rec-plan-group-pill">
+        <div class="rec-plan-group-head">
+          <span>${grp}</span>
+          <span>${proj.toFixed(0)}/${cap}</span>
         </div>
-      </td>`;
-    }).join('');
-    return `<tr><td style="padding:8px; border:1px solid var(--border, #e2e8f0); font-weight:600; white-space:nowrap;">${s.label}</td>${cells}</tr>`;
+        <div class="rec-plan-group-gain">${gained > 0 ? `+${gained}đ tuần này` : '—'}</div>
+      </div>
+    `;
   }).join('');
 
-  const renderEventCard = (ev, isOpt) => {
-    const pts = Number(ev.expected_points ?? ev.marginal_effective_points ?? ev.points ?? ev.drl_points ?? 0);
-    const fee = Number(ev.fee_vnd || ev.cost_vnd || 0);
-    const crit = ev.parent_group_id || ev.criterion || '';
-    const badge = isOpt ? 'Optional' : 'Core';
-    const badgeBg = isOpt ? '#f1f5f9' : '#ccfbf1';
-    const badgeColor = isOpt ? '#475569' : '#0f766e';
-    const timeStr = ev.time_label || (ev.start_datetime ? new Date(ev.start_datetime).toLocaleString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
-    const numericId = String(ev.event_id || '').replace(/^db_/, '');
-    return `<div class="card" style="padding:14px 16px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:flex-start; gap:12px;${numericId ? ' cursor:pointer;' : ''}"${numericId ? ` onclick="openPlanEventDetail('${escapeHtml(numericId)}')"` : ''}>
-      <div>
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:4px;">
-          <span style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:999px; background:${badgeBg}; color:${badgeColor};">${badge}</span>
-          ${crit ? `<span style="font-size:12px; font-weight:600; color:var(--text-muted);">${escapeHtml(crit)}</span>` : ''}
-          ${ev.is_online_flexible || ev.online_mode === 'online' ? '<span style="font-size:11px; padding:2px 6px; border-radius:4px; background:#e0f2fe; color:#0369a1;">Online</span>' : ''}
-        </div>
-        <div style="font-weight:600; font-size:14px;">${escapeHtml(ev.title || ev.name || 'Hoạt động')}</div>
-        <div style="font-size:12px; color:var(--text-muted); margin-top:4px;">
-          ${timeStr ? `${escapeHtml(timeStr)} · ` : ''}${ev.location ? `${escapeHtml(ev.location)} · ` : ''}${fee > 0 ? `${fee.toLocaleString('vi-VN')}đ` : 'Miễn phí'}
-        </div>
-      </div>
-      <div style="font-weight:700; color:#0f766e; white-space:nowrap;">+${pts}đ</div>
-    </div>`;
-  };
+  const totalMins = plan.totalDurationMin + plan.totalTravelMin;
+  const timeLabel = totalMins >= 60
+    ? `${(totalMins / 60).toFixed(1).replace(/\.0$/, '')} giờ`
+    : `${totalMins} phút`;
+  const feeLabel = plan.totalFeeVnd > 0 ? `${plan.totalFeeVnd.toLocaleString('vi-VN')}đ` : 'Miễn phí';
+
+  const warnHtml = plan.warnings.length
+    ? `<div class="rec-plan-warnings">${plan.warnings.map((w) => `<span class="rec-plan-warn-chip">${escapeHtml(PLANNER_WARN_UI[w] || w)}</span>`).join('')}</div>`
+    : '';
 
   container.innerHTML = `
-    <div class="card" style="padding:16px 20px; margin-bottom:16px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:12px;">
-        <div style="font-weight:700; font-size:16px;">Tuần ${escapeHtml(plan.week_start || '')} → ${escapeHtml(plan.week_end || '')}</div>
-        <span style="font-size:12px; font-weight:600; padding:4px 10px; border-radius:999px; background:${statusBg}; color:${statusColor};">${statusText}</span>
+    <div class="card rec-plan-summary-card">
+      <div class="rec-plan-summary-head">
+        <h2 class="rec-plan-week-title">${escapeHtml(weekLabel)}</h2>
+        <span class="rec-plan-status-pill ${plan.isTargetFeasible ? 'is-ok' : 'is-warn'}">
+          ${plan.isTargetFeasible ? 'Đạt mục tiêu tuần' : 'Chưa đủ mục tiêu'}
+        </span>
       </div>
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:12px;">
-        <div><div style="font-size:12px; color:var(--text-muted);">Điểm Core</div><div style="font-size:18px; font-weight:700;">+${corePts}đ ${targetPts > 0 ? `<span style="font-size:13px; font-weight:400; color:var(--text-muted);">/ ${targetPts}đ</span>` : ''}</div></div>
-        <div><div style="font-size:12px; color:var(--text-muted);">Tổng (Core + Optional)</div><div style="font-size:18px; font-weight:700;">+${totalPts}đ</div></div>
-        <div><div style="font-size:12px; color:var(--text-muted);">Số hoạt động</div><div style="font-size:18px; font-weight:700;">${core.length} Core + ${opt.length} Opt</div></div>
+
+      <div class="rec-plan-kpis">
+        <div class="rec-plan-kpi">
+          <div class="rec-plan-kpi-label">Điểm chính (Core)</div>
+          <div class="rec-plan-kpi-val">+${plan.corePoints}đ${plan.targetPoints > 0 ? ` <span class="rec-plan-kpi-sub">/ ${plan.targetPoints}đ</span>` : ''}</div>
+        </div>
+        <div class="rec-plan-kpi">
+          <div class="rec-plan-kpi-label">Tổng dự kiến</div>
+          <div class="rec-plan-kpi-val">+${plan.totalPoints}đ <span class="rec-plan-kpi-sub">(${plan.projectedTotal.toFixed(0)}/100)</span></div>
+        </div>
+        <div class="rec-plan-kpi">
+          <div class="rec-plan-kpi-label">Hoạt động</div>
+          <div class="rec-plan-kpi-val">${plan.timedCount} <span class="rec-plan-kpi-sub">theo giờ · ${plan.flexCount} linh hoạt</span></div>
+        </div>
+        <div class="rec-plan-kpi">
+          <div class="rec-plan-kpi-label">Thời gian · Chi phí</div>
+          <div class="rec-plan-kpi-val">${escapeHtml(timeLabel)} <span class="rec-plan-kpi-sub">· ${escapeHtml(feeLabel)}</span></div>
+        </div>
       </div>
+
+      <div class="rec-plan-groups">${groupStripHtml}</div>
+      ${warnHtml}
     </div>
 
-    <div class="card" style="padding:16px 20px; margin-bottom:16px; overflow-x:auto;">
-      <div style="font-weight:700; margin-bottom:10px;">Lịch cố định trong tuần</div>
-      <table style="width:100%; table-layout:fixed; border-collapse:collapse; font-size:13px;">
-        <thead>
-          <tr>
-            <th style="padding:8px; border:1px solid var(--border, #e2e8f0); text-align:left;">Buổi</th>
-            ${dayNames.map((d) => `<th style="padding:8px; border:1px solid var(--border, #e2e8f0); text-align:center;">${d}</th>`).join('')}
-          </tr>
-        </thead>
-        <tbody>${gridRows}</tbody>
-      </table>
-    </div>
+    ${timelineHtml ? `
+      <div class="card rec-plan-section-card">
+        <div class="rec-plan-section-head">
+          <h3 class="rec-plan-section-title">Lịch tuần theo giờ thực</h3>
+          ${calStatusHtml}
+        </div>
+        <div class="${calLayoutCls}">
+          ${timelineHtml}
+          ${legendHtml}
+        </div>
+      </div>
+    ` : ''}
 
-    ${flex.length ? `<div class="card" style="padding:16px 20px; margin-bottom:16px;">
-      <div style="font-weight:700; margin-bottom:10px;">Hoạt động linh hoạt (${flex.length})</div>
-      ${flex.map((ev) => renderEventCard(ev, Boolean(ev.is_optional))).join('')}
-    </div>` : ''}
+    ${plan.flexEvents.length ? `
+      <div class="card rec-plan-section-card">
+        <div class="rec-plan-section-head">
+          <h3 class="rec-plan-section-title">Task linh hoạt &amp; chưa rõ giờ (${plan.flexEvents.length})</h3>
+        </div>
+        <div class="rec-plan-list">
+          ${plan.flexEvents.map((ev) => _renderPlanEventRow(ev, { isFlex: true })).join('')}
+        </div>
+      </div>
+    ` : ''}
 
-    <div>
-      <div style="font-weight:700; margin-bottom:10px;">Danh sách hoạt động đề xuất (${core.length + opt.length})</div>
-      ${core.map((ev) => renderEventCard(ev, false)).join('')}
-      ${opt.map((ev) => renderEventCard(ev, true)).join('')}
-    </div>
+    ${plan.scheduledEvents.length ? `
+      <div class="card rec-plan-section-card">
+        <div class="rec-plan-section-head">
+          <h3 class="rec-plan-section-title">Hoạt động theo lịch (${plan.scheduledEvents.length})</h3>
+        </div>
+        <div class="rec-plan-list">
+          ${plan.scheduledEvents.map((ev) => _renderPlanEventRow(ev, { isFlex: false })).join('')}
+        </div>
+      </div>
+    ` : ''}
   `;
 }
 
@@ -5595,6 +6763,12 @@ async function onboardPrimaryAction() {
     dismissOnboardingModal();
     if (state.activeTab === 'discover') {
       await loadDiscoverEvents();
+    } else if (state.activeTab === 'recommend') {
+      if (state.recommendSubTab === 'planner') {
+        await loadWeeklyPlan();
+      } else {
+        await loadRecommendMmr({ force: true });
+      }
     }
     showToast('Đã lưu sở thích! Gợi ý hoạt động đã được cá nhân hóa cho bạn.');
   } catch (err) {
@@ -5727,6 +6901,12 @@ async function resetProfileLearningFromSettings() {
     await loadSettingsLearningSummary();
     if (state.activeTab === 'discover') {
       await loadDiscoverEvents();
+    } else if (state.activeTab === 'recommend') {
+      if (state.recommendSubTab === 'planner') {
+        await loadWeeklyPlan();
+      } else {
+        await loadRecommendMmr({ force: true });
+      }
     }
     showToast('Đã đặt lại trọng số và vector sở thích về thiết lập ban đầu.');
   } catch (err) {

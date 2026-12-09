@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=20" />
+  <link rel="stylesheet" href="/client.css?v=26" />
 </head>
 
 <body>
@@ -55,8 +55,8 @@
         <button type="button" id="navTabHistory" class="nav-tab-btn" onclick="switchTab('history')">
           Lịch sử
         </button>
-        <button type="button" id="navTabPlan" class="nav-tab-btn" onclick="switchTab('plan')">
-          Kế hoạch
+        <button type="button" id="navTabRecommend" class="nav-tab-btn" onclick="switchTab('recommend')">
+          Đề xuất
         </button>
         <button type="button" id="navTabTimetable" class="nav-tab-btn" onclick="switchTab('timetable')">
           Thời khóa biểu
@@ -237,8 +237,8 @@
 
           <div class="overview-upcoming-footer">
             <button type="button" id="overviewGoPlanBtn" class="btn btn-primary overview-nav-btn"
-              onclick="switchTab('plan')">
-              Kế hoạch
+              onclick="switchTab('recommend')">
+              Đề xuất
               <span aria-hidden="true">→</span>
             </button>
           </div>
@@ -531,65 +531,106 @@
     </section>
 
     <!-- ======================================================================
-         TAB 4: KẾ HOẠCH (`POST /api/recommendation/plan`)
+         TAB 4: ĐỀ XUẤT (MMR + PLANNER)
          ====================================================================== -->
-    <section id="tab-plan" class="tab-view" aria-labelledby="navTabPlan">
-      <div class="page-head">
-        <div>
-          <h1 class="page-title">Kế hoạch tuần</h1>
-          <p class="page-subtitle">Gợi ý lịch tham gia hoạt động tối ưu theo mục tiêu điểm và thời gian rảnh của bạn.
-          </p>
+    <section id="tab-recommend" class="tab-view" aria-labelledby="navTabRecommend">
+      <div class="page-header-row rec-header-row">
+        <h1 class="page-title">Đề xuất</h1>
+        <div class="discover-subtabs" role="tablist" aria-label="Chế độ xem Đề xuất">
+          <button type="button" id="recSubTabMmr" class="discover-subtab-btn active" role="tab" aria-selected="true"
+            onclick="switchRecommendSubTab('mmr')">
+            <span>Gợi ý cho bạn</span>
+          </button>
+          <button type="button" id="recSubTabPlanner" class="discover-subtab-btn" role="tab" aria-selected="false"
+            onclick="switchRecommendSubTab('planner')">
+            <span>Kế hoạch tuần</span>
+          </button>
         </div>
       </div>
 
-      <div style="display:grid; grid-template-columns: 300px minmax(0, 1fr); gap:24px; align-items:start;">
-        <!-- Left Planner Controls -->
-        <aside class="filter-sidebar card" style="padding:18px;">
-          <div class="filter-group">
-            <label class="filter-label" for="planWeekStart">Tuần bắt đầu</label>
-            <input id="planWeekStart" type="date" class="filter-select" style="width:100%;" />
-          </div>
-          <div class="filter-group">
-            <label class="filter-label" for="planWeeklyTarget">Mục tiêu điểm tuần (tùy chọn)</label>
-            <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select" style="width:100%;"
-              placeholder="Để trống = theo thiếu học kỳ" />
-          </div>
-          <div class="filter-group">
-            <label class="filter-label" for="planMode">Chế độ tối ưu</label>
-            <select id="planMode" class="filter-select" style="width:100%;">
-              <option value="balanced">Cân bằng</option>
-              <option value="fast">Nhanh đủ điểm</option>
-              <option value="interest">Ưu tiên sở thích</option>
-            </select>
-          </div>
-          <div class="filter-group" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-            <div>
-              <label class="filter-label" for="planMaxCore">Tối đa Core</label>
-              <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select"
-                style="width:100%;" />
-            </div>
-            <div>
-              <label class="filter-label" for="planMaxOpt">Thêm Optional</label>
-              <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select"
-                style="width:100%;" />
-            </div>
-          </div>
-          <div class="filter-group">
-            <label class="filter-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
-            <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select" style="width:100%;"
-              placeholder="Không giới hạn" />
-          </div>
-          <button id="planRunBtn" type="button" class="btn btn-primary" style="width:100%; margin-top:6px;"
-            onclick="loadWeeklyPlan()">
-            Lập kế hoạch
-          </button>
-        </aside>
+      <!-- SUB-VIEW 4A: GỢI Ý CHO BẠN (MMR) -->
+      <div id="recSubViewMmr" class="rec-subview active">
+        <div class="rec-mmr-shell">
+          <div class="rec-mmr-toolbar">
+            <button type="button" id="recBannerToggleBtn" class="rec-why-link" aria-expanded="false"
+              onclick="toggleRecommendBanner()">
+              <span>Vì sao có danh sách này?</span>
+              <span class="rec-chevron" aria-hidden="true">▾</span>
+            </button>
 
-        <!-- Right Plan Output -->
-        <div id="planContent">
-          <div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">
-            Chọn tuần và nhấn <strong>Lập kế hoạch</strong> để xem lịch gợi ý cho bạn.
+            <form class="rec-count-control" onsubmit="applyRecommendTopN(); return false;">
+              <label for="recMmrTopNInput" class="rec-count-label">Hiển thị</label>
+              <input id="recMmrTopNInput" type="number" min="1" step="1" class="rec-count-input"
+                aria-label="Số lượng hoạt động đề xuất" />
+              <span id="recMmrEligibleTotal" class="rec-count-total">/ 0 hoạt động hợp lệ</span>
+              <button type="submit" id="recMmrApplyBtn" class="rec-count-apply-btn" title="Cập nhật số lượng"
+                aria-label="Cập nhật số lượng">↻</button>
+            </form>
           </div>
+
+          <div id="recBannerDrawer" class="rec-banner-drawer" hidden></div>
+
+          <div id="recMmrList" class="rec-mmr-list">
+            <div class="card empty-box">Đang tải gợi ý phù hợp cho bạn...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW 4B: KẾ HOẠCH TUẦN (PLANNER) -->
+      <div id="recSubViewPlanner" class="rec-subview">
+        <div class="card rec-plan-bar">
+          <div class="rec-plan-bar-main">
+            <div class="rec-week-stepper">
+              <button type="button" class="btn btn-outline btn-sm rec-week-step-btn" onclick="stepPlanWeek(-7)"
+                aria-label="Tuần trước">‹</button>
+              <input id="planWeekStart" type="date" class="filter-select rec-week-input" aria-label="Tuần bắt đầu"
+                onchange="onPlanWeekInputChange()" />
+              <button type="button" class="btn btn-outline btn-sm rec-week-step-btn" onclick="stepPlanWeek(7)"
+                aria-label="Tuần sau">›</button>
+            </div>
+
+            <div class="rec-plan-bar-right">
+              <select id="planMode" class="filter-select rec-mode-select" aria-label="Chế độ tối ưu">
+                <option value="balanced">Cân bằng</option>
+                <option value="fast">Nhanh đủ điểm</option>
+                <option value="interest">Ưu tiên sở thích</option>
+              </select>
+
+              <button type="button" id="planAdvancedToggleBtn" class="btn btn-outline btn-sm" aria-expanded="false"
+                onclick="togglePlanAdvanced()">
+                Tùy chỉnh
+              </button>
+
+              <button id="planRunBtn" type="button" class="btn btn-primary btn-sm" onclick="loadWeeklyPlan()">
+                Lập kế hoạch
+              </button>
+            </div>
+          </div>
+
+          <div id="planAdvancedRow" class="rec-plan-advanced" hidden>
+            <div class="rec-plan-adv-field">
+              <label class="rec-plan-adv-label" for="planWeeklyTarget">Mục tiêu điểm tuần</label>
+              <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select"
+                placeholder="Theo thiếu học kỳ" />
+            </div>
+            <div class="rec-plan-adv-field">
+              <label class="rec-plan-adv-label" for="planMaxCore">Tối đa Core</label>
+              <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select" />
+            </div>
+            <div class="rec-plan-adv-field">
+              <label class="rec-plan-adv-label" for="planMaxOpt">Thêm Optional</label>
+              <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select" />
+            </div>
+            <div class="rec-plan-adv-field">
+              <label class="rec-plan-adv-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
+              <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select"
+                placeholder="Không giới hạn" />
+            </div>
+          </div>
+        </div>
+
+        <div id="planContent" class="rec-plan-content">
+          <div class="card empty-box">Đang lập kế hoạch tuần cho bạn...</div>
         </div>
       </div>
     </section>
@@ -1435,7 +1476,7 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=21"></script>
+  <script src="/client.js?v=28"></script>
 </body>
 
 </html>

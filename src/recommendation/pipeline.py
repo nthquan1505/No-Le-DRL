@@ -12,9 +12,9 @@ import json
 import os
 import sqlite3
 import time
-from datetime import datetime, time as clock_time, timedelta
+from datetime import datetime, time as clock_time, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -329,7 +329,7 @@ def _serialize_db_user_record(
         "group_caps": group_caps,
         "target_by_group": target_by_group,
         "target_total": target_total,
-        "schedule_preset": "light_schedule",
+        "schedule_preset": "empty",
         "weight_preset": preset_name,
         "weights": resolved_w.to_dict(),
         "db_weights_raw": list(w_raw),
@@ -547,6 +547,7 @@ def _build_schedule_engine(
     cfg: Dict[str, Any],
     db_user_dict: Optional[Dict[str, Any]] = None,
     calendar_token: Optional[Path] = None,
+    required_window: Optional[Tuple[datetime, datetime]] = None,
 ) -> Tuple[ScheduleEngine, DemoScheduleProvider, Module4ScheduleContext, List[Module4WeeklyBusySlot], str]:
     """Construct Module 4 `ScheduleEngine` supporting presets, `.ics`, Google Calendar, and `CarRouting`."""
     sched_payload = payload.get("schedule")
@@ -651,6 +652,8 @@ def _build_schedule_engine(
             window for item in candidates
             if (window := schedule._window(item.event)) and window[1] > ref_now_dt
         ]
+        if required_window is not None:
+            windows.append(required_window)
         if windows:
             options = sched_payload if isinstance(sched_payload, dict) else {}
             padding = timedelta(minutes=max(0, schedule_context.default_travel_buffer_min))
@@ -1189,7 +1192,9 @@ _PLANNER_REQUEST_KEYS = frozenset(
         "reference_now",
     }
 )
-_PLANNER_IGNORED_PAYLOAD_KEYS = frozenset({"pinned_event_ids", "confirmed_event_ids"})
+_PLANNER_IGNORED_PAYLOAD_KEYS = frozenset(
+    {"pinned_event_ids", "confirmed_event_ids", "interested_event_ids"}
+)
 
 
 _RO_JSON_LIST_FIELDS: Dict[str, Tuple[str, ...]] = {
@@ -1586,13 +1591,14 @@ def run_weekly_planner(
         )
     )
 
-    # Hydrate `event_subscription` rows for `user_id` (D-P7P-7):
+    # Hydrate `event_subscription` rows for `user_id` (D-P7P-7, D-P7P-20):
     # - status == 'done' -> merge into participated_event_ids (P5 F1)
     # - status in ('registered', 'in_progress') -> confirmed_event_ids (C_user)
-    # - status == 'interested' -> not forced into C_user
+    # - status == 'interested' -> interested_event_ids (I_user)
     subs = _fetch_subscriptions_safe(resolved_user_id, db=db, db_path=db_path)
     db_done_ids: List[str] = []
     db_confirmed_ids: List[str] = []
+    db_interested_ids: List[str] = []
     for sub in subs:
         raw_eid = sub.get("event_id")
         if raw_eid is None:
@@ -1603,6 +1609,8 @@ def run_weekly_planner(
             db_done_ids.append(eid_str)
         elif st in ("registered", "in_progress"):
             db_confirmed_ids.append(eid_str)
+        elif st == "interested":
+            db_interested_ids.append(eid_str)
 
     participated_event_ids = _ordered_union(participated_event_ids, db_done_ids)
     resolved_confirmed_ids = _ordered_union(
@@ -1665,12 +1673,31 @@ def run_weekly_planner(
     planner_payload: Dict[str, Any] = (
         dict(payload["planner"]) if isinstance(payload.get("planner"), dict) else {}
     )
+    resolved_interested_ids = _ordered_union(
+        db_interested_ids,
+        [
+            *(
+                str(x).strip()
+                for x in (payload.get("interested_event_ids") or ())
+                if str(x).strip()
+            ),
+            *(
+                str(x).strip()
+                for x in (planner_payload.get("interested_event_ids") or ())
+                if str(x).strip()
+            ),
+        ],
+    )
     if "reference_now" in payload and payload["reference_now"] not in (None, ""):
         ref_now_str = str(payload["reference_now"])
     elif "reference_now" in planner_payload and planner_payload["reference_now"] not in (None, ""):
         ref_now_str = str(planner_payload["reference_now"])
+    elif use_db_user_flag:
+        ref_now_str = datetime.now(timezone(timedelta(hours=7))).isoformat()
+    elif "reference_now" in base and base["reference_now"] not in (None, ""):
+        ref_now_str = str(base["reference_now"])
     else:
-        ref_now_str = str(_pick("reference_now", "2026-10-01T08:00:00+07:00"))
+        ref_now_str = "2026-10-01T08:00:00+07:00"
     ref_now_dt = parse_reference_now(ref_now_str)
 
     cohort_val = (
@@ -1714,6 +1741,29 @@ def run_weekly_planner(
         reference_now=ref_now_dt.isoformat(),
     )
 
+    raw_week_start = (
+        planner_payload["week_start"]
+        if "week_start" in planner_payload
+        else payload.get("week_start")
+    )
+    week_start_val = (
+        str(raw_week_start).strip()
+        if raw_week_start not in (None, "")
+        else None
+    )
+    plan_window: Optional[Tuple[datetime, datetime]] = None
+    try:
+        tz_utc7 = timezone(timedelta(hours=7))
+        if week_start_val:
+            ws_date = datetime.strptime(week_start_val[:10], "%Y-%m-%d").date()
+        else:
+            ref_d = ref_now_dt.astimezone(tz_utc7).date()
+            ws_date = ref_d - timedelta(days=ref_d.weekday())
+        ws_dt = datetime.combine(ws_date, clock_time.min, tz_utc7)
+        plan_window = (ws_dt, ws_dt + timedelta(days=7))
+    except (TypeError, ValueError):
+        plan_window = None
+
     # 2. Build Module 4 ScheduleEngine (presets, custom slots, .ics, Google Calendar, & CarRouting)
     schedule_engine, sched_provider, schedule_context, m4_weekly, calendar_status = (
         _build_schedule_engine(
@@ -1724,6 +1774,7 @@ def run_weekly_planner(
             cfg=cfg,
             db_user_dict=db_user_dict,
             calendar_token=calendar_token,
+            required_window=plan_window,
         )
     )
 
@@ -1798,7 +1849,9 @@ def run_weekly_planner(
         for c in active_candidates
     }
 
-    # 5. Run P5 Hard Filter with confirmed_event_ids bypasses (D-P7P-7)
+    default_planner_cfg = PlannerConfig.from_config(cfg)
+
+    # 5. Run P5 Hard Filter with confirmed_event_ids bypasses (D-P7P-7, D-P7P-18)
     hard_filter = HardConstraintFilter(config=cfg)
     filter_report = hard_filter.filter_candidates(
         active_candidates,
@@ -1808,6 +1861,7 @@ def run_weekly_planner(
         ledger=ledger,
         reference_now=ref_now_dt,
         confirmed_event_ids=resolved_confirmed_ids or None,
+        allow_confirmed_schedule_conflict=default_planner_cfg.allow_confirmed_personal_conflict,
     )
 
     # 6. Run P6 Multi-Criteria Scoring
@@ -1840,18 +1894,6 @@ def run_weekly_planner(
             config=cfg,
             credit_engine=getattr(credit_provider, "engine", None),
         )
-    )
-    default_planner_cfg = PlannerConfig.from_config(cfg)
-
-    raw_week_start = (
-        planner_payload["week_start"]
-        if "week_start" in planner_payload
-        else payload.get("week_start")
-    )
-    week_start_val = (
-        str(raw_week_start).strip()
-        if raw_week_start not in (None, "")
-        else None
     )
 
     raw_wt = (
@@ -1903,6 +1945,7 @@ def run_weekly_planner(
         max_optional_k=max_optional_k_val,
         max_budget_vnd=planner_max_budget_val,
         confirmed_event_ids=list(resolved_confirmed_ids),
+        interested_event_ids=list(resolved_interested_ids),
         reference_now=ref_now_dt.isoformat(),
     )
 
@@ -1911,6 +1954,7 @@ def run_weekly_planner(
         shortfall=shortfall,
         request=planner_request,
         profile_weights=profile.weights,
+        schedule_context=schedule_context,
         overrides=planner_overrides or None,
     )
 
@@ -1949,6 +1993,7 @@ def run_weekly_planner(
             "in_week_candidates": int(planner_result.solver_info.get("candidate_count", 0)),
             "drop_reason_counts": filter_report.reason_counts,
             "confirmed_event_ids": list(resolved_confirmed_ids),
+            "interested_event_ids": list(resolved_interested_ids),
             "include_mandatory_demo": include_mandatory,
             "reference_now": ref_now_dt.isoformat(),
         },

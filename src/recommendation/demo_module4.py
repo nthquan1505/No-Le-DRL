@@ -51,6 +51,15 @@ class DemoFitAssessment(FitAssessment):
 
 
 DEMO_SCHEDULE_PRESETS: Dict[str, Dict[str, Any]] = {
+    "empty": {
+        "id": "empty",
+        "label": "Không có lịch mẫu",
+        "description": "Chỉ dùng lịch cá nhân thực tế (Google Calendar / .ics).",
+        "weekly_slots": [],
+        "busy_intervals": [],
+        "exam_weeks": [],
+        "default_travel_buffer_min": 30,
+    },
     "light_schedule": {
         "id": "light_schedule",
         "label": "Lịch học nhẹ (Sáng T2 & T4)",

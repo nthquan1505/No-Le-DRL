@@ -305,16 +305,16 @@ selection:
     effort_ref_min: 240.0                     # Mốc chuẩn hóa thời gian (4h = 1.0)
     cost_epsilon: 0.05                        # Sàn dương tối thiểu > 0 để Core Plan không thừa event
     auto_pin_mandatory: true                  # Tự đưa sự kiện bắt buộc (6.4 SHCD) trong tuần vào C
+    allow_confirmed_personal_conflict: true   # 3A: giữ C khi trùng lịch cá nhân + gắn warning
+    offline_buffer_min: 30                    # 1B: đệm cố định khi có >=1 event offline/hybrid
+    online_buffer_min: 0                      # 1B: đệm giữa 2 event online có giờ cố định
     async_online_multiday_no_session_block: true
     async_online_max_hours: 6.0
-    online_flexible_effort_min: 60            # Thời lượng hiệu dụng cho online không giờ cố định / long_campaign
-    long_campaign_max_days: 3                 # >= 3 ngày (vd cuộc thi 18 ngày) không khóa buổi
-    date_only_fallback_slot: "morning"        # Fallback khi event có start = 00:00:00 và thiếu end
-    lunch_gap_split_hour: 12.5                # Mốc chia khe nghỉ trưa [11:30, 13:30) về Sáng/Chiều
-    session_bounds:
-      morning: [7.0, 11.5]                    # Sáng: 07:00 – 11:30
-      afternoon: [13.5, 17.5]                 # Chiều: 13:30 – 17:30
-      evening: [17.5, 24.0]                   # Tối: sau 17:30
+    online_flexible_effort_min: 60            # Thời lượng hiệu dụng cho online không giờ cố định / long_campaign / date_only_unscheduled
+    long_campaign_max_days: 3                 # >= 3 ngày (vd cuộc thi 18 ngày) không khóa giờ
+    interested_cost_multiplier: 0.55          # 6A: giảm cost Core Plan cho status="interested"
+    interested_optional_bonus: 0.25           # 6A: thưởng suitability ở Step 3 Optional
+    interested_bypass_zero_gain: false        # 6A: giữ P5 F8 mặc định
     mode_weights:
       fast:
         effort: 0.65

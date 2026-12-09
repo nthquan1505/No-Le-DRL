@@ -43,6 +43,7 @@ def serve_client_root(request: Request):
 @router.get("/client/dashboard")
 @router.get("/client/feeds")
 @router.get("/client/following")
+@router.get("/client/recommend")
 @router.get("/client/plan")
 @router.get("/client/progress")
 def serve_client_page(request: Request):

@@ -10,12 +10,15 @@ Merges the standalone `app.py` (`PrototypeService`) into the single FastAPI serv
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime
 from pathlib import Path
 import threading
 from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
+
+from database.drl_db_manager import UTC7_TIMEZONE
 
 from src.model import (
     User,
@@ -119,6 +122,12 @@ def serve_prototype_js():
 # --- Authenticated Student / Client (`U`) Endpoints (`/api/client/*`) ---
 
 
+def _ensure_client_reference_now(req: Dict[str, Any]) -> None:
+    """Default `reference_now` to current UTC+7 time for live client requests."""
+    if not str(req.get("reference_now") or "").strip():
+        req["reference_now"] = datetime.now(UTC7_TIMEZONE).isoformat()
+
+
 @router.get("/api/client/bootstrap")
 async def api_client_bootstrap(user: User = Depends(require_current_user)):
     """Bootstrap recommendation & rubric metadata bound to the logged-in user (`rss_user_session`)."""
@@ -138,6 +147,7 @@ async def api_client_recommend(
     req["user_id"] = user.user_id
     req["use_learned_profile"] = True
     req.pop("persona_id", None)
+    _ensure_client_reference_now(req)
     if "mmr" not in req:
         req["mmr"] = {"enabled": True}
     svc = await asyncio.to_thread(get_prototype_service)
@@ -163,6 +173,7 @@ async def api_client_mmr(
     req["user_id"] = user.user_id
     req["use_learned_profile"] = True
     req.pop("persona_id", None)
+    _ensure_client_reference_now(req)
     svc = await asyncio.to_thread(get_prototype_service)
     try:
         return await asyncio.to_thread(svc.run_mmr_selection, req)
@@ -182,6 +193,7 @@ async def api_client_plan(
     req["user_id"] = user.user_id
     req["use_learned_profile"] = True
     req.pop("persona_id", None)
+    _ensure_client_reference_now(req)
     svc = await asyncio.to_thread(get_prototype_service)
     calendar_token = None
     try:

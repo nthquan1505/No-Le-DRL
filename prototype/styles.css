@@ -1954,29 +1954,40 @@ details[open]>.tech-details-summary::before {
 .planner-cell-card.tier-mandatory,
 .planner-flex-card.tier-mandatory,
 .planner-event-card.tier-mandatory {
-  border: 2px solid var(--color-danger);
+  border: 2px solid #DC2626;
   background: #FEF2F2;
 }
 
 .planner-cell-card.tier-pinned,
 .planner-flex-card.tier-pinned,
 .planner-event-card.tier-pinned {
-  border: 1.5px solid #7C3AED;
-  background: #F5F3FF;
+  border: 1.5px solid #3B82F6;
+  background: #EBF3FF;
 }
 
 .planner-cell-card.tier-core,
 .planner-flex-card.tier-core,
 .planner-event-card.tier-core {
-  border: 1.5px solid var(--color-primary);
-  background: #F0FDFA;
+  border: 1.5px solid #2E8B57;
+  background: #EAF7F0;
 }
 
 .planner-cell-card.tier-optional,
 .planner-flex-card.tier-optional,
 .planner-event-card.tier-optional {
-  border: 1.5px dashed var(--color-accent);
-  background: #FFF7ED;
+  border: 1.5px dashed #D97706;
+  background: #FFF8E6;
+}
+
+.planner-flex-card.is-task-done {
+  border: 1px solid #DFDCD8;
+  background: #F3F2F0;
+  opacity: 0.65;
+}
+
+.planner-flex-card.is-task-done .planner-flex-title {
+  text-decoration: line-through;
+  color: #9C9690;
 }
 
 .planner-flex-grid {
@@ -2017,5 +2028,382 @@ details[open]>.tech-details-summary::before {
 
   .planner-flex-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* --- Prototype Planner v2.0 Real-Time Calendar Timeline + Side Legend --- */
+
+.proto-cal-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 210px;
+  gap: 14px;
+  align-items: start;
+}
+
+.proto-cal-layout.no-legend {
+  grid-template-columns: 1fr;
+}
+
+.proto-cal-legend-panel {
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid #E2E8F0;
+  background: #F8FAFC;
+  position: sticky;
+  top: 16px;
+}
+
+.proto-cal-legend-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-fg);
+  margin-bottom: 9px;
+}
+
+.proto-cal-legend-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.proto-cal-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #334155;
+}
+
+.proto-legend-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.proto-legend-swatch.is-personal-busy {
+  background: #EFECE8;
+  border: 1.5px solid #C7C0B8;
+}
+
+.proto-legend-swatch.is-personal-free {
+  background: rgba(255, 255, 255, 0.85);
+  border: 1.5px dashed #CBC4BC;
+}
+
+.proto-legend-swatch.is-personal-exam {
+  background: #FEF2F2;
+  border: 1.5px solid #FCA5A5;
+}
+
+.proto-legend-swatch.is-pinned {
+  background: #EBF3FF;
+  border: 1.5px solid #3B82F6;
+}
+
+.proto-legend-swatch.is-mandatory {
+  background: #FEF2F2;
+  border: 1.5px solid #DC2626;
+}
+
+.proto-legend-swatch.is-core {
+  background: #EAF7F0;
+  border: 1.5px solid #2E8B57;
+}
+
+.proto-legend-swatch.is-optional {
+  background: #FFF8E6;
+  border: 1.5px dashed #D97706;
+}
+
+.proto-legend-swatch.is-done {
+  background: #F3F2F0;
+  border: 1.5px solid #DFDCD8;
+  color: #9C9690;
+}
+
+.proto-legend-swatch.is-conflict {
+  background: #FEF2F2;
+  border: 1px solid #FCA5A5;
+  box-shadow: inset 3px 0 0 #DC2626;
+  color: #DC2626;
+}
+
+.proto-cal-legend-divider {
+  height: 1px;
+  background: #E2E8F0;
+  margin: 10px 0;
+}
+
+.proto-cal-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #334155;
+  cursor: pointer;
+  user-select: none;
+}
+
+.proto-cal-task-chip {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 4px 5px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 1.25;
+  border: 1.5px solid #2E8B57;
+  background: #EAF7F0;
+  color: #1E6B42;
+}
+
+.proto-cal-task-chip.tier-pinned {
+  border-color: #3B82F6;
+  background: #EBF3FF;
+  color: #1D4ED8;
+}
+
+.proto-cal-task-chip.tier-mandatory {
+  border-color: #DC2626;
+  background: #FEF2F2;
+  color: #B91C1C;
+}
+
+.proto-cal-task-chip.tier-optional {
+  border-style: dashed;
+  border-color: #D97706;
+  background: #FFF8E6;
+  color: #B45309;
+}
+
+.proto-cal-task-chip.is-task-done {
+  border-style: solid;
+  border-color: #DFDCD8;
+  background: #F3F2F0;
+  color: #9C9690;
+  opacity: 0.65;
+}
+
+.proto-cal-task-chip.is-task-done .proto-cal-task-title {
+  text-decoration: line-through;
+}
+
+.proto-cal-task-cb {
+  margin: 1px 0 0;
+  width: 13px;
+  height: 13px;
+  accent-color: #2E8B57;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.proto-cal-task-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.proto-cal-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #E2E8F0;
+  border-radius: var(--radius-md);
+  background: #FFFFFF;
+}
+
+.proto-cal-inner {
+  min-width: 840px;
+}
+
+.proto-cal-head {
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(112px, 1fr));
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid #E2E8F0;
+}
+
+.proto-cal-head-cell {
+  padding: 7px 6px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-fg);
+  border-left: 1px solid #E2E8F0;
+}
+
+.proto-cal-head-cell.is-axis {
+  border-left: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-muted);
+}
+
+.proto-cal-allday {
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(112px, 1fr));
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
+}
+
+.proto-cal-allday-axis {
+  padding: 6px 4px;
+  font-size: 10.5px;
+  color: var(--color-muted);
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.proto-cal-allday-cell {
+  padding: 4px;
+  border-left: 1px solid #E2E8F0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 28px;
+}
+
+.proto-cal-allday-chip {
+  padding: 3px 6px;
+  border-radius: 5px;
+  font-size: 11px;
+  line-height: 1.3;
+  border: 1px solid #C7C0B8;
+  background: #EFECE8;
+  color: #57534E;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.proto-cal-allday-chip.is-drl-unscheduled {
+  border-style: dashed;
+  border-color: #F59E0B;
+  background: #FFFBEB;
+  color: #92400E;
+}
+
+.proto-cal-body {
+  display: grid;
+  grid-template-columns: 56px repeat(7, minmax(112px, 1fr));
+  position: relative;
+}
+
+.proto-cal-hours {
+  position: relative;
+  background: #F8FAFC;
+}
+
+.proto-cal-hour-label {
+  position: absolute;
+  left: 0;
+  right: 8px;
+  text-align: right;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--color-muted);
+}
+
+.proto-cal-day-col {
+  position: relative;
+  border-left: 1px solid #E2E8F0;
+  background-image: linear-gradient(to bottom, #F1F5F9 1px, transparent 1px);
+  background-size: 100% 58px;
+}
+
+.proto-cal-block {
+  position: absolute;
+  padding: 5px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.3;
+  overflow: hidden;
+  border: 1.5px solid #2E8B57;
+  background: #EAF7F0;
+  color: var(--color-fg);
+  z-index: 2;
+}
+
+.proto-cal-block:hover {
+  z-index: 12;
+  max-height: none !important;
+  overflow: visible;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.14);
+}
+
+.proto-cal-block.tier-optional {
+  border-style: dashed;
+  border-color: #D97706;
+  background: #FFF8E6;
+}
+
+.proto-cal-block.tier-mandatory {
+  border-color: #DC2626;
+  background: #FEF2F2;
+}
+
+.proto-cal-block.tier-pinned {
+  border-color: #3B82F6;
+  background: #EBF3FF;
+}
+
+.proto-cal-block.is-conflict {
+  box-shadow: inset 3px 0 0 #DC2626;
+}
+
+.proto-cal-block.is-personal-busy {
+  border: 1px solid #C7C0B8;
+  background: #EFECE8;
+  color: #57534E;
+  z-index: 1;
+}
+
+.proto-cal-block.is-personal-free {
+  border: 1.5px dashed #CBC4BC;
+  background: rgba(255, 255, 255, 0.78);
+  color: #78716C;
+  z-index: 1;
+}
+
+.proto-cal-block.is-personal-exam {
+  border: 1px solid #FCA5A5;
+  background: #FEF2F2;
+  color: #B91C1C;
+  z-index: 1;
+}
+
+.proto-cal-block-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.proto-cal-block-title {
+  margin-top: 2px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+@media (max-width: 1024px) {
+  .proto-cal-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .proto-cal-legend-list {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px 14px;
   }
 }
