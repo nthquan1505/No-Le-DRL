@@ -285,6 +285,9 @@ def _serialize_db_user_record(
         pref_formats,
         config=config,
     )
+    explicit_faculty = str(user_row.get("faculty") or "").strip() or None
+    if explicit_faculty:
+        faculty_val = explicit_faculty
 
     w_raw = user_row.get("weights") or [0.25, 0.25, 0.25, 0.25]
     # SYSTEM_ARCHITECTURE users.weights order is [w1_gain, w2_fit, w3_interested, w4_urgency]
@@ -373,7 +376,9 @@ def build_demo_profile_from_db_user(
 
     return DemoUserProfile(
         user_id=serialized["user_id"],
+        school=serialized.get("school_name"),
         cohort=serialized["cohort"],
+        faculty=serialized.get("faculty"),
         interest_chips=[],
         free_text=free_text,
         user_vec=user_vec,

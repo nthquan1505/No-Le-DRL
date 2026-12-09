@@ -52,6 +52,11 @@ from src.credit_calculation.credit_calculator import (
     sync_user_penalty_points,
 )
 from src.db_event_adapter import _extract_organizer_from_sources
+from src.extraction.eligibility import (
+    assess_user_eligibility,
+    normalize_faculty_token,
+    normalize_school_token,
+)
 from src.model import User, require_current_user
 from src.notification import mark_notifications_read
 from src.progress_tracking import VALID_SUBSCRIPTION_STATUSES, check_user_progress
@@ -344,6 +349,34 @@ def _fetch_parent_descriptions(
     }
 
 
+def _resolve_user_faculty(u_row: Optional[Dict[str, Any]]) -> Optional[str]:
+    """Return canonical user faculty from `users.faculty`, falling back to `preferred_topics`."""
+    if not u_row:
+        return None
+    direct = normalize_faculty_token(u_row.get("faculty"))
+    if direct:
+        return direct
+    for item in decode_json_list(u_row.get("preferred_topics"), []):
+        fac = normalize_faculty_token(item)
+        if fac:
+            return fac
+    return None
+
+
+def _resolve_user_school_name(db: DRLDatabaseManager, u_row: Optional[Dict[str, Any]]) -> str:
+    """Resolve canonical user school code from `users.school_id` -> `rubric.school_name`."""
+    school_name = "HCMUS"
+    if u_row and u_row.get("school_id") is not None:
+        r_row = db.fetch_one(
+            "SELECT school_name FROM rubric WHERE school_id = ?;",
+            (int(u_row["school_id"]),),
+            table="rubric",
+        )
+        if r_row and r_row.get("school_name"):
+            school_name = str(r_row["school_name"])
+    return normalize_school_token(school_name) or school_name
+
+
 def _format_event_for_client(
     ev_row: Dict[str, Any],
     *,
@@ -352,6 +385,8 @@ def _format_event_for_client(
     sub_row: Optional[Dict[str, Any]] = None,
     subevents: Optional[List[Dict[str, Any]]] = None,
     parent_description: Optional[str] = None,
+    user_school: Optional[str] = None,
+    user_faculty: Optional[str] = None,
     now_dt: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     now = now_dt or datetime.now(UTC7_TIMEZONE)
@@ -387,6 +422,14 @@ def _format_event_for_client(
     desc_text = str(ev_row.get("description") or "").strip()
     if not desc_text and parent_description:
         desc_text = str(parent_description).strip()
+    raw_target_aud = decode_json_list(ev_row.get("target_audience"), [])
+    elig = assess_user_eligibility(
+        decode_json_list(ev_row.get("eligible_schools"), []),
+        decode_json_list(ev_row.get("eligible_faculties"), []),
+        user_school=user_school,
+        user_faculty=user_faculty,
+        raw_audience=raw_target_aud,
+    )
     return {
         "event_id": eid,
         "parent_event_id": int(parent_eid) if parent_eid is not None else None,
@@ -404,7 +447,12 @@ def _format_event_for_client(
         "location": str(ev_row.get("location") or ("Trực tuyến (Online)" if ev_row.get("is_online") else "Đang cập nhật")),
         "coordinate": ev_row.get("coordinate"),
         "fee": str(ev_row.get("fee") or "Miễn phí"),
-        "target_audience": decode_json_list(ev_row.get("target_audience"), []),
+        "target_audience": raw_target_aud,
+        "eligible_schools": elig["eligible_schools"],
+        "eligible_faculties": elig["eligible_faculties"],
+        "eligibility_status": elig["status"],
+        "eligibility_reason": elig["reason"],
+        "is_audience_restricted": elig["is_restricted"],
         "topic": decode_json_list(ev_row.get("topic"), []),
         "format": decode_json_list(ev_row.get("format"), []),
         "award": str(ev_row.get("award") or "Cộng điểm rèn luyện khi tham gia đầy đủ và điểm danh theo quy định của BTC."),
@@ -453,6 +501,8 @@ def _query_subscriptions_with_events(
     *,
     semester: Optional[str] = None,
     calc: Optional[CreditCalculator] = None,
+    user_school: Optional[str] = None,
+    user_faculty: Optional[str] = None,
     now_dt: Optional[datetime] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
     now = now_dt or datetime.now(UTC7_TIMEZONE)
@@ -507,6 +557,8 @@ def _query_subscriptions_with_events(
             sub_row=s,
             subevents=subevents_by_parent.get(eid),
             parent_description=parent_descs.get(int(p_eid)) if p_eid is not None else None,
+            user_school=user_school,
+            user_faculty=user_faculty,
             now_dt=now,
         )
         ev_files = _parse_evidence_list(s.get("other_awards"))
@@ -569,12 +621,15 @@ def _build_dashboard_payload(
     while len(weights) < 4:
         weights.append(0.25)
 
+    user_faculty = _resolve_user_faculty(u_row)
     calc = CreditCalculator(db=db)
     subscriptions, missing_evidence_count = _query_subscriptions_with_events(
         db,
         user_id,
         semester=semester,
         calc=calc,
+        user_school=school_name,
+        user_faculty=user_faculty,
         now_dt=now,
     )
 
@@ -673,6 +728,8 @@ def _build_dashboard_payload(
                 sub_row=subs_by_eid.get(eid),
                 subevents=upcoming_subevents_by_parent.get(eid),
                 parent_description=upcoming_parent_descs.get(int(p_eid)) if p_eid is not None else None,
+                user_school=school_name,
+                user_faculty=user_faculty,
                 now_dt=now,
             )
             upcoming_unique_events[eid] = formatted
@@ -718,6 +775,7 @@ def _build_dashboard_payload(
             "email": u_row.get("email"),
             "school_id": school_id,
             "school_name": school_name,
+            "faculty": user_faculty,
             "start_year": start_year,
             "cohort": cohort,
             "default_coordinate": u_row.get("default_coordinate"),
@@ -977,6 +1035,23 @@ async def api_discover_events(
                 except (TypeError, ValueError):
                     pass
         followed_only = bool(req.get("followed_only", False))
+        eligible_only = bool(req.get("eligible_only", False))
+        raw_fac_filter = str(req.get("faculty_filter") or "").strip()
+        faculty_filter_norm = (
+            normalize_faculty_token(raw_fac_filter)
+            if raw_fac_filter and raw_fac_filter.lower() not in ("all", "any")
+            else None
+        )
+        raw_school_filter = str(req.get("school_filter") or "").strip()
+        school_filter_norm = (
+            normalize_school_token(raw_school_filter)
+            if raw_school_filter and raw_school_filter.lower() not in ("all", "any")
+            else None
+        )
+
+        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        user_school = _resolve_user_school_name(db, u_row)
+        user_faculty = _resolve_user_faculty(u_row)
 
         keep_ended = include_ended
         visible_rows = []
@@ -998,6 +1073,28 @@ async def api_discover_events(
                 continue
             if followed_only and not (followed_fp_ids.intersection(m_fps)):
                 continue
+            if eligible_only or faculty_filter_norm or school_filter_norm:
+                r_schools = decode_json_list(r.get("eligible_schools"), [])
+                r_faculties = decode_json_list(r.get("eligible_faculties"), [])
+                r_aud = decode_json_list(r.get("target_audience"), [])
+                if eligible_only:
+                    if assess_user_eligibility(
+                        r_schools,
+                        r_faculties,
+                        user_school=user_school,
+                        user_faculty=user_faculty,
+                        raw_audience=r_aud,
+                    )["status"] != "eligible":
+                        continue
+                if faculty_filter_norm or school_filter_norm:
+                    if assess_user_eligibility(
+                        r_schools,
+                        r_faculties,
+                        user_school=school_filter_norm or user_school,
+                        user_faculty=faculty_filter_norm or (None if school_filter_norm else user_faculty),
+                        raw_audience=r_aud,
+                    )["status"] != "eligible":
+                        continue
             visible_rows.append(r)
 
         for fp in fanpages_list:
@@ -1052,7 +1149,6 @@ async def api_discover_events(
                 rec_by_db_id = {}
 
         # Preload user credits & rubric caps once so `gain_calc` does zero extra DB queries
-        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
         u_credits_cached: Optional[List[int]] = None
         max_caps_cached = list(DEFAULT_MAX_CREDIT)
         if u_row is not None:
@@ -1081,6 +1177,8 @@ async def api_discover_events(
                 rec_info=rec_by_db_id.get(eid),
                 sub_row=subs_map.get(eid),
                 subevents=subevents_by_parent.get(eid),
+                user_school=user_school,
+                user_faculty=user_faculty,
                 now_dt=ref_now,
             )
             item["fanpage_ids"] = matched_fp_by_eid.get(eid, [])
@@ -1178,6 +1276,22 @@ async def api_update_client_profile(
 
         if "preferred_topics" in body and isinstance(body["preferred_topics"], list):
             updates["preferred_topics"] = [str(x).strip() for x in body["preferred_topics"] if str(x).strip()]
+            if "faculty" not in body:
+                for topic_item in updates["preferred_topics"]:
+                    inferred_fac = normalize_faculty_token(topic_item)
+                    if inferred_fac:
+                        updates["faculty"] = inferred_fac
+                        break
+
+        if "faculty" in body:
+            raw_faculty = str(body.get("faculty") or "").strip()
+            if not raw_faculty:
+                updates["faculty"] = None
+            else:
+                norm_fac = normalize_faculty_token(raw_faculty)
+                if not norm_fac:
+                    raise HTTPException(status_code=400, detail="Khoa không hợp lệ.")
+                updates["faculty"] = norm_fac
 
         if "preferred_formats" in body and isinstance(body["preferred_formats"], list):
             updates["preferred_formats"] = [str(x).strip() for x in body["preferred_formats"] if str(x).strip()]

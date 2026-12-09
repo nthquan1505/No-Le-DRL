@@ -407,6 +407,18 @@ class TestDirectLLMAndHeuristics(unittest.TestCase):
             extract_mandatory_penalty_signal("Hoạt động tự nguyện, không bắt buộc và không bị trừ 5 điểm."),
             (False, None),
         )
+        # Elective SHCD specialty credit ("chuyên đề B, đợt SHCD") -> NOT mandatory
+        self.assertEqual(
+            extract_mandatory_penalty_signal(
+                "Workshop Đủ nắng hoa sẽ nở: Sinh viên khoá 2024, 2025 tham gia được tính "
+                "tích luỹ hoạt động chuyên đề B, đợt sinh hoạt công dân – sinh viên đầu năm học 2026-2027."
+            ),
+            (False, None),
+        )
+        self.assertEqual(
+            extract_mandatory_penalty_signal("Xác nhận hoàn thành chuyên đề Sinh hoạt công dân"),
+            (False, None),
+        )
 
         # Heuristic end-to-end populates draft.is_mandatory & draft.penalty_credit
         shcd_item = RawIngestionItem(

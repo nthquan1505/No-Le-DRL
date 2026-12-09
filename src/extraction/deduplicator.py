@@ -648,13 +648,15 @@ def persist_extracted_draft(
     for list_col, incoming_list in (
         ("keywords", draft.keywords),
         ("target_audience", draft.target_audience),
+        ("eligible_schools", draft.eligible_schools),
+        ("eligible_faculties", draft.eligible_faculties),
         ("topic", draft.topic),
         ("format", draft.format),
         ("images_url", draft.images_url),
     ):
         old_list = existing.get(list_col) or []
         merged_list = _merge_unique_lists(old_list, incoming_list)
-        if merged_list != old_list and list_col in ("images_url", "topic", "format"):
+        if merged_list != old_list and list_col in ("images_url", "topic", "format", "eligible_schools", "eligible_faculties"):
             updates[list_col] = merged_list
         elif not old_list and merged_list:
             updates[list_col] = merged_list

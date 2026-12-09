@@ -729,10 +729,11 @@ async def admin_update_event_classification(
     event_id: int,
     body: dict = Body(default_factory=dict),
 ):
-    """Manually update an event's rubric `category` (Mục 1..5 or criterion code like '1.6') and optional `min_credit`."""
+    """Manually update an event's rubric `category`, `min_credit`, `is_mandatory`, `penalty_credit`, or eligibility."""
+    has_category = "category" in body
     raw_cat = body.get("category")
     cat_str = str(raw_cat).strip() if raw_cat is not None else ""
-    if not cat_str or cat_str.lower() == "null":
+    if not has_category or not cat_str or cat_str.lower() == "null":
         new_category: Optional[str] = None
     else:
         import re as _re
@@ -770,8 +771,50 @@ async def admin_update_event_classification(
             if explicit_penalty > 0 or explicit_penalty < -100:
                 raise HTTPException(status_code=400, detail="penalty_credit must be between -100 and 0.")
 
+    from src.extraction.eligibility import ALLOWED_FACULTIES, ALLOWED_SCHOOLS, normalize_faculty_token, normalize_school_token
+
+    has_eligible_schools = "eligible_schools" in body
+    explicit_schools: Optional[List[str]] = None
+    if has_eligible_schools:
+        raw_schools = body.get("eligible_schools")
+        if raw_schools is None:
+            explicit_schools = []
+        elif not isinstance(raw_schools, list):
+            raise HTTPException(status_code=400, detail="eligible_schools must be a list of school codes.")
+        else:
+            explicit_schools = []
+            for item in raw_schools:
+                tok = str(item or "").strip()
+                if not tok:
+                    continue
+                norm = normalize_school_token(tok)
+                if not norm or norm not in ALLOWED_SCHOOLS:
+                    raise HTTPException(status_code=400, detail=f"Unknown school code: {tok}")
+                if norm not in explicit_schools:
+                    explicit_schools.append(norm)
+
+    has_eligible_faculties = "eligible_faculties" in body
+    explicit_faculties: Optional[List[str]] = None
+    if has_eligible_faculties:
+        raw_faculties = body.get("eligible_faculties")
+        if raw_faculties is None:
+            explicit_faculties = []
+        elif not isinstance(raw_faculties, list):
+            raise HTTPException(status_code=400, detail="eligible_faculties must be a list of faculty names.")
+        else:
+            explicit_faculties = []
+            for item in raw_faculties:
+                tok = str(item or "").strip()
+                if not tok:
+                    continue
+                norm = normalize_faculty_token(tok)
+                if not norm or norm not in ALLOWED_FACULTIES:
+                    raise HTTPException(status_code=400, detail=f"Unknown faculty name: {tok}")
+                if norm not in explicit_faculties:
+                    explicit_faculties.append(norm)
+
     def _apply() -> dict:
-        from database import get_drl_db
+        from database import decode_json_list, get_drl_db
         from src.credit_calculation.credit_calculator import CreditCalculator
 
         db = get_drl_db()
@@ -779,14 +822,17 @@ async def admin_update_event_classification(
         if not row:
             raise HTTPException(status_code=404, detail="Event not found.")
 
-        if new_category is None:
+        effective_category = new_category if has_category else row.get("category")
+        if effective_category is None:
             new_credit: Optional[int] = explicit_credit
         elif explicit_credit is not None:
             new_credit = explicit_credit
-        else:
+        elif has_category:
             calc = CreditCalculator(db=db)
-            ev_for_calc = {**row, "category": new_category}
+            ev_for_calc = {**row, "category": effective_category}
             new_credit = int(calc.credit_calc(ev_for_calc, role="participant"))
+        else:
+            new_credit = row.get("min_credit")
 
         new_penalty = explicit_penalty if explicit_penalty is not None else min(0, int(row.get("penalty_credit") or 0))
         new_mandatory = (
@@ -797,25 +843,47 @@ async def admin_update_event_classification(
         if new_penalty < 0:
             new_mandatory = True
 
+        new_schools = (
+            explicit_schools
+            if has_eligible_schools and explicit_schools is not None
+            else decode_json_list(row.get("eligible_schools"), [])
+        )
+        new_faculties = (
+            explicit_faculties
+            if has_eligible_faculties and explicit_faculties is not None
+            else decode_json_list(row.get("eligible_faculties"), [])
+        )
+
         now_ts = now_iso_utc7()
+        update_fields: dict = {
+            "is_mandatory": bool(new_mandatory),
+            "penalty_credit": new_penalty,
+            "updated_at": now_ts,
+        }
+        if has_category:
+            update_fields["category"] = new_category
+            update_fields["min_credit"] = new_credit
+        elif explicit_credit is not None:
+            update_fields["min_credit"] = new_credit
+        if has_eligible_schools:
+            update_fields["eligible_schools"] = new_schools
+        if has_eligible_faculties:
+            update_fields["eligible_faculties"] = new_faculties
+
         db.update_records(
             "events",
-            {
-                "category": new_category,
-                "min_credit": new_credit,
-                "is_mandatory": bool(new_mandatory),
-                "penalty_credit": new_penalty,
-                "updated_at": now_ts,
-            },
+            update_fields,
             {"event_id": int(event_id)},
         )
         return {
             "ok": True,
             "event_id": int(event_id),
-            "category": new_category,
+            "category": effective_category,
             "min_credit": new_credit,
             "is_mandatory": new_mandatory,
             "penalty_credit": new_penalty,
+            "eligible_schools": new_schools,
+            "eligible_faculties": new_faculties,
             "updated_at": now_ts,
         }
 

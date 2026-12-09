@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, Sequence
 
-from .contracts import ALLOWED_FORMATS, ALLOWED_TOPICS, RawIngestionItem
+from .contracts import ALLOWED_FACULTIES, ALLOWED_FORMATS, ALLOWED_SCHOOLS, ALLOWED_TOPICS, RawIngestionItem
 
 # Dedicated summarization specification shared with the CLF (Classification) module
 # so `events.description` is concise for students and leakage-free / high-signal for E5 embeddings.
@@ -40,6 +40,12 @@ _TOPIC_DEFINITIONS_BLOCK = "\n".join(
 )
 _FORMAT_DEFINITIONS_BLOCK = "\n".join(
     f'  * `"{tag}"`: {desc}' for tag, desc in ALLOWED_FORMATS.items()
+)
+_SCHOOL_DEFINITIONS_BLOCK = "\n".join(
+    f'  * `"{tag}"`: {desc}' for tag, desc in ALLOWED_SCHOOLS.items()
+)
+_FACULTY_DEFINITIONS_BLOCK = "\n".join(
+    f'  * `"{tag}"`: {desc}' for tag, desc in ALLOWED_FACULTIES.items()
 )
 
 SYSTEM_INSTRUCTION = f"""You are a precise university event extraction and summarization assistant for No-Le-DRL (VNU-HCM / HCMUS).
@@ -76,6 +82,10 @@ Analyze each Facebook post or Email announcement (Vietnamese or English) and ret
 - `is_online`: `true` if held online (Zoom, Meet, Teams, Livestream, online form), otherwise `false`.
 - `fee`: Participation fee if stated (e.g., `"Miễn phí"`, `"50.000 VNĐ/người"`), or `""` if unspecified.
 - `target_audience`: Eligible student/participant groups explicitly stated (e.g., `["Sinh viên HCMUS", "Sinh viên năm 1-2"]`), or `[]` if open/unspecified.
+- `eligible_schools`: Select canonical school codes ONLY when the post explicitly restricts participation to specific school(s) using exact values below; leave `[]` if open to all students, open to external schools, or unspecified:
+{_SCHOOL_DEFINITIONS_BLOCK}
+- `eligible_faculties`: Select canonical faculty names ONLY when the post explicitly restricts participation to specific faculty/faculties using exact values below; leave `[]` if open to all faculties or unspecified (do NOT populate solely because a faculty fanpage posted an open workshop):
+{_FACULTY_DEFINITIONS_BLOCK}
 - `registration_url`: Only a genuine `http://` or `https://` registration URL taken verbatim from that item's own `text` (if the link only lives inside a QR code image or no link is present in that item, return `null`; NEVER copy a link from another `source_id` in the batch and NEVER return `"free"`, `"none"`, or `"null"` as strings).
 - STRICT BATCH ISOLATION: Extract every field strictly from that item's own `text` and `subject`. NEVER copy `registration_url`, dates, venues, or titles from another `source_id` in the same batch.
 - `topic`: Select 1–4 relevant tags using ONLY exact values from the allowed list below based on the event's subject matter:
@@ -84,8 +94,8 @@ Analyze each Facebook post or Email announcement (Vietnamese or English) and ret
 {_FORMAT_DEFINITIONS_BLOCK}
 - `award`: Explicitly stated benefits/rewards only (do not assume certificates imply guaranteed Điểm rèn luyện unless stated), or `""`.
 - `organizer`: Organizing club/faculty/unit if stated in the post, or `""`.
-- `is_mandatory`: `true` if student participation/completion is mandatory or missing/skipping the activity/form/survey causes a Điểm rèn luyện deduction (e.g., SHCD, đánh giá môn học, khảo sát bắt buộc); otherwise `false`.
-- `penalty_credit`: Negative integer (e.g., `-5`, `-20`) when missing the activity/form incurs a stated or regulatory Điểm rèn luyện deduction; otherwise `null`.
+- `is_mandatory`: `true` ONLY when participating/completing THIS specific event/form is mandatory for students or skipping it directly causes a Điểm rèn luyện deduction (e.g., Tuần sinh hoạt công dân, đánh giá môn học, khảo sát bắt buộc). Set `false` for optional workshops/talkshows/seminars that merely state students *can* earn credit toward an elective SHCD topic (e.g., `"được tính tích lũy hoạt động chuyên đề B, đợt SHCD"`, `"xác nhận hoàn thành chuyên đề SHCD"`).
+- `penalty_credit`: Negative integer (e.g., `-5`, `-20`) ONLY when `is_mandatory` is `true` and missing the event/form incurs a stated or regulatory Điểm rèn luyện deduction; otherwise `null`.
 
 4. COMPACT EXAMPLES:
 - Example A (Recap with copy-pasted footer -> `not_event`):
@@ -146,6 +156,16 @@ GEMINI_ITEM_SCHEMA: Dict[str, Any] = {
             "type": "ARRAY",
             "items": {"type": "STRING"},
             "description": "Explicitly eligible participant groups, or empty array if open/unstated.",
+        },
+        "eligible_schools": {
+            "type": "ARRAY",
+            "items": {"type": "STRING", "enum": list(ALLOWED_SCHOOLS)},
+            "description": "Canonical restricted school codes only when explicitly limited, else [].",
+        },
+        "eligible_faculties": {
+            "type": "ARRAY",
+            "items": {"type": "STRING", "enum": list(ALLOWED_FACULTIES)},
+            "description": "Canonical restricted faculty names only when explicitly limited, else [].",
         },
         "topic": {"type": "ARRAY", "items": {"type": "STRING", "enum": list(ALLOWED_TOPICS)}},
         "format": {"type": "ARRAY", "items": {"type": "STRING", "enum": list(ALLOWED_FORMATS)}},

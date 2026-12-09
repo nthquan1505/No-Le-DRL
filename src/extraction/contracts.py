@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 
 from database import now_iso_utc7, to_iso_utc7
 from database.drl_db_manager import infer_semester_end_datetime, infer_semester_label
+from .eligibility import ALLOWED_FACULTIES, ALLOWED_SCHOOLS
 
 try:
     UTC7 = ZoneInfo("Asia/Ho_Chi_Minh")
@@ -343,6 +344,8 @@ class ExtractedEventDraft:
     coordinate: Optional[str] = None
     fee: str = ""
     target_audience: List[str] = field(default_factory=list)
+    eligible_schools: List[str] = field(default_factory=list)
+    eligible_faculties: List[str] = field(default_factory=list)
     topic: List[str] = field(default_factory=list)
     format: List[str] = field(default_factory=list)
     award: str = ""
@@ -395,6 +398,8 @@ class ExtractedEventDraft:
             "coordinate": self.coordinate,
             "fee": self.fee.strip(),
             "target_audience": _clean_str_list(self.target_audience),
+            "eligible_schools": _clean_str_list(self.eligible_schools),
+            "eligible_faculties": _clean_str_list(self.eligible_faculties),
             "topic": _clean_str_list(self.topic),
             "format": _clean_str_list(self.format),
             "award": self.award.strip(),

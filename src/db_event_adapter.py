@@ -15,6 +15,11 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 from database.drl_db_manager import DRLDatabaseManager, decode_json_list, get_drl_db, parse_event_category
+from src.extraction.eligibility import (
+    infer_eligibility_from_audience,
+    normalize_faculty_token,
+    normalize_school_token,
+)
 from src.schemas import EventNormalized, TargetAudienceStructured
 
 GROUP_ID_TO_DB_CATEGORY: Dict[str, int] = {
@@ -64,42 +69,46 @@ def parse_fee_to_vnd(fee_raw: Any) -> Optional[int]:
     return val
 
 
-def parse_target_audience_list(raw_list: Sequence[Any]) -> TargetAudienceStructured:
-    """Convert `events.target_audience` JSON string array into `TargetAudienceStructured`."""
+def parse_target_audience_list(
+    raw_list: Sequence[Any],
+    *,
+    eligible_schools: Optional[Sequence[Any]] = None,
+    eligible_faculties: Optional[Sequence[Any]] = None,
+) -> TargetAudienceStructured:
+    """Convert `events.target_audience` + canonical eligibility into `TargetAudienceStructured`."""
     raw_texts = [str(x).strip() for x in raw_list if x is not None and str(x).strip()]
-    if not raw_texts:
+    exp_schools: List[str] = []
+    for s in eligible_schools or ():
+        sc = normalize_school_token(s)
+        if sc and sc not in exp_schools:
+            exp_schools.append(sc)
+    exp_faculties: List[str] = []
+    for f in eligible_faculties or ():
+        fac = normalize_faculty_token(f)
+        if fac and fac not in exp_faculties:
+            exp_faculties.append(fac)
+
+    if not raw_texts and not exp_schools and not exp_faculties:
         return TargetAudienceStructured(raw_texts=[], all_students=False)
 
     cohorts: List[str] = []
-    faculties: List[str] = []
     classes: List[str] = []
-    all_students = False
-
     for text in raw_texts:
-        low = text.lower()
-        found_cohort = False
         for m in _COHORT_RE.finditer(text):
             num = m.group(1)
             code = f"K{num[-2:]}" if len(num) == 4 else f"K{num}"
             if code not in cohorts:
                 cohorts.append(code)
-            found_cohort = True
 
-        # Detect faculty mentions (e.g., "Khoa CNTT", "Khoa Toán - Tin học")
-        if "khoa " in low and not found_cohort:
-            fac_match = re.search(r"khoa\s+([^\.,;()]+)", text, re.IGNORECASE)
-            if fac_match:
-                fac = fac_match.group(1).strip()
-                if fac and fac.lower() not in ("học tự nhiên", "học tự nhiên, đhqg-hcm"):
-                    if fac not in faculties:
-                        faculties.append(fac)
-
-        if any(cue in low for cue in _ALL_STUDENT_CUES) and not cohorts and not faculties:
-            all_students = True
+    inf_schools, inf_faculties, is_open_all = infer_eligibility_from_audience(raw_texts)
+    schools = exp_schools if exp_schools else inf_schools
+    faculties = exp_faculties if exp_faculties else inf_faculties
+    all_students = bool(is_open_all and not exp_schools and not exp_faculties and not cohorts)
 
     return TargetAudienceStructured(
         raw_texts=raw_texts,
         cohorts=cohorts,
+        schools=schools,
         faculties=faculties,
         classes=classes,
         all_students=all_students,
@@ -255,6 +264,8 @@ def db_row_to_classification_event(row: Dict[str, Any]) -> Dict[str, Any]:
     formats = decode_json_list(row.get("format"))
     keywords = decode_json_list(row.get("keywords"))
     target_audience = decode_json_list(row.get("target_audience"))
+    el_schools = [str(s) for s in decode_json_list(row.get("eligible_schools")) if s is not None and str(s).strip()]
+    el_faculties = [str(f) for f in decode_json_list(row.get("eligible_faculties")) if f is not None and str(f).strip()]
     images_url = decode_json_list(row.get("images_url"))
     start_dt = row.get("event_start_datetime")
     date_str = str(start_dt)[:10] if isinstance(start_dt, str) and len(start_dt) >= 10 else None
@@ -284,6 +295,8 @@ def db_row_to_classification_event(row: Dict[str, Any]) -> Dict[str, Any]:
         "coordinate": row.get("coordinate"),
         "fee": row.get("fee"),
         "target_audience": [str(a) for a in target_audience if a is not None],
+        "eligible_schools": el_schools,
+        "eligible_faculties": el_faculties,
         "award": row.get("award"),
         "registration_url": row.get("registration_url"),
         "post_url": row.get("post_url"),
@@ -307,6 +320,8 @@ def db_row_to_event_normalized(row: Dict[str, Any]) -> EventNormalized:
     formats = [str(f) for f in decode_json_list(row.get("format")) if f is not None and str(f).strip()]
     keywords = [str(k) for k in decode_json_list(row.get("keywords")) if k is not None and str(k).strip()]
     ta_raw = decode_json_list(row.get("target_audience"))
+    el_schools = [str(s) for s in decode_json_list(row.get("eligible_schools")) if s is not None and str(s).strip()]
+    el_faculties = [str(f) for f in decode_json_list(row.get("eligible_faculties")) if f is not None and str(f).strip()]
     images_url = [str(u) for u in decode_json_list(row.get("images_url")) if u is not None]
 
     fee_raw = str(row.get("fee")).strip() if row.get("fee") is not None else None
@@ -340,7 +355,11 @@ def db_row_to_event_normalized(row: Dict[str, Any]) -> EventNormalized:
         location=row.get("location"),
         fee_vnd=fee_vnd,
         fee_raw=fee_raw,
-        target_audience=parse_target_audience_list(ta_raw),
+        target_audience=parse_target_audience_list(
+            ta_raw,
+            eligible_schools=el_schools,
+            eligible_faculties=el_faculties,
+        ),
         capacity=None,
         seats_left=None,
         registration_url=row.get("registration_url"),
@@ -359,6 +378,8 @@ def db_row_to_event_normalized(row: Dict[str, Any]) -> EventNormalized:
             "is_cancelled": bool(row.get("is_cancelled", False)),
             "db_category": row.get("category"),
             "db_min_credit": row.get("min_credit"),
+            "eligible_schools": el_schools,
+            "eligible_faculties": el_faculties,
             "is_mandatory": bool(row.get("is_mandatory", False)),
             "penalty_if_missed_points": int(row["penalty_credit"]) if int(row.get("penalty_credit") or 0) < 0 else None,
             "created_at": row.get("created_at"),

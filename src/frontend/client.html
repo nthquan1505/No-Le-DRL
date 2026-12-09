@@ -403,10 +403,25 @@
             <div class="filter-divider"></div>
             <div class="filter-group">
               <span class="filter-label">Trạng thái</span>
-              <label id="openOnlyRow" class="check-row">
-                <input type="checkbox" id="openOnlyCheck" onchange="onOpenOnlyCheckToggle(this.checked)" />
-                <span>Hiển thị hoạt động đang mở đăng ký</span>
-              </label>
+              <div class="check-list">
+                <label id="openOnlyRow" class="check-row">
+                  <input type="checkbox" id="openOnlyCheck" onchange="onOpenOnlyCheckToggle(this.checked)" />
+                  <span>Hiển thị hoạt động đang mở đăng ký</span>
+                </label>
+                <label id="eligibleOnlyRow" class="check-row">
+                  <input type="checkbox" id="eligibleOnlyCheck" onchange="onEligibleOnlyToggle(this.checked)" />
+                  <span>Chỉ hoạt động phù hợp đối tượng</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="filter-divider"></div>
+
+            <div class="filter-group">
+              <label for="discoverFacultySelect" class="filter-label">Đối tượng theo khoa</label>
+              <select id="discoverFacultySelect" class="filter-select" aria-label="Lọc theo khoa">
+                <option value="all" selected>Tất cả các khoa</option>
+              </select>
             </div>
           </div>
 

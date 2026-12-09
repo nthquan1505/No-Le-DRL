@@ -26,6 +26,7 @@ class DemoUserProfile:
     """Minimal demo student profile exercising every P5 hard filter & P6 scoring axis."""
 
     user_id: str = "demo_sv_01"
+    school: Optional[str] = None
     cohort: Optional[str] = "K24"
     faculty: Optional[str] = "CNTT"
     class_id: Optional[str] = None
@@ -67,6 +68,7 @@ class DemoUserProfile:
     def to_user_profile(self) -> UserProfile:
         return UserProfile(
             user_id=self.user_id,
+            school=self.school,
             cohort=self.cohort,
             faculty=self.faculty,
             class_id=self.class_id,

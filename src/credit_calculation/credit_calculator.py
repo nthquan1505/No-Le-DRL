@@ -811,9 +811,21 @@ def infer_rubric_item(event: Mapping[str, Any]) -> Tuple[Optional[str], Optional
     tags_padded = _pad(tags_norm)
 
     # 0. Mandatory penalty-avoidance event (6.4: Tuần sinh hoạt công dân)
-    if any(
-        _has_phrase(full_padded, p)
-        for p in ("tuan sinh hoat cong dan", "sinh hoat cong dan dau khoa", "sinh hoat cong dan", "shcd")
+    _is_elective_shcd_credit = (
+        not any(_has_phrase(title_padded, p) for p in ("tuan sinh hoat cong dan", "sinh hoat cong dan", "shcd"))
+        and bool(
+            re.search(
+                r"\b(?:tich\s+luy|chuyen\s+de\b|xac\s+nhan\s+hoan\s+thanh|hoan\s+thanh\s+mot\s+hoat\s+dong)\b",
+                full_padded,
+            )
+        )
+    )
+    if (
+        not _is_elective_shcd_credit
+        and any(
+            _has_phrase(full_padded, p)
+            for p in ("tuan sinh hoat cong dan", "sinh hoat cong dan dau khoa", "sinh hoat cong dan", "shcd")
+        )
     ):
         return "6.4", None
 

@@ -169,6 +169,29 @@ class TestPenaltyCRDAndPRG(unittest.TestCase):
         ref_shcd, cat_shcd = infer_rubric_item({"title": "Tuần Sinh hoạt Công dân 2026"})
         self.assertEqual((ref_shcd, cat_shcd), ("6.4", None))
 
+        # Elective workshops offering SHCD specialty credit must NOT classify as mandatory 6.4
+        ref_elective_b, cat_elective_b = infer_rubric_item(
+            {
+                "title": 'Workshop "Đủ nắng hoa sẽ nở"',
+                "description": (
+                    "Sinh viên khoá 2024, 2025 tham gia được tính tích luỹ hoạt động chuyên đề B, "
+                    "đợt sinh hoạt công dân – sinh viên đầu năm học 2026-2027."
+                ),
+                "format": ["workshop", "offline"],
+            }
+        )
+        self.assertNotEqual(ref_elective_b, "6.4")
+        self.assertNotEqual(cat_elective_b, None)
+
+        ref_summer, _ = infer_rubric_item(
+            {
+                "title": "Trường hè FIT@HCMUS Summer School on Intelligent Agents",
+                "award": "Xác nhận hoàn thành chuyên đề Sinh hoạt công dân",
+                "format": ["workshop"],
+            }
+        )
+        self.assertNotEqual(ref_summer, "6.4")
+
         ref_eval, cat_eval = infer_rubric_item({"title": "Khảo sát đánh giá môn học HK1"})
         self.assertEqual((ref_eval, cat_eval), ("2.2", 2))
 

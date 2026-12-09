@@ -62,6 +62,8 @@ const state = {
   selectedFanpageIds: new Set(),
   followedFanpagesOnly: false,
   openOnly: false,
+  eligibleOnly: false,
+  discoverFaculty: 'all',
   formatOnline: false,
   formatOffline: false,
   includeEnded: false,
@@ -1648,6 +1650,39 @@ function onOpenOnlyCheckToggle(checked) {
   document.getElementById('openOnlyRow')?.classList.toggle('checked', Boolean(checked));
 }
 
+function onEligibleOnlyToggle(checked) {
+  document.getElementById('eligibleOnlyRow')?.classList.toggle('checked', Boolean(checked));
+}
+
+function initDiscoverFacultyFilterSelect() {
+  const sel = document.getElementById('discoverFacultySelect');
+  if (!sel) return;
+  const current = state.discoverFaculty || sel.value || 'all';
+  const opts = [
+    `<option value="all"${current === 'all' ? ' selected' : ''}>Tất cả các khoa</option>`,
+    ...PREF_FACULTIES.filter((f) => Boolean(f.value)).map(
+      (f) => `<option value="${escapeHtml(f.value)}"${current === f.value ? ' selected' : ''}>${escapeHtml(f.label)}</option>`
+    ),
+  ];
+  sel.innerHTML = opts.join('');
+}
+
+function _eventMatchesSchoolEligibility(ev, userSchool) {
+  const schools = Array.isArray(ev.eligible_schools) ? ev.eligible_schools.filter(Boolean) : [];
+  if (!schools.length) return true;
+  const uSchool = String(userSchool || 'HCMUS').trim().toUpperCase();
+  if (schools.includes(uSchool)) return true;
+  const vnuMembers = ['HCMUS', 'UIT', 'HCMUT', 'USSH', 'UEL', 'IU', 'UHS', 'AGU'];
+  return schools.includes('VNU-HCM') && vnuMembers.includes(uSchool);
+}
+
+function _eventMatchesFacultyFilter(ev, targetFaculty, userSchool) {
+  if (!_eventMatchesSchoolEligibility(ev, userSchool)) return false;
+  const facs = Array.isArray(ev.eligible_faculties) ? ev.eligible_faculties.filter(Boolean) : [];
+  if (!facs.length) return true;
+  return facs.includes(targetFaculty);
+}
+
 async function applyDiscoverFilterCard() {
   const prevSem = state.discoverSemester || 'all';
   const nextSem = getDiscoverSemesterValue();
@@ -1658,6 +1693,8 @@ async function applyDiscoverFilterCard() {
   state.includeEnded = nextIncludeEnded;
   state.openOnly = Boolean(document.getElementById('openOnlyCheck')?.checked);
   document.getElementById('openOnlyPill')?.classList.toggle('active', state.openOnly);
+  state.eligibleOnly = Boolean(document.getElementById('eligibleOnlyCheck')?.checked);
+  state.discoverFaculty = (document.getElementById('discoverFacultySelect')?.value || 'all').trim() || 'all';
   state.formatOnline = Boolean(document.getElementById('formatOnlineCheck')?.checked);
   state.formatOffline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
   state.followingIncludeMissed = Boolean(document.getElementById('followingIncludeMissedCheck')?.checked);
@@ -1733,6 +1770,13 @@ function resetDiscoverFilters() {
   }
 
   state.openOnly = false;
+  state.eligibleOnly = false;
+  const eligCb = document.getElementById('eligibleOnlyCheck');
+  if (eligCb) eligCb.checked = false;
+  document.getElementById('eligibleOnlyRow')?.classList.remove('checked');
+  state.discoverFaculty = 'all';
+  const facSel = document.getElementById('discoverFacultySelect');
+  if (facSel) facSel.value = 'all';
   state.selectedFanpageIds = new Set();
   state.followedFanpagesOnly = false;
   const fpOnlyCb = document.getElementById('followedFanpagesOnlyCheck');
@@ -1770,9 +1814,15 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
     (state.fanpages || []).filter((fp) => fp.is_followed).map((fp) => Number(fp.fanpage_id))
   );
 
+  const userSchool = state.dashboard?.user?.school_name || 'HCMUS';
+
   let items = state.allEvents.filter((ev) => {
     if (isUserTrackedEvent(ev)) return false;
     if (state.openOnly && !ev.is_open) return false;
+    if (state.eligibleOnly && ev.eligibility_status === 'ineligible') return false;
+    if (state.discoverFaculty && state.discoverFaculty !== 'all') {
+      if (!_eventMatchesFacultyFilter(ev, state.discoverFaculty, userSchool)) return false;
+    }
     if (!matchesFormatFilter(ev)) return false;
     if (catSet && !catSet.has(Number(ev.category || 0))) return false;
     if (noConflict && ev.fit != null && Number(ev.fit) < 0.35) return false;
@@ -1885,6 +1935,17 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
   const mandatoryBadgeHtml = isMandatory
     ? `<span class="badge-mandatory">${evPenalty < 0 ? `Bắt buộc · Trừ ${Math.abs(evPenalty)} ĐRL nếu bỏ lỡ` : 'Bắt buộc'}</span>`
     : '';
+  const isIneligible = ev.eligibility_status === 'ineligible';
+  const eligSchools = Array.isArray(ev.eligible_schools) ? ev.eligible_schools.filter(Boolean) : [];
+  const eligFaculties = Array.isArray(ev.eligible_faculties) ? ev.eligible_faculties.filter(Boolean) : [];
+  let eligBadgeHtml = '';
+  if (isIneligible) {
+    const reasonText = ev.eligibility_reason ? `Ngoài đối tượng · ${ev.eligibility_reason}` : 'Ngoài đối tượng';
+    eligBadgeHtml = `<span class="badge-ineligible" title="${escapeHtml(reasonText)}">${escapeHtml(reasonText)}</span>`;
+  } else if (ev.is_audience_restricted && (eligSchools.length || eligFaculties.length)) {
+    const scopeLabel = [...eligSchools, ...eligFaculties].join(' · ');
+    eligBadgeHtml = `<span class="badge-eligibility-scope" title="${escapeHtml(ev.eligibility_reason || scopeLabel)}">${escapeHtml(scopeLabel)}</span>`;
+  }
   const isOnline = Boolean(ev.is_online);
   const isEnded = isClientEventEnded(ev);
   const isRegClosed = isEnded || !ev.is_open;
@@ -1967,6 +2028,7 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
       <div class="event-card-top">
         <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
         <div class="event-top-badges">
+          ${eligBadgeHtml}
           ${mandatoryBadgeHtml}
           <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
         </div>
@@ -3232,9 +3294,19 @@ function openEventDetailModal(eventId) {
   document.getElementById('detailMetaLocation').textContent =
     ev.location || (ev.is_online ? 'Trực tuyến (Online)' : 'Đang cập nhật');
 
-  const audList = Array.isArray(ev.target_audience) && ev.target_audience.length
+  const audParts = [];
+  if (Array.isArray(ev.eligible_schools) && ev.eligible_schools.length) {
+    audParts.push(`Trường: ${ev.eligible_schools.join(', ')}`);
+  }
+  if (Array.isArray(ev.eligible_faculties) && ev.eligible_faculties.length) {
+    audParts.push(`Khoa: ${ev.eligible_faculties.join(', ')}`);
+  }
+  let audList = Array.isArray(ev.target_audience) && ev.target_audience.length
     ? ev.target_audience.join(', ')
-    : 'Toàn thể sinh viên';
+    : (audParts.length ? audParts.join(' · ') : 'Toàn thể sinh viên');
+  if (ev.eligibility_status === 'ineligible' && ev.eligibility_reason) {
+    audList += ` — Ngoài đối tượng (${ev.eligibility_reason})`;
+  }
   document.getElementById('detailMetaAudience').textContent = audList;
 
   const ownDesc = String(ev.description || '').trim();
@@ -4099,6 +4171,7 @@ async function logoutStudent() {
 async function bootstrapClientApp() {
   const initialTab = _resolveClientTabFromPath();
   _applyActiveTabUi(initialTab);
+  initDiscoverFacultyFilterSelect();
   wireEvidenceDropzone();
 
   // 1) Paint instantly from the tab-session cache (if any) ...
@@ -5538,7 +5611,8 @@ function hydrateProfileSettingsForm(u) {
   const uInp = document.getElementById('setUsernameInput');
   if (uInp) uInp.value = u.username || '';
 
-  const { faculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
+  const { faculty: legacyFaculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
+  const faculty = String(u.faculty || '').trim() || legacyFaculty;
   const { selectedFormats, customFormats } = _splitFormats(u.preferred_formats);
   profileEditState.topics = selectedTopics;
   profileEditState.formats = selectedFormats;
@@ -5648,6 +5722,7 @@ function collectProfileSettingsPayload() {
 
   const payload = {
     username,
+    faculty,
     default_coordinate,
     preferred_topics,
     preferred_formats,
@@ -5678,7 +5753,8 @@ function openOnboardingModal() {
   const modal = document.getElementById('onboardingModal');
   if (!modal) return;
   const u = state.dashboard?.user || {};
-  const { faculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
+  const { faculty: legacyFaculty, selectedTopics, customTopics } = _extractFacultyAndTopics(u.preferred_topics);
+  const faculty = String(u.faculty || '').trim() || legacyFaculty;
   const { selectedFormats, customFormats } = _splitFormats(u.preferred_formats);
 
   onboardState.step = 1;
@@ -5862,6 +5938,7 @@ async function onboardPrimaryAction() {
     const dash = await apiJson('/api/client/profile', {
       method: 'PATCH',
       body: JSON.stringify({
+        faculty: facultyVal,
         start_year: onboardState.startYear,
         default_coordinate: onboardState.campusCoord,
         preferred_topics,

@@ -69,6 +69,7 @@ class TargetAudienceStructured:
 
     raw_texts: List[str] = field(default_factory=list)
     cohorts: List[str] = field(default_factory=list)
+    schools: List[str] = field(default_factory=list)
     faculties: List[str] = field(default_factory=list)
     classes: List[str] = field(default_factory=list)
     all_students: bool = False
@@ -83,6 +84,7 @@ class TargetAudienceStructured:
         return cls(
             raw_texts=list(data.get("raw_texts", [])),
             cohorts=list(data.get("cohorts", [])),
+            schools=list(data.get("schools", [])),
             faculties=list(data.get("faculties", [])),
             classes=list(data.get("classes", [])),
             all_students=bool(data.get("all_students", False)),
@@ -315,6 +317,7 @@ class UserProfile:
     """Adaptive user profile state maintained by P4."""
 
     user_id: str
+    school: Optional[str] = None
     cohort: Optional[str] = None
     faculty: Optional[str] = None
     class_id: Optional[str] = None

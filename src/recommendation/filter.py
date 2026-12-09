@@ -17,6 +17,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Sequence
 
 from src.credit_calculation.interface import CreditCalculatorProtocol, UserLedger
+from src.extraction.eligibility import VNU_HCM_MEMBER_SCHOOLS, normalize_faculty_token, normalize_school_token
 from src.schedule import FitAssessment as Module4FitAssessment, ScheduleEngine
 from src.contract_validator import parse_iso_datetime
 from src.recommendation.config import load_recommendation_config
@@ -384,9 +385,19 @@ class HardConstraintFilter:
                     u_cohort = _normalize_cohort(profile.cohort)
                     if ev_cohorts and u_cohort not in ev_cohorts:
                         mismatch_parts.append(f"khóa yêu cầu {ta.cohorts}, bạn là {profile.cohort}")
+                ev_schools_raw = list(getattr(ta, "schools", ()) or ())
+                u_school_raw = getattr(profile, "school", None)
+                if ev_schools_raw and u_school_raw:
+                    ev_schools = {normalize_school_token(s) or _normalize_text_token(s) for s in ev_schools_raw if str(s).strip()}
+                    u_school = normalize_school_token(u_school_raw) or _normalize_text_token(u_school_raw)
+                    school_ok = (u_school in ev_schools) or (
+                        "VNU-HCM" in ev_schools and u_school in VNU_HCM_MEMBER_SCHOOLS
+                    )
+                    if ev_schools and not school_ok:
+                        mismatch_parts.append(f"trường yêu cầu {ev_schools_raw}, bạn là {u_school_raw}")
                 if ta.faculties and profile.faculty:
-                    ev_facs = {_normalize_text_token(f) for f in ta.faculties if str(f).strip()}
-                    u_fac = _normalize_text_token(profile.faculty)
+                    ev_facs = {normalize_faculty_token(f) or _normalize_text_token(f) for f in ta.faculties if str(f).strip()}
+                    u_fac = normalize_faculty_token(profile.faculty) or _normalize_text_token(profile.faculty)
                     if ev_facs and u_fac not in ev_facs:
                         mismatch_parts.append(f"khoa yêu cầu {ta.faculties}, bạn là {profile.faculty}")
                 if ta.classes and profile.class_id:

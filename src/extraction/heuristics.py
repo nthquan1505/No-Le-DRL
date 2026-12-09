@@ -28,6 +28,11 @@ from .contracts import (
     RawIngestionItem,
     coerce_utc7_datetime,
 )
+from .eligibility import (
+    infer_eligibility_from_audience,
+    normalize_faculty_token,
+    normalize_school_token,
+)
 from .prefilter import normalize_vi_ascii, reason_about_post
 from .url_safety import validate_external_url
 
@@ -663,6 +668,17 @@ SHCD_MANDATORY_RE = re.compile(
     re.IGNORECASE,
 )
 
+SHCD_ELECTIVE_CREDIT_RE = re.compile(
+    r"(?:"
+    r"\btich\s+luy\b[^\n\.]{0,55}\b(?:chuyen\s+de|sinh\s+hoat\s+cong\s+dan|shcd)\b"
+    r"|\b(?:duoc\s+tinh|tinh|xac\s+nhan|hoan\s+thanh|ghi\s+nhan|cong)\b[^\n\.]{0,45}\bchuyen\s+de\b[^\n\.]{0,40}\b(?:sinh\s+hoat\s+cong\s+dan|shcd)\b"
+    r"|\bhoat\s+dong\s+chuyen\s+de\s+[a-z]\b"
+    r"|\bchuyen\s+de\s+[a-z]\b[^\n\.]{0,35}\b(?:sinh\s+hoat\s+cong\s+dan|shcd)\b"
+    r"|\bchuyen\s+de\s+(?:sinh\s+hoat\s+cong\s+dan|shcd)\b"
+    r")",
+    re.IGNORECASE,
+)
+
 COURSE_EVAL_MANDATORY_RE = re.compile(
     r"(?:"
     r"\bdanh\s+gia\s+mon\s+hoc\b"
@@ -695,7 +711,14 @@ def extract_mandatory_penalty_signal(text: str) -> Tuple[bool, Optional[int]]:
                 return True, -val
 
     if SHCD_MANDATORY_RE.search(cleaned):
-        return True, -20
+        has_tuan_shcd = bool(re.search(r"\btuan\s+sinh\s+hoat\s+cong\s+dan\b", cleaned, re.IGNORECASE))
+        is_elective_credit = (
+            bool(SHCD_ELECTIVE_CREDIT_RE.search(cleaned))
+            and not has_tuan_shcd
+            and not GENERIC_MANDATORY_FORM_RE.search(cleaned)
+        )
+        if not is_elective_credit:
+            return True, -20
 
     if COURSE_EVAL_MANDATORY_RE.search(cleaned):
         return True, -5
@@ -953,6 +976,25 @@ def sanitize_and_enrich_draft(
     fee = str(raw_data.get("fee") or fallback["fee"] or "").strip()
     award = str(raw_data.get("award") or fallback["award"] or "").strip()
 
+    raw_schools_list: List[str] = []
+    for s in (raw_data.get("eligible_schools") or []):
+        sc = normalize_school_token(s)
+        if sc and sc not in raw_schools_list:
+            raw_schools_list.append(sc)
+    raw_faculties_list: List[str] = []
+    for f in (raw_data.get("eligible_faculties") or []):
+        fac = normalize_faculty_token(f)
+        if fac and fac not in raw_faculties_list:
+            raw_faculties_list.append(fac)
+
+    det_schools, det_faculties, is_open_all = infer_eligibility_from_audience(
+        audiences, fallback_text=full_text
+    )
+    if not raw_schools_list and not is_open_all:
+        raw_schools_list = det_schools
+    if not raw_faculties_list and not is_open_all:
+        raw_faculties_list = det_faculties
+
     raw_penalty = _coerce_negative_penalty(raw_data.get("penalty_credit"))
     det_mandatory, det_penalty = extract_mandatory_penalty_signal(full_text)
     penalty_credit = raw_penalty if raw_penalty is not None else det_penalty
@@ -980,6 +1022,8 @@ def sanitize_and_enrich_draft(
         location=location,
         fee=fee,
         target_audience=audiences,
+        eligible_schools=raw_schools_list,
+        eligible_faculties=raw_faculties_list,
         topic=topics,
         format=formats,
         award=award,

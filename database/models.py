@@ -87,6 +87,7 @@ class User:
     password: str = ""
     email: Optional[str] = None
     school_id: Optional[int] = 1
+    faculty: Optional[str] = None
     default_coordinate: Optional[str] = None
     start_year: int = 2025
     weights: List[float] = field(default_factory=lambda: [0.25, 0.25, 0.25, 0.25])
@@ -117,6 +118,7 @@ class User:
             password=str(row.get("password") or ""),
             email=row.get("email"),
             school_id=int(row["school_id"]) if row.get("school_id") is not None else None,
+            faculty=str(row["faculty"]).strip() if row.get("faculty") is not None and str(row["faculty"]).strip() else None,
             default_coordinate=row.get("default_coordinate"),
             start_year=int(row.get("start_year") or 2025),
             weights=weights,
@@ -134,6 +136,7 @@ class User:
             "username": self.username,
             "email": self.email,
             "school_id": self.school_id,
+            "faculty": self.faculty,
             "default_coordinate": self.default_coordinate,
             "start_year": self.start_year,
             "weights": list(self.weights),
@@ -172,6 +175,8 @@ class EventRecord:
     coordinate: Optional[str] = None
     fee: str = ""
     target_audience: List[str] = field(default_factory=list)
+    eligible_schools: List[str] = field(default_factory=list)
+    eligible_faculties: List[str] = field(default_factory=list)
     topic: List[str] = field(default_factory=list)
     format: List[str] = field(default_factory=list)
     award: str = ""
@@ -222,6 +227,8 @@ class EventRecord:
             coordinate=row.get("coordinate"),
             fee=str(row.get("fee") or ""),
             target_audience=[str(x) for x in decode_json_list(row.get("target_audience"), []) if str(x).strip()],
+            eligible_schools=[str(x) for x in decode_json_list(row.get("eligible_schools"), []) if str(x).strip()],
+            eligible_faculties=[str(x) for x in decode_json_list(row.get("eligible_faculties"), []) if str(x).strip()],
             topic=[str(x) for x in decode_json_list(row.get("topic"), []) if str(x).strip()],
             format=[str(x) for x in decode_json_list(row.get("format"), []) if str(x).strip()],
             award=str(row.get("award") or ""),
@@ -266,6 +273,8 @@ class EventRecord:
             "updated_at": _to_iso_str(self.updated_at),
             "fee": self.fee,
             "target_audience": list(self.target_audience),
+            "eligible_schools": list(self.eligible_schools),
+            "eligible_faculties": list(self.eligible_faculties),
             "topic": list(self.topic),
             "award": self.award,
             "registration": self.registration_url,
