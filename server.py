@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from config import (
@@ -84,6 +85,25 @@ async def lifespan(app: FastAPI):
                     misfire_grace_time=SCRAPE_MISFIRE_GRACE_SECONDS,
                 )
             scheduler.start()
+        else:
+            scheduler.start()
+
+        async def _server_notification_sweep() -> None:
+            from src.notification.dispatcher import run_periodic_notification_sweep
+            try:
+                await asyncio.to_thread(run_periodic_notification_sweep)
+            except Exception as exc:
+                print(f"[server] Warning: notification sweep failed: {exc}")
+
+        scheduler.add_job(
+            _server_notification_sweep,
+            trigger="interval",
+            minutes=15,
+            id="server_notification_sweep",
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+        )
         yield
     finally:
         if prewarm_task is not None and not prewarm_task.done():
@@ -109,12 +129,30 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def static_cache_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path or ""
+    if (
+        path.startswith("/assets/")
+        or path.endswith(".css")
+        or path.endswith(".js")
+        or path.endswith(".png")
+        or path.endswith(".webp")
+        or path.endswith(".svg")
+        or path.endswith(".woff2")
+    ) and "Cache-Control" not in response.headers:
+        response.headers["Cache-Control"] = "public, max-age=604800"
+    return response
 
 
 @app.exception_handler(Exception)

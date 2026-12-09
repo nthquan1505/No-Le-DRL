@@ -267,6 +267,27 @@ async def start_scheduler_async(
             misfire_grace_time=SCRAPE_MISFIRE_GRACE_SECONDS,
         )
 
+    async def _notification_sweep_job() -> None:
+        from src.notification.dispatcher import run_periodic_notification_sweep
+        try:
+            stats = await asyncio.to_thread(run_periodic_notification_sweep)
+            if stats.get("notifications_created"):
+                console.print(
+                    f"[cyan]Notification sweep: checked {stats['users_checked']} user(s), "
+                    f"created {stats['notifications_created']} notification(s).[/cyan]"
+                )
+        except Exception as exc:
+            console.print(f"[red]Notification sweep error:[/red] {exc}")
+
+    scheduler.add_job(
+        _notification_sweep_job,
+        trigger="interval",
+        minutes=15,
+        id="drl_notification_sweep_job",
+        max_instances=1,
+        coalesce=True,
+    )
+
     scheduler.start()
 
     stop_event = asyncio.Event()

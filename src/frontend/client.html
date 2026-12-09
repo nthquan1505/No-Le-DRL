@@ -5,10 +5,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>No lệ ĐRL — Không còn rơi lệ vì ĐRL</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=20" />
+  <link rel="stylesheet" href="/client.css?v=22" />
 </head>
 
 <body>
@@ -55,11 +52,8 @@
         <button type="button" id="navTabHistory" class="nav-tab-btn" onclick="switchTab('history')">
           Lịch sử
         </button>
-        <button type="button" id="navTabPlan" class="nav-tab-btn" onclick="switchTab('plan')">
-          Kế hoạch
-        </button>
         <button type="button" id="navTabTimetable" class="nav-tab-btn" onclick="switchTab('timetable')">
-          Thời khóa biểu
+          Thời khóa biểu &amp; Kế hoạch
         </button>
       </nav>
 
@@ -155,6 +149,15 @@
             onclick="syncGmailEvents()">Đồng bộ Email từ Gmail</button>
           <button type="button" class="dropdown-item" id="syncOutlookBtn" data-sync-btn="outlook"
             onclick="syncOutlookEvents()">Đồng bộ Email từ Outlook</button>
+          <button type="button" class="dropdown-item" onclick="closePopovers(); startUserTour(true);">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <line x1="12" x2="12.01" y1="17" y2="17" />
+            </svg>
+            Hướng dẫn sử dụng (Tour)
+          </button>
           <button type="button" class="dropdown-item danger" onclick="logoutStudent()">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" stroke-linejoin="round">
@@ -281,26 +284,37 @@
     </section>
 
     <!-- ====================================================================
-         TAB 2: KHÁM PHÁ (`ui_2_khampha.png` + sub-tab `Đang theo dõi`)
+         TAB 2: KHÁM PHÁ (4-column wide layout: Fanpages | Bộ lọc | Feed | Quan tâm & Đã ĐK)
          ==================================================================== -->
     <section id="tab-discover" class="tab-view" aria-labelledby="navTabDiscover">
       <div class="page-header-row discover-header-row">
         <h1 class="page-title">Khám phá</h1>
-        <div class="discover-subtabs" role="tablist" aria-label="Chế độ xem Khám phá">
-          <button type="button" id="discoverSubTabAll" class="discover-subtab-btn active" role="tab" aria-selected="true"
-            onclick="switchDiscoverSubTab('all')">
-            <span>Tất cả hoạt động</span>
-          </button>
-          <button type="button" id="discoverSubTabFollowing" class="discover-subtab-btn" role="tab" aria-selected="false"
-            onclick="switchDiscoverSubTab('following')">
-            <span>Đang theo dõi</span>
-            <span id="navFollowingBadge" class="nav-tab-count" hidden>0</span>
-          </button>
-        </div>
       </div>
 
-      <div class="sidebar-layout">
-        <!-- Shared Filter Card (applies to both `Tất cả hoạt động` and `Đang theo dõi`) -->
+      <div class="discover-wide-layout">
+        <!-- Far-Left Column: Dedicated Fanpages Panel -->
+        <aside class="card discover-fanpage-panel" aria-label="Danh sách Fanpage">
+          <div class="sidebar-head" style="margin-bottom: 12px;">
+            <h2 class="sidebar-title">Fanpages</h2>
+            <button type="button" class="link-btn" onclick="clearFanpageSelection()">Bỏ chọn</button>
+          </div>
+
+          <label id="followedFanpagesOnlyRow" class="check-row discover-fp-followed-toggle">
+            <input type="checkbox" id="followedFanpagesOnlyCheck" onchange="onFollowedFanpagesOnlyToggle(this.checked)" />
+            <span>Chỉ hiện đang theo dõi</span>
+          </label>
+
+          <div class="discover-fp-search-wrap">
+            <input type="search" id="discoverFanpageSearch" class="filter-select" style="width:100%;"
+              placeholder="Tìm tên fanpage..." oninput="renderDiscoverFanpageFilter()" />
+          </div>
+
+          <div id="discoverFanpageList" class="discover-fp-list">
+            <span style="font-size: 12.5px; color: var(--muted);">Đang tải danh sách fanpage...</span>
+          </div>
+        </aside>
+
+        <!-- Inner-Left Column: Filter Card -->
         <aside class="card sidebar-card" aria-label="Bộ lọc hoạt động">
           <div class="sidebar-head">
             <h2 class="sidebar-title">Bộ lọc</h2>
@@ -335,25 +349,6 @@
               <option value="event_start">Ngày diễn ra gần nhất</option>
               <option value="credit">Điểm rèn luyện cao nhất</option>
             </select>
-          </div>
-
-          <!-- Following-only: subscription status -->
-          <div id="followingOnlyFilters" hidden>
-            <div class="filter-divider"></div>
-            <div class="filter-group">
-              <label for="followingStatusSelect" class="filter-label">Trạng thái theo dõi</label>
-              <select id="followingStatusSelect" class="filter-select">
-                <option value="active" selected>Tất cả đang theo dõi</option>
-                <option value="interested">Quan tâm (chưa đăng ký)</option>
-                <option value="registered">Đã đăng ký</option>
-                <option value="in_progress">Đang diễn ra</option>
-                <option value="missed">Đã bỏ lỡ</option>
-              </select>
-              <label id="followingIncludeMissedRow" class="check-row" style="margin-top: 10px;">
-                <input type="checkbox" id="followingIncludeMissedCheck" onchange="onFollowingIncludeMissedToggle(this.checked)" />
-                <span>Xem thêm hoạt động đã bỏ lỡ</span>
-              </label>
-            </div>
           </div>
 
           <div class="filter-divider"></div>
@@ -404,7 +399,6 @@
             </div>
           </div>
 
-          <!-- All-activities-only: open registration filter -->
           <div id="discoverOnlyFilters">
             <div class="filter-divider"></div>
             <div class="filter-group">
@@ -419,20 +413,10 @@
           <div class="filter-apply-wrap">
             <button type="button" id="applyDiscoverFiltersBtn" class="btn btn-primary filter-apply-btn" onclick="applyDiscoverFilterCard()">Áp dụng</button>
           </div>
-
-          <!-- Following-only: summary -->
-          <div id="followingSummaryBlock" class="history-score-block" hidden>
-            <div class="history-score-eyebrow">TỔNG QUAN THEO DÕI</div>
-            <div class="following-summary-count">
-              <strong id="followingSummaryCount">0</strong>
-              <span>hoạt động</span>
-            </div>
-            <span id="followingSummaryPoints" class="badge-mint">Dự kiến +0 điểm ĐRL</span>
-          </div>
         </aside>
 
-        <!-- Right: Shared Search + Sub-view Feeds -->
-        <div>
+        <!-- Center Column: Search + Main Event Feed -->
+        <div class="discover-main-col">
           <div class="search-box">
             <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -443,7 +427,6 @@
               placeholder="Tìm tên hoạt động, đơn vị tổ chức..." oninput="onDiscoverSearchInput()" />
           </div>
 
-          <!-- SUB-VIEW 2A: TẤT CẢ HOẠT ĐỘNG -->
           <div id="discoverSubViewAll" class="discover-subview active">
             <div class="feed-meta-row">
               <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
@@ -455,18 +438,27 @@
 
             <div id="discoverPagination" class="pagination-bar"></div>
           </div>
-
-          <!-- SUB-VIEW 2B: ĐANG THEO DÕI -->
-          <div id="discoverSubViewFollowing" class="discover-subview">
-            <div class="feed-meta-row">
-              <span id="followingRangeLabel" class="feed-range-muted">Hiển thị 0 hoạt động</span>
-            </div>
-
-            <div id="followingFeedList" class="event-feed-list">
-              <div class="card empty-box">Đang tải danh sách theo dõi...</div>
-            </div>
-          </div>
         </div>
+
+        <!-- Far-Right Column: Compact Interested & Registered/In-Progress Panel -->
+        <aside class="card discover-right-panel" aria-label="Hoạt động Quan tâm và Đã đăng ký">
+          <div class="discover-right-tabs" role="tablist" aria-label="Phân mục theo dõi">
+            <button type="button" id="discoverSubTabInterested" class="discover-right-tab-btn active" role="tab" aria-selected="true"
+              onclick="switchDiscoverRightTab('interested')">
+              <span>Quan tâm</span>
+              <span id="navInterestedBadge" class="nav-tab-count" hidden>0</span>
+            </button>
+            <button type="button" id="discoverSubTabRegistered" class="discover-right-tab-btn" role="tab" aria-selected="false"
+              onclick="switchDiscoverRightTab('registered')">
+              <span>Đã ĐK / Đang diễn ra</span>
+              <span id="navRegisteredBadge" class="nav-tab-count" hidden>0</span>
+            </button>
+          </div>
+
+          <div id="followingFeedList" class="discover-mini-list">
+            <div class="empty-box" style="padding:18px; font-size:13px;">Đang tải...</div>
+          </div>
+        </aside>
       </div>
     </section>
 
@@ -546,77 +538,13 @@
       </div>
     </section>
 
-    <!-- ======================================================================
-         TAB 4: KẾ HOẠCH (`POST /api/recommendation/plan`)
-         ====================================================================== -->
-    <section id="tab-plan" class="tab-view" aria-labelledby="navTabPlan">
-      <div class="page-head">
-        <div>
-          <h1 class="page-title">Kế hoạch tuần</h1>
-          <p class="page-subtitle">Gợi ý lịch tham gia hoạt động tối ưu theo mục tiêu điểm và thời gian rảnh của bạn.
-          </p>
-        </div>
-      </div>
-
-      <div style="display:grid; grid-template-columns: 300px minmax(0, 1fr); gap:24px; align-items:start;">
-        <!-- Left Planner Controls -->
-        <aside class="filter-sidebar card" style="padding:18px;">
-          <div class="filter-group">
-            <label class="filter-label" for="planWeekStart">Tuần bắt đầu</label>
-            <input id="planWeekStart" type="date" class="filter-select" style="width:100%;" />
-          </div>
-          <div class="filter-group">
-            <label class="filter-label" for="planWeeklyTarget">Mục tiêu điểm tuần (tùy chọn)</label>
-            <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select" style="width:100%;"
-              placeholder="Để trống = theo thiếu học kỳ" />
-          </div>
-          <div class="filter-group">
-            <label class="filter-label" for="planMode">Chế độ tối ưu</label>
-            <select id="planMode" class="filter-select" style="width:100%;">
-              <option value="balanced">Cân bằng</option>
-              <option value="fast">Nhanh đủ điểm</option>
-              <option value="interest">Ưu tiên sở thích</option>
-            </select>
-          </div>
-          <div class="filter-group" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-            <div>
-              <label class="filter-label" for="planMaxCore">Tối đa Core</label>
-              <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select"
-                style="width:100%;" />
-            </div>
-            <div>
-              <label class="filter-label" for="planMaxOpt">Thêm Optional</label>
-              <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select"
-                style="width:100%;" />
-            </div>
-          </div>
-          <div class="filter-group">
-            <label class="filter-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
-            <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select" style="width:100%;"
-              placeholder="Không giới hạn" />
-          </div>
-          <button id="planRunBtn" type="button" class="btn btn-primary" style="width:100%; margin-top:6px;"
-            onclick="loadWeeklyPlan()">
-            Lập kế hoạch
-          </button>
-        </aside>
-
-        <!-- Right Plan Output -->
-        <div id="planContent">
-          <div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">
-            Chọn tuần và nhấn <strong>Lập kế hoạch</strong> để xem lịch gợi ý cho bạn.
-          </div>
-        </div>
-      </div>
-    </section>
-
     <!-- ====================================================================
-         TAB 5: THỜI KHÓA BIỂU GOOGLE CALENDAR (XEM & CHỈNH SỬA)
+         TAB 4: THỜI KHÓA BIỂU & KẾ HOẠCH TUẦN (Merged Google Calendar + Weekly Plan)
          ==================================================================== -->
     <section id="tab-timetable" class="tab-view" aria-labelledby="navTabTimetable">
       <div class="page-header-row tt-header-row">
         <div>
-          <h1 class="page-title">Thời khóa biểu</h1>
+          <h1 class="page-title">Thời khóa biểu &amp; Kế hoạch</h1>
           <div class="tt-subtitle-row">
             <span id="ttConnectedBadge" class="tt-status-chip is-connected" hidden>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
@@ -702,6 +630,64 @@
 
       <!-- 7-Day Week Grid -->
       <div id="ttWeekGrid" class="tt-week-grid" aria-live="polite"></div>
+
+      <!-- Merged Weekly DRL Plan Section -->
+      <div id="mergedWeeklyPlanSection" style="margin-top: 28px;">
+        <div class="page-header-row" style="margin-bottom: 14px;">
+          <div>
+            <h2 style="margin:0; font-size:20px; font-weight:800;">Kế hoạch tuần gợi ý</h2>
+            <p style="margin:4px 0 0; font-size:13.5px; color:var(--muted);">Gợi ý lịch tham gia hoạt động ĐRL tối ưu theo mục tiêu điểm và thời gian rảnh trên Thời khóa biểu.</p>
+          </div>
+        </div>
+        <div style="display:grid; grid-template-columns: 300px minmax(0, 1fr); gap:24px; align-items:start;">
+          <aside class="filter-sidebar card" style="padding:18px;">
+            <div class="filter-group">
+              <label class="filter-label" for="planWeekStart">Tuần bắt đầu</label>
+              <input id="planWeekStart" type="date" class="filter-select" style="width:100%;" />
+            </div>
+            <div class="filter-group">
+              <label class="filter-label" for="planWeeklyTarget">Mục tiêu điểm tuần (tùy chọn)</label>
+              <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select" style="width:100%;"
+                placeholder="Để trống = theo thiếu học kỳ" />
+            </div>
+            <div class="filter-group">
+              <label class="filter-label" for="planMode">Chế độ tối ưu</label>
+              <select id="planMode" class="filter-select" style="width:100%;">
+                <option value="balanced">Cân bằng</option>
+                <option value="fast">Nhanh đủ điểm</option>
+                <option value="interest">Ưu tiên sở thích</option>
+              </select>
+            </div>
+            <div class="filter-group" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+              <div>
+                <label class="filter-label" for="planMaxCore">Tối đa Core</label>
+                <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select"
+                  style="width:100%;" />
+              </div>
+              <div>
+                <label class="filter-label" for="planMaxOpt">Thêm Optional</label>
+                <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select"
+                  style="width:100%;" />
+              </div>
+            </div>
+            <div class="filter-group">
+              <label class="filter-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
+              <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select" style="width:100%;"
+                placeholder="Không giới hạn" />
+            </div>
+            <button id="planRunBtn" type="button" class="btn btn-primary" style="width:100%; margin-top:6px;"
+              onclick="loadWeeklyPlan()">
+              Lập kế hoạch
+            </button>
+          </aside>
+
+          <div id="planContent">
+            <div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">
+              Chọn tuần và nhấn <strong>Lập kế hoạch</strong> để xem lịch gợi ý cho bạn.
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
   </main>
 
@@ -1448,10 +1434,34 @@
     </div>
   </div>
 
+  <!-- First-Time Interactive Web Tour (#5) -->
+  <div id="tourOverlay" class="tour-overlay" hidden>
+    <div id="tourSpotlight" class="tour-spotlight"></div>
+    <div id="tourPopover" class="tour-popover" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
+      <div class="tour-step-meta">
+        <span id="tourStepBadge" class="badge-mint">Bước 1 / 6</span>
+        <button type="button" class="link-btn" onclick="endUserTour(true)">Bỏ qua</button>
+      </div>
+      <h3 id="tourTitle" class="tour-title">Chào mừng đến với No lệ ĐRL</h3>
+      <p id="tourBody" class="tour-body"></p>
+      <div class="tour-footer">
+        <button type="button" id="tourPrevBtn" class="btn btn-outline btn-sm" onclick="stepUserTour(-1)">Quay lại</button>
+        <button type="button" id="tourNextBtn" class="btn btn-primary btn-sm" onclick="stepUserTour(1)">Tiếp theo →</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=21"></script>
+  <script src="/client.js?v=23"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/sw.js').catch(() => {});
+      });
+    }
+  </script>
 </body>
 
 </html>

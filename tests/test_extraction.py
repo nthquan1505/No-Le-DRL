@@ -271,7 +271,12 @@ class TestDirectLLMAndHeuristics(unittest.TestCase):
             return 200, {}, json.dumps(envelope, ensure_ascii=False)
 
         pool = GeminiKeyPool(keys=["key_1", "key_2"])
-        extractor = DirectLLMExtractor(key_pool=pool, gemini_model="gemini-2.5-flash-lite", http_post=fake_http_post)
+        extractor = DirectLLMExtractor(
+            key_pool=pool,
+            gemini_model="gemini-2.5-flash-lite",
+            vertex_tuned_endpoint="",
+            http_post=fake_http_post,
+        )
         item = RawIngestionItem(
             source_type="facebook",
             source_id="post_01",
@@ -353,6 +358,7 @@ class TestDirectLLMAndHeuristics(unittest.TestCase):
             key_pool=GeminiKeyPool(keys=["bad_key"]),
             gemini_model="gemini-2.5-flash-lite",
             groq_api_key="gsk_test",
+            vertex_tuned_endpoint="",
             http_post=fake_groq_only_http,
         )
         with self.assertLogs("src.extraction.llm_client", level="WARNING"):
@@ -361,7 +367,9 @@ class TestDirectLLMAndHeuristics(unittest.TestCase):
         self.assertEqual(d_groq.event_start_datetime, "2026-12-12T08:00:00+07:00")
 
         # 2. Zero cloud keys -> falls back to deterministic offline heuristic
-        offline_extractor = DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key="")
+        offline_extractor = DirectLLMExtractor(
+            key_pool=GeminiKeyPool(keys=[]), groq_api_key="", vertex_tuned_endpoint=""
+        )
         d_heur = offline_extractor.extract_batch([item])[0]
         self.assertEqual(d_heur.extraction_method, "heuristic")
         self.assertEqual(d_heur.classification, "new_or_active_event")
@@ -436,6 +444,79 @@ class TestDirectLLMAndHeuristics(unittest.TestCase):
         self.assertTrue(d_custom.is_mandatory)
         self.assertEqual(d_custom.penalty_credit, -10)
 
+    def test_vertex_tuned_endpoint_routing_and_fallback(self) -> None:
+        from src.extraction.llm_client import build_vertex_endpoint_url
+
+        self.assertEqual(
+            build_vertex_endpoint_url("projects/632079045289/locations/us/endpoints/31982594228748288"),
+            (
+                "https://aiplatform.us.rep.googleapis.com/v1/projects/632079045289/locations/us/endpoints/31982594228748288:generateContent",
+                "632079045289",
+            ),
+        )
+        self.assertEqual(
+            build_vertex_endpoint_url("projects/my-proj/locations/us-central1/endpoints/999"),
+            (
+                "https://us-central1-aiplatform.googleapis.com/v1/projects/my-proj/locations/us-central1/endpoints/999:generateContent",
+                "my-proj",
+            ),
+        )
+
+        seen_calls: List[Tuple[str, Dict[str, str], Dict[str, Any]]] = []
+
+        def fake_vertex_http(
+            url: str, headers: Dict[str, str], payload: Dict[str, Any], timeout: float
+        ) -> Tuple[int, Dict[str, str], str]:
+            seen_calls.append((url, dict(headers), payload))
+            rows = [
+                {
+                    "source_id": "v_post_1",
+                    "classification": "new_or_active_event",
+                    "reason": "Workshop học thuật",
+                    "title": "Workshop Vertex AI",
+                    "description": "Hội thảo thực hành Vertex AI cho sinh viên.",
+                    "keywords": ["Vertex AI", "workshop"],
+                    "is_online": False,
+                    "event_start_datetime": "2026-12-20T09:00:00+07:00",
+                    "location": "Hội trường I",
+                    "fee": "Miễn phí",
+                    "target_audience": ["Sinh viên HCMUS"],
+                    "topic": ["AI"],
+                    "format": ["workshop"],
+                    "award": "",
+                    "organizer": "Khoa CNTT",
+                    "registration_url": "https://forms.gle/vertex2026",
+                }
+            ]
+            return 200, {}, json.dumps(
+                {"candidates": [{"content": {"parts": [{"text": json.dumps(rows, ensure_ascii=False)}]}}]},
+                ensure_ascii=False,
+            )
+
+        extractor = DirectLLMExtractor(
+            key_pool=GeminiKeyPool(keys=[]),
+            groq_api_key="",
+            vertex_tuned_endpoint="projects/632079045289/locations/us/endpoints/31982594228748288",
+            vertex_token_provider=lambda: "ya29.fake-token",
+            http_post=fake_vertex_http,
+        )
+        item = RawIngestionItem(
+            source_type="facebook",
+            source_id="v_post_1",
+            source_name="fit.hcmus",
+            content="Workshop Vertex AI lúc 09:00 ngày 20/12/2026 tại Hội trường I. Đăng ký: https://forms.gle/vertex2026",
+            published_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC7),
+        )
+        draft = extractor.extract_batch([item])[0]
+        self.assertEqual(len(seen_calls), 1)
+        self.assertIn("aiplatform.us.rep.googleapis.com", seen_calls[0][0])
+        self.assertEqual(seen_calls[0][1]["Authorization"], "Bearer ya29.fake-token")
+        self.assertEqual(seen_calls[0][1]["x-goog-user-project"], "632079045289")
+        self.assertEqual(seen_calls[0][2]["generationConfig"]["responseMimeType"], "application/json")
+        self.assertIn("responseSchema", seen_calls[0][2]["generationConfig"])
+        self.assertEqual(draft.extraction_method, "gemini")
+        self.assertEqual(draft.title, "Workshop Vertex AI")
+
 
 class TestQrAndGeocoder(unittest.TestCase):
     """Verify local-only QR decoding and campus/venue coordinate resolution."""
@@ -508,7 +589,7 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
     def test_full_lifecycle_create_duplicate_update_cancel_and_crd_integration(self) -> None:
         pipeline = ExtractionPipeline(
             db=self.db,
-            llm_extractor=DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key=""),
+            llm_extractor=DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key="", vertex_tuned_endpoint=""),
             geocoder=EventGeocoder(cache_path=None, enable_network_geocoding=False),
             qr_resolver=lambda urls: "https://forms.gle/fromPosterQR" if urls else None,
             seen_hashes_path=self.tmp_dir / "seen_hashes.json",
@@ -696,7 +777,7 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
 
         unsub_cls_done = global_bus.subscribe(SIGNAL_CLASSIFICATION_COMPLETED, lambda s: cls_signals.append(s))
         try:
-            llm = DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key="")
+            llm = DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key="", vertex_tuned_endpoint="")
             geocoder = EventGeocoder(cache_path=None, enable_network_geocoding=False)
             pipeline = ExtractionPipeline(
                 db=self.db,
@@ -753,7 +834,7 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
     def test_parent_and_subevents_not_deduped_and_credits_capped_once(self) -> None:
         from src.credit_calculation import CreditCalculator, update_missing_min_credits
 
-        llm = DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key="")
+        llm = DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key="", vertex_tuned_endpoint="")
         geocoder = EventGeocoder(cache_path=None, enable_network_geocoding=False)
         pipeline = ExtractionPipeline(
             db=self.db,
@@ -961,6 +1042,7 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
             key_pool=GeminiKeyPool(keys=["only_key_1"]),
             gemini_model="gemini-bad-model",
             groq_api_key="",
+            vertex_tuned_endpoint="",
             http_post=fake_per_model_http,
         )
         draft_rot = single_key_ext.extract_batch(
@@ -980,7 +1062,7 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
         # 4. End-to-end reschedule across semester boundary (May 10 HK2 -> May 20 HK3) + orphan sub-event relink
         pipeline = ExtractionPipeline(
             db=self.db,
-            llm_extractor=DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key=""),
+            llm_extractor=DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key="", vertex_tuned_endpoint=""),
             geocoder=EventGeocoder(cache_path=None, enable_network_geocoding=False),
             enable_qr_scan=False,
         )

@@ -2672,6 +2672,30 @@ class CreditCalculator(CreditCalculatorProtocol):
             if not ev:
                 continue
 
+            # Defense-in-depth (#12): do not award credit before event_end_datetime
+            try:
+                from datetime import datetime as _dt, timedelta as _td
+                from database.drl_db_manager import UTC7_TIMEZONE as _UTC7
+
+                def _parse_dt(raw: Any) -> Optional[_dt]:
+                    if not raw or not isinstance(raw, str) or not raw.strip():
+                        return None
+                    s = raw.strip()
+                    if s.endswith("Z"):
+                        s = s[:-1] + "+00:00"
+                    d = _dt.fromisoformat(s)
+                    return d.replace(tzinfo=_UTC7) if d.tzinfo is None else d.astimezone(_UTC7)
+
+                ev_end_dt = _parse_dt(ev.get("event_end_datetime"))
+                if ev_end_dt is None:
+                    ev_start_dt = _parse_dt(ev.get("event_start_datetime"))
+                    if ev_start_dt is not None:
+                        ev_end_dt = ev_start_dt + _td(hours=3)
+                if ev_end_dt is not None and _dt.now(_UTC7) < ev_end_dt:
+                    continue
+            except Exception:
+                pass
+
             est = self.estimate_event_credit(ev, role=sub_role, use_cached_min_credit=False)
             raw_credit = est.credit
             ev_maj_cat, _ = parse_event_category(ev.get("category"))

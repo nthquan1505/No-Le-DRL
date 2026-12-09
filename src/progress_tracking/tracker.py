@@ -202,10 +202,11 @@ def check_user_progress(
 
             if upcoming_start <= now < ev_start:
                 _emit_notification(ev, eid, NotificationType.REMINDER_ATTEND)
-            elif ev_start <= now <= effective_end:
+            elif now >= ev_start:
                 if status == "registered":
                     status = _transition_status(eid, status, "in_progress")
-                _emit_notification(ev, eid, NotificationType.REMINDER_EVENT_START)
+                if now <= effective_end:
+                    _emit_notification(ev, eid, NotificationType.REMINDER_EVENT_START)
 
         # Avoid infinite re-prompting once a missed mandatory event already has confirmed penalty applied
         penalty_already_confirmed = status == "missed" and applied_pen < 0
@@ -214,11 +215,11 @@ def check_user_progress(
         if ev_end is not None and now > ev_end:
             if status == "in_progress":
                 _emit_notification(ev, eid, NotificationType.REMINDER_EVIDENCE)
-            elif status in ("registered", "interested"):
+            elif status == "interested":
                 status = _transition_status(eid, status, "missed")
                 _emit_notification(ev, eid, NotificationType.MISSED_EVENT)
 
-            if status in ("interested", "registered", "in_progress", "missed") and not penalty_already_confirmed:
+            if (status == "in_progress" or (is_mand and status == "missed")) and not penalty_already_confirmed:
                 pen_label = f" (Bắt buộc · bỏ lỡ bị trừ {abs(ev_pen)}đ ĐRL)" if ev_pen < 0 else (
                     " (Hoạt động bắt buộc)" if is_mand else ""
                 )

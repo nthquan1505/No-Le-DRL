@@ -68,6 +68,8 @@ Analyze each Facebook post or Email announcement (Vietnamese or English) and ret
   * Exclude greetings, conversational hooks, generic filler (`"các bạn sinh viên"`, `"đăng ký ngay"`, `"thông báo"`, `"chi tiết"`), standalone dates/times, and raw URLs.
 - Datetimes (`reg_start_datetime`, `reg_end_datetime`, `event_start_datetime`, `event_end_datetime`):
   * Always normalize to ISO-8601 in Vietnam timezone `+07:00` (`YYYY-MM-DDTHH:MM:SS+07:00`).
+  * PRIORITIZE explicitly labeled schedule lines starting with cues like `"Thời gian"`, `"Ngày tổ chức"`, `"Diễn ra"`, `"Bắt đầu"`, `"Ngày bắt đầu"`, `"Kết thúc"`, `"Ngày kết thúc"`, `"Từ ngày"`, `"Đến ngày"`, `"Hạn đăng ký"`, `"Mở đăng ký"`, `"Đóng đơn"`, `"Time"`, `"Date"`, `"When"`, `"Deadline"`.
+  * NEVER extract historical, anniversary, or contextual dates/year ranges from narrative prose (e.g., `"Kỷ niệm 36 năm (1990–2026)"`, `"Thành lập năm 1996"`, `"Giai đoạn 2020–2026"`, `"Nhiệm kỳ 2024–2026"`) as `event_start_datetime` or `event_end_datetime`. An active event's datetimes must correspond to the actual scheduled occurrence near `published_at` (typically the same year or next year), never historical years.
   * Resolve relative dates ("hôm nay", "ngày mai", "this Friday") and missing years against the item's `published_at`.
   * If only a date is given without a specific clock time, use `00:00:00+07:00` for start dates or `23:59:00+07:00` for deadlines. Return `null` when absent.
 - `location`: Venue (room, lecture hall, campus, street address, or online platform such as Zoom/Google Meet/MS Teams). Empty string `""` if unknown.

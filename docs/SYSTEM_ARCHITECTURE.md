@@ -32,6 +32,7 @@
    - `images_url` (TEXT, JSON list of TEXT): media image urls if it was from a facebook post.
    - `category` (INT, `1..5`, nullable): the 1-based category in the school's rubric that the event fits most (`NULL` until classified; maps to index `category - 1` in 5-element credit arrays).
    - `min_credit` (INT, nullable): the minimum estimated bonus credit granted to participants (`NULL` until calculated).
+   - `moderation_status` (TEXT, default `'approved'`): moderation gate for student visibility (`'pending' | 'approved' | 'rejected'`; client-synced/submitted emails default to `'pending'` until reviewed in Admin Inbox).
 
 2. `users` table: contains list of users.
    - `user_id` (TEXT, primary key): id for user account.
@@ -45,6 +46,8 @@
    - `credits` (TEXT, JSON list of 5 INT): current total credit for each of the 5 categories in the school's rubric (supports manual baseline credits + finalized `done` event credits).
    - `preferred_topics` (TEXT, JSON list of TEXT): list of ideal topics to prioritize (used in calculation for `interested` parameter in the personal recommendation function).
    - `preferred_formats` (TEXT, JSON list of TEXT): list of ideal formats to prioritize (used in calculation for `interested` parameter in the personal recommendation function).
+   - `email_notifications_enabled` (BOOL, default `1`): opt-in toggle controlling whether external Gmail SMTP notification emails are dispatched for this user.
+   - `has_completed_tour` (BOOL, default `0`): persists whether the user has completed the first-time interactive onboarding tour.
 
 3. `event_subscription` table: contains records of each event subscription from every user.
    - `user_id` (TEXT, primary key, foreign key -> `users.user_id`): id for user account.
@@ -78,18 +81,40 @@
    - `school_name` (TEXT): name of the school/university.
    - `max_credit` (TEXT, JSON list of 5 INT): max credit for each of the 5 categories, total of 100.
 
+7. `user_followed_fanpages` table: tracks fanpages followed by each user for feed filtering.
+   - `user_id` (TEXT, primary key, foreign key -> `users.user_id`)
+   - `fanpage_id` (INT, primary key, foreign key -> `fanpages.fanpage_id`)
+   - `created_at` (TEXT): ISO-8601 UTC+7 timestamp.
+
+8. `notification_deliveries` table: idempotency & audit log for external push notification delivery.
+   - `notification_id` (INT, primary key, foreign key -> `notifications.notification_id`)
+   - `channel` (TEXT, primary key): delivery channel (e.g., `'email'`).
+   - `status` (TEXT): delivery status (`'sent' | 'failed'`).
+   - `error_message` (TEXT, nullable): SMTP error detail on failure.
+   - `sent_at` (TEXT): ISO-8601 UTC+7 delivery timestamp.
+
 ---
 
 # System Modules (9 Modules)
 1. **ING - Ingestion**: crawls facebook posts through the list of fanpages (`facebook_url`) in `fanpages` table (3 times a day at 08:00, 14:00, 20:00 UTC+7) and receives inbox submissions from clients as email posts.
-2. **EXT - Extraction**: calls LLM models to extract structured fields from raw post text and media (including a heuristic keyword extractor fallback), checking whether the outcome is a new event, an update/cancellation for an existing event, or a duplicate. For a new event, a record is inserted into `events` with `category` and `min_credit` left as `NULL`.
+2. **EXT - Extraction**: 4-stage pipeline (`prefilter` → `LLM extraction` → `QR & geocoding` → `deduplication & lifecycle`) that extracts the 19 structured fields defined in `GEMINI_ITEM_SCHEMA` (`src/extraction/prompts.py`) and enforces controlled `ALLOWED_TOPICS` / `ALLOWED_FORMATS` vocabularies (`src/extraction/contracts.py`).
+   - **5-Tier LLM Failover (`src/extraction/llm_client.py`):**
+     1. **Custom OpenAI-compatible endpoint** (`CUSTOM_LLM_URL`, optional local/Colab tunnel).
+     2. **Vertex AI Fine-Tuned Gemini Endpoint (`VERTEX_TUNED_ENDPOINT`)** — primary production model (`nldrl-ext`, fine-tuned `gemini-3.1-flash-lite` via `scripts/build_ext_tuning_dataset.py`). Automatically resolves multi-region `us`/`eu` REP hosts (`aiplatform.{loc}.rep.googleapis.com`), `global`, and standard regional hosts; authenticates using keyless Google Application Default Credentials (`google-auth` OAuth2 Bearer token + `x-goog-user-project`); enforces server-side `responseMimeType: "application/json"` + `responseSchema: GEMINI_BATCH_RESPONSE_SCHEMA` with `GEMINI_BATCH_SIZE=1`.
+     3. **Standard Gemini REST API (`GEMINI_API_KEY`)** — round-robin key pool with per-(key, model) 429 cooldowns and automatic model failover (`GEMINI_TUNED_MODEL` for AI Studio `tunedModels/...` → `GEMINI_MODEL` → fallback Flash models).
+     4. **Groq OpenAI-compatible API (`GROQ_API_KEY`)** — secondary cloud failover.
+     5. **Deterministic Heuristic Fallback (`src/extraction/heuristics.py`)** — offline regex/rule extractor ensuring zero pipeline crashes when cloud APIs are unreachable.
+   - Downstream relational fields (`parent_event_id`, `coordinate`, `semester`, `category`, `min_credit`) are computed deterministically outside the LLM by `deduplicator.py`, `geocoder.py`, `CLF`, and `CRD`.
 3. **CLF - Classification**: utilizes an event record's `title`, `keywords`, `topic`, and `format` to decide which rubric category (`1..5`) it fits best, updating `events.category`.
 4. **SCH - Schedule detection**: compares `event_start_datetime` and `event_end_datetime` against the user's external local calendar (Google Calendar / `.ics`) and uses `coordinate` vs `users.default_coordinate` (plus `location`) to calculate travel distance and schedule compatibility into `fit` (`[0..1]`).
 5. **CRD - Credit calculation**: estimates and finalizes event credits (`credit_calc` for integer credits and `gain_calc` in `CRD` to produce a normalized `gain` value in `[0..1]`).
 6. **RCM - Recommendation**: uses `reg_start_datetime`, `reg_end_datetime`, and `event_start_datetime` to calculate `urgency` (`[0..1]`), compares `events.topic` & `events.format` against `users.preferred_topics` & `users.preferred_formats` to calculate `interested` (`[0..1]`), combines `[gain, fit, interested, urgency]` with `users.weights` (`[w1, w2, w3, w4]`), and applies MMR re-ranking for feed diversity.
-7. **PRG - Progress tracking**: prompts the user after registration deadlines or event end times to verify and update subscription `status` and `role` in `event_subscription`.
-8. **NTF - Notification**: creates and delivers reminders and event-update notifications to users in `notifications`.
-9. **DSH - Dashboard**: interacts with users, displays personalized feeds, notifications, and summarized credit progress charts.
+7. **PRG - Progress tracking**: runs both on user login/dashboard load and on a **15-minute background scheduler sweep** (`scheduler.py`) across all users with active subscriptions; evaluates registration/start/end milestones, transitions `status` (`registered -> in_progress`, `missed`), enforces strict completion guards (`in_progress -> done` only after `event_end_datetime`), and triggers `NTF` & `CRD`.
+8. **NTF - Notification**: dual-channel notification engine (`src/notification/service.py` + `src/notification/dispatcher.py`):
+   - **In-App Persistence:** inserts deduplicated notification rows into `notifications` for event updates/cancellations (`EXT`) and subscription milestones (`PRG`).
+   - **Asynchronous Email Push (Gmail SMTP):** for every newly created notification, spawns a non-blocking background dispatch via `smtplib` (`SMTP_HOST:SMTP_PORT`, STARTTLS) when `SMTP_USER`/`SMTP_PASS` are configured, the user has a valid `email`, and `users.email_notifications_enabled = 1`.
+   - **Idempotency & Audit:** records `(notification_id, 'email')` in `notification_deliveries` so each notification is emailed at most once even across retries or overlapping background sweeps, rendering localized Vietnamese HTML + plain-text emails with a direct `APP_BASE_URL/client/feeds` CTA button.
+9. **DSH - Dashboard**: interacts with users, displays personalized feeds (with `Tất cả hoạt động`, `Quan tâm`, and `Đã đăng ký / Đang diễn ra` sub-tabs plus fanpage follow filters), merged `Thời khóa biểu & Kế hoạch` view, first-time interactive tour, notifications, and summarized credit progress charts.
 
 ---
 
@@ -167,7 +192,7 @@ No-Le-DRL/
 │   │   ├── contracts.py                     # `RawIngestionItem`, `ExtractedEventDraft` & controlled vocabularies
 │   │   ├── prefilter.py                     # Stage 1: Deterministic non-event / recap / noise pre-filter
 │   │   ├── prompts.py                       # Stage 2: System prompt & strict JSON schema for LLM extraction
-│   │   ├── llm_client.py                    # Stage 2: Direct REST Gemini key-pool + Groq / custom LLM failover client
+│   │   ├── llm_client.py                    # Stage 2: 5-tier REST LLM client (Custom -> Vertex AI Tuned ADC -> Gemini pool -> Groq -> Heuristic)
 │   │   ├── heuristics.py                    # Stage 2: Deterministic field sanitizer & offline heuristic fallback
 │   │   ├── media_qr.py                      # Stage 3: Local OpenCV QR-code poster registration link decoder
 │   │   ├── geocoder.py                      # Stage 3: Campus-first & HCMC/VNU-HCM `"lat,lng"` coordinate resolver
@@ -213,8 +238,9 @@ No-Le-DRL/
 │   │
 │   ├── progress_tracking/                   # [PRG] Login & dashboard lifecycle milestone tracker (`check_user_progress`)
 │   │   └── tracker.py                       # Evaluates milestones, transitions `in_progress`/`missed`, calls `NTF` & `CRD`
-│   ├── notification/                        # [NTF] Centralized notification dispatcher (`notifications` table)
-│   │   └── service.py                       # `notify_events_changed` (batch `EXT`) & `notify_milestone_reminder` (`PRG`)
+│   ├── notification/                        # [NTF] Dual-channel notification engine (`notifications` table + Gmail SMTP push)
+│   │   ├── service.py                       # `notify_events_changed` (batch `EXT`) & `notify_milestone_reminder` (`PRG`)
+│   │   └── dispatcher.py                    # Idempotent async Gmail SMTP email dispatcher (`notification_deliveries` tracking)
 │   │
 │   ├── backend/                             # FastAPI MVC controllers & WebSocket runtime (`server.py` :8000)
 │   │   ├── auth_controller.py               # User/admin login, registration & session endpoints
@@ -283,7 +309,10 @@ Copy-Item .env.example .env
 Key settings (all external API keys are optional for local demo/offline operation):
 - `DRL_DATABASE_URL`: Leave empty to use local SQLite (`drl_database.db`), or set `postgresql://user:pass@127.0.0.1:5432/nole_drl`.
 - `ADMIN_TOKEN`: Token/password for signing into the `/admin` console.
-- `GEMINI_API_KEY` / `CUSTOM_LLM_URL`: Used by `EXT` when extracting new raw posts/emails (falls back to deterministic heuristics offline).
+- `VERTEX_TUNED_ENDPOINT` / `GEMINI_BATCH_SIZE` / `GOOGLE_APPLICATION_CREDENTIALS`: Primary Vertex AI fine-tuned Gemini endpoint (`nldrl-ext`) authenticated via keyless Google ADC (`google-auth`).
+- `GEMINI_API_KEY` / `CUSTOM_LLM_URL` / `GROQ_API_KEY`: Fallback / alternative extraction LLMs used by `EXT` (falls back to deterministic heuristics offline).
+- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM_NAME`, `APP_BASE_URL`: Gmail SMTP configuration for external `NTF` email push notifications.
+- `ADMIN_GOOGLE_EMAILS`: Comma-separated allowlist enabling Google OAuth admin login alongside `ADMIN_TOKEN`.
 - `FB_PROXY_URL`: Optional proxy URL for Playwright fanpage scraping.
 - **Schedule (`SCH` / `src/schedule`) optional routing & calendar variables** (runs offline by default using campus travel matrix + coordinate distance + `configs/schedule.yaml`):
   - `MODULE4_OSRM_URL` / `MODULE4_NOMINATIM_URL`: Private OSRM / Nominatim endpoints for road routing.
@@ -334,6 +363,8 @@ flowchart LR
     Server -->|"FB_PROXY_URL (Tailscale)"| Proxy["Phone: Tailscale + Every Proxy<br/>(100.x.y.z:8080)"]
     Proxy --> FB["Facebook Fanpages"]
     Server -->|"Google OAuth / Calendar"| Google["Google OAuth2 & Calendar API"]
+    Server -->|"VERTEX_TUNED_ENDPOINT (ADC)"| Vertex["Vertex AI Tuned Endpoint<br/>(nldrl-ext / gemini-3.1-flash-lite)"]
+    Server -->|"SMTP STARTTLS :587"| Gmail["Gmail SMTP<br/>(Async Email NTF)"]
     Cron["cron -> update.sh"] -->|"git fetch / reset --hard"| GitHub["GitHub Repo"]
     Cron -->|"restart on new commit"| Server
 ```
@@ -348,10 +379,14 @@ flowchart LR
    - Configured via `DRL_DATABASE_URL` in `.env` (`postgresql://...?sslmode=require`). Local `drl_database.db` data can be migrated idempotently using `python -m database.migrate_sqlite_to_postgres`.
 3. **Public HTTPS & Google OAuth (`nole-drl-ngrok.service`)**
    - `systemd` runs `ngrok http --url=<NGROK_DOMAIN> 8000`.
-   - `main.py serve` passes `proxy_headers=True, forwarded_allow_ips="*"` to Uvicorn so FastAPI detects `https://` from Ngrok's `X-Forwarded-Proto` header for `/auth/google` and `/auth/google/callback` (configured via `MODULE4_GOOGLE_CLIENT_FILE` and `MODULE4_GOOGLE_REDIRECT_URI`).
-4. **Residential Scraping Proxy (`Tailscale + Every Proxy`)**
+   - `main.py serve` passes `proxy_headers=True, forwarded_allow_ips="*"` to Uvicorn so FastAPI detects `https://` from Ngrok's `X-Forwarded-Proto` header for `/auth/google` and `/auth/google/callback` (configured via `MODULE4_GOOGLE_CLIENT_FILE`, `MODULE4_GOOGLE_REDIRECT_URI`, and `ADMIN_GOOGLE_EMAILS`).
+4. **Vertex AI Fine-Tuned EXT Auth (Keyless ADC)**
+   - Because GCP org policy enforces `iam.disableServiceAccountKeyCreation`, the Linux VM authenticates using Google Application Default Credentials stored at `/home/<user>/.config/gcloud/application_default_credentials.json` (`chmod 600`) and referenced via `GOOGLE_APPLICATION_CREDENTIALS` in `.env` alongside `VERTEX_TUNED_ENDPOINT` and `GEMINI_BATCH_SIZE=1`. If ADC expires or Vertex is unreachable, `DirectLLMExtractor` transparently fails over to `GEMINI_API_KEY` → `GROQ_API_KEY` → heuristics.
+5. **External Email Notifications (Gmail SMTP)**
+   - `scheduler.py` runs a 15-minute background `PRG` milestone sweep across active subscriptions so deadline/attendance reminders fire even when no browser tab is open, dispatching HTML emails via `src/notification/dispatcher.py` (`SMTP_USER`, `SMTP_PASS`, `APP_BASE_URL`) with `notification_deliveries` idempotency.
+6. **Residential Scraping Proxy (`Tailscale + Every Proxy`)**
    - The VM joins the same Tailscale network as a mobile device running Every Proxy (`FB_PROXY_URL=http://<PHONE_TAILSCALE_IP>:8080`), allowing Playwright (`ING`) to scrape public Facebook fanpages through a residential IP.
-5. **Automated GitHub Sync (`update.sh` + `cron`)**
+7. **Automated GitHub Sync (`update.sh` + `cron`)**
    - `cron` runs `update.sh` periodically. It runs `git fetch` and compares `HEAD` vs `origin/<branch>` **before** stopping `nole-drl-server` (zero downtime on no-op checks).
    - When new commits exist, it stops `nole-drl-server`, backs up any local `drl_database.db*` files before `git reset --hard`, restores them, updates `.venv` (`requirements.txt` + `.[ml]`), and restarts `nole-drl-server`.
 

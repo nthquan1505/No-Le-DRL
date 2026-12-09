@@ -263,9 +263,9 @@ class TestPenaltyCRDAndPRG(unittest.TestCase):
         u_after_warn = self.db.fetch_one("SELECT penalty_points FROM users WHERE user_id = ?;", ("u_pen",), table="users")
         self.assertEqual(int(u_after_warn["penalty_points"]), 0)
 
-        # 2. Post-event deadline -> transitions to missed & prompts, STILL 0 deduction until user confirms
+        # 2. Post-event deadline -> transitions registered -> in_progress & prompts, STILL 0 deduction until user confirms
         res_after = check_user_progress("u_pen", db=self.db, now_dt=_dt(2026, 10, 13, 9, 0))
-        self.assertEqual(res_after.status_transitions.get(shcd_id), ("registered", "missed"))
+        self.assertEqual(res_after.status_transitions.get(shcd_id), ("registered", "in_progress"))
         self.assertEqual(len(res_after.prompts), 1)
         prompt = res_after.prompts[0]
         self.assertEqual(prompt["prompt_type"], "confirm_completion")
@@ -275,7 +275,12 @@ class TestPenaltyCRDAndPRG(unittest.TestCase):
         u_before_confirm = self.db.fetch_one("SELECT penalty_points FROM users WHERE user_id = ?;", ("u_pen",), table="users")
         self.assertEqual(int(u_before_confirm["penalty_points"]), 0)
 
-        # 3. User confirms 'missed' -> applies -20 penalty_credit & syncs users.penalty_points = -20
+        # 3. User confirms 'missed' -> updates status to 'missed', applies -20 penalty_credit & syncs users.penalty_points = -20
+        self.db.update_records(
+            "event_subscription",
+            {"status": "missed"},
+            {"user_id": "u_pen", "event_id": shcd_id},
+        )
         sync_res = apply_subscription_penalty_for_status("u_pen", shcd_id, "missed", db=self.db)
         self.assertEqual(sync_res["penalty_points"], -20)
         sub_row = self.db.fetch_one(
@@ -367,10 +372,12 @@ class TestPenaltyFastAPIRoutes(unittest.TestCase):
         ):
             client = TestClient(self.app)
 
-            # 1. Subscribe and mark 'done' -> credits [10, 5, 0, 0, 0], total_score = 15, penalty = 0
-            sub_res = client.post("/api/client/subscriptions", json={"event_id": eval_id, "status": "done"})
+            # 1. Subscribe ('registered') then mark 'done' -> credits [10, 5, 0, 0, 0], total_score = 15, penalty = 0
+            sub_res = client.post("/api/client/subscriptions", json={"event_id": eval_id, "status": "registered"})
             self.assertEqual(sub_res.status_code, 200)
-            dash = sub_res.json()["dashboard"]
+            done_res = client.patch(f"/api/client/subscriptions/{eval_id}", json={"status": "done"})
+            self.assertEqual(done_res.status_code, 200)
+            dash = done_res.json()["dashboard"]
             self.assertEqual(dash["user"]["credits"], [10, 5, 0, 0, 0])
             self.assertEqual(dash["summary"]["penalty_points"], 0)
             self.assertEqual(dash["summary"]["total_score"], 15)

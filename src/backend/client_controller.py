@@ -728,6 +728,8 @@ def _build_dashboard_payload(
             "target_score": user_target_score,
             "penalty_points": penalty_points,
             "manual_penalty": manual_penalty,
+            "has_completed_tour": bool(u_row.get("has_completed_tour", False)),
+            "email_notifications_enabled": bool(u_row.get("email_notifications_enabled", True)),
         },
         "rubric": {
             "school_id": school_id,
@@ -920,6 +922,7 @@ async def api_discover_events(
                 SELECT e.*
                 FROM events e
                 WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
+                  AND COALESCE(e.moderation_status, 'approved') = 'approved'
                   AND e.parent_event_id IS NULL
                   AND e.semester LIKE ?
                   AND NOT EXISTS (
@@ -940,6 +943,7 @@ async def api_discover_events(
                 SELECT e.*
                 FROM events e
                 WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
+                  AND COALESCE(e.moderation_status, 'approved') = 'approved'
                   AND e.parent_event_id IS NULL
                   AND NOT EXISTS (
                       SELECT 1
@@ -962,13 +966,49 @@ async def api_discover_events(
                 table="event_subscription",
             )
         }
-        keep_ended = include_ended or bool(sem_filter)
-        visible_rows = [
-            r
-            for r in rows
-            if not _is_subscription_done(subs_map.get(int(r["event_id"])))
-            and (keep_ended or not _is_event_ended(r, ref_now))
-        ]
+        fanpages_list = _list_fanpages_with_follow_state(db, user.user_id)
+        followed_fp_ids = {int(fp["fanpage_id"]) for fp in fanpages_list if fp.get("is_followed")}
+        raw_fp_ids = req.get("fanpage_ids")
+        selected_fp_ids: set[int] = set()
+        if isinstance(raw_fp_ids, list):
+            for x in raw_fp_ids:
+                try:
+                    selected_fp_ids.add(int(x))
+                except (TypeError, ValueError):
+                    pass
+        followed_only = bool(req.get("followed_only", False))
+
+        keep_ended = include_ended
+        visible_rows = []
+        matched_fp_by_eid: Dict[int, List[int]] = {}
+        ongoing_counts_by_fp: Dict[int, int] = {int(fp["fanpage_id"]): 0 for fp in fanpages_list}
+        for r in rows:
+            eid = int(r["event_id"])
+            is_ended = _is_event_ended(r, ref_now)
+            m_fps = _match_event_fanpage_ids(r, fanpages_list)
+            matched_fp_by_eid[eid] = m_fps
+            if not is_ended:
+                for fid in m_fps:
+                    ongoing_counts_by_fp[fid] = ongoing_counts_by_fp.get(fid, 0) + 1
+            if _is_subscription_done(subs_map.get(eid)):
+                continue
+            if not keep_ended and is_ended:
+                continue
+            if selected_fp_ids and not (selected_fp_ids.intersection(m_fps)):
+                continue
+            if followed_only and not (followed_fp_ids.intersection(m_fps)):
+                continue
+            visible_rows.append(r)
+
+        for fp in fanpages_list:
+            fp["ongoing_event_count"] = int(ongoing_counts_by_fp.get(int(fp["fanpage_id"]), 0))
+        fanpages_list.sort(
+            key=lambda fp: (
+                0 if fp.get("is_followed") else 1,
+                -int(fp.get("ongoing_event_count") or 0),
+                str(fp.get("name") or "").lower(),
+            )
+        )
 
         rec_out: Dict[str, Any] = {}
         rec_by_db_id: Dict[int, Dict[str, Any]] = {}
@@ -1043,6 +1083,7 @@ async def api_discover_events(
                 subevents=subevents_by_parent.get(eid),
                 now_dt=ref_now,
             )
+            item["fanpage_ids"] = matched_fp_by_eid.get(eid, [])
             if item["gain"] is None and u_credits_cached is not None:
                 item["gain"] = round(
                     calc.gain_calc(
@@ -1054,9 +1095,32 @@ async def api_discover_events(
                 )
             events_out.append(item)
 
+        total_count = len(events_out)
+        raw_page = req.get("page")
+        raw_page_size = req.get("page_size")
+        page_num: Optional[int] = None
+        page_size_num: Optional[int] = None
+        has_more = False
+        if raw_page is not None or raw_page_size is not None:
+            try:
+                page_num = max(1, int(raw_page or 1))
+                page_size_num = max(1, min(100, int(raw_page_size or 24)))
+                start_idx = (page_num - 1) * page_size_num
+                end_idx = start_idx + page_size_num
+                has_more = end_idx < total_count
+                events_out = events_out[start_idx:end_idx]
+            except (TypeError, ValueError):
+                page_num = None
+                page_size_num = None
+
         return {
             "count": len(events_out),
+            "total_count": total_count,
+            "page": page_num,
+            "page_size": page_size_num,
+            "has_more": has_more,
             "events": events_out,
+            "fanpages": fanpages_list,
             "semesters": _list_available_semesters(db),
             "selected_semester": sem_filter or "all",
             "explanation_banner": (rec_out.get("explanation") or {}).get("banner") if rec_out else None,
@@ -1155,6 +1219,12 @@ async def api_update_client_profile(
                     raise HTTPException(status_code=400, detail="Mục tiêu điểm rèn luyện phải từ 0 đến 100.")
                 updates["target_score"] = new_target
 
+        if "email_notifications_enabled" in body and body["email_notifications_enabled"] is not None:
+            updates["email_notifications_enabled"] = bool(body["email_notifications_enabled"])
+
+        if "has_completed_tour" in body and body["has_completed_tour"] is not None:
+            updates["has_completed_tour"] = bool(body["has_completed_tour"])
+
         if updates:
             db.update_records("users", updates, {"user_id": user.user_id})
             if "manual_penalty" in updates:
@@ -1195,8 +1265,16 @@ async def api_subscribe_event(
         )
         reg_url = str(ev.get("registration_url") or "").strip()
         initial_status = "registered" if not reg_url else "interested"
-        if body.get("status") in VALID_SUBSCRIPTION_STATUSES:
-            initial_status = str(body["status"])
+        requested_status = str(body.get("status") or "").strip().lower()
+        if requested_status == "done":
+            raise HTTPException(
+                status_code=400,
+                detail="Bạn cần đăng ký tham gia và chờ sự kiện kết thúc trước khi đánh dấu hoàn thành.",
+            )
+        if requested_status in ("interested", "registered"):
+            initial_status = requested_status
+        elif requested_status and requested_status not in VALID_SUBSCRIPTION_STATUSES:
+            raise HTTPException(status_code=400, detail=f"Invalid status '{requested_status}'.")
 
         role = normalize_role(body.get("role") or (existing.get("role") if existing else "participant"))
         gain_val = _clamp01(body.get("gain"))
@@ -1304,6 +1382,33 @@ async def api_update_subscription_lifecycle(
             st = str(body["status"]).strip()
             if st not in VALID_SUBSCRIPTION_STATUSES:
                 raise HTTPException(status_code=400, detail=f"Invalid status '{st}'.")
+            if st == "done" and str(existing.get("status") or "").strip().lower() != "done":
+                cur_status = str(existing.get("status") or "").strip().lower()
+                ev_check = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+                is_mand_recovery = bool(
+                    cur_status == "missed"
+                    and (
+                        int(existing.get("penalty_credit") or 0) < 0
+                        or (ev_check and (bool(ev_check.get("is_mandatory")) or int(ev_check.get("penalty_credit") or 0) < 0))
+                    )
+                )
+                if cur_status != "in_progress" and not is_mand_recovery:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Bạn cần đăng ký tham gia trước. Chỉ có thể đánh dấu hoàn thành khi sự kiện đang ở trạng thái 'Đang diễn ra' (in_progress).",
+                    )
+                if ev_check:
+                    now_dt = datetime.now(UTC7_TIMEZONE)
+                    ev_end = _parse_iso_utc7(ev_check.get("event_end_datetime"))
+                    if ev_end is None:
+                        ev_start = _parse_iso_utc7(ev_check.get("event_start_datetime"))
+                        if ev_start is not None:
+                            ev_end = ev_start + timedelta(hours=3)
+                    if ev_end is not None and now_dt < ev_end:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Sự kiện chưa kết thúc (kết thúc lúc {ev_end.strftime('%d/%m/%Y %H:%M')}). Chỉ có thể nhận điểm sau khi sự kiện kết thúc.",
+                        )
             updates["status"] = st
 
         # Rollback previously finalized credit if leaving `'done'` (e.g. `done` -> `missed`)
@@ -1824,4 +1929,123 @@ async def api_client_submit_fanpage(
         "fanpage": fp.to_dict(),
         "message": f'Đã thêm Fanpage "{display_name}" và gửi tới Admin (ING) để thu thập hoạt động!',
     }
+
+
+def _extract_slug_from_fb_url(url: str) -> str:
+    try:
+        _, slug = normalize_fb_url(url)
+        return (slug or "").strip().lower()
+    except Exception:
+        return ""
+
+
+def _list_fanpages_with_follow_state(db: DRLDatabaseManager, user_id: str) -> List[Dict[str, Any]]:
+    """Return all tracked fanpages annotated with `is_followed` for `user_id`."""
+    fps = db.fetch_all("SELECT * FROM fanpages ORDER BY fanpage_id ASC;", table="fanpages")
+    followed_rows = db.fetch_all(
+        "SELECT fanpage_id FROM user_followed_fanpages WHERE user_id = ?;",
+        (str(user_id),),
+        table="user_followed_fanpages",
+    )
+    followed_set = {int(r["fanpage_id"]) for r in followed_rows if r.get("fanpage_id") is not None}
+    out: List[Dict[str, Any]] = []
+    for row in fps:
+        fid = int(row["fanpage_id"])
+        url = str(row.get("facebook_url") or "").strip()
+        name = str(row.get("fanpage_name") or row.get("name") or "").strip()
+        slug = _extract_slug_from_fb_url(url) if url else ""
+        out.append(
+            {
+                "fanpage_id": fid,
+                "name": name or slug or f"Fanpage #{fid}",
+                "slug": slug,
+                "url": url,
+                "is_followed": fid in followed_set,
+                "ongoing_event_count": 0,
+            }
+        )
+    out.sort(key=lambda fp: (0 if fp["is_followed"] else 1, fp["name"].lower()))
+    return out
+
+
+def _match_event_fanpage_ids(ev_row: Dict[str, Any], fanpages_list: List[Dict[str, Any]]) -> List[int]:
+    """Match an event row against tracked fanpages using `sources` and `post_url`."""
+    src_low = str(ev_row.get("sources") or "").lower()
+    purl_low = str(ev_row.get("post_url") or "").lower()
+    if not src_low and not purl_low:
+        return []
+    matched: List[int] = []
+    for fp in fanpages_list:
+        slug = str(fp.get("slug") or "").lower()
+        name = str(fp.get("name") or "").lower()
+        if (slug and (slug in src_low or slug in purl_low)) or (name and len(name) >= 3 and name in src_low):
+            matched.append(int(fp["fanpage_id"]))
+    return matched
+
+
+@router.get("/api/client/fanpages")
+async def api_client_list_fanpages(user: User = Depends(require_current_user)):
+    """List all tracked fanpages with the current student's follow state."""
+    def _load() -> Dict[str, Any]:
+        db = get_drl_db()
+        fps = _list_fanpages_with_follow_state(db, user.user_id)
+        return {
+            "fanpages": fps,
+            "followed_ids": [fp["fanpage_id"] for fp in fps if fp["is_followed"]],
+        }
+    return await asyncio.to_thread(_load)
+
+
+@router.post("/api/client/fanpages/{fanpage_id}/follow")
+async def api_client_follow_fanpage(fanpage_id: int, user: User = Depends(require_current_user)):
+    """Follow a specific fanpage for feed filtering."""
+    def _follow() -> Dict[str, Any]:
+        db = get_drl_db()
+        fp = db.fetch_one("SELECT fanpage_id FROM fanpages WHERE fanpage_id = ?;", (int(fanpage_id),), table="fanpages")
+        if not fp:
+            raise HTTPException(status_code=404, detail="Fanpage not found.")
+        db.insert_record(
+            "user_followed_fanpages",
+            {"user_id": str(user.user_id), "fanpage_id": int(fanpage_id), "created_at": now_iso_utc7()},
+            or_replace=True,
+            raise_on_error=True,
+        )
+        fps = _list_fanpages_with_follow_state(db, user.user_id)
+        return {
+            "ok": True,
+            "fanpage_id": int(fanpage_id),
+            "is_followed": True,
+            "followed_ids": [f["fanpage_id"] for f in fps if f["is_followed"]],
+        }
+    return await asyncio.to_thread(_follow)
+
+
+@router.delete("/api/client/fanpages/{fanpage_id}/follow")
+async def api_client_unfollow_fanpage(fanpage_id: int, user: User = Depends(require_current_user)):
+    """Unfollow a specific fanpage."""
+    def _unfollow() -> Dict[str, Any]:
+        db = get_drl_db()
+        db.execute_write(
+            "DELETE FROM user_followed_fanpages WHERE user_id = ? AND fanpage_id = ?;",
+            (str(user.user_id), int(fanpage_id)),
+        )
+        fps = _list_fanpages_with_follow_state(db, user.user_id)
+        return {
+            "ok": True,
+            "fanpage_id": int(fanpage_id),
+            "is_followed": False,
+            "followed_ids": [f["fanpage_id"] for f in fps if f["is_followed"]],
+        }
+    return await asyncio.to_thread(_unfollow)
+
+
+@router.post("/api/client/tour/complete")
+async def api_client_complete_tour(user: User = Depends(require_current_user)):
+    """Mark the first-time user onboarding tour as completed for the current student."""
+    def _mark() -> Dict[str, Any]:
+        db = get_drl_db()
+        db.update_records("users", {"has_completed_tour": True}, {"user_id": str(user.user_id)})
+        return {"ok": True, "has_completed_tour": True}
+    return await asyncio.to_thread(_mark)
+
 

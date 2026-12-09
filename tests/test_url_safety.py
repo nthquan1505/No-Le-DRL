@@ -354,9 +354,9 @@ class TestTier2AUrlInspection(unittest.TestCase):
                     source_id="tier2a_good",
                     source_name="fit.hcmus",
                     content=(
-                        "Khoa CNTT mo don dang ky Workshop Ky nang IT 2026.\n"
-                        "Thoi gian: 14:00 ngay 20/11/2026 tai 227 Nguyen Van Cu.\n"
-                        "Link dang ky: https://bit.ly/good_ws"
+                        "Khoa CNTT mở đơn đăng ký Workshop Kỹ năng IT 2026.\n"
+                        "Thời gian: 14:00 ngày 20/11/2026 tại 227 Nguyễn Văn Cừ.\n"
+                        "Link đăng ký: https://bit.ly/good_ws"
                     ),
                     published_at="2026-11-01T09:00:00+07:00",
                 )
@@ -365,9 +365,9 @@ class TestTier2AUrlInspection(unittest.TestCase):
                     source_id="tier2a_bad",
                     source_name="fit.hcmus",
                     content=(
-                        "Khoa CNTT mo don dang ky Workshop Bao mat 2026.\n"
-                        "Thoi gian: 14:00 ngay 22/11/2026 tai 227 Nguyen Van Cu.\n"
-                        "Link dang ky: https://bit.ly/bad_apk"
+                        "Khoa CNTT mở đơn đăng ký Cuộc thi An toàn Thông tin CTF 2026.\n"
+                        "Thời gian: 14:00 ngày 25/11/2026 tại 227 Nguyễn Văn Cừ.\n"
+                        "Link đăng ký: https://bit.ly/bad_apk"
                     ),
                     published_at="2026-11-01T09:00:00+07:00",
                 )

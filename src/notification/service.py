@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from database import DRLDatabaseManager, get_drl_db, now_iso_utc7
 from database.drl_db_manager import UTC7_TIMEZONE
+from src.notification.dispatcher import dispatch_notification_async
 
 
 class NotificationType:
@@ -257,6 +258,13 @@ def notify_events_changed(
             )
             if nid is not None:
                 created += 1
+                dispatch_notification_async(
+                    int(nid),
+                    str(uid),
+                    resolved_type,
+                    content,
+                    db=database,
+                )
         counts[eid] = created
 
     return counts
@@ -334,8 +342,16 @@ def notify_milestone_reminder(
             "created_at": _format_now_iso(now_dt),
         },
     )
-    if nid is not None and existing_keys is not None:
-        existing_keys.add((eid, ntype))
+    if nid is not None:
+        if existing_keys is not None:
+            existing_keys.add((eid, ntype))
+        dispatch_notification_async(
+            int(nid),
+            uid,
+            ntype,
+            message,
+            db=database,
+        )
     return int(nid) if nid is not None else None
 
 

@@ -59,7 +59,17 @@ TABLE_JSON_LIST_FIELDS: Dict[str, Tuple[str, ...]] = {
     "rubric": ("max_credit",),
 }
 
-BOOLEAN_FIELDS = frozenset({"is_online", "is_cancelled", "is_mandatory", "is_read", "focus_mode"})
+BOOLEAN_FIELDS = frozenset(
+    {
+        "is_online",
+        "is_cancelled",
+        "is_mandatory",
+        "is_read",
+        "focus_mode",
+        "has_completed_tour",
+        "email_notifications_enabled",
+    }
+)
 
 ALLOWED_TABLES = frozenset(
     {
@@ -73,6 +83,8 @@ ALLOWED_TABLES = frozenset(
         "rec_behavior_log",
         "user_pet_state",
         "google_oauth_tokens",
+        "user_followed_fanpages",
+        "notification_deliveries",
     }
 )
 
@@ -87,6 +99,8 @@ TABLE_PRIMARY_KEYS: Dict[str, Tuple[str, ...]] = {
     "rec_behavior_log": ("log_id",),
     "user_pet_state": ("user_id",),
     "google_oauth_tokens": ("user_id",),
+    "user_followed_fanpages": ("user_id", "fanpage_id"),
+    "notification_deliveries": ("notification_id", "channel"),
 }
 
 IDENTITY_PK_TABLES: Dict[str, str] = {
@@ -107,6 +121,7 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("registration_url", "TEXT"),
         ("semester", "TEXT"),
         ("parent_event_id", "INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE"),
+        ("moderation_status", "TEXT NOT NULL DEFAULT 'approved'"),
     ),
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
@@ -114,6 +129,8 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("target_score", "INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))"),
         ("penalty_points", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0)"),
         ("manual_penalty", "INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0)"),
+        ("has_completed_tour", "BOOLEAN NOT NULL DEFAULT 0"),
+        ("email_notifications_enabled", "BOOLEAN NOT NULL DEFAULT 1"),
     ),
     "event_subscription": (
         ("gain", "REAL CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0))"),
@@ -148,6 +165,7 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("registration_url", "TEXT"),
         ("semester", "TEXT"),
         ("parent_event_id", "INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE"),
+        ("moderation_status", "TEXT NOT NULL DEFAULT 'approved'"),
     ),
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
@@ -155,6 +173,8 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("target_score", "INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))"),
         ("penalty_points", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0)"),
         ("manual_penalty", "INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0)"),
+        ("has_completed_tour", "BOOLEAN NOT NULL DEFAULT FALSE"),
+        ("email_notifications_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
     ),
     "event_subscription": (
         ("gain", "DOUBLE PRECISION CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0))"),
@@ -215,7 +235,8 @@ CREATE TABLE IF NOT EXISTS events (
     is_mandatory BOOLEAN NOT NULL DEFAULT 0 CHECK (is_mandatory IN (0, 1)),
     penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
     semester TEXT,
-    parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE
+    parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE,
+    moderation_status TEXT NOT NULL DEFAULT 'approved'
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -233,6 +254,8 @@ CREATE TABLE IF NOT EXISTS users (
     target_score INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100)),
     penalty_points INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0),
     manual_penalty INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0),
+    has_completed_tour BOOLEAN NOT NULL DEFAULT 0,
+    email_notifications_enabled BOOLEAN NOT NULL DEFAULT 1,
     FOREIGN KEY (school_id) REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE
 );
 
@@ -312,6 +335,25 @@ CREATE TABLE IF NOT EXISTS google_oauth_tokens (
     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS user_followed_fanpages (
+    user_id TEXT NOT NULL,
+    fanpage_id INTEGER NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, fanpage_id),
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
+    FOREIGN KEY (fanpage_id) REFERENCES fanpages (fanpage_id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS notification_deliveries (
+    notification_id INTEGER NOT NULL,
+    channel TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'sent',
+    error_message TEXT,
+    sent_at TEXT NOT NULL,
+    PRIMARY KEY (notification_id, channel),
+    FOREIGN KEY (notification_id) REFERENCES notifications (notification_id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
 CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_events_semester ON events (semester);
@@ -362,7 +404,8 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         is_mandatory BOOLEAN NOT NULL DEFAULT FALSE,
         penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
         semester TEXT,
-        parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE
+        parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE,
+        moderation_status TEXT NOT NULL DEFAULT 'approved'
     )
     """,
     """
@@ -380,7 +423,9 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         preferred_formats TEXT NOT NULL DEFAULT '[]',
         target_score INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100)),
         penalty_points INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0),
-        manual_penalty INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0)
+        manual_penalty INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0),
+        has_completed_tour BOOLEAN NOT NULL DEFAULT FALSE,
+        email_notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE
     )
     """,
     """
@@ -459,6 +504,24 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         expires_at DOUBLE PRECISION NOT NULL,
         scopes TEXT NOT NULL DEFAULT '',
         updated_at TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS user_followed_fanpages (
+        user_id TEXT NOT NULL REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
+        fanpage_id INTEGER NOT NULL REFERENCES fanpages (fanpage_id) ON DELETE CASCADE ON UPDATE CASCADE,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, fanpage_id)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS notification_deliveries (
+        notification_id INTEGER NOT NULL REFERENCES notifications (notification_id) ON DELETE CASCADE ON UPDATE CASCADE,
+        channel TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'sent',
+        error_message TEXT,
+        sent_at TEXT NOT NULL,
+        PRIMARY KEY (notification_id, channel)
     )
     """,
     "CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = FALSE",
