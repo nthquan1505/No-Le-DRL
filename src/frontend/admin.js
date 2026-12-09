@@ -246,7 +246,10 @@ function switchAdminTab(tabName) {
   });
 
   if (adminState.tab === 'fanpages') loadFanpages();
-  if (adminState.tab === 'inbox') loadInboxMessages();
+  if (adminState.tab === 'inbox') {
+    loadInboxMessages();
+    loadPendingInboxEvents();
+  }
 }
 
 async function logoutAdmin() {
@@ -649,11 +652,36 @@ function openAdminEventModal(eventId) {
     : 'Tất cả sinh viên';
 
   const rawCatStr = ev.rubric_category != null ? String(ev.rubric_category).trim() : '';
-  const standardCatSet = new Set(['', '1', '2', '3', '4', '5']);
+  const rubricGroups = Array.isArray(adminState.rubricCriteria?.groups) ? adminState.rubricCriteria.groups : [];
+  const knownRefs = new Set(['', '1', '2', '3', '4', '5']);
+  rubricGroups.forEach((g) => (g.items || []).forEach((it) => knownRefs.add(String(it.ref))));
   const extraCatOpt =
-    rawCatStr && !standardCatSet.has(rawCatStr)
+    rawCatStr && !knownRefs.has(rawCatStr)
       ? `<option value="${escapeHtml(rawCatStr)}" selected>Mục ${escapeHtml(rawCatStr)} (hiện tại)</option>`
       : '';
+
+  const groupedCriteriaOpts = rubricGroups.length
+    ? rubricGroups
+        .map((g) => {
+          const gNum = String(g.group);
+          const groupTopOpt = `<option value="${escapeHtml(gNum)}" ${rawCatStr === gNum ? 'selected' : ''}>${escapeHtml(g.title)} (chung)</option>`;
+          const subOpts = (g.items || [])
+            .map((it) => {
+              const ref = String(it.ref);
+              const ptsHint = it.default_points != null ? ` (+${it.default_points}đ)` : '';
+              return `<option value="${escapeHtml(ref)}" data-points="${it.default_points != null ? Number(it.default_points) : ''}" data-note="${escapeHtml(it.scope_note || '')}" ${rawCatStr === ref ? 'selected' : ''}>${escapeHtml(ref)} · ${escapeHtml(it.name)}${ptsHint}</option>`;
+            })
+            .join('');
+          return `<optgroup label="${escapeHtml(g.title)}">${groupTopOpt}${subOpts}</optgroup>`;
+        })
+        .join('')
+    : `
+      <option value="1" ${rawCatStr === '1' ? 'selected' : ''}>Mục 1 · Học tập</option>
+      <option value="2" ${rawCatStr === '2' ? 'selected' : ''}>Mục 2 · Nội quy, quy chế</option>
+      <option value="3" ${rawCatStr === '3' ? 'selected' : ''}>Mục 3 · Hoạt động xã hội</option>
+      <option value="4" ${rawCatStr === '4' ? 'selected' : ''}>Mục 4 · Cộng đồng</option>
+      <option value="5" ${rawCatStr === '5' ? 'selected' : ''}>Mục 5 · Công tác đoàn thể</option>
+    `;
 
   document.getElementById('adminModalBody').innerHTML = `
     <p style="margin:0 0 14px; color:var(--text-secondary); line-height:1.6; white-space:pre-wrap;">${escapeHtml(ev.description || 'Chưa có mô tả chi tiết.')}</p>
@@ -677,21 +705,18 @@ function openAdminEventModal(eventId) {
     </div>
     ${ev.award ? `<div style="margin-top:12px; padding:10px 12px; background:var(--brand-soft); color:var(--brand); border-radius:10px; font-size:13px;"><strong>Quyền lợi:</strong> ${escapeHtml(ev.award)}</div>` : ''}
     <div style="margin-top:14px; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--surface-subtle);">
-      <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:8px;">PHÂN LOẠI THỦ CÔNG (MANUAL CLF)</div>
+      <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:8px;">PHÂN LOẠI THỦ CÔNG (MANUAL CLF · THEO TIÊU CHÍ ĐRL)</div>
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-        <select id="adminManualCategorySelect" class="filter-select" style="flex:1; min-width:190px;">
+        <select id="adminManualCategorySelect" class="filter-select" style="flex:1; min-width:220px;" onchange="onAdminCriteriaChange()">
           <option value="" ${!rawCatStr ? 'selected' : ''}>Chưa phân loại (Null)</option>
           ${extraCatOpt}
-          <option value="1" ${rawCatStr === '1' ? 'selected' : ''}>Mục 1 · Học tập</option>
-          <option value="2" ${rawCatStr === '2' ? 'selected' : ''}>Mục 2 · Nội quy, quy chế</option>
-          <option value="3" ${rawCatStr === '3' ? 'selected' : ''}>Mục 3 · Hoạt động xã hội</option>
-          <option value="4" ${rawCatStr === '4' ? 'selected' : ''}>Mục 4 · Cộng đồng</option>
-          <option value="5" ${rawCatStr === '5' ? 'selected' : ''}>Mục 5 · Công tác đoàn thể</option>
+          ${groupedCriteriaOpts}
         </select>
         <input id="adminManualCreditInput" type="number" min="0" step="1" class="filter-select" style="width:110px;"
           value="${ev.min_credit != null ? Number(ev.min_credit) : ''}" placeholder="Điểm ĐRL" title="Để trống để tự tính theo CRD" />
         <button type="button" id="adminSaveClfBtn" class="btn btn-primary" onclick="saveAdminEventClassification(${Number(ev.event_id)})">Lưu phân loại</button>
       </div>
+      <div id="adminCriteriaScopeNote" style="margin-top:6px; font-size:12px; color:var(--muted);"></div>
     </div>
     ${imgsHtml}
   `;
@@ -1089,6 +1114,11 @@ function connectAdminWebSocket() {
     ws.onmessage = (evt) => {
       try {
         const msg = JSON.parse(evt.data);
+        if (msg.event === 'scrape_progress') {
+          renderScrapeProgress(msg);
+          if (msg.message) setAdminStatus(msg.message);
+          return;
+        }
         if (msg.message) setAdminStatus(msg.message);
         if (msg.event === 'fanpage_submitted') {
           showAdminToast(msg.message || 'Sinh viên vừa đóng góp Fanpage mới!');
@@ -1096,6 +1126,7 @@ function connectAdminWebSocket() {
           loadAdminEvents();
         } else if (msg.event === 'inbox_updated') {
           loadInboxMessages();
+          loadPendingInboxEvents();
           loadAdminEvents();
         } else if (msg.refresh_tree || msg.event === 'new_posts' || msg.event === 'events_updated') {
           loadAdminEvents();
@@ -1209,8 +1240,117 @@ async function downloadCurrentDatabase() {
   }
 }
 
+function onAdminCriteriaChange() {
+  const sel = document.getElementById('adminManualCategorySelect');
+  const noteEl = document.getElementById('adminCriteriaScopeNote');
+  const crdEl = document.getElementById('adminManualCreditInput');
+  if (!sel) return;
+  const opt = sel.options[sel.selectedIndex];
+  if (!opt) return;
+  const note = opt.getAttribute('data-note') || '';
+  const pts = opt.getAttribute('data-points') || '';
+  if (noteEl) noteEl.textContent = note;
+  if (crdEl && pts !== '') crdEl.value = pts;
+}
+
+async function loadRubricCriteria() {
+  try {
+    adminState.rubricCriteria = await adminApiJson('/api/admin/rubric-criteria');
+  } catch (_) {
+    adminState.rubricCriteria = null;
+  }
+}
+
+function renderScrapeProgress(prog) {
+  const wrap = document.getElementById('adminScrapeProgressWrap');
+  const fill = document.getElementById('adminScrapeProgressFill');
+  const txt = document.getElementById('adminScrapeProgressText');
+  const pctEl = document.getElementById('adminScrapeProgressPct');
+  if (!wrap || !fill || !txt || !pctEl) return;
+  if (!prog || (!prog.running && prog.stage === 'idle')) {
+    wrap.hidden = true;
+    return;
+  }
+  const pct = Math.max(0, Math.min(100, Number(prog.percent || 0)));
+  wrap.hidden = false;
+  fill.style.width = `${pct}%`;
+  pctEl.textContent = `${pct}%`;
+  const counts = `(${prog.completed || 0}/${prog.total || 0} fanpages · ${prog.events_found || 0} sự kiện)`;
+  txt.textContent = prog.message ? `${prog.message} ${counts}` : counts;
+  if (!prog.running && prog.stage === 'done') {
+    window.setTimeout(() => {
+      if (wrap) wrap.hidden = true;
+    }, 6000);
+  }
+}
+
+async function loadInitialScrapeStatus() {
+  try {
+    const prog = await adminApiJson('/api/admin/scrape-status');
+    if (prog && prog.running) renderScrapeProgress(prog);
+  } catch (_) {}
+}
+
+async function loadPendingInboxEvents() {
+  const listEl = document.getElementById('pendingInboxModerationList');
+  const badge = document.getElementById('pendingInboxBadge');
+  const navBadge = document.getElementById('navInboxPendingBadge');
+  try {
+    const data = await adminApiJson('/api/admin/inbox/pending');
+    const items = data.events || [];
+    if (badge) badge.textContent = `${items.length} chờ duyệt`;
+    if (navBadge) {
+      navBadge.textContent = String(items.length);
+      navBadge.hidden = items.length <= 0;
+    }
+    if (!listEl) return;
+    if (!items.length) {
+      listEl.innerHTML = `<div class="empty-box">Không có sự kiện nào đang chờ duyệt.</div>`;
+      return;
+    }
+    listEl.innerHTML = items
+      .map(
+        (ev) => `
+          <div class="inbox-item">
+            <div class="inbox-item-head">
+              <div class="inbox-subject">#${Number(ev.event_id)} · ${escapeHtml(ev.title || '(Chưa có tiêu đề)')}</div>
+              <span class="status-pill updated">Chờ duyệt</span>
+            </div>
+            <div class="inbox-meta">
+              Nguồn: <strong>${escapeHtml(ev.sources || 'Email')}</strong> · ${escapeHtml(ev.location || 'Đang cập nhật')}
+            </div>
+            <div class="inbox-body-preview">${escapeHtml((ev.description || '').slice(0, 260))}</div>
+            <div style="display:flex; gap:8px; margin-top:10px;">
+              <button type="button" class="btn btn-primary btn-sm" onclick="moderateInboxEvent(${Number(ev.event_id)}, 'approve')">Duyệt &amp; Hiển thị</button>
+              <button type="button" class="btn btn-danger-soft btn-sm" onclick="moderateInboxEvent(${Number(ev.event_id)}, 'reject')">Từ chối</button>
+            </div>
+          </div>
+        `
+      )
+      .join('');
+  } catch (err) {
+    if (listEl) listEl.innerHTML = `<div class="empty-box" style="color:var(--danger);">Lỗi tải danh sách chờ duyệt: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function moderateInboxEvent(eventId, action) {
+  try {
+    await adminApiJson(`/api/admin/events/${Number(eventId)}/moderate`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    });
+    showAdminToast(action === 'approve' ? `Đã duyệt sự kiện #${eventId}!` : `Đã từ chối sự kiện #${eventId}.`);
+    await Promise.all([loadPendingInboxEvents(), loadAdminEvents()]);
+  } catch (err) {
+    showAdminToast(err.message || 'Không thể kiểm duyệt sự kiện.', 'error');
+  }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   loadAdminEvents();
   loadFanpages();
+  loadRubricCriteria();
+  loadPendingInboxEvents();
+  loadInitialScrapeStatus();
   connectAdminWebSocket();
 });

@@ -58,6 +58,150 @@ router = APIRouter(tags=["admin"])
 def require_admin(request: Request, x_admin_token: str = Header(default="")) -> None:
     require_admin_session(request, x_admin_token=x_admin_token)
 
+_SCRAPE_PROGRESS: dict = {
+    "running": False,
+    "total": 0,
+    "completed": 0,
+    "percent": 0,
+    "current_fanpage": "",
+    "stage": "idle",
+    "posts_fetched": 0,
+    "new_posts": 0,
+    "events_found": 0,
+    "errors": 0,
+    "message": "",
+    "updated_at": None,
+}
+_RUBRIC_CRITERIA_CACHE: Optional[dict] = None
+
+
+def _update_scrape_progress(**kwargs: Any) -> dict:
+    _SCRAPE_PROGRESS.update(kwargs)
+    _SCRAPE_PROGRESS["updated_at"] = now_iso_utc7()
+    return dict(_SCRAPE_PROGRESS)
+
+
+@router.get("/api/admin/scrape-status", dependencies=[Depends(require_admin)])
+def admin_get_scrape_status():
+    """Return current scraper progress for the admin progress bar (#10)."""
+    return dict(_SCRAPE_PROGRESS)
+
+
+@router.get("/api/admin/rubric-criteria", dependencies=[Depends(require_admin)])
+def admin_get_rubric_criteria():
+    """Return detailed DRL rubric criteria from `data/raw/rubric.yaml` for manual classification (#11)."""
+    global _RUBRIC_CRITERIA_CACHE
+    if _RUBRIC_CRITERIA_CACHE is not None:
+        return _RUBRIC_CRITERIA_CACHE
+
+    import yaml
+    from config import BASE_DIR
+
+    rubric_path = BASE_DIR / "data" / "raw" / "rubric.yaml"
+    groups_map = {
+        "1": {"group": "1", "title": "Mục 1 · Ý thức học tập", "items": []},
+        "2": {"group": "2", "title": "Mục 2 · Chấp hành nội quy, quy chế", "items": []},
+        "3": {"group": "3", "title": "Mục 3 · Hoạt động chính trị, xã hội", "items": []},
+        "4": {"group": "4", "title": "Mục 4 · Ý thức công dân, cộng đồng", "items": []},
+        "5": {"group": "5", "title": "Mục 5 · Công tác lớp, đoàn thể", "items": []},
+    }
+    if rubric_path.is_file():
+        raw = yaml.safe_load(rubric_path.read_text(encoding="utf-8")) or {}
+        raw_items = raw.get("items") or {}
+        item_iter = raw_items.values() if isinstance(raw_items, dict) else raw_items
+        for item in item_iter:
+            if not isinstance(item, dict):
+                continue
+            ref = str(item.get("ref") or "").strip()
+            if not ref or ref[0] not in groups_map:
+                continue
+            pts_val: Optional[int] = None
+            pts_raw = item.get("points")
+            if isinstance(pts_raw, dict):
+                for role_key in ("participant", "tham_gia", "default", "student"):
+                    if role_key in pts_raw:
+                        v = pts_raw[role_key]
+                        if isinstance(v, (int, float)):
+                            pts_val = int(v)
+                            break
+                        if isinstance(v, dict) and v:
+                            nums = [int(x) for x in v.values() if isinstance(x, (int, float))]
+                            if nums:
+                                pts_val = min(nums)
+                                break
+                if pts_val is None:
+                    for v in pts_raw.values():
+                        if isinstance(v, (int, float)):
+                            pts_val = int(v)
+                            break
+                        if isinstance(v, dict) and v:
+                            nums = [int(x) for x in v.values() if isinstance(x, (int, float))]
+                            if nums:
+                                pts_val = min(nums)
+                                break
+            elif isinstance(pts_raw, (int, float)):
+                pts_val = int(pts_raw)
+
+            groups_map[ref[0]]["items"].append(
+                {
+                    "ref": ref,
+                    "name": str(item.get("name") or item.get("title") or f"Mục {ref}").strip(),
+                    "event_matchable": bool(item.get("event_matchable", True)),
+                    "scope_note": str(item.get("scope_note") or "").strip(),
+                    "default_points": pts_val,
+                }
+            )
+    _RUBRIC_CRITERIA_CACHE = {"groups": list(groups_map.values())}
+    return _RUBRIC_CRITERIA_CACHE
+
+
+@router.get("/api/admin/inbox/pending", dependencies=[Depends(require_admin)])
+def admin_list_pending_inbox_events():
+    """List events extracted from received emails awaiting admin moderation (#9)."""
+    from database import get_drl_db
+
+    db = get_drl_db()
+    rows = db.fetch_all(
+        "SELECT * FROM events WHERE LOWER(TRIM(COALESCE(moderation_status, 'approved'))) = 'pending' ORDER BY event_id DESC;",
+        table="events",
+    )
+    return {"count": len(rows), "events": rows}
+
+
+@router.post("/api/admin/events/{event_id}/moderate", dependencies=[Depends(require_admin)])
+async def admin_moderate_event(event_id: int, body: dict = Body(default_factory=dict)):
+    """Approve or reject a pending inbox event (#9)."""
+    action = str(body.get("action") or "").strip().lower()
+    if action not in ("approve", "reject"):
+        raise HTTPException(status_code=400, detail="action must be 'approve' or 'reject'.")
+    new_status = "approved" if action == "approve" else "rejected"
+
+    def _apply_mod() -> dict:
+        from database import get_drl_db
+
+        db = get_drl_db()
+        row = db.fetch_one("SELECT event_id, title FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+        if not row:
+            raise HTTPException(status_code=404, detail="Event not found.")
+        now_ts = now_iso_utc7()
+        db.execute_write(
+            "UPDATE events SET moderation_status = ?, updated_at = ? WHERE event_id = ?;",
+            (new_status, now_ts, int(event_id)),
+        )
+        return {"ok": True, "event_id": int(event_id), "title": row.get("title"), "moderation_status": new_status}
+
+    result = await asyncio.to_thread(_apply_mod)
+    invalidate_prototype_event_cache(event_id)
+    await asyncio.to_thread(sync_all_event_folders)
+    await manager.broadcast_to_all(
+        {
+            "event": "status",
+            "message": f"Đã {'duyệt' if action == 'approve' else 'từ chối'} sự kiện #{event_id}: {result.get('title') or ''}",
+            "refresh_tree": True,
+        }
+    )
+    return result
+
 
 @router.get("/api/admin/session")
 def admin_session_status(request: Request):
@@ -285,13 +429,36 @@ async def admin_refetch_and_extract(body: RefetchExtractRequest):
     error_details: List[str] = []
 
     async with manager.scrape_lock:
+        total_fps = len(rows)
+        prog = _update_scrape_progress(
+            running=True,
+            total=total_fps,
+            completed=0,
+            percent=0,
+            current_fanpage="",
+            stage="starting",
+            posts_fetched=0,
+            new_posts=0,
+            events_found=0,
+            errors=0,
+            message=f"Bắt đầu thu thập tối đa {body.limit} bài viết cho {total_fps} fanpage...",
+        )
+        await manager.broadcast_to_all({"event": "scrape_progress", **prog})
         await manager.broadcast_to_all(
             {
                 "event": "status",
-                "message": f"Refetching up to {body.limit} latest post(s) for {len(rows)} fanpage(s)...",
+                "message": f"Refetching up to {body.limit} latest post(s) for {total_fps} fanpage(s)...",
             }
         )
         for idx, (fp, _) in enumerate(rows):
+            fp_label = fp.name or fp.slug
+            prog = _update_scrape_progress(
+                current_fanpage=fp_label,
+                stage="scraping",
+                percent=int((idx / max(1, total_fps)) * 100),
+                message=f"[{idx + 1}/{total_fps}] Đang thu thập bài viết từ {fp_label}...",
+            )
+            await manager.broadcast_to_all({"event": "scrape_progress", **prog})
             try:
                 page_title, scraped_items = await scrape_fanpage(fp.url, scroll_count=scroll_count)
                 latest_items = scraped_items[: body.limit]
@@ -303,6 +470,15 @@ async def admin_refetch_and_extract(body: RefetchExtractRequest):
 
                 new_posts = save_posts(fp.id, latest_items)
                 total_new += len(new_posts)
+
+                prog = _update_scrape_progress(
+                    stage="extracting",
+                    posts_fetched=total_fetched,
+                    new_posts=total_new,
+                    percent=min(99, int(((idx + 0.5) / max(1, total_fps)) * 100)),
+                    message=f"[{idx + 1}/{total_fps}] Đang trích xuất sự kiện từ {fp.name or fp.slug}...",
+                )
+                await manager.broadcast_to_all({"event": "scrape_progress", **prog})
 
                 ev_stats = await asyncio.to_thread(
                     analyze_fanpage_posts,
@@ -328,9 +504,22 @@ async def admin_refetch_and_extract(body: RefetchExtractRequest):
                 error_details.append(f"{fp.slug}: {exc}")
                 print(f"[admin] Error refetching {fp.url}: {exc}")
 
-            if idx < len(rows) - 1:
+            prog = _update_scrape_progress(
+                completed=idx + 1,
+                posts_fetched=total_fetched,
+                new_posts=total_new,
+                events_found=total_events,
+                errors=total_errors,
+                percent=min(98, int(((idx + 1) / max(1, total_fps)) * 100)),
+                message=f"Đã xử lý {idx + 1}/{total_fps} fanpage ({total_events} sự kiện).",
+            )
+            await manager.broadcast_to_all({"event": "scrape_progress", **prog})
+
+            if idx < total_fps - 1:
                 await asyncio.sleep(2.5)
 
+        prog = _update_scrape_progress(stage="syncing", percent=99, message="Đang đồng bộ thư mục sự kiện...")
+        await manager.broadcast_to_all({"event": "scrape_progress", **prog})
         await asyncio.to_thread(sync_all_event_folders)
 
     msg = (
@@ -341,6 +530,14 @@ async def admin_refetch_and_extract(body: RefetchExtractRequest):
         + "."
         + (f" Details: {' | '.join(error_details)}" if error_details else "")
     )
+    prog = _update_scrape_progress(
+        running=False,
+        completed=len(rows),
+        percent=100,
+        stage="done",
+        message=msg,
+    )
+    await manager.broadcast_to_all({"event": "scrape_progress", **prog})
     await manager.broadcast_to_all({"event": "status", "message": msg, "refresh_tree": True})
 
     return {

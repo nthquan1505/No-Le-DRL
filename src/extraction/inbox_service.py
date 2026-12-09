@@ -221,6 +221,11 @@ def ingest_email_batch_to_drl(
     for raw_item, client_hash, meta, res in zip(raw_items, submitted_hashes, item_meta, summary.results):
         ev_row: Optional[Dict[str, Any]] = None
         if res.event_id is not None:
+            if res.action == "created":
+                active_pipeline.db.execute_write(
+                    "UPDATE events SET moderation_status = 'pending' WHERE event_id = ?;",
+                    (int(res.event_id),),
+                )
             ev_row = active_pipeline.db.fetch_one(
                 "SELECT * FROM events WHERE event_id = ?;",
                 (res.event_id,),

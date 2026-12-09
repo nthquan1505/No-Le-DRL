@@ -656,10 +656,19 @@ class TestFastAPIInboxRoutes(unittest.TestCase):
                     },
                     raise_on_error=True,
                 )
-                # Subscribe user to the past event so we confirm history is preserved
+                # Subscribe user to the past event (registered -> in_progress -> done) so we confirm history is preserved
                 client.post(
                     "/api/client/subscriptions",
-                    json={"event_id": int(past_eid), "status": "done", "gain": 0.5},
+                    json={"event_id": int(past_eid), "status": "registered", "gain": 0.5},
+                )
+                test_db.update_records(
+                    "event_subscription",
+                    {"status": "in_progress"},
+                    {"user_id": "stu_fp_1", "event_id": int(past_eid)},
+                )
+                client.patch(
+                    f"/api/client/subscriptions/{int(past_eid)}",
+                    json={"status": "done"},
                 )
 
                 class _DummyRecSvc:

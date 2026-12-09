@@ -4620,3 +4620,57 @@ button, input, select, textarea {
   border-color: var(--brand-hover);
   color: #FFFFFF;
 }
+
+
+/* ==========================================================================
+   FIRST-TIME INTERACTIVE WEB TOUR (#5)
+   ========================================================================== */
+.tour-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: rgba(15, 23, 42, 0.52);
+  pointer-events: auto;
+}
+.tour-spotlight {
+  position: fixed;
+  border-radius: 14px;
+  box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.52), 0 0 0 3px var(--brand);
+  pointer-events: none;
+  transition: all 0.22s ease;
+  z-index: 9501;
+}
+.tour-popover {
+  position: fixed;
+  width: min(370px, calc(100vw - 24px));
+  background: var(--surface, #fff);
+  color: var(--text, #111827);
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 16px;
+  padding: 18px 20px;
+  box-shadow: 0 20px 48px rgba(15, 23, 42, 0.24);
+  z-index: 9502;
+}
+.tour-step-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+.tour-title {
+  margin: 0 0 6px;
+  font-size: 16px;
+  font-weight: 800;
+}
+.tour-body {
+  margin: 0 0 16px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-secondary, #4b5563);
+}
+.tour-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}

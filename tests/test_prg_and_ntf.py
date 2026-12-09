@@ -388,7 +388,7 @@ class TestPRGAndNTFModules(unittest.TestCase):
         self._subscribe("u1", ev_cancelled, "registered")
 
         r = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 12, 11, 8, 0))
-        self.assertEqual(r.status_transitions, {ev: ("registered", "missed")})
+        self.assertEqual(r.status_transitions, {ev: ("registered", "in_progress")})
         self.assertEqual(len(r.notifications_created), 1)
         self.assertTrue(any(p["prompt_type"] == "confirm_completion" and p["event_id"] == ev for p in r.prompts))
 
@@ -398,14 +398,14 @@ class TestPRGAndNTFModules(unittest.TestCase):
             table="event_subscription",
         )
         self.assertIsNotNone(sub)
-        self.assertEqual(sub["status"], "missed")
+        self.assertEqual(sub["status"], "in_progress")
 
         notifs = self.db.fetch_all(
             "SELECT event_id, type FROM notifications WHERE user_id = ?;",
             ("u1",),
             table="notifications",
         )
-        self.assertEqual([(n["event_id"], n["type"]) for n in notifs], [(ev, NotificationType.MISSED_EVENT)])
+        self.assertEqual([(n["event_id"], n["type"]) for n in notifs], [(ev, NotificationType.REMINDER_EVIDENCE)])
 
     @unittest.skipUnless(
         importlib.util.find_spec("fastapi") is not None,

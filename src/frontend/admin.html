@@ -4,11 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Quản trị viên — No lệ ĐRL</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css" />
-  <link rel="stylesheet" href="/admin.css" />
+  <link rel="stylesheet" href="/client.css?v=21" />
+  <link rel="stylesheet" href="/admin.css?v=2" />
 </head>
 <body>
   <!-- ======================================================================
@@ -36,7 +33,7 @@
           Fanpages
         </button>
         <button type="button" id="navTabInbox" class="nav-tab-btn" onclick="switchAdminTab('inbox')">
-          Hộp thư (Inbox)
+          Hộp thư (Inbox) <span id="navInboxPendingBadge" class="nav-tab-count" hidden style="margin-left:4px;">0</span>
         </button>
       </nav>
 
@@ -55,9 +52,9 @@
 
   <main class="admin-page-shell">
     <!-- ====================================================================
-         GLOBAL SCRAPE & EXTRACT BAR
+         GLOBAL SCRAPE & EXTRACT BAR + PROGRESS BAR (#10)
          ==================================================================== -->
-    <section class="admin-scrape-banner" aria-label="Thu thập và trích xuất dữ liệu">
+    <section class="admin-scrape-banner" aria-label="Thu thập và trích xuất dữ liệu" style="flex-wrap:wrap;">
       <div class="admin-scrape-info">
         <h2 class="admin-scrape-title">Thu thập &amp; Trích xuất bài viết</h2>
         <p id="adminStatusMsg" class="admin-scrape-status">Sẵn sàng đồng bộ dữ liệu từ các fanpage và hộp thư.</p>
@@ -74,6 +71,15 @@
         <button type="button" id="globalScrapeBtn" class="btn btn-primary" onclick="scrapeAndExtractAll()">
           Scrape &amp; Extract All
         </button>
+      </div>
+      <div id="adminScrapeProgressWrap" hidden style="width:100%; margin-top:12px; padding-top:10px; border-top:1px solid var(--border);">
+        <div style="display:flex; justify-content:space-between; align-items:center; font-size:12.5px; margin-bottom:6px;">
+          <span id="adminScrapeProgressText" style="font-weight:600; color:var(--text);">Đang khởi động scraper...</span>
+          <span id="adminScrapeProgressPct" style="font-weight:700; color:var(--brand); font-variant-numeric:tabular-nums;">0%</span>
+        </div>
+        <div style="width:100%; height:8px; background:var(--surface-subtle, #e5e7eb); border-radius:999px; overflow:hidden;">
+          <div id="adminScrapeProgressFill" style="height:100%; width:0%; background:var(--brand, #146C54); transition:width 0.25s ease; border-radius:999px;"></div>
+        </div>
       </div>
     </section>
 
@@ -303,14 +309,29 @@
           </button>
         </div>
 
-        <!-- Received Messages List -->
-        <div class="card" style="padding:20px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-            <h2 style="margin:0; font-size:16px; font-weight:700;">Thư đã nhận</h2>
-            <span id="inboxCountBadge" class="badge-mint">0 thư</span>
+        <!-- Pending Moderation Queue (#9) + Received Messages List -->
+        <div style="display:flex; flex-direction:column; gap:16px;">
+          <div class="card" style="padding:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+              <div>
+                <h2 style="margin:0; font-size:16px; font-weight:700;">Sự kiện từ Email chờ kiểm duyệt</h2>
+                <p style="margin:2px 0 0; font-size:12px; color:var(--muted);">Email gửi lên sẽ tạm ẩn khỏi sinh viên cho đến khi Admin duyệt.</p>
+              </div>
+              <span id="pendingInboxBadge" class="badge-amber">0 chờ duyệt</span>
+            </div>
+            <div id="pendingInboxModerationList" class="inbox-list">
+              <div class="empty-box">Không có sự kiện nào đang chờ duyệt.</div>
+            </div>
           </div>
-          <div id="inboxMessagesList" class="inbox-list">
-            <div class="empty-box">Đang tải hộp thư...</div>
+
+          <div class="card" style="padding:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+              <h2 style="margin:0; font-size:16px; font-weight:700;">Thư đã nhận</h2>
+              <span id="inboxCountBadge" class="badge-mint">0 thư</span>
+            </div>
+            <div id="inboxMessagesList" class="inbox-list">
+              <div class="empty-box">Đang tải hộp thư...</div>
+            </div>
           </div>
         </div>
       </div>

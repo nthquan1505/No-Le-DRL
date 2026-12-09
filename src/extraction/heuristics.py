@@ -161,12 +161,32 @@ TIME_RANGE_RE = re.compile(
     re.IGNORECASE,
 )
 
+REG_START_LINE_RE = re.compile(
+    r"(?:thời\s*gian\s*mở\s*đơn|mở\s*(?:cổng\s*)?đăng\s*ký|bắt\s*đầu\s*đăng\s*ký|mở\s*đơn)\s*[:\-–]?\s*([^\n]+)",
+    re.IGNORECASE,
+)
 REG_LINE_CUE_RE = re.compile(
-    r"(?:hạn\s*(?:chót\s*)?đăng\s*ký|đóng\s*đơn|thời\s*gian\s*đăng\s*ký|deadline\s*(?:đăng\s*ký)?)\s*[:\-–]?\s*([^\n]+)",
+    r"(?:hạn\s*(?:chót\s*)?đăng\s*ký|đóng\s*đơn|thời\s*gian\s*đăng\s*ký|kết\s*thúc\s*đăng\s*ký|deadline\s*(?:đăng\s*ký)?)\s*[:\-–]?\s*([^\n]+)",
+    re.IGNORECASE,
+)
+EVENT_START_LINE_RE = re.compile(
+    r"(?:(?:thời\s*gian|ngày)\s*bắt\s*đầu(?:\s*(?:sự\s*kiện|chương\s*trình|diễn\s*ra))?|(?<![a-zà-ỹ])bắt\s*đầu(?:\s*(?:sự\s*kiện|chương\s*trình|diễn\s*ra|từ))?|khai\s*mạc|từ\s*ngày)\s*[:\-–]?\s*([^\n]+)",
+    re.IGNORECASE,
+)
+EVENT_END_LINE_RE = re.compile(
+    r"(?:(?:thời\s*gian|ngày)\s*kết\s*thúc(?:\s*(?:sự\s*kiện|chương\s*trình))?|(?<![a-zà-ỹ])kết\s*thúc(?:\s*(?:sự\s*kiện|chương\s*trình|vào))?|bế\s*mạc|đến\s*ngày)\s*[:\-–]?\s*([^\n]+)",
     re.IGNORECASE,
 )
 EVENT_TIME_LINE_RE = re.compile(
-    r"(?:thời\s*gian(?:\s*tổ\s*chức|\s*diễn\s*ra)?|time|when)\s*[:\-–]\s*([^\n]+)",
+    r"(?:thời\s*gian(?:\s*(?:tổ\s*chức|diễn\s*ra|chương\s*trình|sự\s*kiện))?|ngày\s*(?:tổ\s*chức|diễn\s*ra|sự\s*kiện)|diễn\s*ra(?:\s*(?:vào|lúc|từ))?|lịch\s*trình|time|date|when)\s*[:\-–]\s*([^\n]+)",
+    re.IGNORECASE,
+)
+HISTORICAL_CONTEXT_LINE_RE = re.compile(
+    r"(?:kỷ\s*niệm|kỉ\s*niệm|thành\s*lập|nhiệm\s*ký|giai\s*đoạn|lịch\s*sử|truyền\s*thống|\b19\d{2}\s*[-–]\s*20\d{2}\b)",
+    re.IGNORECASE,
+)
+SCHEDULE_FALLBACK_LINE_RE = re.compile(
+    r"(?:thời\s*gian|bắt\s*đầu|kết\s*thúc|diễn\s*ra|tổ\s*chức|vào\s*lúc|\blúc\s+\d{1,2}\s*(?:h|g|:)|\bngày\s+\d{1,2}[/\-\.]\d{1,2})",
     re.IGNORECASE,
 )
 LOCATION_LINE_RE = re.compile(
@@ -205,8 +225,10 @@ def _parse_date_time_from_snippet(
     default_hour: int = 0,
     default_minute: int = 0,
 ) -> Tuple[Optional[str], Optional[str]]:
-    """Parse `(start_iso, end_iso)` from a Vietnamese schedule line, skipping historical trivia years."""
+    """Parse `(start_iso, end_iso)` from a labeled schedule line, skipping historical trivia years."""
+    min_year = max(2015, ref_dt.year - 1)
     max_year = max(2027, ref_dt.year + 2)
+    valid_dates: List[Tuple[re.Match[str], int, int, int]] = []
     for m_date in DATE_DMY_RE.finditer(snippet):
         day = int(m_date.group(1))
         month = int(m_date.group(2))
@@ -218,9 +240,28 @@ def _parse_date_time_from_snippet(
         else:
             year = _infer_year(day, month, ref_dt)
 
-        if not (2015 <= year <= max_year and 1 <= month <= 12 and 1 <= day <= 31):
+        if not (min_year <= year <= max_year and 1 <= month <= 12 and 1 <= day <= 31):
             continue
+        valid_dates.append((m_date, year, month, day))
 
+    if not valid_dates:
+        return None, None
+
+    # Multi-day date range on the same line (e.g., "10/12/2026 - 12/12/2026")
+    if len(valid_dates) >= 2:
+        m1, y1, mo1, d1 = valid_dates[0]
+        m2, y2, mo2, d2 = valid_dates[1]
+        between = snippet[m1.end() : m2.start()]
+        if re.search(r"[-–]|đến|tới|to", between, re.IGNORECASE):
+            try:
+                s_dt = datetime(y1, mo1, d1, default_hour, default_minute, tzinfo=UTC7)
+                e_dt = datetime(y2, mo2, d2, 23, 59, tzinfo=UTC7)
+                if e_dt > s_dt:
+                    return s_dt.isoformat(), e_dt.isoformat()
+            except ValueError:
+                pass
+
+    for m_date, year, month, day in valid_dates:
         # Remove the matched date substring before scanning for hours/minutes
         without_date = snippet[: m_date.start()] + " " + snippet[m_date.end() :]
 
@@ -267,8 +308,9 @@ def normalize_iso_datetime(val: Any, ref_dt: Optional[datetime] = None) -> Optio
     iso = to_iso_utc7(s)
     if iso and len(iso) >= 4 and iso[:4].isdigit():
         yr = int(iso[:4])
+        min_yr = max(2015, ref_dt.year - 1) if ref_dt else 2015
         max_yr = max(2028, (ref_dt.year + 2) if ref_dt else 2030)
-        if yr < 2015 or yr > max_yr:
+        if yr < min_yr or yr > max_yr:
             return None
     return iso
 
@@ -628,25 +670,68 @@ def infer_lifecycle_classification(text: str, raw_cls: Optional[str]) -> EventCl
 
 
 def _extract_regex_fields(text: str, ref_dt: datetime) -> Dict[str, Any]:
-    """Extract fallback schedule, location, fee, audience, and award directly from raw text."""
+    """Extract fallback schedule, location, fee, audience, and award from labeled lines."""
     ev_start: Optional[str] = None
     ev_end: Optional[str] = None
+    reg_start: Optional[str] = None
     reg_end: Optional[str] = None
     location = ""
     fee = ""
     award = ""
     audiences: List[str] = []
 
-    m_ev_line = EVENT_TIME_LINE_RE.search(text)
-    if m_ev_line:
-        ev_start, ev_end = _parse_date_time_from_snippet(m_ev_line.group(1), ref_dt, default_hour=8, default_minute=0)
+    # 1. Explicit labeled event time line ("Thời gian: ...", "Diễn ra: ...", "Ngày tổ chức: ...")
+    for m_ev_line in EVENT_TIME_LINE_RE.finditer(text):
+        snippet = m_ev_line.group(1)
+        if HISTORICAL_CONTEXT_LINE_RE.search(snippet):
+            continue
+        s_iso, e_iso = _parse_date_time_from_snippet(snippet, ref_dt, default_hour=8, default_minute=0)
+        if s_iso:
+            ev_start, ev_end = s_iso, e_iso
+            break
+
+    # 2. Explicit start / end labeled lines ("Ngày bắt đầu: ...", "Bắt đầu: ...", "Kết thúc: ...")
+    if not ev_start:
+        for m_st in EVENT_START_LINE_RE.finditer(text):
+            snippet = m_st.group(1)
+            if HISTORICAL_CONTEXT_LINE_RE.search(snippet) or re.search(r"đăng\s*ký", m_st.group(0), re.I):
+                continue
+            s_iso, e_iso = _parse_date_time_from_snippet(snippet, ref_dt, default_hour=8, default_minute=0)
+            if s_iso:
+                ev_start = s_iso
+                if e_iso and not ev_end:
+                    ev_end = e_iso
+                break
+
+    if not ev_end:
+        for m_en in EVENT_END_LINE_RE.finditer(text):
+            snippet = m_en.group(1)
+            if HISTORICAL_CONTEXT_LINE_RE.search(snippet) or re.search(r"đăng\s*ký", m_en.group(0), re.I):
+                continue
+            e_iso, _ = _parse_date_time_from_snippet(snippet, ref_dt, default_hour=23, default_minute=59)
+            if e_iso:
+                ev_end = e_iso
+                break
+
+    # 3. Registration start / deadline labeled lines
+    m_reg_start = REG_START_LINE_RE.search(text)
+    if m_reg_start:
+        reg_start, _ = _parse_date_time_from_snippet(m_reg_start.group(1), ref_dt, default_hour=0, default_minute=0)
 
     m_reg_line = REG_LINE_CUE_RE.search(text)
     if m_reg_line:
         reg_end, _ = _parse_date_time_from_snippet(m_reg_line.group(1), ref_dt, default_hour=23, default_minute=59)
 
+    # 4. Safe line-scoped fallback: only scan lines with schedule cues and NEVER historical context lines
     if not ev_start:
-        ev_start, ev_end = _parse_date_time_from_snippet(text, ref_dt, default_hour=8, default_minute=0)
+        for line in text.splitlines():
+            if not line.strip() or HISTORICAL_CONTEXT_LINE_RE.search(line):
+                continue
+            if SCHEDULE_FALLBACK_LINE_RE.search(line) and not REG_LINE_CUE_RE.search(line):
+                s_iso, e_iso = _parse_date_time_from_snippet(line, ref_dt, default_hour=8, default_minute=0)
+                if s_iso:
+                    ev_start, ev_end = s_iso, e_iso
+                    break
 
     m_loc = LOCATION_LINE_RE.search(text)
     if m_loc:
@@ -676,9 +761,10 @@ def _extract_regex_fields(text: str, ref_dt: datetime) -> Dict[str, Any]:
         award = ", ".join(perks)
 
     return {
+        "reg_start_datetime": reg_start,
+        "reg_end_datetime": reg_end,
         "event_start_datetime": ev_start,
         "event_end_datetime": ev_end,
-        "reg_end_datetime": reg_end,
         "location": location,
         "fee": fee,
         "target_audience": audiences,
@@ -739,7 +825,7 @@ def sanitize_and_enrich_draft(
     if not desc:
         desc = build_fallback_description(full_text, title=title)
 
-    raw_reg_start = normalize_iso_datetime(raw_data.get("reg_start_datetime"), ref_dt=ref_dt)
+    raw_reg_start = normalize_iso_datetime(raw_data.get("reg_start_datetime"), ref_dt=ref_dt) or fallback.get("reg_start_datetime")
     raw_reg_end = normalize_iso_datetime(raw_data.get("reg_end_datetime"), ref_dt=ref_dt) or fallback["reg_end_datetime"]
     ev_start = normalize_iso_datetime(raw_data.get("event_start_datetime"), ref_dt=ref_dt) or fallback["event_start_datetime"]
     ev_end = normalize_iso_datetime(raw_data.get("event_end_datetime"), ref_dt=ref_dt) or fallback["event_end_datetime"]

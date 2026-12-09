@@ -33,7 +33,20 @@ from src.backend.google_token_store import (
 )
 from src.extraction.inbox_service import sync_gmail_via_access_token
 from src.frontend import render_view
-from src.model.session_model import USER_SESSION_COOKIE, get_current_user_optional, start_user_session
+from src.model.session_model import (
+    USER_SESSION_COOKIE,
+    get_current_user_optional,
+    is_admin_user,
+    start_admin_session,
+    start_user_session,
+)
+
+
+def _get_admin_google_emails() -> Set[str]:
+    raw = os.getenv("ADMIN_GOOGLE_EMAILS", "").strip()
+    if not raw:
+        return set()
+    return {e.strip().lower() for e in raw.split(",") if e.strip()}
 
 router = APIRouter()
 SCOPES = ("https://www.googleapis.com/auth/calendar.events",
@@ -189,7 +202,7 @@ def _pick_unique_google_username(base_name: str, uid: str) -> str:
 
 
 @router.get("/auth/google")
-def begin(request: Request, connect: bool = False, gmail: bool = False):
+def begin(request: Request, connect: bool = False, gmail: bool = False, admin: bool = False):
     client = config()
     current_user = _safe_current_user(request)
     if connect and not current_user:
@@ -204,12 +217,13 @@ def begin(request: Request, connect: bool = False, gmail: bool = False):
         redirect,
         request.cookies.get(USER_SESSION_COOKIE) if connect else None,
         str(current_user.user_id) if (connect and current_user) else None,
+        bool(admin),
     )
-    requested_scopes = ["openid", "profile", "email", *SCOPES]
-    if gmail:
+    requested_scopes = ["openid", "profile", "email"] if admin else ["openid", "profile", "email", *SCOPES]
+    if gmail and not admin:
         requested_scopes.append(GMAIL_SCOPE)
     needs_consent = bool(connect or gmail)
-    if current_user is not None and not needs_consent:
+    if current_user is not None and not needs_consent and not admin:
         try:
             needs_consent = not has_google_refresh_token(str(current_user.user_id))
         except Exception:
@@ -235,6 +249,7 @@ def google_callback(request: Request, state: str = "", code: str = ""):
         raise HTTPException(400, "Google login expired or cancelled")
     _, redirect, session = entry[:3]
     connected_user_id = entry[3] if len(entry) > 3 else None
+    wants_admin = bool(entry[4]) if len(entry) > 4 else False
     current_user = _safe_current_user(request)
     if session and (session != request.cookies.get(USER_SESSION_COOKIE) or not current_user):
         raise HTTPException(401)
@@ -246,7 +261,7 @@ def google_callback(request: Request, state: str = "", code: str = ""):
         result.raise_for_status()
         data = result.json()
         access = data["access_token"]
-        response = RedirectResponse("/client/dashboard", status_code=303)
+        response = RedirectResponse("/admin" if wants_admin else "/client/dashboard", status_code=303)
         target_user_id: Optional[str] = connected_user_id or (str(current_user.user_id) if current_user else None)
         if not session:
             identity = requests.get("https://openidconnect.googleapis.com/v1/userinfo",
@@ -255,10 +270,14 @@ def google_callback(request: Request, state: str = "", code: str = ""):
             info = identity.json()
             uid = "google_" + hashlib.sha256(info["sub"].encode()).hexdigest()
             email = (info.get("email") or "").strip() or None
+            email_verified = bool(info.get("email_verified", True))
             base_name = (info.get("name") or info.get("given_name") or "").strip()
             if not base_name and email:
                 base_name = email.split("@", 1)[0].strip()
             chosen_username = _pick_unique_google_username(base_name, uid)
+
+            admin_emails = _get_admin_google_emails()
+            is_google_admin = bool(email and email_verified and email.lower() in admin_emails)
 
             user = get_user_by_id(uid)
             db = init_db()
@@ -281,6 +300,16 @@ def google_callback(request: Request, state: str = "", code: str = ""):
                 user = get_user_by_id(uid)
             if not user:
                 raise HTTPException(409, "Cannot create Google profile")
+
+            if wants_admin:
+                if not (is_google_admin or is_admin_user(user)):
+                    denied = RedirectResponse("/login?tab=admin&error=admin_google_forbidden", status_code=303)
+                    denied.delete_cookie("google_state")
+                    return denied
+                start_admin_session(response, user_id=user.user_id)
+            elif is_google_admin or is_admin_user(user):
+                start_admin_session(response, user_id=user.user_id)
+
             target_user_id = str(user.user_id)
             session = start_user_session(response, user)
         granted = set(data.get("scope", "").split())

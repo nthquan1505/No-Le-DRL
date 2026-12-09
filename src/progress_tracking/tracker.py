@@ -188,20 +188,21 @@ def check_user_progress(
 
             if upcoming_start <= now < ev_start:
                 _emit_notification(ev, eid, NotificationType.REMINDER_ATTEND)
-            elif ev_start <= now <= effective_end:
+            elif now >= ev_start:
                 if status == "registered":
                     status = _transition_status(eid, status, "in_progress")
-                _emit_notification(ev, eid, NotificationType.REMINDER_EVENT_START)
+                if now <= effective_end:
+                    _emit_notification(ev, eid, NotificationType.REMINDER_EVENT_START)
 
         # 3. Post-event phase milestones (`now > ev_end`)
         if ev_end is not None and now > ev_end:
             if status == "in_progress":
                 _emit_notification(ev, eid, NotificationType.REMINDER_EVIDENCE)
-            elif status in ("registered", "interested"):
+            elif status == "interested":
                 status = _transition_status(eid, status, "missed")
                 _emit_notification(ev, eid, NotificationType.MISSED_EVENT)
 
-            if status in ("interested", "registered", "in_progress", "missed"):
+            if status == "in_progress":
                 result.prompts.append(
                     {
                         "prompt_type": "confirm_completion",
