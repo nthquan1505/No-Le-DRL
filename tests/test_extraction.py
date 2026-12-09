@@ -125,6 +125,26 @@ class TestPreFilter(unittest.TestCase):
         self.assertTrue(decision.is_candidate)
         self.assertTrue(decision.is_lifecycle_signal)
 
+    def test_qualifies_mandatory_drl_and_respects_negations(self) -> None:
+        shcd = (
+            "THÔNG BÁO TUẦN SINH HOẠT CÔNG DÂN SINH VIÊN ĐẦU KHÓA 2026\n"
+            "Thời gian: 08h00 ngày 20/09/2026 tại Giảng đường 1."
+        )
+        d_shcd = reason_about_post(shcd)
+        self.assertTrue(d_shcd.is_candidate)
+        self.assertIn("mandatory_drl_signal", d_shcd.reason)
+
+        course_eval = (
+            "THÔNG BÁO KHẢO SÁT ĐÁNH GIÁ MÔN HỌC HỌC KỲ 1\n"
+            "Sinh viên vui lòng hoàn thành đánh giá hoạt động giảng dạy trước ngày 25/12/2026."
+        )
+        d_eval = reason_about_post(course_eval)
+        self.assertTrue(d_eval.is_candidate)
+        self.assertIn("mandatory_drl_signal", d_eval.reason)
+
+        negated = "Chia sẻ tài liệu ôn tập cuối kỳ, không bắt buộc và không trừ điểm sinh viên."
+        self.assertFalse(reason_about_post(negated).is_candidate)
+
 
 class TestDirectLLMAndHeuristics(unittest.TestCase):
     """Verify Option B Direct REST client, key rotation, Groq failover, and URL/date sanitizers."""
@@ -346,6 +366,75 @@ class TestDirectLLMAndHeuristics(unittest.TestCase):
         self.assertEqual(d_heur.extraction_method, "heuristic")
         self.assertEqual(d_heur.classification, "new_or_active_event")
         self.assertEqual(d_heur.registration_url, "https://forms.gle/icpc2026")
+
+    def test_extracts_mandatory_penalty_metadata(self) -> None:
+        from src.extraction.heuristics import (
+            extract_mandatory_penalty_signal,
+            heuristic_extract_item,
+            sanitize_and_enrich_draft,
+        )
+
+        # SHCD -> mandatory -20
+        self.assertEqual(
+            extract_mandatory_penalty_signal("Thông báo tham gia Tuần Sinh hoạt Công dân 2026."),
+            (True, -20),
+        )
+        # Course evaluation -> mandatory -5
+        self.assertEqual(
+            extract_mandatory_penalty_signal("Nhắc nhở thực hiện đánh giá môn học HK1 đúng hạn."),
+            (True, -5),
+        )
+        # Explicit penalty -> -10
+        self.assertEqual(
+            extract_mandatory_penalty_signal("Sinh viên không điền form sẽ bị trừ 10 điểm rèn luyện."),
+            (True, -10),
+        )
+        # Generic mandatory without explicit points -> (True, None)
+        self.assertEqual(
+            extract_mandatory_penalty_signal("Sinh viên K25 bắt buộc điền form khảo sát nhu cầu học tập."),
+            (True, None),
+        )
+        # Negations -> (False, None)
+        self.assertEqual(
+            extract_mandatory_penalty_signal("Hoạt động tự nguyện, không bắt buộc và không bị trừ 5 điểm."),
+            (False, None),
+        )
+
+        # Heuristic end-to-end populates draft.is_mandatory & draft.penalty_credit
+        shcd_item = RawIngestionItem(
+            source_type="email",
+            source_id="shcd_1",
+            source_name="Phòng CTSV",
+            subject="Thông báo Tuần Sinh hoạt Công dân 2026",
+            content="Sinh viên K25 bắt buộc tham gia SHCD lúc 08h00 ngày 10/10/2026 tại Hội trường I.",
+            published_at=datetime(2026, 9, 25, 8, 0, tzinfo=UTC7),
+        )
+        d_shcd = heuristic_extract_item(shcd_item)
+        self.assertEqual(d_shcd.classification, "new_or_active_event")
+        self.assertTrue(d_shcd.is_mandatory)
+        self.assertEqual(d_shcd.penalty_credit, -20)
+        self.assertIn("20", d_shcd.award)
+
+        # Explicitly mocked LLM negative penalty overrides heuristic default
+        d_custom = sanitize_and_enrich_draft(
+            {
+                "classification": "new_or_active_event",
+                "title": "Khảo sát bắt buộc Khoa CNTT",
+                "description": "Khảo sát bắt buộc dành cho sinh viên.",
+                "is_mandatory": True,
+                "penalty_credit": 10,  # should normalize to -10
+            },
+            item=RawIngestionItem(
+                source_type="email",
+                source_id="mand_llm_1",
+                source_name="Khoa CNTT",
+                content="Sinh viên bắt buộc hoàn thành biểu mẫu khảo sát trước ngày 20/12/2026.",
+                published_at=datetime(2026, 12, 1, 9, 0, tzinfo=UTC7),
+            ),
+            method="gemini",
+        )
+        self.assertTrue(d_custom.is_mandatory)
+        self.assertEqual(d_custom.penalty_credit, -10)
 
 
 class TestQrAndGeocoder(unittest.TestCase):

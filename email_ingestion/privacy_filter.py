@@ -23,6 +23,7 @@ def load_filter_config(config_path=CONFIG_PATH):
             "giao lưu", "điểm rèn luyện", "ĐRL", "hạn đăng ký",
             "workshop", "ngày hội", "diễn giả", "chính thức mở",
             "hội thảo", "seminar", "talkshow", "tình nguyện", "chiến dịch",
+            "sinh hoạt công dân", "đánh giá môn học", "trừ điểm rèn luyện",
         ],
         "excluded_keywords": list(BASELINE_EXCLUDED_KEYWORDS),
         "non_event_keywords": list(BASELINE_NON_EVENT_KEYWORDS),
@@ -418,6 +419,10 @@ BASELINE_ACTIVE_REGISTRATION_CUES = [
     "mở cổng đăng ký",
     "forms.gle",
     "chính thức mở",
+    "sinh hoạt công dân",
+    "đánh giá môn học",
+    "khảo sát môn học",
+    "bắt buộc",
 ]
 
 

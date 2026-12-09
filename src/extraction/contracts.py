@@ -353,6 +353,8 @@ class ExtractedEventDraft:
     images_url: List[str] = field(default_factory=list)
     semester: Optional[str] = None
     parent_event_id: Optional[int] = None
+    is_mandatory: bool = False
+    penalty_credit: Optional[int] = None
     extraction_method: ExtractionMethod = "heuristic"
 
     @property

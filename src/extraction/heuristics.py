@@ -601,6 +601,85 @@ def clean_title(
     return (cleaned or candidate)[:300].strip()
 
 
+NEGATED_PENALTY_SPAN_RE = re.compile(
+    r"(?:\bkhong\s+bat\s+buoc\b|\bkhong\s+bi\s+tru(?:\s+\d+\s*(?:diem(?:\s+ren\s+luyen)?|d|drl))?|\bkhong\s+tru\s+diem\b|\btu\s+nguyen\b)",
+    re.IGNORECASE,
+)
+
+EXPLICIT_PENALTY_POINTS_RE = re.compile(
+    r"(?:"
+    r"(?:bi\s+)?tru\s+(?:ngay\s+|toi\s+da\s+)?(\d{1,2})\s*(?:diem(?:\s+ren\s+luyen)?|d\b|drl)"
+    r"|(?:phat|khau\s+tru)\s+(\d{1,2})\s*(?:diem(?:\s+ren\s+luyen)?|d\b|drl)"
+    r"|(?:bo\s+lo|khong\s+(?:tham\s+gia|hoan\s+thanh|thuc\s+hien|dien)|vi\s+pham)[^\n\.]{0,45}?(?:bi\s+)?tru\s*(\d{1,2})\s*(?:diem(?:\s+ren\s+luyen)?|d\b|drl)"
+    r"|(?:bo\s+lo|khong\s+(?:tham\s+gia|hoan\s+thanh|thuc\s+hien|dien)|bat\s+buoc|tru\s+diem)[^\n\.]{0,45}?-\s*(\d{1,2})\s*(?:diem(?:\s+ren\s+luyen)?|d\b|drl)"
+    r")",
+    re.IGNORECASE,
+)
+
+SHCD_MANDATORY_RE = re.compile(
+    r"(?:\btuan\s+sinh\s+hoat\s+cong\s+dan\b|\bsinh\s+hoat\s+cong\s+dan\b|\bshcd\b)",
+    re.IGNORECASE,
+)
+
+COURSE_EVAL_MANDATORY_RE = re.compile(
+    r"(?:"
+    r"\bdanh\s+gia\s+mon\s+hoc\b"
+    r"|\bkhao\s+sat\s+(?:mon\s+hoc|y\s+kien\s+sinh\s+vien\s+ve\s+hoat\s+dong\s+giang\s+day|hoat\s+dong\s+giang\s+day|chat\s+luong\s+giang\s+day)\b"
+    r"|\bdanh\s+gia\s+(?:hoat\s+dong|chat\s+luong)\s+giang\s+day\b"
+    r")",
+    re.IGNORECASE,
+)
+
+GENERIC_MANDATORY_FORM_RE = re.compile(
+    r"(?:\bbat\s+buoc\s+(?:tham\s+(?:gia|du)|hoan\s+thanh|thuc\s+hien|dien\s+(?:form|bieu\s+mau)|khao\s+sat|dang\s+ky)\b"
+    r"|\b(?:khao\s+sat|bieu\s+mau|hoat\s+dong)\s+bat\s+buoc\b"
+    r"|\b(?:bi\s+)?tru\s+(?:diem\s+ren\s+luyen|drl)\b)",
+    re.IGNORECASE,
+)
+
+
+def extract_mandatory_penalty_signal(text: str) -> Tuple[bool, Optional[int]]:
+    """Detect whether text describes a mandatory DRL activity and extract negative penalty points if any."""
+    ascii_text = normalize_vi_ascii(text)
+    if not ascii_text:
+        return False, None
+
+    cleaned = NEGATED_PENALTY_SPAN_RE.sub(" ", ascii_text)
+
+    for match in EXPLICIT_PENALTY_POINTS_RE.finditer(cleaned):
+        for grp in match.groups():
+            if grp:
+                val = max(1, min(100, int(grp)))
+                return True, -val
+
+    if SHCD_MANDATORY_RE.search(cleaned):
+        return True, -20
+
+    if COURSE_EVAL_MANDATORY_RE.search(cleaned):
+        return True, -5
+
+    if GENERIC_MANDATORY_FORM_RE.search(cleaned):
+        return True, None
+
+    return False, None
+
+
+def _coerce_negative_penalty(raw_val: Any) -> Optional[int]:
+    if raw_val is None or isinstance(raw_val, bool):
+        return None
+    if isinstance(raw_val, (int, float)):
+        num = int(round(float(raw_val)))
+        return -min(100, abs(num)) if num != 0 else None
+    text = str(raw_val).strip()
+    if not text:
+        return None
+    try:
+        num = int(round(float(text)))
+        return -min(100, abs(num)) if num != 0 else None
+    except ValueError:
+        return None
+
+
 def infer_lifecycle_classification(text: str, raw_cls: Optional[str]) -> EventClassification:
     """Validate or infer `EventClassification` from raw LLM output + explicit text cues."""
     ascii_text = normalize_vi_ascii(text)
@@ -784,6 +863,18 @@ def sanitize_and_enrich_draft(
     fee = str(raw_data.get("fee") or fallback["fee"] or "").strip()
     award = str(raw_data.get("award") or fallback["award"] or "").strip()
 
+    raw_penalty = _coerce_negative_penalty(raw_data.get("penalty_credit"))
+    det_mandatory, det_penalty = extract_mandatory_penalty_signal(full_text)
+    penalty_credit = raw_penalty if raw_penalty is not None else det_penalty
+    is_mandatory = bool(raw_data.get("is_mandatory", False)) or det_mandatory or (
+        penalty_credit is not None and penalty_credit < 0
+    )
+    if is_mandatory and not award:
+        if penalty_credit is not None and penalty_credit < 0:
+            award = f"Hoạt động bắt buộc (bỏ lỡ bị trừ {abs(penalty_credit)} điểm rèn luyện)"
+        else:
+            award = "Hoạt động bắt buộc theo quy chế"
+
     return ExtractedEventDraft(
         source_id=item.source_id,
         classification=cls,
@@ -806,6 +897,8 @@ def sanitize_and_enrich_draft(
         registration_url=reg_url,
         post_url=item.post_url,
         images_url=list(item.images_url),
+        is_mandatory=is_mandatory,
+        penalty_credit=penalty_credit,
         extraction_method=method,
     )
 

@@ -163,6 +163,23 @@ ADMIN_SURVEY_OR_BOOTH_RE = re.compile(
     re.IGNORECASE,
 )
 
+MANDATORY_NEGATION_GUARD_RE = re.compile(
+    r"(?:\bkhong\s+bat\s+buoc\b|\bkhong\s+bi\s+tru\b|\bkhong\s+tru\s+diem\b)",
+    re.IGNORECASE,
+)
+
+MANDATORY_DRL_SIGNAL_RE = re.compile(
+    r"(?:"
+    r"\b(?:tuan\s+)?sinh\s+hoat\s+cong\s+dan\b|\bshcd\b"
+    r"|\bdanh\s+gia\s+mon\s+hoc\b"
+    r"|\bkhao\s+sat\s+(?:mon\s+hoc|y\s+kien\s+sinh\s+vien\s+ve\s+hoat\s+dong\s+giang\s+day|hoat\s+dong\s+giang\s+day|chat\s+luong\s+giang\s+day|bat\s+buoc)\b"
+    r"|\bdanh\s+gia\s+(?:hoat\s+dong|chat\s+luong)\s+giang\s+day\b"
+    r"|\b(?:bi\s+)?tru\s+(?:\d{1,2}\s*)?(?:diem\s+ren\s+luyen|drl|diem)\b"
+    r"|\bbat\s+buoc\s+(?:tham\s+(?:gia|du)|hoan\s+thanh|thuc\s+hien|dien\s+(?:form|bieu\s+mau)|khao\s+sat|dang\s+ky)\b"
+    r")",
+    re.IGNORECASE,
+)
+
 # ---------------------------------------------------------------------------
 # Step 2: Positive qualification signals
 # ---------------------------------------------------------------------------
@@ -213,6 +230,14 @@ EVENT_KEYWORDS_ASCII: Tuple[str, ...] = (
     "bit.ly",
     "tinyurl",
     "linktr.ee",
+    "sinh hoat cong dan",
+    "shcd",
+    "danh gia mon hoc",
+    "khao sat mon hoc",
+    "bat buoc",
+    "tru diem",
+    "tru drl",
+    "bai thu hoach",
 )
 
 SCHEDULE_OR_URL_CUE_RE = re.compile(
@@ -297,7 +322,9 @@ def reason_about_post(content: str, subject: str = "") -> PreFilterDecision:
         )
 
     m_survey_or_booth = ADMIN_SURVEY_OR_BOOTH_RE.search(ascii_text)
-    if m_survey_or_booth and not has_active_cta:
+    stripped_neg_ascii = MANDATORY_NEGATION_GUARD_RE.sub(" ", ascii_text)
+    m_mandatory = MANDATORY_DRL_SIGNAL_RE.search(stripped_neg_ascii)
+    if m_survey_or_booth and not has_active_cta and not m_mandatory:
         return PreFilterDecision(
             is_candidate=False,
             reason=f"disqualified:admin_survey_or_fundraising_booth ({m_survey_or_booth.group(0)})",
@@ -330,6 +357,13 @@ def reason_about_post(content: str, subject: str = "") -> PreFilterDecision:
             is_candidate=True,
             reason=f"qualified:strong_event_signal ({m_strong.group(0)})",
             matched_signals=matched_kws or [m_strong.group(0)],
+        )
+
+    if m_mandatory:
+        return PreFilterDecision(
+            is_candidate=True,
+            reason=f"qualified:mandatory_drl_signal ({m_mandatory.group(0)})",
+            matched_signals=matched_kws or [m_mandatory.group(0)],
         )
 
     if len(matched_kws) >= 3:

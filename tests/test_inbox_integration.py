@@ -478,6 +478,39 @@ class TestInboxServiceAndEmailIngestionContract(unittest.TestCase):
         self.assertTrue(logged[0].is_event)
         self.assertEqual(logged[0].event_id, out["results"][0]["event_id"])
 
+    def test_privacy_gate_allows_mandatory_drl_and_blocks_private_items(self) -> None:
+        from email_ingestion.privacy_filter import load_filter_config, passes_privacy_and_keyword_gate
+
+        cfg = load_filter_config()
+        # 1. SHCD email passes even without regular workshop/competition words
+        ok_shcd, reason_shcd, matched_shcd = passes_privacy_and_keyword_gate(
+            "Phòng CTSV <ctsv@hcmus.edu.vn>",
+            "Thông báo lịch Tuần Sinh hoạt Công dân 2026",
+            "Sinh viên khóa mới tham gia SHCD, xem chi tiết bài thu hoạch và đường dẫn điểm danh.",
+            config=cfg,
+        )
+        self.assertTrue(ok_shcd, f"Expected SHCD email to pass, got {reason_shcd}")
+        self.assertTrue(any("sinh hoạt công dân" in k.lower() or "shcd" in k.lower() for k in matched_shcd))
+
+        # 2. Course evaluation passes even if body contains 'cảm ơn' / soft closing phrasing
+        ok_eval, reason_eval, _ = passes_privacy_and_keyword_gate(
+            "Phòng ĐT <pdt@hcmus.edu.vn>",
+            "Nhắc nhở thực hiện đánh giá môn học HK1",
+            "Nhà trường gửi lời cảm ơn các bạn đã góp ý. Đánh giá môn học là khảo sát bắt buộc; không thực hiện sẽ bị trừ 5 điểm rèn luyện.",
+            config=cfg,
+        )
+        self.assertTrue(ok_eval, f"Expected course eval email to pass, got {reason_eval}")
+
+        # 3. Hard privacy exclusions MUST still block OTP / tuition even when mandatory words appear
+        ok_otp, reason_otp, _ = passes_privacy_and_keyword_gate(
+            "CTSV <ctsv@hcmus.edu.vn>",
+            "Mã OTP xác nhận sinh hoạt công dân",
+            "OTP đăng nhập bắt buộc của bạn là 123456.",
+            config=cfg,
+        )
+        self.assertFalse(ok_otp)
+        self.assertIn("excluded_private_keyword", reason_otp)
+
 
 @unittest.skipUnless(HAS_FASTAPI, "FastAPI TestClient not installed in current Python environment")
 class TestFastAPIInboxRoutes(unittest.TestCase):

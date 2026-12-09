@@ -46,7 +46,7 @@ SYSTEM_INSTRUCTION = f"""You are a precise university event extraction and summa
 Analyze each Facebook post or Email announcement (Vietnamese or English) and return a JSON array strictly matching the response schema.
 
 1. EVENT CLASSIFICATION (`classification`):
-- `"new_or_active_event"`: Announces registration or invites students to join a workshop, seminar, talkshow, competition, volunteering campaign, blood donation, festival, rewarded/DRL survey, or event collaborator/volunteer recruitment. Also use this for a newly announced round, stage, minigame, or companion workshop of an ongoing event/contest.
+- `"new_or_active_event"`: Announces registration or invites students to join a workshop, seminar, talkshow, competition, volunteering campaign, blood donation, festival, rewarded/DRL survey, or event collaborator/volunteer recruitment, as well as mandatory student activities/forms/surveys where skipping incurs Điểm rèn luyện penalty (e.g., Tuần sinh hoạt công dân / SHCD, khảo sát đánh giá môn học, biểu mẫu bắt buộc). Also use this for a newly announced round, stage, minigame, or companion workshop of an ongoing event/contest.
 - `"event_update"`: Updates an already-announced event (deadline extension, rescheduled date/time, venue change, newly opened link, final reminder).
 - `"event_cancellation"`: Indefinitely postpones or cancels an event.
 - `"not_event"`:
@@ -82,6 +82,8 @@ Analyze each Facebook post or Email announcement (Vietnamese or English) and ret
 {_FORMAT_DEFINITIONS_BLOCK}
 - `award`: Explicitly stated benefits/rewards only (do not assume certificates imply guaranteed Điểm rèn luyện unless stated), or `""`.
 - `organizer`: Organizing club/faculty/unit if stated in the post, or `""`.
+- `is_mandatory`: `true` if student participation/completion is mandatory or missing/skipping the activity/form/survey causes a Điểm rèn luyện deduction (e.g., SHCD, đánh giá môn học, khảo sát bắt buộc); otherwise `false`.
+- `penalty_credit`: Negative integer (e.g., `-5`, `-20`) when missing the activity/form incurs a stated or regulatory Điểm rèn luyện deduction; otherwise `null`.
 
 4. COMPACT EXAMPLES:
 - Example A (Recap with copy-pasted footer -> `not_event`):
@@ -147,6 +149,15 @@ GEMINI_ITEM_SCHEMA: Dict[str, Any] = {
         "format": {"type": "ARRAY", "items": {"type": "STRING", "enum": list(ALLOWED_FORMATS)}},
         "award": {"type": "STRING"},
         "organizer": {"type": "STRING"},
+        "is_mandatory": {
+            "type": "BOOLEAN",
+            "description": "True if participation/completion is mandatory or missing incurs DRL penalty, else false.",
+        },
+        "penalty_credit": {
+            "type": "INTEGER",
+            "nullable": True,
+            "description": "Negative integer DRL penalty if missed (e.g. -5 or -20), or null when non-penalty.",
+        },
         "registration_url": {
             "type": "STRING",
             "nullable": True,

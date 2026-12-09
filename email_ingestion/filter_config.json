@@ -1,6 +1,6 @@
 {
-  "version": 2,
-  "updated_at": "2026-11-16T19:50:00+07:00",
+  "version": 3,
+  "updated_at": "2026-12-09T11:20:00+07:00",
   "auto_sync_config": true,
   "allowed_senders": [
     "hcmus.edu.vn",
@@ -46,7 +46,19 @@
     "thể lệ",
     "báo cáo viên",
     "thử sức",
-    "cách thức"
+    "cách thức",
+    "sinh hoạt công dân",
+    "shcd",
+    "đánh giá môn học",
+    "khảo sát môn học",
+    "khảo sát hoạt động giảng dạy",
+    "đánh giá giảng dạy",
+    "khảo sát bắt buộc",
+    "bắt buộc tham gia",
+    "trừ điểm rèn luyện",
+    "trừ đrl",
+    "trừ điểm",
+    "bài thu hoạch"
   ],
   "excluded_keywords": [
     "mật khẩu",
@@ -98,7 +110,11 @@
     "đăng ký tham dự",
     "mở cổng đăng ký",
     "forms.gle",
-    "chính thức mở"
+    "chính thức mở",
+    "sinh hoạt công dân",
+    "đánh giá môn học",
+    "khảo sát môn học",
+    "bắt buộc"
   ],
   "newer_than_days": 14,
   "max_results": 20,
