@@ -285,7 +285,7 @@ def run_benchmark(
 
     DRLDatabaseManager.reset_instance()
     try:
-        with tempfile.TemporaryDirectory(prefix="eval_ext_") as tmp_dir:
+        with tempfile.TemporaryDirectory(prefix="eval_ext_", ignore_cleanup_errors=True) as tmp_dir:
             db = DRLDatabaseManager(db_path=Path(tmp_dir) / "eval_ext.db")
             geocoder = EventGeocoder(cache_path=None, enable_network_geocoding=False)
 
@@ -329,7 +329,11 @@ def run_benchmark(
                     )
             else:
                 if mode == "heuristic":
-                    llm = DirectLLMExtractor(key_pool=GeminiKeyPool(keys=[]), groq_api_key="")
+                    llm = DirectLLMExtractor(
+                        key_pool=GeminiKeyPool(keys=[]),
+                        groq_api_key="",
+                        vertex_tuned_endpoint="",
+                    )
                 else:
                     llm = DirectLLMExtractor()
                 pipeline = ExtractionPipeline(

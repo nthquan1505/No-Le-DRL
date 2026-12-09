@@ -28,7 +28,59 @@ from .prompts import GEMINI_BATCH_RESPONSE_SCHEMA, SYSTEM_INSTRUCTION, build_bat
 logger = logging.getLogger(__name__)
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+GEMINI_V1BETA_BASE = "https://generativelanguage.googleapis.com/v1beta"
 GROQ_CHAT_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+VERTEX_ENDPOINT_RE = re.compile(
+    r"^projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/endpoints/(?P<endpoint>[^/]+)$"
+)
+VERTEX_REP_LOCATIONS = frozenset({"us", "eu"})
+_VERTEX_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
+_cached_vertex_creds: Any = None
+
+
+def build_vertex_endpoint_url(endpoint_resource: str) -> Optional[Tuple[str, Optional[str]]]:
+    """Resolve a Vertex AI endpoint resource name or URL into `(generateContent_url, project_id)`."""
+    raw = (endpoint_resource or "").strip()
+    if not raw:
+        return None
+    if raw.startswith(("http://", "https://")):
+        url = raw if raw.endswith(":generateContent") else f"{raw}:generateContent"
+        m = re.search(r"/projects/([^/]+)/locations/", raw)
+        return url, (m.group(1) if m else None)
+    m = VERTEX_ENDPOINT_RE.match(raw)
+    if not m:
+        return None
+    project = m.group("project")
+    location = m.group("location").lower()
+    if location in VERTEX_REP_LOCATIONS:
+        host = f"aiplatform.{location}.rep.googleapis.com"
+    elif location == "global":
+        host = "aiplatform.googleapis.com"
+    else:
+        host = f"{location}-aiplatform.googleapis.com"
+    return f"https://{host}/v1/{raw}:generateContent", project
+
+
+def _default_vertex_access_token() -> Optional[str]:
+    """Obtain and cache an OAuth2 Bearer token via Google Application Default Credentials."""
+    global _cached_vertex_creds
+    try:
+        import google.auth  # type: ignore[import-untyped]
+        import google.auth.transport.requests  # type: ignore[import-untyped]
+    except Exception:
+        logger.warning("Vertex AI tuned endpoint configured, but `google-auth` is not installed.")
+        return None
+
+    try:
+        if _cached_vertex_creds is None:
+            _cached_vertex_creds, _ = google.auth.default(scopes=list(_VERTEX_SCOPES))
+        if not _cached_vertex_creds.valid or not _cached_vertex_creds.token:
+            _cached_vertex_creds.refresh(google.auth.transport.requests.Request())
+        return str(_cached_vertex_creds.token or "").strip() or None
+    except Exception as exc:
+        logger.warning("Failed to obtain Vertex AI ADC access token: %s", exc)
+        return None
 
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash-lite"
 FALLBACK_GEMINI_MODELS: Tuple[str, ...] = (
@@ -181,7 +233,7 @@ class GeminiKeyPool:
 
 
 class DirectLLMExtractor:
-    """Batch-capable Direct REST extractor (Custom OpenAI endpoint -> Gemini -> Groq -> Deterministic Heuristic)."""
+    """Batch-capable Direct REST extractor (Custom OpenAI -> Vertex Tuned -> Gemini -> Groq -> Heuristic)."""
 
     def __init__(
         self,
@@ -192,6 +244,8 @@ class DirectLLMExtractor:
         groq_model: Optional[str] = None,
         custom_llm_url: Optional[str] = None,
         custom_llm_model: Optional[str] = None,
+        vertex_tuned_endpoint: Optional[str] = None,
+        vertex_token_provider: Optional[Callable[[], Optional[str]]] = None,
         batch_size: Optional[int] = None,
         timeout_seconds: float = 50.0,
         http_post: Optional[HttpPostCallable] = None,
@@ -224,6 +278,19 @@ class DirectLLMExtractor:
             or os.environ.get("CUSTOM_LLM_MODEL", "").strip()
             or DEFAULT_CUSTOM_LLM_MODEL
         )
+        if vertex_tuned_endpoint is not None:
+            self.vertex_tuned_endpoint = vertex_tuned_endpoint.strip()
+        else:
+            env_vertex = os.environ.get("VERTEX_TUNED_ENDPOINT", "").strip()
+            if not env_vertex:
+                env_tuned = os.environ.get("GEMINI_TUNED_MODEL", "").strip()
+                if VERTEX_ENDPOINT_RE.match(env_tuned):
+                    env_vertex = env_tuned
+            self.vertex_tuned_endpoint = env_vertex
+        self._vertex_token_provider: Callable[[], Optional[str]] = (
+            vertex_token_provider or _default_vertex_access_token
+        )
+        self._vertex_disabled: bool = False
         self._unavailable_models: set[str] = set()
         env_batch = os.environ.get("GEMINI_BATCH_SIZE", "").strip()
         self.batch_size = max(
@@ -252,22 +319,82 @@ class DirectLLMExtractor:
             if custom_rows is not None:
                 return self._align_and_sanitize(chunk, custom_rows, method="groq")
 
-        # 1. Primary: Direct Gemini REST API with server-side `responseSchema`
+        # 1. Optional Vertex AI Tuned Gemini Endpoint (VERTEX_TUNED_ENDPOINT)
+        if self.vertex_tuned_endpoint and not self._vertex_disabled:
+            vertex_rows = self._try_vertex(user_prompt)
+            if vertex_rows is not None:
+                return self._align_and_sanitize(chunk, vertex_rows, method="gemini")
+
+        # 2. Primary: Direct Gemini REST API with server-side `responseSchema`
         parsed_rows = self._try_gemini(user_prompt)
         if parsed_rows is not None:
             return self._align_and_sanitize(chunk, parsed_rows, method="gemini")
 
-        # 2. Secondary: Direct Groq OpenAI-compatible REST API
+        # 3. Secondary: Direct Groq OpenAI-compatible REST API
         groq_rows = self._try_groq(user_prompt)
         if groq_rows is not None:
             return self._align_and_sanitize(chunk, groq_rows, method="groq")
 
-        # 3. Offline / All-cloud-down deterministic fallback
+        # 4. Offline / All-cloud-down deterministic fallback
         return [heuristic_extract_item(item) for item in chunk]
+
+    def _try_vertex(self, user_prompt: str) -> Optional[List[Dict[str, Any]]]:
+        resolved = build_vertex_endpoint_url(self.vertex_tuned_endpoint)
+        if not resolved:
+            logger.warning("Invalid VERTEX_TUNED_ENDPOINT format: %s", self.vertex_tuned_endpoint)
+            self._vertex_disabled = True
+            return None
+
+        url, project_id = resolved
+        token = self._vertex_token_provider()
+        if not token:
+            return None
+
+        headers: Dict[str, str] = {"Authorization": f"Bearer {token}"}
+        if project_id:
+            headers["x-goog-user-project"] = project_id
+
+        payload: Dict[str, Any] = {
+            "systemInstruction": {"role": "system", "parts": [{"text": SYSTEM_INSTRUCTION}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {
+                "temperature": 0.1,
+                "responseMimeType": "application/json",
+                "responseSchema": GEMINI_BATCH_RESPONSE_SCHEMA,
+            },
+        }
+
+        try:
+            status, _, body = self._http_post(url, headers, payload, self.timeout_seconds)
+        except Exception as exc:
+            logger.warning("Vertex AI network error on %s: %s", self.vertex_tuned_endpoint, exc)
+            return None
+
+        if status == 200:
+            rows = self._parse_gemini_response(body)
+            if rows is not None:
+                return rows
+            logger.warning("Vertex AI returned non-list JSON on %s", self.vertex_tuned_endpoint)
+            return None
+
+        if status == 404:
+            logger.warning("Vertex AI endpoint not found (404): %s", self.vertex_tuned_endpoint)
+            self._vertex_disabled = True
+            return None
+
+        logger.warning(
+            "Vertex AI HTTP %s on %s: %s",
+            status,
+            self.vertex_tuned_endpoint,
+            body[:200],
+        )
+        return None
 
     def _candidate_gemini_models(self) -> List[str]:
         models: List[str] = []
         tuned = os.environ.get("GEMINI_TUNED_MODEL", "").strip()
+        if VERTEX_ENDPOINT_RE.match(tuned):
+            tuned = ""
         for m in (tuned, self.gemini_model, *FALLBACK_GEMINI_MODELS):
             if m and m not in models and m not in self._unavailable_models:
                 models.append(m)
@@ -294,7 +421,10 @@ class DirectLLMExtractor:
                 key = self.key_pool.next_available_key(model=model)
                 if not key:
                     break
-                url = f"{GEMINI_API_BASE}/{model}:generateContent"
+                if model.startswith("tunedModels/"):
+                    url = f"{GEMINI_V1BETA_BASE}/{model}:generateContent"
+                else:
+                    url = f"{GEMINI_API_BASE}/{model}:generateContent"
                 headers = {"x-goog-api-key": key}
                 try:
                     status, resp_headers, body = self._http_post(

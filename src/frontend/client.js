@@ -1393,6 +1393,19 @@ function isUserCompletedEvent(ev) {
   return String(ev?.subscription?.status || '').trim().toLowerCase() === 'done';
 }
 
+const RIGHT_PANEL_SUB_STATUSES = new Set(['interested', 'registered', 'in_progress', 'done']);
+
+function isUserTrackedEvent(ev) {
+  const inlineSt = String(ev?.subscription?.status || '').trim().toLowerCase();
+  if (RIGHT_PANEL_SUB_STATUSES.has(inlineSt)) return true;
+  const eid = Number(ev?.event_id);
+  if (!eid) return false;
+  const subs = Array.isArray(state.dashboard?.subscriptions) ? state.dashboard.subscriptions : [];
+  const match = subs.find((s) => Number(s.event_id) === eid);
+  if (!match) return false;
+  return RIGHT_PANEL_SUB_STATUSES.has(String(match.status || '').trim().toLowerCase());
+}
+
 function inferCurrentSemesterLabel(nowDate = new Date()) {
   const utc7Ms = nowDate.getTime() + 7 * 60 * 60 * 1000;
   const d = new Date(utc7Ms);
@@ -1742,7 +1755,7 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
   );
 
   let items = state.allEvents.filter((ev) => {
-    if (isUserCompletedEvent(ev)) return false;
+    if (isUserTrackedEvent(ev)) return false;
     if (state.openOnly && !ev.is_open) return false;
     if (!matchesFormatFilter(ev)) return false;
     if (catSet && !catSet.has(Number(ev.category || 0))) return false;
@@ -3386,6 +3399,8 @@ async function removeSubscription(eventId, customToastMsg = null) {
       if (state.activeTab === 'discover') {
         await loadDiscoverEvents(true);
       }
+    } else if (state.allEvents.length) {
+      applyDiscoverFiltersAndRender(false);
     }
     showToast(customToastMsg || (wasDone ? 'Đã xóa hoạt động khỏi lịch sử cá nhân.' : 'Đã bỏ theo dõi hoạt động.'));
   } catch (err) {
