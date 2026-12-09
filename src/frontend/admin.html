@@ -189,7 +189,7 @@
               </label>
               <label class="check-row">
                 <input type="checkbox" class="admin-cat-cb" value="null" onchange="onToggleAdminCategory()" />
-                <span>Chưa phân loại (Null)</span>
+                <span>Chưa được phân loại</span>
               </label>
             </div>
           </div>
@@ -200,6 +200,9 @@
             <span class="filter-label">Trạng thái</span>
             <button type="button" id="adminOpenOnlyPill" class="status-toggle-pill" onclick="toggleAdminOpenOnly()">
               Chỉ hiện đang mở đăng ký
+            </button>
+            <button type="button" id="adminUncategorizedOnlyPill" class="status-toggle-pill" style="margin-top: 8px;" onclick="toggleAdminUncategorizedOnly()">
+              Chưa được phân loại
             </button>
           </div>
         </aside>
@@ -429,7 +432,7 @@
 
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script src="/admin.js?v=3"></script>
+  <script src="/admin.js?v=4"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

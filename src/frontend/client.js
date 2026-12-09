@@ -1613,6 +1613,20 @@ function isClientEventEnded(ev) {
   return false;
 }
 
+function hasEventRegistrationUrl(ev) {
+  return Boolean(String(ev?.registration_url || '').trim());
+}
+
+function isClientEventOpenForRegistration(ev) {
+  if (isClientEventEnded(ev)) return false;
+  if (!hasEventRegistrationUrl(ev)) return true;
+  return Boolean(ev?.is_open);
+}
+
+function isClientRegistrationClosed(ev) {
+  return !isClientEventOpenForRegistration(ev);
+}
+
 function applyDiscoverEvents(events) {
   const list = (Array.isArray(events) ? events : []).filter(
     (e) => e?.parent_event_id == null && !isUserCompletedEvent(e)
@@ -1622,7 +1636,7 @@ function applyDiscoverEvents(events) {
 
   // Smart fallback: if selected semester or sample DB only has past-date events, relax `openOnly` so feed isn't blank
   if ((keepEnded || !state.autoRelaxedOpenFilter) && state.openOnly && state.allEvents.length > 0) {
-    const hasAnyOpen = state.allEvents.some((e) => Boolean(e.is_open));
+    const hasAnyOpen = state.allEvents.some((e) => isClientEventOpenForRegistration(e));
     if (!hasAnyOpen) {
       state.openOnly = false;
       state.autoRelaxedOpenFilter = true;
@@ -1981,7 +1995,7 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
   let items = sourcePool.filter((ev) => {
     const inlineSt = _normalizeSubStatus(ev?.subscription?.status);
     if (inlineSt === 'done') return false;
-    if (state.openOnly && !ev.is_open) return false;
+    if (state.openOnly && !isClientEventOpenForRegistration(ev)) return false;
     if (!matchesFormatFilter(ev)) return false;
     if (catSet && !catSet.has(Number(ev.category || 0))) return false;
     if (noConflict && ev.fit != null && Number(ev.fit) < 0.35) return false;
@@ -2091,7 +2105,8 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
   const ptsBadge = pts > 0 ? `+${pts} ĐRL · ${catText}` : `Ghi nhận · ${catText}`;
   const isOnline = Boolean(ev.is_online);
   const isEnded = isClientEventEnded(ev);
-  const isRegClosed = isEnded || !ev.is_open;
+  const isOpenForReg = isClientEventOpenForRegistration(ev);
+  const isRegClosed = !isOpenForReg;
   const modeInfo = resolveEventModeInfo(ev);
   const isPending = state.pendingSubEventIds.has(eid);
 
@@ -2101,8 +2116,8 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
   const showUpdateNotice = isEventUpdatedWithin72HoursOfFirstSeen(ev);
 
   const regDeadlineStr = ev.reg_end_datetime
-    ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, ev.is_open)}`
-    : ev.is_open
+    ? `Hạn đăng ký: ${formatDeadlineLabel(ev.reg_end_datetime, isOpenForReg)}`
+    : isOpenForReg
       ? 'Hạn đăng ký: Mở tự do / Không giới hạn'
       : 'Hạn đăng ký: Đã đóng';
 
@@ -3217,8 +3232,8 @@ function buildDetailTimelineHtml(ev) {
       order: 2,
       label: 'Hạn đăng ký',
       ts: null,
-      value: ev?.is_open && !isEnded ? 'Mở tự do / Không giới hạn' : 'Đã đóng đăng ký',
-      forceStatus: ev?.is_open && !isEnded ? 'neutral' : 'passed',
+      value: isClientEventOpenForRegistration(ev) ? 'Mở tự do / Không giới hạn' : 'Đã đóng đăng ký',
+      forceStatus: isClientEventOpenForRegistration(ev) ? 'neutral' : 'passed',
     });
   }
 
@@ -3340,7 +3355,7 @@ function openEventDetailModal(eventId) {
   renderDetailImageStage();
 
   const isEnded = isClientEventEnded(ev);
-  const isRegClosed = isEnded || !ev.is_open;
+  const isRegClosed = isClientRegistrationClosed(ev);
   const modeInfo = resolveEventModeInfo(ev);
 
   document.getElementById('detailModalTitle').textContent = ev.title || 'Hoạt động';
@@ -3407,19 +3422,14 @@ function openEventDetailModal(eventId) {
         ? 'collaborator'
         : subEntry?.role || 'participant';
 
-  const endRaw = ev.event_end_datetime || null;
   const startRaw = ev.event_start_datetime || null;
-  let effEndMs = endRaw ? Date.parse(endRaw) : NaN;
-  if (Number.isNaN(effEndMs) && startRaw) {
-    const sMs = Date.parse(startRaw);
-    if (!Number.isNaN(sMs)) effEndMs = sMs + 3 * 3600 * 1000;
-  }
-  const hasEnded = Number.isNaN(effEndMs) ? true : Date.now() >= effEndMs;
-  const canComplete = subNorm === 'in_progress' && hasEnded;
-  const cannotCompleteReason =
-    subNorm !== 'in_progress'
-      ? 'Cần đăng ký tham gia và chờ sự kiện chuyển sang trạng thái Đang diễn ra'
-      : `Chỉ có thể hoàn thành sau khi sự kiện kết thúc (${formatDateVN(new Date(effEndMs).toISOString())})`;
+  const startMs = startRaw ? Date.parse(startRaw) : NaN;
+  const hasStarted = Number.isNaN(startMs) ? true : Date.now() >= startMs;
+  const isRegisteredOrInProgress = subNorm === 'registered' || subNorm === 'in_progress';
+  const canComplete = isRegisteredOrInProgress && hasStarted;
+  const cannotCompleteReason = !isRegisteredOrInProgress
+    ? 'Cần đăng ký tham gia sự kiện trước khi đánh dấu hoàn thành'
+    : `Chỉ có thể hoàn thành sau khi sự kiện bắt đầu (${formatDateVN(new Date(startMs).toISOString())})`;
 
   const roleRow = document.getElementById('detailRoleRow');
   if (roleRow) {
@@ -3606,7 +3616,7 @@ function openEventDetailModal(eventId) {
       ? `Trạng thái của bạn: ${statusLabelVN(subEntry.status)}`
       : isEnded
         ? 'Hoạt động đã kết thúc'
-        : !ev.is_open
+        : isRegClosed
           ? 'Đã quá hạn đăng ký'
           : 'Đang mở đăng ký';
   }
@@ -3693,7 +3703,7 @@ async function onDetailPrimaryAction() {
 
   const regTrust = getExternalUrlTrust(ev.registration_url);
   const safeRegUrl = regTrust ? regTrust.url : '';
-  const isRegClosed = isClientEventEnded(ev) || !ev.is_open;
+  const isRegClosed = isClientRegistrationClosed(ev);
   if (subEntry) {
     if (ev.registration_url && subEntry.status === 'interested') {
       if (isRegClosed) return;

@@ -12,6 +12,7 @@ const adminState = {
   filteredEvents: [],
   eventsPage: 1,
   openOnly: false,
+  uncategorizedOnly: false,
   selectedCategories: new Set(),
   fanpages: [],
   fanpagesLoaded: false,
@@ -369,6 +370,12 @@ function toggleAdminOpenOnly() {
   applyAdminEventFilters(true);
 }
 
+function toggleAdminUncategorizedOnly() {
+  adminState.uncategorizedOnly = !adminState.uncategorizedOnly;
+  document.getElementById('adminUncategorizedOnlyPill')?.classList.toggle('active', adminState.uncategorizedOnly);
+  applyAdminEventFilters(true);
+}
+
 function resetAdminEventFilters() {
   const termSel = document.getElementById('adminTermSelect');
   const yearSel = document.getElementById('adminYearSelect');
@@ -385,6 +392,8 @@ function resetAdminEventFilters() {
   if (searchIn) searchIn.value = '';
   adminState.openOnly = false;
   document.getElementById('adminOpenOnlyPill')?.classList.remove('active');
+  adminState.uncategorizedOnly = false;
+  document.getElementById('adminUncategorizedOnlyPill')?.classList.remove('active');
   const allCb = document.getElementById('adminCatCheckAll');
   if (allCb) allCb.checked = true;
   if (hadSem) {
@@ -417,6 +426,10 @@ function applyAdminEventFilters(resetPage = false) {
       }
       return adminState.selectedCategories.has(Number(ev._rubricCategory));
     });
+  }
+
+  if (adminState.uncategorizedOnly) {
+    items = items.filter((ev) => ev._rubricCategory == null);
   }
 
   if (adminState.openOnly) {

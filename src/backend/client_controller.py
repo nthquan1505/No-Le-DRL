@@ -409,13 +409,18 @@ def _format_event_for_client(
 
     tag_label, icon_kind = _derive_topic_tag(ev_row, cat_int)
     organizer = _extract_organizer_from_sources(ev_row.get("sources")) or "Nhà trường / Đoàn - Hội"
+    reg_url = str(ev_row.get("registration_url") or "").strip()
     reg_end = _parse_iso_utc7(ev_row.get("reg_end_datetime"))
     ev_start = _parse_iso_utc7(ev_row.get("event_start_datetime"))
     ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
 
-    effective_close = reg_end or ev_end or ev_start
-    is_open = True if effective_close is None else (effective_close >= now)
     is_ended = _is_event_ended(ev_row, now)
+    if not reg_url:
+        # Walk-in / no-form events remain open for registration until the event ends.
+        is_open = not is_ended
+    else:
+        effective_close = reg_end or ev_end or ev_start
+        is_open = True if effective_close is None else (effective_close >= now)
 
     comps = (rec_info or {}).get("components") or {}
     parent_eid = ev_row.get("parent_event_id")
@@ -1388,7 +1393,7 @@ async def api_subscribe_event(
         if requested_status == "done":
             raise HTTPException(
                 status_code=400,
-                detail="Bạn cần đăng ký tham gia và chờ sự kiện kết thúc trước khi đánh dấu hoàn thành.",
+                detail="Bạn cần đăng ký tham gia và chờ sự kiện bắt đầu trước khi đánh dấu hoàn thành.",
             )
         if requested_status in ("interested", "registered"):
             initial_status = requested_status
@@ -1511,22 +1516,18 @@ async def api_update_subscription_lifecycle(
                         or (ev_check and (bool(ev_check.get("is_mandatory")) or int(ev_check.get("penalty_credit") or 0) < 0))
                     )
                 )
-                if cur_status != "in_progress" and not is_mand_recovery:
+                if cur_status not in ("registered", "in_progress") and not is_mand_recovery:
                     raise HTTPException(
                         status_code=400,
-                        detail="Bạn cần đăng ký tham gia trước. Chỉ có thể đánh dấu hoàn thành khi sự kiện đang ở trạng thái 'Đang diễn ra' (in_progress).",
+                        detail="Bạn cần đăng ký tham gia trước khi đánh dấu hoàn thành.",
                     )
                 if ev_check:
                     now_dt = datetime.now(UTC7_TIMEZONE)
-                    ev_end = _parse_iso_utc7(ev_check.get("event_end_datetime"))
-                    if ev_end is None:
-                        ev_start = _parse_iso_utc7(ev_check.get("event_start_datetime"))
-                        if ev_start is not None:
-                            ev_end = ev_start + timedelta(hours=3)
-                    if ev_end is not None and now_dt < ev_end:
+                    ev_start = _parse_iso_utc7(ev_check.get("event_start_datetime"))
+                    if ev_start is not None and now_dt < ev_start:
                         raise HTTPException(
                             status_code=400,
-                            detail=f"Sự kiện chưa kết thúc (kết thúc lúc {ev_end.strftime('%d/%m/%Y %H:%M')}). Chỉ có thể nhận điểm sau khi sự kiện kết thúc.",
+                            detail=f"Sự kiện chưa bắt đầu (bắt đầu lúc {ev_start.strftime('%d/%m/%Y %H:%M')}). Chỉ có thể đánh dấu hoàn thành sau khi sự kiện bắt đầu.",
                         )
             updates["status"] = st
 
