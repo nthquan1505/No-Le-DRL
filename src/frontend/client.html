@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=30" />
+  <link rel="stylesheet" href="/client.css?v=31" />
 </head>
 
 <body>
@@ -599,53 +599,59 @@
       </div>
     </section>
 
-    <!-- ====================================================================
-         TAB 5: THỜI KHÓA BIỂU GOOGLE CALENDAR (XEM & CHỈNH SỬA)
-         ==================================================================== -->
     <!-- ======================================================================
          TAB 5: LỊCH (GOOGLE CALENDAR + LẬP KẾ HOẠCH TUẦN)
          ====================================================================== -->
     <section id="tab-timetable" class="tab-view" aria-labelledby="navTabTimetable">
-      <div class="page-header-row tt-header-row">
-        <div>
-          <h1 class="page-title">Lịch</h1>
-          <div class="tt-subtitle-row">
-            <span id="ttConnectedBadge" class="tt-status-chip is-connected" hidden>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect width="18" height="18" x="3" y="4" rx="2" />
-                <line x1="16" x2="16" y1="2" y2="6" />
-                <line x1="8" x2="8" y1="2" y2="6" />
-                <line x1="3" x2="21" y1="10" y2="10" />
-                <path d="m9 16 2 2 4-4" />
-              </svg>
-              Google Calendar đã kết nối
-            </span>
-            <a id="ttConnectLink" href="/auth/google?connect=true" class="link-btn tt-connect-inline-link">
-              Kết nối Google Calendar
-            </a>
-            <span id="ttWeekRangeLabel" class="tt-week-range-label">Đang tải tuần...</span>
+      <div class="card gcal-toolbar">
+        <div class="gcal-toolbar-left">
+          <h1 class="gcal-brand-title">Lịch</h1>
+          <button type="button" class="btn btn-outline btn-sm gcal-today-btn" onclick="jumpCalendarToday()">Hôm nay</button>
+          <div class="gcal-nav-arrows">
+            <button type="button" class="gcal-icon-btn" onclick="stepCalendarRange(-1)" aria-label="Khoảng trước">‹</button>
+            <button type="button" class="gcal-icon-btn" onclick="stepCalendarRange(1)" aria-label="Khoảng sau">›</button>
           </div>
+          <label class="gcal-title-wrap" title="Chọn nhanh ngày">
+            <span id="calRangeTitle" class="gcal-range-title">Đang tải...</span>
+            <input id="calJumpDateInput" type="date" class="gcal-hidden-date" aria-label="Chọn ngày nhanh"
+              onchange="onCalendarJumpDate(this.value)" />
+          </label>
+          <span id="ttConnectedBadge" class="tt-status-chip is-connected" hidden>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect width="18" height="18" x="3" y="4" rx="2" />
+              <line x1="16" x2="16" y1="2" y2="6" />
+              <line x1="8" x2="8" y1="2" y2="6" />
+              <line x1="3" x2="21" y1="10" y2="10" />
+              <path d="m9 16 2 2 4-4" />
+            </svg>
+            Google Calendar
+          </span>
+          <a id="ttConnectLink" href="/auth/google?connect=true" class="link-btn tt-connect-inline-link">
+            Kết nối Google Calendar
+          </a>
         </div>
 
-        <div class="tt-header-actions">
-          <button type="button" id="ttRefreshBtn" class="btn btn-outline btn-sm" onclick="refreshUnifiedCalendarWeek()"
-            aria-label="Tải lại lịch">
+        <div class="gcal-toolbar-right">
+          <select id="calViewModeSelect" class="filter-select gcal-view-select" aria-label="Chế độ xem lịch"
+            onchange="setCalendarViewMode(this.value)">
+            <option value="day">Ngày</option>
+            <option value="week" selected>Tuần</option>
+            <option value="month">Tháng</option>
+          </select>
+          <button type="button" id="ttRefreshBtn" class="btn btn-outline btn-sm gcal-refresh-btn"
+            onclick="refreshUnifiedCalendarWeek()" title="Làm mới lịch" aria-label="Làm mới lịch">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-2.64-6.36" />
               <polyline points="21 3 21 9 15 9" />
             </svg>
-            Làm mới
           </button>
-          <button type="button" id="ttAddEventBtn" class="btn btn-primary btn-sm" onclick="openCalendarEventModal()"
-            hidden>
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
-              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="12" x2="12" y1="5" y2="19" />
-              <line x1="5" x2="19" y1="12" y2="12" />
-            </svg>
-            Thêm lịch
+          <button type="button" id="ttAddEventBtn" class="btn btn-outline btn-sm" onclick="openCalendarEventModal()" hidden>
+            + Thêm lịch
+          </button>
+          <button type="button" id="openPlannerModalBtn" class="btn btn-primary btn-sm" onclick="openPlannerConfigModal()">
+            Lập kế hoạch tuần
           </button>
         </div>
       </div>
@@ -653,61 +659,8 @@
       <!-- Error Banner -->
       <div id="ttErrorBanner" class="tt-error-banner" role="alert" hidden></div>
 
-      <!-- Unified Week & Planner Toolbar -->
-      <div class="card rec-plan-bar">
-        <div class="rec-plan-bar-main">
-          <div class="rec-week-stepper">
-            <button type="button" class="btn btn-outline btn-sm rec-week-step-btn" onclick="stepPlanWeek(-7)"
-              aria-label="Tuần trước">‹</button>
-            <button type="button" class="btn btn-outline btn-sm" onclick="jumpPlanWeekToday()">Hôm nay</button>
-            <input id="planWeekStart" type="date" class="filter-select rec-week-input" aria-label="Tuần bắt đầu"
-              onchange="onPlanWeekInputChange()" />
-            <button type="button" class="btn btn-outline btn-sm rec-week-step-btn" onclick="stepPlanWeek(7)"
-              aria-label="Tuần sau">›</button>
-          </div>
-
-          <div class="rec-plan-bar-right">
-            <select id="planMode" class="filter-select rec-mode-select" aria-label="Chế độ tối ưu">
-              <option value="balanced">Cân bằng</option>
-              <option value="fast">Nhanh đủ điểm</option>
-              <option value="interest">Ưu tiên sở thích</option>
-            </select>
-
-            <button type="button" id="planAdvancedToggleBtn" class="btn btn-outline btn-sm" aria-expanded="false"
-              onclick="togglePlanAdvanced()">
-              Tùy chỉnh
-            </button>
-
-            <button id="planRunBtn" type="button" class="btn btn-primary btn-sm" onclick="loadWeeklyPlan()">
-              Lập kế hoạch
-            </button>
-          </div>
-        </div>
-
-        <div id="planAdvancedRow" class="rec-plan-advanced" hidden>
-          <div class="rec-plan-adv-field">
-            <label class="rec-plan-adv-label" for="planWeeklyTarget">Mục tiêu điểm tuần</label>
-            <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select"
-              placeholder="Theo thiếu học kỳ" />
-          </div>
-          <div class="rec-plan-adv-field">
-            <label class="rec-plan-adv-label" for="planMaxCore">Tối đa Core</label>
-            <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select" />
-          </div>
-          <div class="rec-plan-adv-field">
-            <label class="rec-plan-adv-label" for="planMaxOpt">Thêm Optional</label>
-            <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select" />
-          </div>
-          <div class="rec-plan-adv-field">
-            <label class="rec-plan-adv-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
-            <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select"
-              placeholder="Không giới hạn" />
-          </div>
-        </div>
-      </div>
-
       <div id="planContent" class="rec-plan-content">
-        <div class="card empty-box">Đang tải lịch tuần...</div>
+        <div class="card empty-box">Đang tải lịch...</div>
       </div>
     </section>
   </main>
@@ -1347,6 +1300,71 @@
   </div>
 
   <!-- ======================================================================
+       MODAL 6: LẬP KẾ HOẠCH TUẦN (POPUP CẤU HÌNH)
+       ====================================================================== -->
+  <div id="plannerConfigModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'plannerConfigModal')">
+    <div class="modal-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="plannerModalTitle">
+      <div class="modal-top">
+        <div class="modal-eyebrow-row">
+          <span class="modal-eyebrow">LẬP KẾ HOẠCH ĐRL</span>
+          <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('plannerConfigModal')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <h2 id="plannerModalTitle" class="modal-title">Lập kế hoạch tuần</h2>
+      </div>
+
+      <form id="plannerConfigForm" class="modal-body" onsubmit="submitPlannerConfigModal(event)" novalidate>
+        <div class="field-block">
+          <label for="planWeekStart" class="field-label">Tuần lập kế hoạch</label>
+          <input id="planWeekStart" type="date" class="text-input" onchange="updatePlannerModalWeekHint()" />
+          <div id="planWeekRangeHint" class="planner-modal-hint"></div>
+        </div>
+
+        <div class="field-block">
+          <label for="planMode" class="field-label">Chế độ tối ưu</label>
+          <select id="planMode" class="text-input">
+            <option value="balanced">Cân bằng</option>
+            <option value="fast">Nhanh đủ điểm</option>
+            <option value="interest">Ưu tiên sở thích</option>
+          </select>
+        </div>
+
+        <div class="tt-form-grid-2">
+          <div class="field-block">
+            <label for="planWeeklyTarget" class="field-label">Mục tiêu điểm tuần</label>
+            <input id="planWeeklyTarget" type="number" min="0" step="1" class="text-input"
+              placeholder="Theo thiếu học kỳ" />
+          </div>
+          <div class="field-block">
+            <label for="planMaxCore" class="field-label">Số lượng hoạt động mong muốn</label>
+            <input id="planMaxCore" type="number" min="1" max="20" value="4" class="text-input" />
+          </div>
+        </div>
+
+        <div class="field-block">
+          <label for="planMaxBudget" class="field-label">Ngân sách tối đa (VNĐ)</label>
+          <input id="planMaxBudget" type="number" min="0" step="10000" class="text-input"
+            placeholder="Không giới hạn" />
+        </div>
+
+        <p id="plannerModalError" class="tt-form-error" role="alert" hidden></p>
+
+        <div class="modal-footer tt-modal-footer">
+          <div class="modal-footer-btns" style="margin-left:auto;">
+            <button type="button" class="btn btn-outline" onclick="closeModal('plannerConfigModal')">Hủy</button>
+            <button type="submit" id="planRunBtn" class="btn btn-primary">Xác nhận</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ======================================================================
        MODAL 6: ONBOARDING LẦN ĐẦU — CHỌN KHOA, SỞ THÍCH & MỤC TIÊU
        ====================================================================== -->
   <div id="onboardingModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'onboardingModal')">
@@ -1458,7 +1476,7 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=32"></script>
+  <script src="/client.js?v=33"></script>
 </body>
 
 </html>

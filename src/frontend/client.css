@@ -6120,3 +6120,408 @@ button, input, select, textarea {
     justify-content: space-between;
   }
 }
+
+/* ==========================================================================
+   GOOGLE CALENDAR–STYLE TOOLBAR, DAY/WEEK HEADER & MONTH VIEW
+   ========================================================================== */
+
+.gcal-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 16px;
+  margin-bottom: 14px;
+}
+
+.gcal-toolbar-left,
+.gcal-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gcal-brand-title {
+  margin: 0 4px 0 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.02em;
+}
+
+.gcal-today-btn {
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-weight: 600;
+}
+
+.gcal-nav-arrows {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.gcal-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.gcal-icon-btn:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.gcal-title-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 8px;
+  transition: background 0.14s ease;
+}
+
+.gcal-title-wrap:hover {
+  background: var(--surface-subtle);
+}
+
+.gcal-range-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.gcal-hidden-date {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+
+.gcal-view-select {
+  width: auto;
+  min-width: 96px;
+  border-radius: 999px;
+  padding: 6px 28px 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gcal-refresh-btn {
+  padding: 6px 9px;
+  border-radius: 999px;
+}
+
+.gcal-calendar-card {
+  padding: 14px;
+}
+
+/* Google Calendar-like day header & current time indicator */
+.gcal-dow-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 0.03em;
+}
+
+.rec-cal-head-cell.is-today .gcal-dow-label {
+  color: var(--brand);
+}
+
+.gcal-day-num-btn {
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.gcal-day-num-btn:hover {
+  background: var(--surface-subtle);
+}
+
+.gcal-day-num-btn.is-today {
+  background: var(--brand);
+  color: #fff;
+}
+
+.gcal-day-num-btn.is-today:hover {
+  background: var(--brand-hover);
+}
+
+.rec-cal-wrap.is-day-view .rec-cal-inner {
+  min-width: 0;
+}
+
+.gcal-now-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #EA4335;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.gcal-now-dot {
+  position: absolute;
+  left: -4px;
+  top: -3.5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #EA4335;
+}
+
+/* Month View Grid */
+.gcal-month-grid {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.gcal-month-head {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  background: #FAF8F6;
+  border-bottom: 1px solid var(--border);
+}
+
+.gcal-month-head-cell {
+  padding: 8px 6px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  border-right: 1px solid var(--border);
+}
+
+.gcal-month-head-cell:last-child {
+  border-right: none;
+}
+
+.gcal-month-body {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.gcal-month-cell {
+  min-height: 116px;
+  padding: 6px 6px 8px;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+  background: var(--surface);
+  transition: background 0.12s ease;
+}
+
+.gcal-month-cell:nth-child(7n) {
+  border-right: none;
+}
+
+.gcal-month-cell:hover {
+  background: #FDFBF9;
+}
+
+.gcal-month-cell.is-outside {
+  background: #FAF9F7;
+}
+
+.gcal-month-cell.is-outside .gcal-month-date-btn {
+  color: var(--muted-light);
+}
+
+.gcal-month-cell-top {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 2px;
+}
+
+.gcal-month-date-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gcal-month-date-btn:hover {
+  background: var(--surface-subtle);
+}
+
+.gcal-month-date-btn.is-today {
+  background: var(--brand);
+  color: #fff;
+}
+
+.gcal-month-events {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.gcal-month-pill {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: none;
+  background: #EAF7F0;
+  color: #1E6B42;
+  font-size: 11.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  line-height: 1.3;
+}
+
+.gcal-month-pill.is-personal-busy {
+  background: #EFECE8;
+  color: #57534E;
+  cursor: default;
+}
+
+.gcal-month-pill.is-personal-busy.is-editable,
+.gcal-month-pill.is-personal-free.is-editable,
+.gcal-month-pill.is-personal-exam.is-editable {
+  cursor: pointer;
+}
+
+.gcal-month-pill.is-personal-free {
+  background: #F4FBF7;
+  color: #2E8B57;
+  border: 1px dashed #9BD2B4;
+}
+
+.gcal-month-pill.is-personal-exam {
+  background: #FEF2F2;
+  color: #B91C1C;
+}
+
+.gcal-month-pill.tier-pinned {
+  background: #EBF3FF;
+  color: #1D4ED8;
+}
+
+.gcal-month-pill.tier-core {
+  background: #EAF7F0;
+  color: #1E6B42;
+}
+
+.gcal-month-pill.tier-optional {
+  background: #FFF8E6;
+  color: #B45309;
+}
+
+.gcal-month-pill.tier-mandatory {
+  background: #FEF2F2;
+  color: #B91C1C;
+}
+
+.gcal-month-pill.is-task-done {
+  background: #F3F2F0;
+  color: #9C9690;
+  opacity: 0.7;
+  text-decoration: line-through;
+}
+
+.gcal-month-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  flex-shrink: 0;
+}
+
+.gcal-month-pill-text,
+.gcal-month-pill-btn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.gcal-month-pill-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gcal-month-more-btn {
+  border: none;
+  background: transparent;
+  padding: 1px 4px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gcal-month-more-btn:hover {
+  color: var(--brand);
+}
+
+.planner-modal-hint {
+  margin-top: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+@media (max-width: 768px) {
+  .gcal-month-grid {
+    overflow-x: auto;
+  }
+
+  .gcal-month-head,
+  .gcal-month-body {
+    min-width: 640px;
+  }
+}

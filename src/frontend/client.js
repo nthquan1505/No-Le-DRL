@@ -80,6 +80,8 @@ const recState = {
   plannerLastError: null,
   plannerAdvancedOpen: false,
   plannerShowPersonal: true,
+  calViewMode: 'week', // 'day' | 'week' | 'month'
+  calAnchorDate: null, // YYYY-MM-DD
 };
 
 const state = {
@@ -4622,50 +4624,147 @@ function renderRecommendMmr() {
 
 /* --- Sub-tab 4B: Kế hoạch tuần (Planner) --- */
 
+function _getMondayYmd(ymd) {
+  const dt = _parseYmd(ymd || _toYmdLocal(new Date()));
+  const diff = dt.getDay() === 0 ? -6 : 1 - dt.getDay();
+  dt.setDate(dt.getDate() + diff);
+  return _toYmdLocal(dt);
+}
+
+function _getMonthGridInfo(ymd) {
+  const dt = _parseYmd(ymd || _toYmdLocal(new Date()));
+  const year = dt.getFullYear();
+  const monthIndex = dt.getMonth();
+  const firstOfMonth = new Date(year, monthIndex, 1);
+  const lastOfMonth = new Date(year, monthIndex + 1, 0);
+  const startDiff = firstOfMonth.getDay() === 0 ? -6 : 1 - firstOfMonth.getDay();
+  const gridStartDt = new Date(year, monthIndex, 1 + startDiff);
+  const endDiff = lastOfMonth.getDay() === 0 ? 0 : 7 - lastOfMonth.getDay();
+  const gridEndDt = new Date(year, monthIndex + 1, endDiff);
+  const days = [];
+  const cur = new Date(gridStartDt);
+  while (cur <= gridEndDt) {
+    days.push(_toYmdLocal(cur));
+    cur.setDate(cur.getDate() + 1);
+  }
+  return {
+    year,
+    monthIndex,
+    gridStart: _toYmdLocal(gridStartDt),
+    gridEnd: _toYmdLocal(gridEndDt),
+    days,
+  };
+}
+
+function _formatCalendarHeaderTitle(viewMode, anchorYmd) {
+  const dt = _parseYmd(anchorYmd || _toYmdLocal(new Date()));
+  const d = dt.getDate();
+  const m = dt.getMonth() + 1;
+  const y = dt.getFullYear();
+  if (viewMode === 'day') {
+    return `${d} tháng ${m}, ${y}`;
+  }
+  if (viewMode === 'month') {
+    return `Tháng ${m}, ${y}`;
+  }
+  const mon = _parseYmd(_getMondayYmd(anchorYmd));
+  const sun = new Date(mon);
+  sun.setDate(mon.getDate() + 6);
+  const m1 = mon.getMonth() + 1;
+  const y1 = mon.getFullYear();
+  const m2 = sun.getMonth() + 1;
+  const y2 = sun.getFullYear();
+  if (y1 === y2 && m1 === m2) return `Tháng ${m1}, ${y1}`;
+  if (y1 === y2) return `Tháng ${m1} – Tháng ${m2}, ${y1}`;
+  return `Tháng ${m1}, ${y1} – Tháng ${m2}, ${y2}`;
+}
+
+function _updateCalendarToolbarTitle() {
+  const anchor = recState.calAnchorDate || _toYmdLocal(new Date());
+  const viewMode = recState.calViewMode || 'week';
+  const titleEl = document.getElementById('calRangeTitle');
+  if (titleEl) titleEl.textContent = _formatCalendarHeaderTitle(viewMode, anchor);
+  const jumpEl = document.getElementById('calJumpDateInput');
+  if (jumpEl) jumpEl.value = anchor;
+  const selEl = document.getElementById('calViewModeSelect');
+  if (selEl && selEl.value !== viewMode) selEl.value = viewMode;
+}
+
 function ensurePlanInit() {
+  if (!recState.calAnchorDate) {
+    recState.calAnchorDate = _toYmdLocal(new Date());
+  }
   const input = document.getElementById('planWeekStart');
   if (input && !input.value) {
-    const now = new Date();
-    const day = now.getDay();
-    const diff = day === 0 ? -6 : 1 - day; // Monday of current week
-    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
-    const yyyy = monday.getFullYear();
-    const mm = String(monday.getMonth() + 1).padStart(2, '0');
-    const dd = String(monday.getDate()).padStart(2, '0');
-    input.value = `${yyyy}-${mm}-${dd}`;
+    input.value = _getMondayYmd(recState.calAnchorDate);
   }
+  _updateCalendarToolbarTitle();
 }
 
 async function ensurePlannerLoaded(force = false) {
   ensurePlanInit();
-  const currentWeek = document.getElementById('planWeekStart')?.value || '';
+  const currentWeek = _getMondayYmd(recState.calAnchorDate);
   const planWeek = recState.plannerPayload?.planner_result?.week_start || '';
-  if (!force && !recState.dirty && recState.plannerPayload && (!currentWeek || !planWeek || currentWeek === planWeek)) {
+  if (!force && !recState.dirty && recState.plannerPayload && planWeek && currentWeek === planWeek && recState.calViewMode !== 'month') {
     renderWeeklyPlan(recState.plannerPayload);
     return;
   }
   await previewPlannerWeek();
 }
 
-function stepPlanWeek(deltaDays) {
+function setCalendarViewMode(mode) {
+  const next = mode === 'day' || mode === 'month' ? mode : 'week';
+  recState.calViewMode = next;
+  _updateCalendarToolbarTitle();
+  const planWeek = recState.plannerPayload?.planner_result?.week_start || '';
+  const anchorMonday = _getMondayYmd(recState.calAnchorDate || _toYmdLocal(new Date()));
+  if (recState.plannerPayload && next !== 'month' && planWeek === anchorMonday) {
+    renderWeeklyPlan(recState.plannerPayload);
+    return;
+  }
+  previewPlannerWeek();
+}
+
+function stepCalendarRange(dir) {
   ensurePlanInit();
-  const input = document.getElementById('planWeekStart');
-  if (!input || !input.value) return;
-  input.value = _addDaysYmd(input.value, deltaDays);
+  const step = dir < 0 ? -1 : 1;
+  const view = recState.calViewMode || 'week';
+  if (view === 'day') {
+    recState.calAnchorDate = _addDaysYmd(recState.calAnchorDate, step);
+  } else if (view === 'month') {
+    const dt = _parseYmd(recState.calAnchorDate);
+    const targetMonth = new Date(dt.getFullYear(), dt.getMonth() + step, 1);
+    recState.calAnchorDate = _toYmdLocal(targetMonth);
+  } else {
+    recState.calAnchorDate = _addDaysYmd(recState.calAnchorDate, step * 7);
+  }
+  _updateCalendarToolbarTitle();
   previewPlannerWeek();
 }
 
-function jumpPlanWeekToday() {
-  const input = document.getElementById('planWeekStart');
-  const now = new Date();
-  const day = now.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diff);
-  if (input) input.value = _toYmdLocal(monday);
+function jumpCalendarToday() {
+  recState.calAnchorDate = _toYmdLocal(new Date());
+  _updateCalendarToolbarTitle();
   previewPlannerWeek();
 }
 
-function onPlanWeekInputChange() {
+function onCalendarJumpDate(ymd) {
+  if (!ymd) return;
+  recState.calAnchorDate = ymd;
+  _updateCalendarToolbarTitle();
+  previewPlannerWeek();
+}
+
+function jumpToDayView(ymd) {
+  if (!ymd) return;
+  recState.calAnchorDate = ymd;
+  recState.calViewMode = 'day';
+  _updateCalendarToolbarTitle();
+  const planWeek = recState.plannerPayload?.planner_result?.week_start || '';
+  if (recState.plannerPayload && planWeek && _getMondayYmd(ymd) === planWeek) {
+    renderWeeklyPlan(recState.plannerPayload);
+    return;
+  }
   previewPlannerWeek();
 }
 
@@ -4676,13 +4775,45 @@ function clearPlannerSuggestions() {
 }
 
 async function refreshUnifiedCalendarWeek() {
-  const currentWeek = document.getElementById('planWeekStart')?.value || '';
   const planWeek = recState.plannerPayload?.planner_result?.week_start || '';
-  if (recState.plannerPayload && (!currentWeek || !planWeek || currentWeek === planWeek)) {
+  const curMonday = _getMondayYmd(recState.calAnchorDate || _toYmdLocal(new Date()));
+  if (recState.plannerPayload && planWeek && curMonday === planWeek && recState.calViewMode !== 'month') {
     await loadWeeklyPlan();
   } else {
     await previewPlannerWeek();
   }
+}
+
+function openPlannerConfigModal() {
+  ensurePlanInit();
+  const modal = document.getElementById('plannerConfigModal');
+  if (!modal) return;
+  const weekInput = document.getElementById('planWeekStart');
+  if (weekInput) {
+    weekInput.value = _getMondayYmd(recState.calAnchorDate || _toYmdLocal(new Date()));
+  }
+  updatePlannerModalWeekHint();
+  const errEl = document.getElementById('plannerModalError');
+  if (errEl) {
+    errEl.hidden = true;
+    errEl.textContent = '';
+  }
+  modal.hidden = false;
+}
+
+function updatePlannerModalWeekHint() {
+  const input = document.getElementById('planWeekStart');
+  const hint = document.getElementById('planWeekRangeHint');
+  if (!input || !hint) return;
+  const mon = _getMondayYmd(input.value || _toYmdLocal(new Date()));
+  const sun = _addDaysYmd(mon, 6);
+  const year = sun.slice(0, 4);
+  hint.textContent = `Khung tuần: T2 ${_formatDdMm(mon)} – CN ${_formatDdMm(sun)}/${year}`;
+}
+
+function submitPlannerConfigModal(ev) {
+  if (ev) ev.preventDefault();
+  loadWeeklyPlan({ fromModal: true });
 }
 
 function _syncActiveCalendarAfterSubChange() {
@@ -4794,19 +4925,23 @@ async function previewPlannerWeek() {
   const container = document.getElementById('planContent');
   if (!container) return;
 
-  const pickedDate = document.getElementById('planWeekStart')?.value || _toYmdLocal(new Date());
-  const dt = _parseYmd(pickedDate);
-  const diffToMon = dt.getDay() === 0 ? -6 : 1 - dt.getDay();
-  const mondayYmd = _addDaysYmd(pickedDate, diffToMon);
-  const sundayYmd = _addDaysYmd(mondayYmd, 6);
-  const weekDays = [];
-  for (let i = 0; i < 7; i += 1) weekDays.push(_addDaysYmd(mondayYmd, i));
+  const anchorYmd = recState.calAnchorDate || _toYmdLocal(new Date());
+  const viewMode = recState.calViewMode || 'week';
+  const mondayYmd = _getMondayYmd(anchorYmd);
 
-  ttState.selectedDay = mondayYmd;
-  ttState.weekStart = mondayYmd;
-  ttState.weekEnd = sundayYmd;
-  const rangeLabel = document.getElementById('ttWeekRangeLabel');
-  if (rangeLabel) rangeLabel.textContent = `Tuần ${_formatDdMm(mondayYmd)} – ${_formatDdMm(sundayYmd)}`;
+  let visibleDays = [];
+  if (viewMode === 'day') {
+    visibleDays = [anchorYmd];
+  } else if (viewMode === 'month') {
+    visibleDays = _getMonthGridInfo(anchorYmd).days;
+  } else {
+    for (let i = 0; i < 7; i += 1) visibleDays.push(_addDaysYmd(mondayYmd, i));
+  }
+
+  ttState.selectedDay = anchorYmd;
+  ttState.weekStart = visibleDays[0];
+  ttState.weekEnd = visibleDays[visibleDays.length - 1];
+  _updateCalendarToolbarTitle();
 
   const errBox = document.getElementById('ttErrorBanner');
   if (errBox) {
@@ -4823,7 +4958,10 @@ async function previewPlannerWeek() {
   let calConnected = ttState.connected;
   let personalEvents = [];
   try {
-    const data = await apiJson(`/api/client/calendar/events?day=${encodeURIComponent(mondayYmd)}`, { method: 'GET' });
+    const data = await apiJson(
+      `/api/client/calendar/events?day=${encodeURIComponent(anchorYmd)}&view=${encodeURIComponent(viewMode)}`,
+      { method: 'GET' }
+    );
     if (seq !== recState.plannerPreviewSeq) return;
     calConnected = Boolean(data?.connected);
     ttState.loadedOnce = true;
@@ -4843,13 +4981,15 @@ async function previewPlannerWeek() {
     }
   }
 
-  const subEvents = _collectSubscribedEventsForWeek(weekDays);
+  const subEvents = _collectSubscribedEventsForWeek(visibleDays);
   const preview = {
     isPreview: true,
+    viewMode,
+    anchorDate: anchorYmd,
     calendarStatus: calConnected ? 'synced' : 'local',
-    weekStart: mondayYmd,
-    weekEnd: _addDaysYmd(mondayYmd, 7),
-    weekDays,
+    weekStart: visibleDays[0],
+    weekEnd: _addDaysYmd(visibleDays[visibleDays.length - 1], 1),
+    weekDays: visibleDays,
     personalEvents,
     timedPlanEvents: subEvents.timed,
     flexEvents: subEvents.flex,
@@ -4863,27 +5003,15 @@ async function previewPlannerWeek() {
 function renderPlannerPreview(preview) {
   const container = document.getElementById('planContent');
   if (!container || !preview) return;
-  const timelineHtml = _renderWeeklyTimelineHtml(preview, { showPersonal: recState.plannerShowPersonal });
+  const viewHtml = _renderCalendarByViewMode(preview);
   const legendHtml = _renderPlanLegendHtml(preview);
-  const calStatusHtml = _renderPlanCalendarStatusHtml(preview);
   const calLayoutCls = legendHtml ? 'rec-cal-layout' : 'rec-cal-layout no-legend';
-  const displayWeekEnd = _addDaysYmd(preview.weekStart, 6);
-  const weekLabel = `Tuần ${_formatDdMm(preview.weekStart)} – ${_formatDdMm(displayWeekEnd)}`;
   const flexEvents = Array.isArray(preview.flexEvents) ? preview.flexEvents : [];
 
   container.innerHTML = `
-    <div class="card rec-plan-section-card">
-      <div class="rec-plan-section-head">
-        <div>
-          <h3 class="rec-plan-section-title">${escapeHtml(weekLabel)}</h3>
-          <div style="font-size:12.5px; color:var(--muted); margin-top:2px;">
-            Đang xem lịch tuần — nhấn <strong>Lập kế hoạch</strong> để gợi ý hoạt động ĐRL cho tuần này.
-          </div>
-        </div>
-        ${calStatusHtml}
-      </div>
+    <div class="card rec-plan-section-card gcal-calendar-card">
       <div class="${calLayoutCls}">
-        ${timelineHtml}
+        ${viewHtml}
         ${legendHtml}
       </div>
     </div>
@@ -4900,31 +5028,27 @@ function renderPlannerPreview(preview) {
   `;
 }
 
-function togglePlanAdvanced() {
-  recState.plannerAdvancedOpen = !recState.plannerAdvancedOpen;
-  const row = document.getElementById('planAdvancedRow');
-  const btn = document.getElementById('planAdvancedToggleBtn');
-  if (row) row.hidden = !recState.plannerAdvancedOpen;
-  if (btn) btn.setAttribute('aria-expanded', recState.plannerAdvancedOpen ? 'true' : 'false');
-}
-
-async function loadWeeklyPlan() {
+async function loadWeeklyPlan({ fromModal = false } = {}) {
   ensurePlanInit();
   const btn = document.getElementById('planRunBtn');
   const container = document.getElementById('planContent');
+  const modalErr = document.getElementById('plannerModalError');
+  if (modalErr) {
+    modalErr.hidden = true;
+    modalErr.textContent = '';
+  }
   if (!container) return;
 
-  const weekStart = document.getElementById('planWeekStart')?.value || '';
+  const pickedWeek = document.getElementById('planWeekStart')?.value || _getMondayYmd(recState.calAnchorDate);
+  const weekStart = _getMondayYmd(pickedWeek);
   const weeklyTargetRaw = document.getElementById('planWeeklyTarget')?.value;
   const mode = document.getElementById('planMode')?.value || 'balanced';
-  const maxCore = Number(document.getElementById('planMaxCore')?.value || 4);
-  const maxOpt = Number(document.getElementById('planMaxOpt')?.value || 2);
+  const maxCore = Math.max(1, Number(document.getElementById('planMaxCore')?.value || 4));
   const budgetRaw = document.getElementById('planMaxBudget')?.value;
 
   const planner = {
     mode,
     max_events_k: maxCore,
-    max_optional_k: maxOpt,
   };
   if (weekStart) planner.week_start = weekStart;
   if (weeklyTargetRaw !== '' && weeklyTargetRaw !== null && weeklyTargetRaw !== undefined) {
@@ -4940,7 +5064,7 @@ async function loadWeeklyPlan() {
     btn.disabled = true;
     btn.textContent = 'Đang tính...';
   }
-  if (!recState.plannerPayload) {
+  if (!fromModal && !recState.plannerPayload) {
     container.innerHTML = '<div class="card empty-box">Đang lập kế hoạch tuần cho bạn...</div>';
   }
 
@@ -4958,17 +5082,30 @@ async function loadWeeklyPlan() {
     recState.plannerLastError = null;
     recState.plannerLoadedOnce = true;
     recState.dirty = false;
+    recState.calAnchorDate = data?.planner_result?.week_start || weekStart;
+    if (recState.calViewMode === 'month') {
+      recState.calViewMode = 'week';
+    }
+    _updateCalendarToolbarTitle();
+    if (fromModal) {
+      closeModal('plannerConfigModal');
+    }
     renderWeeklyPlan(data);
   } catch (err) {
     if (reqSeq !== recState.plannerRequestSeq) return;
     recState.plannerLastError = err.message || 'Lỗi không xác định';
-    container.innerHTML = `<div class="card empty-box" style="color:var(--danger);">Không thể lập kế hoạch: ${escapeHtml(recState.plannerLastError)}</div>`;
+    if (fromModal && modalErr) {
+      modalErr.textContent = recState.plannerLastError;
+      modalErr.hidden = false;
+    } else {
+      container.innerHTML = `<div class="card empty-box" style="color:var(--danger);">Không thể lập kế hoạch: ${escapeHtml(recState.plannerLastError)}</div>`;
+    }
   } finally {
     if (reqSeq === recState.plannerRequestSeq) {
       recState.plannerLoading = false;
       if (btn) {
         btn.disabled = false;
-        btn.textContent = 'Lập kế hoạch';
+        btn.textContent = 'Xác nhận';
       }
     }
   }
@@ -5255,11 +5392,190 @@ function togglePlanPersonalLayer() {
   }
 }
 
-function _renderWeeklyTimelineHtml(plan, { showPersonal = true } = {}) {
-  const weekDays = plan.weekDays;
+function _renderCalendarByViewMode(plan) {
+  const viewMode = plan?.viewMode || recState.calViewMode || 'week';
+  const showPersonal = recState.plannerShowPersonal;
+  if (viewMode === 'month') {
+    return _renderMonthlyGridHtml(plan, { showPersonal });
+  }
+  if (viewMode === 'day') {
+    const anchor = recState.calAnchorDate || plan.anchorDate || (plan.weekDays && plan.weekDays[0]) || _toYmdLocal(new Date());
+    const dayArr = plan.weekDays && plan.weekDays.includes(anchor) ? [anchor] : [anchor];
+    return _renderWeeklyTimelineHtml(plan, { showPersonal, daysOverride: dayArr });
+  }
+  return _renderWeeklyTimelineHtml(plan, { showPersonal });
+}
+
+function _renderMonthlyGridHtml(plan, { showPersonal = true } = {}) {
+  const anchor = recState.calAnchorDate || plan.anchorDate || (plan.weekDays && plan.weekDays[0]) || _toYmdLocal(new Date());
+  const info = _getMonthGridInfo(anchor);
+  const days = info.days;
+  const dayIndex = new Map(days.map((d, idx) => [d, idx]));
+  const buckets = days.map(() => []);
+  const doneFlexSet = _loadDoneFlexTasks();
+  const todayYmd = _toYmdLocal(new Date());
+
+  const editableGcalIdxById = new Map();
+  (ttState.events || []).forEach((gEv, gIdx) => {
+    if (gEv && gEv.editable && gEv.id) {
+      editableGcalIdxById.set(String(gEv.id), gIdx);
+    }
+  });
+
+  if (showPersonal) {
+    (plan.personalEvents || []).forEach((pe) => {
+      const s = _parseIsoParts(pe.start_datetime);
+      const e = _parseIsoParts(pe.end_datetime);
+      if (!s) return;
+      if (pe.is_all_day || !s.hasTime) {
+        const endDate = e?.date || s.date;
+        days.forEach((d, idx) => {
+          if (d >= s.date && (e ? d < endDate || d === s.date : d === s.date)) {
+            buckets[idx].push({
+              kind: 'personal',
+              pe,
+              timePrefix: '',
+              sortMin: -1,
+            });
+          }
+        });
+      } else {
+        const idx = dayIndex.get(s.date);
+        if (idx !== undefined) {
+          buckets[idx].push({
+            kind: 'personal',
+            pe,
+            timePrefix: s.hm,
+            sortMin: s.min ?? 0,
+          });
+        }
+      }
+    });
+  }
+
+  (plan.flexEvents || []).forEach((ev) => {
+    const eidStr = String(ev.event_id || '');
+    const isDone = doneFlexSet.has(eidStr);
+    const indices = _resolveFlexTaskDayIndices(ev, days);
+    indices.forEach((idx) => {
+      buckets[idx].push({
+        kind: 'flex_task',
+        ev,
+        eidStr,
+        isDone,
+        sortMin: -1,
+      });
+    });
+  });
+
+  (plan.timedPlanEvents || []).forEach((ev) => {
+    const s = _parseIsoParts(ev.start_datetime);
+    if (!s) return;
+    const idx = dayIndex.get(s.date);
+    if (idx === undefined) return;
+    buckets[idx].push({
+      kind: 'drl',
+      ev,
+      timePrefix: s.hasTime ? s.hm : '',
+      sortMin: s.hasTime ? (s.min ?? 0) : 0,
+    });
+  });
+
+  const dowHeaders = ['THỨ 2', 'THỨ 3', 'THỨ 4', 'THỨ 5', 'THỨ 6', 'THỨ 7', 'CN'];
+  const cellsHtml = days.map((dk, idx) => {
+    const dt = _parseYmd(dk);
+    const isOutside = dt.getMonth() !== info.monthIndex;
+    const isToday = dk === todayYmd;
+    const dayNum = dt.getDate();
+    const dateLabel = dayNum === 1 ? `1 thg ${dt.getMonth() + 1}` : String(dayNum);
+    const items = buckets[idx].slice().sort((a, b) => a.sortMin - b.sortMin);
+    const maxVisible = 4;
+    const visibleItems = items.slice(0, maxVisible);
+    const overflowCount = items.length - visibleItems.length;
+
+    const pillsHtml = visibleItems.map((it) => {
+      if (it.kind === 'personal') {
+        const pe = it.pe;
+        const cls = pe.is_exam ? 'is-personal-exam' : pe.busy_status === 'free' ? 'is-personal-free' : 'is-personal-busy';
+        const gcalIdx = editableGcalIdxById.get(String(pe.event_id || ''));
+        const isEditable = gcalIdx !== undefined;
+        const label = `${it.timePrefix ? `${it.timePrefix} ` : ''}${pe.title || 'Lịch cá nhân'}`;
+        return `
+          <div class="gcal-month-pill ${cls}${isEditable ? ' is-editable' : ''}" title="${escapeHtml(label)}"
+            ${isEditable ? `role="button" tabindex="0" onclick="event.stopPropagation(); openCalendarEventModal(${gcalIdx})"` : ''}>
+            <span class="gcal-month-dot"></span>
+            <span class="gcal-month-pill-text">${escapeHtml(label)}</span>
+          </div>
+        `;
+      }
+      if (it.kind === 'flex_task') {
+        const ev = it.ev;
+        const tierKey = PLANNER_TIER_UI[ev.tier] ? ev.tier : 'core';
+        const numId = _parseRecNumericId(it.eidStr);
+        return `
+          <div class="gcal-month-pill tier-${tierKey}${it.isDone ? ' is-task-done' : ''}" title="${escapeHtml(ev.title || '')}">
+            <input type="checkbox" class="rec-cal-task-cb" ${it.isDone ? 'checked' : ''}
+              aria-label="Đánh dấu hoàn thành ${escapeHtml(ev.title || '')}"
+              onclick="event.stopPropagation()"
+              onchange="toggleFlexTaskDone('${escapeHtml(it.eidStr)}')" />
+            <button type="button" class="gcal-month-pill-btn" ${numId ? `onclick="event.stopPropagation(); openRecommendEventDetail(${numId})"` : ''}>
+              ${escapeHtml(ev.title || '')}
+            </button>
+          </div>
+        `;
+      }
+      const ev = it.ev;
+      const tierKey = PLANNER_TIER_UI[ev.tier] ? ev.tier : 'core';
+      const numId = _parseRecNumericId(ev.event_id);
+      const label = `${it.timePrefix ? `${it.timePrefix} ` : ''}${ev.title || ''}`;
+      return `
+        <button type="button" class="gcal-month-pill tier-${tierKey}" title="${escapeHtml(label)}"
+          ${numId ? `onclick="event.stopPropagation(); openRecommendEventDetail(${numId})"` : ''}>
+          <span class="gcal-month-dot"></span>
+          <span class="gcal-month-pill-text">${escapeHtml(label)}</span>
+        </button>
+      `;
+    }).join('');
+
+    const moreHtml = overflowCount > 0
+      ? `<button type="button" class="gcal-month-more-btn" onclick="event.stopPropagation(); jumpToDayView('${dk}')">+${overflowCount} khác</button>`
+      : '';
+
+    return `
+      <div class="gcal-month-cell${isOutside ? ' is-outside' : ''}${isToday ? ' is-today' : ''}" onclick="jumpToDayView('${dk}')">
+        <div class="gcal-month-cell-top">
+          <button type="button" class="gcal-month-date-btn${isToday ? ' is-today' : ''}"
+            onclick="event.stopPropagation(); jumpToDayView('${dk}')">${escapeHtml(dateLabel)}</button>
+        </div>
+        <div class="gcal-month-events">
+          ${pillsHtml}
+          ${moreHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="gcal-month-grid">
+      <div class="gcal-month-head">
+        ${dowHeaders.map((lbl) => `<div class="gcal-month-head-cell">${lbl}</div>`).join('')}
+      </div>
+      <div class="gcal-month-body">
+        ${cellsHtml}
+      </div>
+    </div>
+  `;
+}
+
+function _renderWeeklyTimelineHtml(plan, { showPersonal = true, daysOverride = null } = {}) {
+  const weekDays = Array.isArray(daysOverride) && daysOverride.length ? daysOverride : plan.weekDays;
   if (!weekDays.length) return '';
+  const isDayView = weekDays.length === 1;
   const dayIndex = new Map(weekDays.map((d, idx) => [d, idx]));
   const doneFlexSet = _loadDoneFlexTasks();
+  const todayYmd = _toYmdLocal(new Date());
+  const nowDt = new Date();
+  const nowMin = nowDt.getHours() * 60 + nowDt.getMinutes();
   const editableGcalIdxById = new Map();
   (ttState.events || []).forEach((gEv, gIdx) => {
     if (gEv && gEv.editable && gEv.id) {
@@ -5356,7 +5672,8 @@ function _renderWeeklyTimelineHtml(plan, { showPersonal = true } = {}) {
     );
   }
 
-  const dayColsHtml = timedByDay.map((items) => {
+  const dayColsHtml = timedByDay.map((items, colIdx) => {
+    const colYmd = weekDays[colIdx];
     const laidOut = _layoutDayOverlapColumns(items);
     const blocksHtml = laidOut.map((item) => {
       const topPx = ((item.startMin - startOriginMin) / 60) * pxPerHour;
@@ -5410,21 +5727,37 @@ function _renderWeeklyTimelineHtml(plan, { showPersonal = true } = {}) {
         </button>
       `;
     }).join('');
-    return `<div class="rec-cal-day-col" style="height:${bodyHeight}px;">${blocksHtml}</div>`;
+    let nowLineHtml = '';
+    if (colYmd === todayYmd && nowMin >= startOriginMin && nowMin <= maxHour * 60) {
+      const nowTop = ((nowMin - startOriginMin) / 60) * pxPerHour;
+      nowLineHtml = `<div class="gcal-now-line" style="top:${nowTop.toFixed(1)}px;"><span class="gcal-now-dot"></span></div>`;
+    }
+    return `<div class="rec-cal-day-col${colYmd === todayYmd ? ' is-today' : ''}" style="height:${bodyHeight}px;">${blocksHtml}${nowLineHtml}</div>`;
   }).join('');
 
+  const gridColsStyle = isDayView ? 'grid-template-columns: 56px minmax(0, 1fr);' : '';
   return `
-    <div class="rec-cal-wrap">
+    <div class="rec-cal-wrap${isDayView ? ' is-day-view' : ''}">
       <div class="rec-cal-inner">
-        <div class="rec-cal-head">
-          <div class="rec-cal-head-cell is-axis">Giờ</div>
+        <div class="rec-cal-head" style="${gridColsStyle}">
+          <div class="rec-cal-head-cell is-axis">GMT+7</div>
           ${weekDays.map((dk) => {
-            const h = _formatPlanGridHeader(dk);
-            return `<div class="rec-cal-head-cell"><div>${escapeHtml(h.dow)}</div><div class="rec-grid-date-sub">${escapeHtml(h.dm)}</div></div>`;
+            const dt = _parseYmd(dk);
+            const dows = ['CN', 'THỨ 2', 'THỨ 3', 'THỨ 4', 'THỨ 5', 'THỨ 6', 'THỨ 7'];
+            const dow = dows[dt.getDay()] || '';
+            const dayNum = dt.getDate();
+            const isToday = dk === todayYmd;
+            return `
+              <div class="rec-cal-head-cell${isToday ? ' is-today' : ''}">
+                <div class="gcal-dow-label">${escapeHtml(dow)}</div>
+                <button type="button" class="gcal-day-num-btn${isToday ? ' is-today' : ''}"
+                  onclick="jumpToDayView('${dk}')" title="Xem theo ngày">${dayNum}</button>
+              </div>
+            `;
           }).join('')}
         </div>
         ${hasAllDay ? `
-          <div class="rec-cal-allday">
+          <div class="rec-cal-allday" style="${gridColsStyle}">
             <div class="rec-cal-allday-axis">Task / Ngày</div>
             ${allDayItemsByDay.map((arr) => `
               <div class="rec-cal-allday-cell">
@@ -5454,7 +5787,7 @@ function _renderWeeklyTimelineHtml(plan, { showPersonal = true } = {}) {
             `).join('')}
           </div>
         ` : ''}
-        <div class="rec-cal-body">
+        <div class="rec-cal-body" style="${gridColsStyle}">
           <div class="rec-cal-hours" style="height:${bodyHeight}px;">${hourLabelsHtml.join('')}</div>
           ${dayColsHtml}
         </div>
@@ -5583,7 +5916,7 @@ function renderWeeklyPlan(rawResponse) {
   if (!container) return;
 
   const plan = normalizePlannerResult(rawResponse);
-  const timelineHtml = _renderWeeklyTimelineHtml(plan, { showPersonal: recState.plannerShowPersonal });
+  const timelineHtml = _renderCalendarByViewMode(plan);
   const legendHtml = _renderPlanLegendHtml(plan);
   const calStatusHtml = _renderPlanCalendarStatusHtml(plan);
   const calLayoutCls = legendHtml ? 'rec-cal-layout' : 'rec-cal-layout no-legend';
@@ -5595,8 +5928,11 @@ function renderWeeklyPlan(rawResponse) {
   if (plan.status === 'empty_pool') {
     container.innerHTML = `
       <div class="card empty-box" style="padding:14px 18px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; text-align:left;">
-        <span>Không có thêm hoạt động ĐRL mới phù hợp trong ${escapeHtml(weekLabel.toLowerCase())}. Thử chuyển sang tuần khác hoặc mở rộng tùy chỉnh.</span>
-        <button type="button" class="btn btn-outline btn-sm rec-plan-clear-btn" onclick="clearPlannerSuggestions()">Xóa gợi ý</button>
+        <span>Không có thêm hoạt động ĐRL mới phù hợp trong ${escapeHtml(weekLabel.toLowerCase())}. Thử chuyển sang tuần khác hoặc chỉnh lại thông số.</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <button type="button" class="btn btn-outline btn-sm rec-plan-clear-btn" onclick="openPlannerConfigModal()">Chỉnh lại</button>
+          <button type="button" class="btn btn-outline btn-sm rec-plan-clear-btn" onclick="clearPlannerSuggestions()">Xóa gợi ý</button>
+        </div>
       </div>
       ${timelineHtml ? `
         <div class="card rec-plan-section-card">
@@ -5657,6 +5993,7 @@ function renderWeeklyPlan(rawResponse) {
           <span class="rec-plan-status-pill ${plan.isTargetFeasible ? 'is-ok' : 'is-warn'}">
             ${plan.isTargetFeasible ? 'Đạt mục tiêu tuần' : 'Chưa đủ mục tiêu'}
           </span>
+          <button type="button" class="btn btn-outline btn-sm rec-plan-clear-btn" onclick="openPlannerConfigModal()">Chỉnh lại</button>
           <button type="button" class="btn btn-outline btn-sm rec-plan-clear-btn" onclick="clearPlannerSuggestions()">Xóa gợi ý</button>
         </div>
       </div>

@@ -318,6 +318,7 @@ def timetable(request: Request, day: date | None = None):
 async def api_get_calendar_events(
     request: Request,
     day: date | None = Query(default=None),
+    view: str = Query(default="week"),
 ):
     user = get_current_user_optional(request)
     if not user:
@@ -326,13 +327,35 @@ async def api_get_calendar_events(
     selected = day or datetime.now(ICT_TZ).date()
     monday = selected - timedelta(days=selected.weekday())
     sunday = monday + timedelta(days=6)
-    start_dt = datetime.combine(monday, clock_time.min, ICT_TZ)
-    end_dt = start_dt + timedelta(days=7)
+    v = (view or "week").strip().lower()
+    if v == "day":
+        range_start = selected
+        range_end = selected
+    elif v == "month":
+        first_of_month = selected.replace(day=1)
+        next_month = (
+            date(selected.year + 1, 1, 1)
+            if selected.month == 12
+            else date(selected.year, selected.month + 1, 1)
+        )
+        last_of_month = next_month - timedelta(days=1)
+        range_start = first_of_month - timedelta(days=first_of_month.weekday())
+        range_end = last_of_month + timedelta(days=6 - last_of_month.weekday())
+    else:
+        v = "week"
+        range_start = monday
+        range_end = sunday
+
+    start_dt = datetime.combine(range_start, clock_time.min, ICT_TZ)
+    end_dt = datetime.combine(range_end + timedelta(days=1), clock_time.min, ICT_TZ)
 
     token = credential(request)
     if not token:
         return {
             "connected": False,
+            "view": v,
+            "range_start": range_start.isoformat(),
+            "range_end": range_end.isoformat(),
             "week_start": monday.isoformat(),
             "week_end": sunday.isoformat(),
             "calendars": [],
@@ -348,6 +371,9 @@ async def api_get_calendar_events(
         )
         return {
             "connected": True,
+            "view": v,
+            "range_start": range_start.isoformat(),
+            "range_end": range_end.isoformat(),
             "week_start": monday.isoformat(),
             "week_end": sunday.isoformat(),
             "calendars": data["calendars"],
