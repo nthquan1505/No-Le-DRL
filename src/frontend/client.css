@@ -1898,6 +1898,30 @@ button, input, select, textarea {
   line-height: 1.45;
 }
 
+.history-disclaimer-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 11px 15px;
+  background: var(--amber-bg);
+  border: 1px solid var(--amber-border);
+  border-radius: var(--radius-md);
+  color: var(--amber-text);
+}
+
+.history-disclaimer-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.history-disclaimer-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--amber-text);
+}
+
 /* Category Accordions */
 .accordion-stack {
   background: var(--surface);
@@ -4746,6 +4770,40 @@ button, input, select, textarea {
   color: var(--brand-hover);
 }
 
+.rec-reload-icon {
+  display: block;
+}
+
+.rec-count-apply-btn:disabled {
+  opacity: 0.85;
+}
+
+.rec-count-apply-btn.is-loading {
+  border-color: var(--brand-banner-border);
+  background: var(--brand-soft);
+  color: var(--brand-hover);
+  cursor: wait;
+}
+
+.rec-count-apply-btn.is-loading .rec-reload-icon {
+  animation: recSpin 0.75s linear infinite;
+}
+
+@keyframes recSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.rec-mmr-list.is-loading {
+  opacity: 0.6;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
 .rec-banner-drawer {
   padding: 12px 16px;
   margin-bottom: 14px;
@@ -5978,6 +6036,66 @@ button, input, select, textarea {
   font-weight: 600;
   background: var(--success-soft);
   color: var(--success);
+}
+
+.tt-connect-inline-link {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.rec-plan-clear-btn {
+  font-size: 12px;
+  padding: 4px 10px;
+}
+
+.rec-cal-block.is-editable {
+  cursor: pointer;
+  transition: box-shadow 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.rec-cal-block.is-editable:hover {
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.08);
+  border-color: var(--brand);
+}
+
+.rec-cal-allday-chip.is-editable {
+  cursor: pointer;
+}
+
+.rec-cal-allday-chip.is-editable:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+
+.event-unhide-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--brand);
+  background: var(--surface);
+  color: var(--brand);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.event-unhide-btn:hover {
+  background: var(--brand-soft);
+}
+
+.hidden-reason-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  background: var(--surface-subtle);
+  color: var(--muted);
+  border: 1px solid var(--border);
 }
 
 @media (max-width: 768px) {

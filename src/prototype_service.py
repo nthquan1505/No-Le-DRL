@@ -1401,9 +1401,124 @@ class PrototypeService:
             )
         state, declared_sig = loaded
         self.profile_manager.reset_learned_behavior(state)
+        self.profile_store.clear_behaviors(user_id)
         self.profile_store.save_state(state, declared_sig)
         return {
             "profile_learning": self._format_profile_learning(state, profile_reset_reason=None),
+        }
+
+    def revert_recommendation_behavior(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Revert behavior(s) for `(user_id, event_id)` and replay remaining logs from declared baseline."""
+        req = dict(payload or {})
+        user_id = str(req.get("user_id") or "").strip()
+        if not user_id:
+            raise ValueError("Thiếu user_id.")
+
+        raw_eid = str(req.get("event_id") or "").strip()
+        if not raw_eid:
+            raise ValueError("Thiếu event_id.")
+
+        raw_actions = req.get("actions")
+        if raw_actions is None:
+            single_action = str(req.get("action") or "").strip()
+            actions_list = [single_action] if single_action else []
+        elif isinstance(raw_actions, (list, tuple, set)):
+            actions_list = [str(a).strip() for a in raw_actions if str(a).strip()]
+        else:
+            raise ValueError("actions phải là danh sách chuỗi hành vi hợp lệ.")
+
+        if not actions_list:
+            raise ValueError("Thiếu action hoặc actions cần hoàn tác.")
+        for act in actions_list:
+            if act not in VALID_BEHAVIOR_ACTIONS:
+                raise ValueError(
+                    f"Hành vi không hợp lệ '{act}'. Hợp lệ: {list(VALID_BEHAVIOR_ACTIONS)}."
+                )
+
+        loaded = self.profile_store.load_state(user_id)
+        if loaded is None:
+            return {
+                "ok": True,
+                "reverted_count": 0,
+                "weights_changed": False,
+                "profile_learning": None,
+                "hidden_event_ids": [],
+                "saved_event_ids": [],
+                "participated_event_ids": [],
+            }
+
+        state, declared_sig = loaded
+
+        candidate_ids_to_match = {raw_eid}
+        if raw_eid.isdigit():
+            candidate_ids_to_match.add(f"db_{raw_eid}")
+        elif raw_eid.startswith("db_") and raw_eid[3:].isdigit():
+            candidate_ids_to_match.add(raw_eid[3:])
+
+        weights_before = state.profile.weights.to_dict()
+
+        deleted_count = 0
+        for match_eid in sorted(candidate_ids_to_match):
+            deleted_count += self.profile_store.delete_behaviors(
+                user_id, match_eid, actions_list
+            )
+
+        action_set = set(actions_list)
+        preserved_hidden = [
+            eid
+            for eid in state.profile.hidden_event_ids
+            if not ("dismiss" in action_set and eid in candidate_ids_to_match)
+        ]
+        preserved_saved = [
+            eid
+            for eid in state.profile.saved_event_ids
+            if not ("save" in action_set and eid in candidate_ids_to_match)
+        ]
+        preserved_participated = [
+            eid
+            for eid in state.profile.participated_event_ids
+            if not ("joined" in action_set and eid in candidate_ids_to_match)
+        ]
+
+        # Also remove from state lists even if no log row existed (e.g. legacy profiles)
+        self.profile_manager.reset_learned_behavior(state)
+        state.profile.hidden_event_ids = preserved_hidden
+        state.profile.saved_event_ids = preserved_saved
+        state.profile.participated_event_ids = preserved_participated
+
+        cand_by_id: Dict[str, Tuple[Optional[List[float]], Optional[str]]] = {
+            str(c.event.event_id): (c.event_vec, c.event.title)
+            for c in self.rec_candidates
+        }
+
+        remaining_logs = self.profile_store.list_behaviors_chronological(user_id)
+        for row in remaining_logs:
+            r_eid = str(row["event_id"])
+            ev_vec, ev_title = cand_by_id.get(r_eid, (None, None))
+            sig = BehaviorSignal(
+                event_id=r_eid,
+                action=str(row["action"]),
+                event_vector=ev_vec,
+                score_components=row.get("score_components"),
+                dismiss_reason=row.get("dismiss_reason"),
+                event_title=ev_title,
+            )
+            self.profile_manager.record_behavior(state, sig)
+
+        self.profile_store.save_state(state, declared_sig)
+        weights_after = state.profile.weights.to_dict()
+        weights_changed = any(
+            abs(float(weights_after[k]) - float(weights_before[k])) > 1e-9
+            for k in weights_before
+        )
+        return {
+            "ok": True,
+            "reverted_count": deleted_count,
+            "weights_changed": weights_changed,
+            "profile_learning": self._format_profile_learning(state, profile_reset_reason=None),
+            "hidden_event_ids": list(state.profile.hidden_event_ids),
+            "saved_event_ids": list(state.profile.saved_event_ids),
+            "participated_event_ids": list(state.profile.participated_event_ids),
         }
 
     def get_recommendation_profile(self, user_id: str) -> Dict[str, Any]:

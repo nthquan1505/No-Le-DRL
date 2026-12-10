@@ -1612,11 +1612,16 @@ def run_weekly_planner(
         elif st == "interested":
             db_interested_ids.append(eid_str)
 
-    participated_event_ids = _ordered_union(participated_event_ids, db_done_ids)
     resolved_confirmed_ids = _ordered_union(
         db_confirmed_ids,
         [str(x) for x in (confirmed_event_ids or ())],
     )
+    confirmed_id_set = set(resolved_confirmed_ids)
+    participated_event_ids = [
+        eid
+        for eid in _ordered_union(participated_event_ids, db_done_ids)
+        if eid not in confirmed_id_set
+    ]
 
     pref_raw = _pick("pref_hours", [8.0, 21.0])
     pref_hours = (float(pref_raw[0]), float(pref_raw[1])) if len(pref_raw) == 2 else (8.0, 21.0)

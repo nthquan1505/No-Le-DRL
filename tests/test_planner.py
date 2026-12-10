@@ -3300,3 +3300,73 @@ class TestT10DeadlineGuardAndInterestedPriority:
         ps = out["pipeline_summary"]
         assert "db_105" in ps["interested_event_ids"]
         assert "db_105" not in ps["confirmed_event_ids"]
+
+    def test_registered_event_in_participated_list_stays_pinned(self, tmp_path: Path) -> None:
+        db_path = tmp_path / "t_reg_participated.db"
+        candidates = _seed_temp_drl_db(db_path)
+        embedder = _DeterministicStubEmbedder()
+        sample_embs = np.vstack([np.asarray(c.event_vec, dtype=np.float32) for c in candidates])
+
+        out = run_weekly_planner(
+            {
+                "use_db_user": True,
+                "user_id": "sv_plan_01",
+                "reference_now": REF_NOW_STR,
+                "participated_event_ids": ["db_102"],
+                "planner": {
+                    "week_start": WEEK_START_STR,
+                    "weekly_target": 5.0,
+                    "max_events_k": 4,
+                },
+            },
+            candidates=candidates,
+            sample_embeddings=sample_embs,
+            embedder=embedder,
+            db_path=db_path,
+        )
+        pr = out["planner_result"]
+        core_by_id = {e["event_id"]: e for e in pr["core_events"]}
+        dropped_by_id = {d["event_id"]: {r["code"] for r in d["reasons"]} for d in out["dropped_events"]}
+        assert "already_participated" not in dropped_by_id.get("db_102", set())
+        assert "db_102" in core_by_id and core_by_id["db_102"]["tier"] == "pinned"
+
+    def test_registered_event_needs_review_not_excluded(self, tmp_path: Path) -> None:
+        import dataclasses
+
+        db_path = tmp_path / "t_reg_needs_review.db"
+        candidates = _seed_temp_drl_db(db_path)
+        candidates = [
+            dataclasses.replace(
+                c,
+                classification={
+                    "status": "NEEDS_REVIEW",
+                    "predicted_group_id": None,
+                    "predicted_criterion_ref": None,
+                },
+            )
+            if c.event.event_id == "db_102"
+            else c
+            for c in candidates
+        ]
+        embedder = _DeterministicStubEmbedder()
+        sample_embs = np.vstack([np.asarray(c.event_vec, dtype=np.float32) for c in candidates])
+
+        out = run_weekly_planner(
+            {
+                "use_db_user": True,
+                "user_id": "sv_plan_01",
+                "reference_now": REF_NOW_STR,
+                "planner": {
+                    "week_start": WEEK_START_STR,
+                    "weekly_target": 5.0,
+                    "max_events_k": 4,
+                },
+            },
+            candidates=candidates,
+            sample_embeddings=sample_embs,
+            embedder=embedder,
+            db_path=db_path,
+        )
+        pr = out["planner_result"]
+        core_by_id = {e["event_id"]: e for e in pr["core_events"]}
+        assert "db_102" in core_by_id and core_by_id["db_102"]["tier"] == "pinned"

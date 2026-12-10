@@ -246,15 +246,15 @@ class HardConstraintFilter:
         for item in candidates:
             cls = item.classification or {}
             status = str(cls.get("status") or "UNKNOWN")
-            if require_predicted and status != "PREDICTED":
+            ev = item.event
+            is_confirmed = ev.event_id in confirmed_set
+            if require_predicted and status != "PREDICTED" and not is_confirmed:
                 excluded_not_predicted += 1
                 excluded_status_counts[status] = excluded_status_counts.get(status, 0) + 1
                 continue
 
-            ev = item.event
             rubric_item_id = cls.get("predicted_criterion_ref")
             parent_group_id = cls.get("predicted_group_id")
-            is_confirmed = ev.event_id in confirmed_set
 
             # Evaluate M6 credit & mandatory status
             credit = credit_provider.estimate_event_credit(
@@ -284,8 +284,8 @@ class HardConstraintFilter:
 
             reasons: List[DropReason] = []
 
-            # F1: already_participated
-            if ev.event_id in participated_set:
+            # F1: already_participated (confirmed events in C_user bypass)
+            if ev.event_id in participated_set and not is_confirmed:
                 reasons.append(
                     DropReason(
                         code="already_participated",
@@ -294,8 +294,12 @@ class HardConstraintFilter:
                     )
                 )
 
-            # F2: hidden_by_user (mandatory events bypass unless disabled)
-            if ev.event_id in hidden_set and not (mandatory_info.is_mandatory and mandatory_bypass_hidden):
+            # F2: hidden_by_user (mandatory & confirmed events bypass unless disabled)
+            if (
+                ev.event_id in hidden_set
+                and not is_confirmed
+                and not (mandatory_info.is_mandatory and mandatory_bypass_hidden)
+            ):
                 reasons.append(
                     DropReason(
                         code="hidden_by_user",
@@ -333,9 +337,18 @@ class HardConstraintFilter:
                 ):
                     ev_end_effective = end_dt_parsed
                 elif start_dt_parsed is not None:
-                    ev_end_effective = start_dt_parsed + timedelta(
-                        minutes=self._default_event_duration_min
+                    is_exact_midnight = (
+                        start_dt_parsed.hour == 0
+                        and start_dt_parsed.minute == 0
+                        and start_dt_parsed.second == 0
+                        and start_dt_parsed.microsecond == 0
                     )
+                    if is_exact_midnight:
+                        ev_end_effective = start_dt_parsed + timedelta(days=1)
+                    else:
+                        ev_end_effective = start_dt_parsed + timedelta(
+                            minutes=self._default_event_duration_min
+                        )
 
                 if ev_end_effective is not None and ev_end_effective <= ref_now:
                     reasons.append(
@@ -376,9 +389,9 @@ class HardConstraintFilter:
                         )
                     )
 
-            # F4: audience_mismatch (conservative: only filter when structured list is non-empty)
+            # F4: audience_mismatch (conservative: only filter when structured list is non-empty; confirmed events bypass)
             ta = ev.target_audience
-            if ta is not None and not ta.all_students:
+            if ta is not None and not ta.all_students and not is_confirmed:
                 mismatch_parts: List[str] = []
                 if ta.cohorts and profile.cohort:
                     ev_cohorts = {_normalize_cohort(c) for c in ta.cohorts if str(c).strip()}
@@ -449,12 +462,13 @@ class HardConstraintFilter:
                     )
                 )
 
-            # F7: too_far (when strict_max_travel is enabled; mandatory events bypass)
+            # F7: too_far (when strict_max_travel is enabled; mandatory & confirmed events bypass)
             if (
                 profile.strict_max_travel
                 and not _is_online_event(ev)
                 and profile.max_travel_min is not None
                 and travel_min > profile.max_travel_min
+                and not is_confirmed
                 and not (mandatory_info.is_mandatory and mandatory_bypass_travel)
             ):
                 reasons.append(

@@ -743,7 +743,52 @@ def _build_dashboard_payload(
             "days": upcoming_days_payload,
             "events": list(upcoming_unique_events.values()),
         },
+        "hidden_event_ids": _get_hidden_event_int_ids(user_id),
     }
+
+
+def _get_hidden_event_int_ids(user_id: str) -> List[int]:
+    """Return integer DB `event_id`s currently hidden in P4 `RecProfileStore`."""
+    try:
+        svc = get_prototype_service()
+        loaded = svc.profile_store.load_state(user_id)
+        if loaded is None:
+            return []
+        out: List[int] = []
+        seen = set()
+        for raw in loaded[0].profile.hidden_event_ids:
+            s = str(raw or "").strip()
+            if s.startswith("db_") and s[3:].isdigit():
+                eid = int(s[3:])
+            elif s.isdigit():
+                eid = int(s)
+            else:
+                continue
+            if eid not in seen:
+                seen.add(eid)
+                out.append(eid)
+        return out
+    except Exception:
+        return []
+
+
+def _revert_client_behavior_safe(
+    user_id: str,
+    event_id: int,
+    actions: Sequence[str],
+) -> None:
+    """Best-effort bridge to revert P4 behavior(s) and recompute learned weights."""
+    try:
+        svc = get_prototype_service()
+        svc.revert_recommendation_behavior(
+            {
+                "user_id": user_id,
+                "event_id": f"db_{int(event_id)}",
+                "actions": list(actions),
+            }
+        )
+    except Exception:
+        pass
 
 
 def _record_client_behavior_safe(
@@ -1037,6 +1082,132 @@ async def api_discover_events(
     return await asyncio.to_thread(_run_discover)
 
 
+@router.get("/api/client/hidden")
+async def api_client_hidden_events(user: User = Depends(require_current_user)):
+    """Return events currently hidden (`dismiss`) by the logged-in user."""
+    def _load_hidden() -> Dict[str, Any]:
+        db = get_drl_db()
+        svc = get_prototype_service()
+        loaded = svc.profile_store.load_state(user.user_id)
+        if loaded is None:
+            return {"count": 0, "events": []}
+
+        hidden_ordered_ids: List[int] = []
+        seen_ids = set()
+        for raw in reversed(list(loaded[0].profile.hidden_event_ids or [])):
+            s = str(raw or "").strip()
+            if s.startswith("db_") and s[3:].isdigit():
+                eid = int(s[3:])
+            elif s.isdigit():
+                eid = int(s)
+            else:
+                continue
+            if eid not in seen_ids:
+                seen_ids.add(eid)
+                hidden_ordered_ids.append(eid)
+
+        if not hidden_ordered_ids:
+            return {"count": 0, "events": []}
+
+        dismiss_meta: Dict[int, Dict[str, Any]] = {}
+        try:
+            for log in svc.profile_store.list_behaviors(user.user_id, limit=250):
+                if log.get("action") != "dismiss":
+                    continue
+                s = str(log.get("event_id") or "").strip()
+                if s.startswith("db_") and s[3:].isdigit():
+                    log_eid = int(s[3:])
+                elif s.isdigit():
+                    log_eid = int(s)
+                else:
+                    continue
+                if log_eid not in dismiss_meta:
+                    dismiss_meta[log_eid] = {
+                        "dismiss_reason": log.get("dismiss_reason"),
+                        "dismissed_at": log.get("created_at"),
+                    }
+        except Exception:
+            pass
+
+        placeholders = ", ".join("?" for _ in hidden_ordered_ids)
+        rows = db.fetch_all(
+            f"SELECT * FROM events WHERE event_id IN ({placeholders}) AND COALESCE(is_cancelled, 0) = 0;",
+            tuple(hidden_ordered_ids),
+            table="events",
+        )
+        rows_by_id = {int(r["event_id"]): r for r in rows}
+        subs_map = {
+            int(s["event_id"]): s
+            for s in db.fetch_all(
+                "SELECT * FROM event_subscription WHERE user_id = ?;",
+                (user.user_id,),
+                table="event_subscription",
+            )
+        }
+
+        calc = CreditCalculator(db=db)
+        ref_now = datetime.now(UTC7_TIMEZONE)
+        events_out: List[Dict[str, Any]] = []
+        for eid in hidden_ordered_ids:
+            row = rows_by_id.get(eid)
+            if row is None:
+                continue
+            item = _format_event_for_client(
+                row,
+                calc=calc,
+                sub_row=subs_map.get(eid),
+                now_dt=ref_now,
+            )
+            meta = dismiss_meta.get(eid) or {}
+            item["dismiss_reason"] = meta.get("dismiss_reason")
+            item["dismissed_at"] = meta.get("dismissed_at")
+            events_out.append(item)
+
+        return {"count": len(events_out), "events": events_out}
+
+    return await asyncio.to_thread(_load_hidden)
+
+
+@router.get("/api/client/events/{event_id}")
+async def api_client_event_detail(
+    event_id: int,
+    user: User = Depends(require_current_user),
+):
+    """Return full formatted detail for a single event (used by Planner/Calendar click modal)."""
+    def _load_single() -> Dict[str, Any]:
+        db = get_drl_db()
+        row = db.fetch_one(
+            "SELECT * FROM events WHERE event_id = ?;",
+            (int(event_id),),
+            table="events",
+        )
+        if not row:
+            raise HTTPException(status_code=404, detail="Không tìm thấy hoạt động.")
+
+        sub_row = db.fetch_one(
+            "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+            (user.user_id, int(event_id)),
+            table="event_subscription",
+        )
+        subevents_by_parent = (
+            _fetch_subevents_by_parent(db, [int(event_id)])
+            if row.get("parent_event_id") is None
+            else {}
+        )
+        calc = CreditCalculator(db=db)
+        ref_now = datetime.now(UTC7_TIMEZONE)
+        item = _format_event_for_client(
+            row,
+            calc=calc,
+            sub_row=sub_row,
+            subevents=subevents_by_parent.get(int(event_id)),
+            now_dt=ref_now,
+        )
+        return {"event": item}
+
+    return await asyncio.to_thread(_load_single)
+
+
 @router.patch("/api/client/profile")
 async def api_update_client_profile(
     body: Dict[str, Any] = Body(default_factory=dict),
@@ -1176,6 +1347,9 @@ async def api_subscribe_event(
         if record["status"] == "done" and record["credit"] is None:
             finalize_completed_subscriptions(user.user_id, db=db)
 
+        if eid in _get_hidden_event_int_ids(user.user_id):
+            _revert_client_behavior_safe(user.user_id, eid, ("dismiss",))
+
         behavior_action = (
             "joined"
             if record["status"] in ("registered", "in_progress", "done")
@@ -1285,7 +1459,26 @@ async def api_update_subscription_lifecycle(
         if updates.get("status") == "done" or (existing.get("status") == "done" and existing.get("credit") is None):
             finalized = finalize_completed_subscriptions(user.user_id, db=db)
 
-        if updates.get("status") in ("registered", "done"):
+        prev_status = str(existing.get("status") or "").strip().lower()
+        new_status = str(updates.get("status") or prev_status).strip().lower()
+
+        if prev_status in ("registered", "in_progress", "done") and new_status in ("interested", "missed"):
+            _revert_client_behavior_safe(user.user_id, int(event_id), ("joined",))
+            if new_status == "interested":
+                ev_meta = db.fetch_one("SELECT title FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+                _record_client_behavior_safe(
+                    user.user_id,
+                    int(event_id),
+                    "save",
+                    score_components={
+                        "gain": existing.get("gain"),
+                        "fit": existing.get("fit"),
+                        "interest": existing.get("interested"),
+                        "urgency": existing.get("urgency"),
+                    },
+                    event_title=str(ev_meta.get("title") or "").strip() if ev_meta else None,
+                )
+        elif updates.get("status") in ("registered", "done"):
             ev_meta = db.fetch_one("SELECT title FROM events WHERE event_id = ?;", (int(event_id),), table="events")
             _record_client_behavior_safe(
                 user.user_id,
@@ -1332,6 +1525,7 @@ async def api_remove_subscription(
             _adjust_user_category_credit(db, user.user_id, cat, -int(existing["credit"]))
 
         db.delete_records("event_subscription", {"user_id": user.user_id, "event_id": int(event_id)})
+        _revert_client_behavior_safe(user.user_id, int(event_id), ("save", "joined"))
         ev_dir = EVIDENCE_ROOT / _safe_segment(user.user_id) / str(int(event_id))
         shutil.rmtree(ev_dir, ignore_errors=True)
         return {"ok": True, "dashboard": _build_dashboard_payload(db, user.user_id)}

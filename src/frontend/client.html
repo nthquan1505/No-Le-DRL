@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=26" />
+  <link rel="stylesheet" href="/client.css?v=30" />
 </head>
 
 <body>
@@ -59,7 +59,7 @@
           Đề xuất
         </button>
         <button type="button" id="navTabTimetable" class="nav-tab-btn" onclick="switchTab('timetable')">
-          Thời khóa biểu
+          Lịch
         </button>
       </nav>
 
@@ -295,6 +295,11 @@
             <span>Đang theo dõi</span>
             <span id="navFollowingBadge" class="nav-tab-count" hidden>0</span>
           </button>
+          <button type="button" id="discoverSubTabHidden" class="discover-subtab-btn" role="tab" aria-selected="false"
+            onclick="switchDiscoverSubTab('hidden')">
+            <span>Đã ẩn</span>
+            <span id="navHiddenBadge" class="nav-tab-count" hidden>0</span>
+          </button>
         </div>
       </div>
 
@@ -465,6 +470,17 @@
               <div class="card empty-box">Đang tải danh sách theo dõi...</div>
             </div>
           </div>
+
+          <!-- SUB-VIEW 2C: ĐÃ ẨN -->
+          <div id="discoverSubViewHidden" class="discover-subview">
+            <div class="feed-meta-row">
+              <span id="hiddenRangeLabel" class="feed-range-muted">Hiển thị 0 hoạt động đã ẩn</span>
+            </div>
+
+            <div id="hiddenFeedList" class="event-feed-list">
+              <div class="card empty-box">Đang tải danh sách hoạt động đã ẩn...</div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -475,6 +491,18 @@
     <section id="tab-history" class="tab-view" aria-labelledby="navTabHistory">
       <div class="page-header-row">
         <h1 class="page-title">Lịch sử</h1>
+      </div>
+
+      <div class="history-disclaimer-banner" role="note" aria-label="Lưu ý về điểm rèn luyện dự đoán">
+        <svg class="history-disclaimer-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z" />
+          <path d="M12 9v4" />
+          <path d="M12 17h.01" />
+        </svg>
+        <p class="history-disclaimer-text">
+          <strong>Lưu ý:</strong> Các mức điểm rèn luyện hiển thị dưới đây chỉ mang tính chất <strong>dự đoán tham khảo</strong> và có thể sai lệch so với kết quả chấm điểm chính thức của Nhà trường.
+        </p>
       </div>
 
       <div class="sidebar-layout">
@@ -531,106 +559,42 @@
     </section>
 
     <!-- ======================================================================
-         TAB 4: ĐỀ XUẤT (MMR + PLANNER)
+         TAB 4: ĐỀ XUẤT (MMR)
          ====================================================================== -->
     <section id="tab-recommend" class="tab-view" aria-labelledby="navTabRecommend">
       <div class="page-header-row rec-header-row">
         <h1 class="page-title">Đề xuất</h1>
-        <div class="discover-subtabs" role="tablist" aria-label="Chế độ xem Đề xuất">
-          <button type="button" id="recSubTabMmr" class="discover-subtab-btn active" role="tab" aria-selected="true"
-            onclick="switchRecommendSubTab('mmr')">
-            <span>Gợi ý cho bạn</span>
-          </button>
-          <button type="button" id="recSubTabPlanner" class="discover-subtab-btn" role="tab" aria-selected="false"
-            onclick="switchRecommendSubTab('planner')">
-            <span>Kế hoạch tuần</span>
-          </button>
-        </div>
       </div>
 
-      <!-- SUB-VIEW 4A: GỢI Ý CHO BẠN (MMR) -->
-      <div id="recSubViewMmr" class="rec-subview active">
-        <div class="rec-mmr-shell">
-          <div class="rec-mmr-toolbar">
-            <button type="button" id="recBannerToggleBtn" class="rec-why-link" aria-expanded="false"
-              onclick="toggleRecommendBanner()">
-              <span>Vì sao có danh sách này?</span>
-              <span class="rec-chevron" aria-hidden="true">▾</span>
+      <!-- GỢI Ý CHO BẠN (MMR) -->
+      <div class="rec-mmr-shell">
+        <div class="rec-mmr-toolbar">
+          <button type="button" id="recBannerToggleBtn" class="rec-why-link" aria-expanded="false"
+            onclick="toggleRecommendBanner()">
+            <span>Vì sao có danh sách này?</span>
+            <span class="rec-chevron" aria-hidden="true">▾</span>
+          </button>
+
+          <form class="rec-count-control" novalidate onsubmit="applyRecommendTopN(); return false;">
+            <label for="recMmrTopNInput" class="rec-count-label">Hiển thị</label>
+            <input id="recMmrTopNInput" type="number" min="1" step="1" class="rec-count-input"
+              aria-label="Số lượng hoạt động đề xuất" />
+            <span id="recMmrEligibleTotal" class="rec-count-total">/ 0 hoạt động hợp lệ</span>
+            <button type="submit" id="recMmrApplyBtn" class="rec-count-apply-btn" title="Cập nhật / tải lại gợi ý"
+              aria-label="Cập nhật / tải lại gợi ý">
+              <svg class="rec-reload-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+                <polyline points="21 3 21 9 15 9" />
+              </svg>
             </button>
-
-            <form class="rec-count-control" onsubmit="applyRecommendTopN(); return false;">
-              <label for="recMmrTopNInput" class="rec-count-label">Hiển thị</label>
-              <input id="recMmrTopNInput" type="number" min="1" step="1" class="rec-count-input"
-                aria-label="Số lượng hoạt động đề xuất" />
-              <span id="recMmrEligibleTotal" class="rec-count-total">/ 0 hoạt động hợp lệ</span>
-              <button type="submit" id="recMmrApplyBtn" class="rec-count-apply-btn" title="Cập nhật số lượng"
-                aria-label="Cập nhật số lượng">↻</button>
-            </form>
-          </div>
-
-          <div id="recBannerDrawer" class="rec-banner-drawer" hidden></div>
-
-          <div id="recMmrList" class="rec-mmr-list">
-            <div class="card empty-box">Đang tải gợi ý phù hợp cho bạn...</div>
-          </div>
-        </div>
-      </div>
-
-      <!-- SUB-VIEW 4B: KẾ HOẠCH TUẦN (PLANNER) -->
-      <div id="recSubViewPlanner" class="rec-subview">
-        <div class="card rec-plan-bar">
-          <div class="rec-plan-bar-main">
-            <div class="rec-week-stepper">
-              <button type="button" class="btn btn-outline btn-sm rec-week-step-btn" onclick="stepPlanWeek(-7)"
-                aria-label="Tuần trước">‹</button>
-              <input id="planWeekStart" type="date" class="filter-select rec-week-input" aria-label="Tuần bắt đầu"
-                onchange="onPlanWeekInputChange()" />
-              <button type="button" class="btn btn-outline btn-sm rec-week-step-btn" onclick="stepPlanWeek(7)"
-                aria-label="Tuần sau">›</button>
-            </div>
-
-            <div class="rec-plan-bar-right">
-              <select id="planMode" class="filter-select rec-mode-select" aria-label="Chế độ tối ưu">
-                <option value="balanced">Cân bằng</option>
-                <option value="fast">Nhanh đủ điểm</option>
-                <option value="interest">Ưu tiên sở thích</option>
-              </select>
-
-              <button type="button" id="planAdvancedToggleBtn" class="btn btn-outline btn-sm" aria-expanded="false"
-                onclick="togglePlanAdvanced()">
-                Tùy chỉnh
-              </button>
-
-              <button id="planRunBtn" type="button" class="btn btn-primary btn-sm" onclick="loadWeeklyPlan()">
-                Lập kế hoạch
-              </button>
-            </div>
-          </div>
-
-          <div id="planAdvancedRow" class="rec-plan-advanced" hidden>
-            <div class="rec-plan-adv-field">
-              <label class="rec-plan-adv-label" for="planWeeklyTarget">Mục tiêu điểm tuần</label>
-              <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select"
-                placeholder="Theo thiếu học kỳ" />
-            </div>
-            <div class="rec-plan-adv-field">
-              <label class="rec-plan-adv-label" for="planMaxCore">Tối đa Core</label>
-              <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select" />
-            </div>
-            <div class="rec-plan-adv-field">
-              <label class="rec-plan-adv-label" for="planMaxOpt">Thêm Optional</label>
-              <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select" />
-            </div>
-            <div class="rec-plan-adv-field">
-              <label class="rec-plan-adv-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
-              <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select"
-                placeholder="Không giới hạn" />
-            </div>
-          </div>
+          </form>
         </div>
 
-        <div id="planContent" class="rec-plan-content">
-          <div class="card empty-box">Đang lập kế hoạch tuần cho bạn...</div>
+        <div id="recBannerDrawer" class="rec-banner-drawer" hidden></div>
+
+        <div id="recMmrList" class="rec-mmr-list">
+          <div class="card empty-box">Đang tải gợi ý phù hợp cho bạn...</div>
         </div>
       </div>
     </section>
@@ -638,10 +602,13 @@
     <!-- ====================================================================
          TAB 5: THỜI KHÓA BIỂU GOOGLE CALENDAR (XEM & CHỈNH SỬA)
          ==================================================================== -->
+    <!-- ======================================================================
+         TAB 5: LỊCH (GOOGLE CALENDAR + LẬP KẾ HOẠCH TUẦN)
+         ====================================================================== -->
     <section id="tab-timetable" class="tab-view" aria-labelledby="navTabTimetable">
       <div class="page-header-row tt-header-row">
         <div>
-          <h1 class="page-title">Thời khóa biểu</h1>
+          <h1 class="page-title">Lịch</h1>
           <div class="tt-subtitle-row">
             <span id="ttConnectedBadge" class="tt-status-chip is-connected" hidden>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"
@@ -654,12 +621,15 @@
               </svg>
               Google Calendar đã kết nối
             </span>
+            <a id="ttConnectLink" href="/auth/google?connect=true" class="link-btn tt-connect-inline-link">
+              Kết nối Google Calendar
+            </a>
             <span id="ttWeekRangeLabel" class="tt-week-range-label">Đang tải tuần...</span>
           </div>
         </div>
 
         <div class="tt-header-actions">
-          <button type="button" id="ttRefreshBtn" class="btn btn-outline btn-sm" onclick="loadTimetableWeek(true)"
+          <button type="button" id="ttRefreshBtn" class="btn btn-outline btn-sm" onclick="refreshUnifiedCalendarWeek()"
             aria-label="Tải lại lịch">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
               stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -680,53 +650,65 @@
         </div>
       </div>
 
-      <!-- Week Navigation Bar -->
-      <div class="card tt-toolbar-card">
-        <div class="tt-nav-group">
-          <button type="button" class="btn btn-outline btn-sm" onclick="stepTimetableWeek(-7)"
-            aria-label="Tuần trước">← Tuần trước</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="jumpTimetableToday()">Hôm nay</button>
-          <button type="button" class="btn btn-outline btn-sm" onclick="stepTimetableWeek(7)"
-            aria-label="Tuần sau">Tuần sau →</button>
+      <!-- Error Banner -->
+      <div id="ttErrorBanner" class="tt-error-banner" role="alert" hidden></div>
+
+      <!-- Unified Week & Planner Toolbar -->
+      <div class="card rec-plan-bar">
+        <div class="rec-plan-bar-main">
+          <div class="rec-week-stepper">
+            <button type="button" class="btn btn-outline btn-sm rec-week-step-btn" onclick="stepPlanWeek(-7)"
+              aria-label="Tuần trước">‹</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="jumpPlanWeekToday()">Hôm nay</button>
+            <input id="planWeekStart" type="date" class="filter-select rec-week-input" aria-label="Tuần bắt đầu"
+              onchange="onPlanWeekInputChange()" />
+            <button type="button" class="btn btn-outline btn-sm rec-week-step-btn" onclick="stepPlanWeek(7)"
+              aria-label="Tuần sau">›</button>
+          </div>
+
+          <div class="rec-plan-bar-right">
+            <select id="planMode" class="filter-select rec-mode-select" aria-label="Chế độ tối ưu">
+              <option value="balanced">Cân bằng</option>
+              <option value="fast">Nhanh đủ điểm</option>
+              <option value="interest">Ưu tiên sở thích</option>
+            </select>
+
+            <button type="button" id="planAdvancedToggleBtn" class="btn btn-outline btn-sm" aria-expanded="false"
+              onclick="togglePlanAdvanced()">
+              Tùy chỉnh
+            </button>
+
+            <button id="planRunBtn" type="button" class="btn btn-primary btn-sm" onclick="loadWeeklyPlan()">
+              Lập kế hoạch
+            </button>
+          </div>
         </div>
-        <div class="tt-toolbar-right">
-          <label class="tt-date-picker-label" for="ttWeekDateInput">
-            <span>Chọn ngày</span>
-            <input type="date" id="ttWeekDateInput" class="text-input tt-date-input"
-              onchange="onTimetableDatePicked(this.value)" />
-          </label>
-          <div class="tt-legend" aria-label="Chú thích trạng thái">
-            <span class="tt-legend-item"><span class="tt-legend-dot is-busy"></span>Bận</span>
-            <span class="tt-legend-item"><span class="tt-legend-dot is-free"></span>Rảnh</span>
+
+        <div id="planAdvancedRow" class="rec-plan-advanced" hidden>
+          <div class="rec-plan-adv-field">
+            <label class="rec-plan-adv-label" for="planWeeklyTarget">Mục tiêu điểm tuần</label>
+            <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select"
+              placeholder="Theo thiếu học kỳ" />
+          </div>
+          <div class="rec-plan-adv-field">
+            <label class="rec-plan-adv-label" for="planMaxCore">Tối đa Core</label>
+            <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select" />
+          </div>
+          <div class="rec-plan-adv-field">
+            <label class="rec-plan-adv-label" for="planMaxOpt">Thêm Optional</label>
+            <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select" />
+          </div>
+          <div class="rec-plan-adv-field">
+            <label class="rec-plan-adv-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
+            <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select"
+              placeholder="Không giới hạn" />
           </div>
         </div>
       </div>
 
-      <!-- Error Banner -->
-      <div id="ttErrorBanner" class="tt-error-banner" role="alert" hidden></div>
-
-      <!-- Disconnected Empty State -->
-      <div id="ttDisconnectedCard" class="card tt-disconnected-card" hidden>
-        <div class="tt-disconnected-icon" aria-hidden="true">
-          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-            stroke-linecap="round" stroke-linejoin="round">
-            <rect width="18" height="18" x="3" y="4" rx="2" />
-            <line x1="16" x2="16" y1="2" y2="6" />
-            <line x1="8" x2="8" y1="2" y2="6" />
-            <line x1="3" x2="21" y1="10" y2="10" />
-            <path d="M12 14v4" />
-            <path d="M10 16h4" />
-          </svg>
-        </div>
-        <h2 class="tt-disconnected-title">Chưa kết nối Google Calendar</h2>
-        <p class="tt-disconnected-desc">
-          Kết nối một lần để xem, thêm, chỉnh sửa lịch học và tự động kiểm tra trùng giờ khi gợi ý hoạt động ĐRL.
-        </p>
-        <a href="/auth/google?connect=true" class="btn btn-primary">Kết nối Google Calendar</a>
+      <div id="planContent" class="rec-plan-content">
+        <div class="card empty-box">Đang tải lịch tuần...</div>
       </div>
-
-      <!-- 7-Day Week Grid -->
-      <div id="ttWeekGrid" class="tt-week-grid" aria-live="polite"></div>
     </section>
   </main>
 
@@ -1476,7 +1458,7 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=28"></script>
+  <script src="/client.js?v=32"></script>
 </body>
 
 </html>
