@@ -141,7 +141,8 @@
           <div class="filter-group">
             <label for="adminEventSortSelect" class="filter-label">Sắp xếp theo</label>
             <select id="adminEventSortSelect" class="filter-select" onchange="onAdminEventFilterChange()">
-              <option value="newest">Mới nhất</option>
+              <option value="start_desc" selected>Thời gian bắt đầu (Mới nhất → Cũ nhất)</option>
+              <option value="newest">Mới thêm gần đây</option>
               <option value="deadline">Hạn đăng ký gần nhất</option>
               <option value="credit">Điểm ĐRL cao nhất</option>
             </select>
@@ -432,7 +433,7 @@
 
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script src="/admin.js?v=4"></script>
+  <script src="/admin.js?v=5"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

@@ -387,7 +387,7 @@ function resetAdminEventFilters() {
   const sortSel = document.getElementById('adminEventSortSelect');
   const srcSel = document.getElementById('adminEventSourceSelect');
   const searchIn = document.getElementById('adminEventSearchInput');
-  if (sortSel) sortSel.value = 'newest';
+  if (sortSel) sortSel.value = 'start_desc';
   if (srcSel) srcSel.value = 'all';
   if (searchIn) searchIn.value = '';
   adminState.openOnly = false;
@@ -410,7 +410,7 @@ function onAdminEventFilterChange() {
 function applyAdminEventFilters(resetPage = false) {
   if (resetPage) adminState.eventsPage = 1;
   const query = (document.getElementById('adminEventSearchInput')?.value || '').trim().toLowerCase();
-  const sortMode = document.getElementById('adminEventSortSelect')?.value || 'newest';
+  const sortMode = document.getElementById('adminEventSortSelect')?.value || 'start_desc';
   const sourceFilter = document.getElementById('adminEventSourceSelect')?.value || 'all';
 
   let items = adminState.events.slice();
@@ -453,6 +453,14 @@ function applyAdminEventFilters(resetPage = false) {
   }
 
   items.sort((a, b) => {
+    if (sortMode === 'start_desc') {
+      const ta = parseIsoDate(a.event_start_datetime)?.getTime();
+      const tb = parseIsoDate(b.event_start_datetime)?.getTime();
+      const va = Number.isFinite(ta) ? ta : Number.MIN_SAFE_INTEGER;
+      const vb = Number.isFinite(tb) ? tb : Number.MIN_SAFE_INTEGER;
+      if (vb !== va) return vb - va;
+      return Number(b.event_id || 0) - Number(a.event_id || 0);
+    }
     if (sortMode === 'credit') {
       return Number(b.min_credit || 0) - Number(a.min_credit || 0) || Number(b.event_id) - Number(a.event_id);
     }

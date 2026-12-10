@@ -1081,7 +1081,8 @@ function startPetAnimationLoop() {
   petCompanion.frameDataUrls = petCompanion.frameDataUrls || {};
 
   // Fetch states + bundled frames once (reduces 200+ req/min to 1 cached request)
-  fetch('/assets/pet/states.json')
+  const PET_ASSET_VER = 'orange2';
+  fetch(`/assets/pet/states.json?v=${PET_ASSET_VER}`)
     .then((r) => (r.ok ? r.json() : null))
     .then((data) => {
       if (data && typeof data === 'object') {
@@ -1090,11 +1091,17 @@ function startPetAnimationLoop() {
     })
     .catch(() => { });
 
-  fetch('/assets/pet/frames_bundle.json')
+  fetch(`/assets/pet/frames_bundle.json?v=${PET_ASSET_VER}`)
     .then((r) => (r.ok ? r.json() : null))
     .then((bundle) => {
       if (bundle && typeof bundle === 'object') {
         petCompanion.frameDataUrls = bundle;
+        const img = document.getElementById('petSpriteImg');
+        const frames = petCompanion.framesByMood[petCompanion.mood] || PET_DEFAULT_FRAMES.idle;
+        const initialFrame = frames[petCompanion.frameIdx % frames.length];
+        if (img && initialFrame && bundle[initialFrame]) {
+          img.src = bundle[initialFrame];
+        }
       }
     })
     .catch(() => { });

@@ -1,5 +1,6 @@
 /* Lightweight App-Shell & Media Cache Service Worker for No-Le-DRL (#7) */
-const CACHE_NAME = 'nole-drl-static-v3';
+const CACHE_NAME = 'nole-drl-static-v4';
+const PET_ASSET_VER = 'orange2';
 
 function isCacheableStaticRequest(url) {
   const path = url.pathname || '';
@@ -16,7 +17,12 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
       cache
-        .addAll(['/assets/pet/states.json', '/assets/pet/frames_bundle.json', '/assets/pet/loading_raccoon.png'])
+        .addAll([
+          `/assets/pet/states.json?v=${PET_ASSET_VER}`,
+          `/assets/pet/frames_bundle.json?v=${PET_ASSET_VER}`,
+          `/assets/pet/frame_r0_c0.png?v=${PET_ASSET_VER}`,
+          `/assets/pet/loading_raccoon.png?v=${PET_ASSET_VER}`,
+        ])
         .catch(() => {})
     )
   );
@@ -38,8 +44,8 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (!isCacheableStaticRequest(url)) return;
 
-  // Cache-first for immutable media & pet frames; stale-while-revalidate for JS/CSS
-  const isImmutable = url.pathname.startsWith('/assets/pet/') || url.pathname.startsWith('/api/media/proxy');
+  // Cache-first only for hashed media proxy; stale-while-revalidate for JS/CSS & pet assets
+  const isImmutable = url.pathname.startsWith('/api/media/proxy');
   event.respondWith(
     caches.open(CACHE_NAME).then(async (cache) => {
       const cached = await cache.match(req);
