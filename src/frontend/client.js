@@ -415,6 +415,8 @@ const CLIENT_TAB_PATHS = {
   overview: '/client/dashboard',
   discover: '/client/feeds',
   following: '/client/following',
+  interested: '/client/feeds',
+  registered: '/client/feeds',
   hidden: '/client/hidden',
   history: '/client/progress',
   recommend: '/client/recommend',
@@ -426,7 +428,7 @@ const CLIENT_TAB_PATHS = {
 function _resolveClientTabFromPath(pathname = window.location.pathname) {
   const path = String(pathname || '').replace(/\/+$/, '');
   if (path === '/client/feeds') return 'discover';
-  if (path === '/client/following') return 'following';
+  if (path === '/client/following') return 'registered';
   if (path === '/client/hidden') return 'hidden';
   if (path === '/client/progress') return 'history';
   if (path === '/client/recommend') return 'recommend';
@@ -436,11 +438,18 @@ function _resolveClientTabFromPath(pathname = window.location.pathname) {
 }
 
 function _applyActiveTabUi(tabName) {
-  const isFollowingSub = tabName === 'following';
+  const isInterestedSub = tabName === 'interested';
+  const isRegisteredSub = tabName === 'registered' || tabName === 'following';
   const isHiddenSub = tabName === 'hidden';
-  const mainTab = (isFollowingSub || isHiddenSub) ? 'discover' : tabName === 'plan' ? 'timetable' : tabName;
+  const isSubDiscover = isInterestedSub || isRegisteredSub || isHiddenSub;
+  const mainTab = isSubDiscover ? 'discover' : tabName === 'plan' ? 'timetable' : tabName;
   if (mainTab === 'discover') {
-    state.discoverSubTab = isFollowingSub ? 'following' : isHiddenSub ? 'hidden' : 'all';
+    if (isInterestedSub) state.discoverSubTab = 'interested';
+    else if (isRegisteredSub) state.discoverSubTab = 'registered';
+    else if (isHiddenSub) state.discoverSubTab = 'hidden';
+    else if (!['all', 'interested', 'registered', 'hidden'].includes(state.discoverSubTab)) {
+      state.discoverSubTab = 'all';
+    }
   }
   state.activeTab = mainTab;
 
@@ -461,36 +470,71 @@ function _applyActiveTabUi(tabName) {
 }
 
 function _syncDiscoverRightTabButtons() {
-  const showFollowingSub = state.discoverSubTab === 'following';
-  const showHiddenSub = state.discoverSubTab === 'hidden';
-  const showAllSub = !showFollowingSub && !showHiddenSub;
-  document.getElementById('discoverSubViewAll')?.classList.toggle('active', showAllSub);
-  document.getElementById('discoverSubViewFollowing')?.classList.toggle('active', showFollowingSub);
+  const curTab = ['all', 'interested', 'registered', 'hidden'].includes(state.discoverSubTab)
+    ? state.discoverSubTab
+    : 'all';
+  const showHiddenSub = curTab === 'hidden';
+  document.getElementById('discoverSubViewAll')?.classList.toggle('active', !showHiddenSub);
   document.getElementById('discoverSubViewHidden')?.classList.toggle('active', showHiddenSub);
+
   const subAllBtn = document.getElementById('discoverSubTabAll');
-  const subFolBtn = document.getElementById('discoverSubTabFollowing');
+  const subIntBtn = document.getElementById('discoverSubTabInterested');
+  const subRegBtn = document.getElementById('discoverSubTabRegistered');
   const subHidBtn = document.getElementById('discoverSubTabHidden');
   if (subAllBtn) {
-    subAllBtn.classList.toggle('active', showAllSub);
-    subAllBtn.setAttribute('aria-selected', showAllSub ? 'true' : 'false');
+    const active = curTab === 'all';
+    subAllBtn.classList.toggle('active', active);
+    subAllBtn.setAttribute('aria-selected', active ? 'true' : 'false');
   }
-  if (subFolBtn) {
-    subFolBtn.classList.toggle('active', showFollowingSub);
-    subFolBtn.setAttribute('aria-selected', showFollowingSub ? 'true' : 'false');
+  if (subIntBtn) {
+    const active = curTab === 'interested';
+    subIntBtn.classList.toggle('active', active);
+    subIntBtn.setAttribute('aria-selected', active ? 'true' : 'false');
+  }
+  if (subRegBtn) {
+    const active = curTab === 'registered';
+    subRegBtn.classList.toggle('active', active);
+    subRegBtn.setAttribute('aria-selected', active ? 'true' : 'false');
   }
   if (subHidBtn) {
-    subHidBtn.classList.toggle('active', showHiddenSub);
-    subHidBtn.setAttribute('aria-selected', showHiddenSub ? 'true' : 'false');
+    const active = curTab === 'hidden';
+    subHidBtn.classList.toggle('active', active);
+    subHidBtn.setAttribute('aria-selected', active ? 'true' : 'false');
   }
 }
 
 function switchDiscoverRightTab(tab) {
-  switchDiscoverSubTab('following');
+  switchDiscoverSubTab(tab === 'registered' ? 'registered' : 'interested');
 }
 
 function switchDiscoverSubTab(subTab, opts = {}) {
-  const targetTab = subTab === 'following' ? 'following' : subTab === 'hidden' ? 'hidden' : 'discover';
-  switchTab(targetTab, opts);
+  const next =
+    subTab === 'interested'
+      ? 'interested'
+      : subTab === 'registered' || subTab === 'following'
+      ? 'registered'
+      : subTab === 'hidden'
+      ? 'hidden'
+      : 'all';
+  state.discoverSubTab = next;
+  if (next === 'interested' || next === 'registered') {
+    state.discoverRightTab = next;
+  }
+  _syncDiscoverRightTabButtons();
+  if (next === 'hidden') {
+    if (state.activeTab !== 'discover') {
+      switchTab('hidden', opts);
+    } else {
+      ensureHiddenEventsLoaded();
+    }
+    return;
+  }
+  if (state.activeTab !== 'discover') {
+    switchTab(next === 'all' ? 'discover' : next, opts);
+  } else {
+    ensureDiscoverLoaded();
+    applyDiscoverFiltersAndRender(true);
+  }
 }
 
 function switchTab(tabName, opts = {}) {
@@ -502,12 +546,9 @@ function switchTab(tabName, opts = {}) {
   }
   _applyActiveTabUi(tabName);
   closePopovers();
-  if (tabName === 'discover') {
+  if (tabName === 'discover' || tabName === 'following' || tabName === 'interested' || tabName === 'registered') {
     ensureDiscoverLoaded(); // fetches only if never loaded or older than DISCOVER_FRESH_MS
     applyDiscoverFiltersAndRender(true);
-  } else if (tabName === 'following') {
-    ensureDiscoverLoaded();
-    renderFollowingTab();
   } else if (tabName === 'hidden') {
     ensureHiddenEventsLoaded();
   } else if (tabName === 'history') {
@@ -5199,7 +5240,8 @@ function openEventDetailModal(eventId) {
 
   // Role select & lifecycle quick actions
   const subNorm = _normalizeSubStatus(subEntry?.status);
-  const showProgressPanel = subNorm === 'registered' || subNorm === 'in_progress';
+  const showProgressPanel =
+    subNorm === 'registered' || subNorm === 'in_progress' || subNorm === 'done';
   const normalizedRole =
     subEntry?.role === 'organizer'
       ? 'host'
@@ -5232,13 +5274,28 @@ function openEventDetailModal(eventId) {
     if (showProgressPanel) {
       const statusTextEl = document.getElementById('detailProgressStatusText');
       if (statusTextEl) {
-        statusTextEl.textContent = subNorm === 'in_progress' ? 'Đang tham gia' : 'Đã đăng ký';
+        statusTextEl.textContent =
+          subNorm === 'done'
+            ? 'Đã hoàn thành'
+            : subNorm === 'in_progress'
+              ? 'Đang tham gia'
+              : 'Đã đăng ký';
       }
       _syncDetailRoleCircleButtons(normalizedRole);
+      const cancelBtn = document.getElementById('detailProgressCancelBtn');
+      if (cancelBtn) {
+        cancelBtn.hidden = subNorm === 'done';
+        cancelBtn.textContent = 'Hủy tham gia';
+      }
       const completeBtn = document.getElementById('detailProgressCompleteBtn');
       if (completeBtn) {
-        completeBtn.disabled = !canComplete;
-        completeBtn.title = canComplete ? '' : cannotCompleteReason;
+        if (subNorm === 'done') {
+          completeBtn.hidden = true;
+        } else {
+          completeBtn.hidden = false;
+          completeBtn.disabled = !canComplete;
+          completeBtn.title = canComplete ? '' : cannotCompleteReason;
+        }
       }
     }
   }
@@ -5419,7 +5476,7 @@ function openEventDetailModal(eventId) {
     }
   }
   if (primaryBtn) {
-    primaryBtn.hidden = showProgressPanel;
+    primaryBtn.hidden = showProgressPanel && subNorm !== 'done';
     if (!subEntry) {
       primaryBtn.textContent = ev.registration_url ? 'Đăng ký tham gia ↗' : 'Đăng ký tham gia';
       primaryBtn.disabled = isRegClosed;
@@ -6231,11 +6288,9 @@ async function bootstrapClientApp() {
       const dash = await apiJson('/api/client/dashboard', { method: 'GET' });
       applyDashboardPayload(dash);
     }
-    if (initialTab === 'discover') {
+    if (initialTab === 'discover' || initialTab === 'following' || initialTab === 'interested' || initialTab === 'registered') {
       await ensureDiscoverLoaded();
-    } else if (initialTab === 'following') {
-      await ensureDiscoverLoaded();
-      renderFollowingTab();
+      applyDiscoverFiltersAndRender(true);
     } else if (initialTab === 'hidden') {
       await ensureHiddenEventsLoaded();
     } else if (initialTab === 'recommend') {
@@ -9963,9 +10018,9 @@ const USER_TOUR_STEPS = [
   },
   {
     tab: 'discover',
-    selector: '#discoverSubTabFollowing',
-    title: '2. Khám phá & Phân mục theo dõi',
-    body: 'Xem hoạt động mới, quản lý các mục đang theo dõi hoặc đã đăng ký, và khôi phục những hoạt động đã ẩn.',
+    selector: '#discoverSubTabInterested',
+    title: '2. Khám phá & Phân mục quan tâm',
+    body: 'Xem các sự kiện đang mở và chưa kết thúc, theo dõi nhanh 2 mục "Đang quan tâm" và "Đã đăng ký / Đang tham gia", hoặc khôi phục những hoạt động đã ẩn.',
   },
   {
     tab: 'discover',
