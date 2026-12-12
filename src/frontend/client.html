@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=32" />
+  <link rel="stylesheet" href="/client.css?v=43" />
 </head>
 
 <body>
@@ -192,18 +192,77 @@
                 <span id="overviewRankBadge" class="badge-mint">Chưa xếp loại</span>
               </div>
             </div>
-
-            <div class="overview-score-footer">
-              <button type="button" id="overviewGoHistoryBtn" class="btn btn-primary overview-nav-btn"
-                onclick="switchTab('history')">
-                Lịch sử
-                <span aria-hidden="true">→</span>
-              </button>
-            </div>
           </div>
 
-          <!-- Reserved Empty Card for Future Virtual Pet -->
-          <div id="overviewPetCard" class="card overview-card pet-slot-card" aria-label="Khu vực thú cưng ảo"></div>
+          <!-- Interactive Raccoon Cave Habitat -->
+          <div id="overviewPetCard" class="card overview-card pet-slot-card pet-habitat-card" aria-label="Ổ gấu mèo ĐRL">
+            <!-- Layered Stone Cave & Botanical Vines Scene -->
+            <svg class="habitat-bg-svg" viewBox="0 0 350 212" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+              <defs>
+                <linearGradient id="habCaveBackdrop" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#F6ECE4" />
+                  <stop offset="100%" stop-color="#EFE0D4" />
+                </linearGradient>
+                <linearGradient id="habCaveHollow" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#3A2D2A" />
+                  <stop offset="65%" stop-color="#4C3B36" />
+                  <stop offset="100%" stop-color="#614D46" />
+                </linearGradient>
+                <linearGradient id="habRockWall" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#DECAC0" />
+                  <stop offset="100%" stop-color="#C8AEA1" />
+                </linearGradient>
+              </defs>
+
+              <rect width="350" height="212" fill="url(#habCaveBackdrop)" />
+              <circle cx="38" cy="144" r="56" fill="#E3D4C8" />
+              <circle cx="316" cy="140" r="60" fill="#E3D4C8" />
+
+              <!-- Outer Rocky Cave Arch -->
+              <path d="M -10 212 L -10 90 Q 18 14 104 8 Q 175 2 246 8 Q 332 14 360 90 L 360 212 Z" fill="url(#habRockWall)" />
+              <path d="M 10 174 Q 28 48 102 18 Q 66 40 44 104 Q 34 142 36 180 Z" fill="#D2B9AC" opacity="0.7" />
+              <path d="M 340 174 Q 322 48 248 18 Q 284 40 306 104 Q 316 142 314 180 Z" fill="#BA9D8E" opacity="0.55" />
+
+              <!-- Inner Stone Rim & Larger Deep Cozy Hollow -->
+              <path d="M 32 182 C 28 60, 80 20, 175 20 C 270 20, 322 60, 318 182 Z" fill="#B6998B" />
+              <path d="M 44 184 C 40 72, 90 30, 175 30 C 260 30, 310 72, 306 184 Z" fill="url(#habCaveHollow)" />
+              <ellipse cx="175" cy="176" rx="122" ry="20" fill="#2B211E" opacity="0.45" />
+
+              <!-- Earthy Floor & Mossy Path -->
+              <path d="M 0 172 Q 95 158 175 168 Q 255 178 350 166 L 350 212 L 0 212 Z" fill="#E7D8CB" />
+              <path d="M 0 186 Q 110 172 195 182 Q 275 190 350 180 L 350 212 L 0 212 Z" fill="#D9E8DE" />
+
+              <!-- Mossy Foreground Stones -->
+              <ellipse cx="38" cy="190" rx="30" ry="14" fill="#C9B2A5" />
+              <path d="M 14 185 Q 34 174 60 183 Q 44 188 22 188 Z" fill="#8CC4A6" />
+              <ellipse cx="316" cy="192" rx="34" ry="15" fill="#BFA698" />
+              <path d="M 288 186 Q 314 174 340 185 Q 322 190 296 189 Z" fill="#77B896" />
+
+              <!-- Overhanging Botanical Vines & Leaves -->
+              <g class="habitat-sway-left">
+                <path d="M 20 -4 Q 42 40 76 68" fill="none" stroke="#3B8C66" stroke-width="2.2" stroke-linecap="round" />
+                <path d="M 50 -4 Q 74 34 114 50" fill="none" stroke="#4D9B75" stroke-width="2" stroke-linecap="round" />
+                <path d="M 30 18 C 10 14, 8 34, 28 34 C 34 34, 36 24, 30 18 Z" fill="#3B8C66" />
+                <path d="M 46 34 C 28 34, 30 54, 50 50 C 56 48, 54 38, 46 34 Z" fill="#5BA37F" />
+                <path d="M 66 54 C 52 62, 60 78, 76 68 C 80 64, 74 54, 66 54 Z" fill="#8CC4A6" />
+                <path d="M 72 22 C 60 6, 82 2, 86 20 C 87 26, 78 28, 72 22 Z" fill="#5BA37F" />
+                <path d="M 94 38 C 88 22, 110 22, 110 38 C 110 44, 100 44, 94 38 Z" fill="#3B8C66" />
+              </g>
+              <g class="habitat-sway-right">
+                <path d="M 328 -4 Q 306 42 270 72" fill="none" stroke="#3B8C66" stroke-width="2.2" stroke-linecap="round" />
+                <path d="M 296 -4 Q 276 32 240 50" fill="none" stroke="#4D9B75" stroke-width="2" stroke-linecap="round" />
+                <path d="M 318 20 C 338 16, 340 36, 320 36 C 314 36, 312 26, 318 20 Z" fill="#3B8C66" />
+                <path d="M 300 38 C 318 38, 316 58, 296 54 C 290 52, 292 42, 300 38 Z" fill="#5BA37F" />
+                <path d="M 278 58 C 292 66, 284 82, 268 72 C 264 68, 270 58, 278 58 Z" fill="#8CC4A6" />
+                <path d="M 276 22 C 288 6, 266 2, 262 20 C 261 26, 270 28, 276 22 Z" fill="#5BA37F" />
+                <path d="M 252 38 C 258 22, 236 22, 236 38 C 236 44, 246 44, 252 38 Z" fill="#3B8C66" />
+              </g>
+
+              <!-- Lower Bushy Fern Clusters -->
+              <path d="M -4 170 Q 20 138 48 160 Q 30 168 10 178 Z" fill="#4D9B75" />
+              <path d="M 354 172 Q 328 140 300 162 Q 318 170 338 180 Z" fill="#4D9B75" />
+            </svg>
+          </div>
         </div>
 
         <!-- Right Card: Upcoming 3-Day Schedule (Today, Tomorrow, Day After Tomorrow) -->
@@ -2075,10 +2134,36 @@
     </div>
   </div>
 
+  <!-- First-Time Interactive Web Tour (#5) -->
+  <div id="tourOverlay" class="tour-overlay" hidden>
+    <div id="tourSpotlight" class="tour-spotlight"></div>
+    <div id="tourPopover" class="tour-popover" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
+      <div class="tour-step-meta">
+        <span id="tourStepBadge" class="badge-mint">Bước 1 / 6</span>
+        <button type="button" class="link-btn" onclick="endUserTour(true)">Bỏ qua</button>
+      </div>
+      <h3 id="tourTitle" class="tour-title">Chào mừng đến với No lệ ĐRL</h3>
+      <p id="tourBody" class="tour-body"></p>
+      <div class="tour-footer">
+        <button type="button" id="tourPrevBtn" class="btn btn-outline btn-sm" onclick="stepUserTour(-1)">Quay lại</button>
+        <button type="button" id="tourNextBtn" class="btn btn-primary btn-sm" onclick="stepUserTour(1)">Tiếp theo →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Free-Roaming Physics Raccoon (Tap = Notifications, Drag = Move / Analyze Post / Cave Sleep) -->
+  <div id="dashboardRaccoon" class="dashboard-raccoon" role="button" tabindex="0"
+    aria-label="Gấu mèo ĐRL — Nhấn để xem thông báo, kéo thả lên bài viết để phân tích hoặc đưa vào hang để ngủ"
+    title="Nhấn để mở thông báo · Kéo lên bài viết để phân tích · Kéo lên thanh điều hướng để chuyển trang">
+    <img id="dashboardRaccoonImg" src="/assets/pet/sleep_0.png" alt="Gấu mèo ĐRL" class="dashboard-raccoon-img" draggable="false" />
+    <span id="dashPetUnreadBadge" class="dash-pet-unread-badge" hidden>0</span>
+  </div>
+  <div id="dashPetChatBubble" class="dash-pet-chat-bubble" hidden role="status" aria-live="polite"></div>
+
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=34"></script>
+  <script src="/client.js?v=54"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
