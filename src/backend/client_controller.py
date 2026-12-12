@@ -2169,3 +2169,690 @@ async def api_client_complete_tour(user: User = Depends(require_current_user)):
     return await asyncio.to_thread(_mark)
 
 
+# ============================================================================
+# Semester Summary (`Tổng kết học kỳ`) — HCMUS 1028/QĐ-KHTN-CTSV
+# ============================================================================
+
+_SUMMARY_RANK_BANDS: Tuple[Tuple[str, str, int], ...] = (
+    ("XUAT_SAC", "Xuất sắc", 90),
+    ("TOT", "Tốt", 80),
+    ("KHA", "Khá", 65),
+    ("TRUNG_BINH", "Trung bình", 50),
+    ("YEU", "Yếu", 35),
+    ("KEM", "Kém", 0),
+)
+
+
+def _default_semester_summary_form() -> Dict[str, Any]:
+    """Smart positive defaults aligned with HCMUS 1028/QĐ-KHTN-CTSV."""
+    return {
+        "gpa_scale": "10",
+        "gpa": None,
+        "prev_gpa": None,
+        "maintained_excellent": False,
+        "no_academic_violation": True,
+        "no_university_rule_violation": True,
+        "completed_course_evaluation": True,
+        "no_law_violation": True,
+        "class_exec_completed": False,
+        "union_party_excellent": False,
+        "policy_hardship_scholarship": False,
+        "policy_orphan_both": False,
+        "policy_disabled": False,
+        "policy_poor_household": False,
+        "policy_tuition_exemption": False,
+        "residence_declared": True,
+        "civic_week_status": "completed",  # completed | failed_reflection | missed
+        "discipline_level": "none",  # none | reprimand | warning
+        "missed_surveys_count": 0,
+        "failed_official_duty_count": 0,
+        "violation_notes": "",
+        "external_activities": [],
+    }
+
+
+def _parse_optional_gpa(raw: Any, scale: str) -> Optional[float]:
+    if raw is None or raw == "":
+        return None
+    try:
+        val = float(str(raw).strip().replace(",", "."))
+    except (TypeError, ValueError):
+        return None
+    if val != val:  # NaN
+        return None
+    max_val = 4.0 if scale == "4" else 10.0
+    return round(max(0.0, min(max_val, val)), 2)
+
+
+def _clamp_nonneg_int(raw: Any, max_val: int = 10) -> int:
+    try:
+        return max(0, min(max_val, int(raw or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _sanitize_semester_summary_form(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    base = _default_semester_summary_form()
+    if not isinstance(raw, dict):
+        return base
+
+    scale = "4" if str(raw.get("gpa_scale") or "10").strip() == "4" else "10"
+    civic = str(raw.get("civic_week_status") or "completed").strip().lower()
+    if civic not in ("completed", "failed_reflection", "missed"):
+        civic = "completed"
+
+    disc = str(raw.get("discipline_level") or "none").strip().lower()
+    if disc not in ("none", "reprimand", "warning"):
+        disc = "none"
+
+    ext_clean: List[Dict[str, Any]] = []
+    raw_ext = raw.get("external_activities")
+    if isinstance(raw_ext, list):
+        for idx, item in enumerate(raw_ext[:20]):
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()[:160]
+            if not title:
+                continue
+            try:
+                cat = int(item.get("category") or 3)
+            except (TypeError, ValueError):
+                cat = 3
+            cat = max(1, min(5, cat))
+            try:
+                pts = int(item.get("points") or 0)
+            except (TypeError, ValueError):
+                pts = 0
+            pts = max(1, min(30, pts))
+            ext_clean.append(
+                {
+                    "id": str(item.get("id") or f"ext_{idx + 1}")[:48],
+                    "title": title,
+                    "category": cat,
+                    "points": pts,
+                    "evidence_note": str(item.get("evidence_note") or "").strip()[:300],
+                }
+            )
+
+    def _b(key: str, default: bool) -> bool:
+        return bool(raw[key]) if key in raw else default
+
+    return {
+        "gpa_scale": scale,
+        "gpa": _parse_optional_gpa(raw.get("gpa"), scale),
+        "prev_gpa": _parse_optional_gpa(raw.get("prev_gpa"), scale),
+        "maintained_excellent": _b("maintained_excellent", False),
+        "no_academic_violation": _b("no_academic_violation", True),
+        "no_university_rule_violation": _b("no_university_rule_violation", True),
+        "completed_course_evaluation": _b("completed_course_evaluation", True),
+        "no_law_violation": _b("no_law_violation", True),
+        "class_exec_completed": _b("class_exec_completed", False),
+        "union_party_excellent": _b("union_party_excellent", False),
+        "policy_hardship_scholarship": _b("policy_hardship_scholarship", False),
+        "policy_orphan_both": _b("policy_orphan_both", False),
+        "policy_disabled": _b("policy_disabled", False),
+        "policy_poor_household": _b("policy_poor_household", False),
+        "policy_tuition_exemption": _b("policy_tuition_exemption", False),
+        "residence_declared": _b("residence_declared", True),
+        "civic_week_status": civic,
+        "discipline_level": disc,
+        "missed_surveys_count": _clamp_nonneg_int(raw.get("missed_surveys_count"), 10),
+        "failed_official_duty_count": _clamp_nonneg_int(raw.get("failed_official_duty_count"), 10),
+        "violation_notes": str(raw.get("violation_notes") or "").strip()[:2000],
+        "external_activities": ext_clean,
+    }
+
+
+def _gpa_to_10_scale(gpa: Optional[float], scale: str) -> Optional[float]:
+    if gpa is None:
+        return None
+    if scale == "4":
+        return round(min(10.0, max(0.0, gpa * 2.5)), 2)
+    return round(min(10.0, max(0.0, gpa)), 2)
+
+
+def _score_gpa_1_2(gpa_10: Optional[float]) -> int:
+    if gpa_10 is None or gpa_10 < 5.0:
+        return 0
+    if gpa_10 < 6.5:
+        return 5
+    if gpa_10 < 8.0:
+        return 7
+    if gpa_10 < 9.0:
+        return 10
+    return 15
+
+
+def _score_gpa_delta_1_4(delta_10: Optional[float]) -> int:
+    if delta_10 is None or delta_10 < 0.1:
+        return 0
+    if delta_10 < 0.2:
+        return 2
+    if delta_10 < 0.4:
+        return 4
+    if delta_10 < 0.6:
+        return 6
+    if delta_10 < 0.8:
+        return 8
+    return 10
+
+
+def _classify_summary_rank(score: int) -> Tuple[str, str]:
+    for code, label, min_s in _SUMMARY_RANK_BANDS:
+        if score >= min_s:
+            return code, label
+    return "KEM", "Kém"
+
+
+def compute_semester_summary(
+    form_raw: Optional[Dict[str, Any]],
+    auto_credits_by_cat: List[int],
+    max_caps: Optional[List[int]] = None,
+) -> Dict[str, Any]:
+    """Deterministic semester DRL summary calculation per HCMUS 1028/QĐ-KHTN-CTSV."""
+    form = _sanitize_semester_summary_form(form_raw)
+    caps = [int(max_caps[i]) if (max_caps and i < len(max_caps)) else DEFAULT_MAX_CREDIT[i] for i in range(5)]
+    auto_credits = [max(0, int(auto_credits_by_cat[i])) if i < len(auto_credits_by_cat) else 0 for i in range(5)]
+    self_credits = [0, 0, 0, 0, 0]
+    ext_credits = [0, 0, 0, 0, 0]
+    breakdown_items: List[Dict[str, Any]] = []
+    warnings: List[Dict[str, Any]] = []
+
+    # --- Mục 1: Ý thức học tập ---
+    gpa_10 = _gpa_to_10_scale(form["gpa"], form["gpa_scale"])
+    prev_gpa_10 = _gpa_to_10_scale(form["prev_gpa"], form["gpa_scale"])
+    gpa_delta_10 = round(gpa_10 - prev_gpa_10, 2) if (gpa_10 is not None and prev_gpa_10 is not None) else None
+
+    if form["no_academic_violation"]:
+        self_credits[0] += 15
+        breakdown_items.append({"code": "1.1", "category": 1, "label": "Không vi phạm quy chế đào tạo & thi cử", "points": 15})
+    else:
+        warnings.append(
+            {
+                "severity": "warning",
+                "code": "1.1_VIOLATION",
+                "message": "Vi phạm quy chế đào tạo/thi cử: không được cộng +15 điểm Mục 1.1.",
+            }
+        )
+
+    gpa_pts = _score_gpa_1_2(gpa_10)
+    if gpa_pts > 0:
+        self_credits[0] += gpa_pts
+        breakdown_items.append({"code": "1.2", "category": 1, "label": f"Điểm trung bình học kỳ ({gpa_10:.2f}/10)", "points": gpa_pts})
+
+    if form["maintained_excellent"]:
+        self_credits[0] += 5
+        breakdown_items.append({"code": "1.3", "category": 1, "label": "Giữ vững xếp loại Xuất sắc so với HK trước", "points": 5})
+
+    gpa_delta_pts = _score_gpa_delta_1_4(gpa_delta_10)
+    if gpa_delta_pts > 0 and gpa_delta_10 is not None:
+        self_credits[0] += gpa_delta_pts
+        breakdown_items.append({"code": "1.4", "category": 1, "label": f"Tăng ĐTB học kỳ (+{gpa_delta_10:.2f} điểm)", "points": gpa_delta_pts})
+
+    # --- Mục 2: Chấp hành nội quy, quy chế ---
+    if form["no_university_rule_violation"]:
+        self_credits[1] += 15
+        breakdown_items.append({"code": "2.1", "category": 2, "label": "Không vi phạm nội quy, quy chế nhà trường", "points": 15})
+    else:
+        warnings.append(
+            {
+                "severity": "warning",
+                "code": "2.1_VIOLATION",
+                "message": "Vi phạm nội quy, quy chế nhà trường: không được cộng +15 điểm Mục 2.1.",
+            }
+        )
+
+    if form["completed_course_evaluation"]:
+        self_credits[1] += 5
+        breakdown_items.append({"code": "2.2", "category": 2, "label": "Đánh giá môn học (> 50% số môn)", "points": 5})
+    else:
+        warnings.append(
+            {
+                "severity": "info",
+                "code": "2.2_INCOMPLETE",
+                "message": "Chưa hoàn thành đánh giá trên 50% số môn học (-5 điểm cơ hội Mục 2.2).",
+            }
+        )
+
+    # --- Mục 4: Ý thức công dân & cộng đồng ---
+    if form["no_law_violation"]:
+        self_credits[3] += 10
+        breakdown_items.append({"code": "4.1", "category": 4, "label": "Không vi phạm pháp luật", "points": 10})
+    else:
+        warnings.append(
+            {
+                "severity": "danger",
+                "code": "4.1_LAW_VIOLATION",
+                "message": "Có vi phạm pháp luật: không được cộng +10 điểm Mục 4.1. Vui lòng ghi rõ giải trình.",
+            }
+        )
+
+    if form["class_exec_completed"]:
+        self_credits[3] += 10
+        breakdown_items.append({"code": "4.7", "category": 4, "label": "Ban cán sự lớp hoàn thành nhiệm vụ", "points": 10})
+
+    if form["union_party_excellent"]:
+        self_credits[3] += 10
+        breakdown_items.append({"code": "4.8", "category": 4, "label": "Đoàn viên xuất sắc / Đảng viên hoàn thành tốt", "points": 10})
+
+    # --- Mục 5: Điểm khuyến khích / chính sách ---
+    if form["policy_hardship_scholarship"]:
+        self_credits[4] += 10
+        breakdown_items.append({"code": "5.7", "category": 5, "label": "Học bổng vượt khó / đề xuất Hội đồng Khoa", "points": 10})
+    if form["policy_orphan_both"]:
+        self_credits[4] += 20
+        breakdown_items.append({"code": "5.8", "category": 5, "label": "Sinh viên mồ côi cả cha lẫn mẹ", "points": 20})
+    if form["policy_disabled"]:
+        self_credits[4] += 10
+        breakdown_items.append({"code": "5.9", "category": 5, "label": "Sinh viên khuyết tật khó khăn đi lại/sinh hoạt", "points": 10})
+    if form["policy_poor_household"]:
+        self_credits[4] += 10
+        breakdown_items.append({"code": "5.10", "category": 5, "label": "Hộ nghèo / cận nghèo theo quy định Bộ GD&ĐT", "points": 10})
+
+    has_5_8_to_10 = form["policy_orphan_both"] or form["policy_disabled"] or form["policy_poor_household"]
+    if form["policy_tuition_exemption"] and not has_5_8_to_10:
+        self_credits[4] += 10
+        breakdown_items.append({"code": "5.11", "category": 5, "label": "Diện miễn giảm học phí (ngoài Mục 5.8–5.10)", "points": 10})
+    elif form["policy_tuition_exemption"] and has_5_8_to_10:
+        warnings.append(
+            {
+                "severity": "info",
+                "code": "5.11_EXCLUDED",
+                "message": "Mục 5.11 (Miễn giảm học phí) không cộng dồn khi đã chọn Mục 5.8, 5.9 hoặc 5.10.",
+            }
+        )
+
+    # --- External activities ---
+    for item in form["external_activities"]:
+        c_idx = int(item["category"]) - 1
+        pts = int(item["points"])
+        ext_credits[c_idx] += pts
+        breakdown_items.append(
+            {
+                "code": f"EXT-{item['category']}",
+                "category": item["category"],
+                "label": f"Hoạt động ngoài hệ thống: {item['title']}",
+                "points": pts,
+            }
+        )
+
+    # --- Mục 6: Điểm trừ không giới hạn ---
+    deduction_points = 0
+    if form["missed_surveys_count"] > 0:
+        d = -5 * form["missed_surveys_count"]
+        deduction_points += d
+        breakdown_items.append(
+            {
+                "code": "6.1",
+                "category": 6,
+                "label": f"Không khai báo/khảo sát bắt buộc ({form['missed_surveys_count']} lần)",
+                "points": d,
+            }
+        )
+
+    if not form["residence_declared"]:
+        deduction_points -= 15
+        breakdown_items.append({"code": "6.2", "category": 6, "label": "Không khai báo tạm trú / ngoại trú", "points": -15})
+        warnings.append(
+            {
+                "severity": "danger",
+                "code": "6.2_RESIDENCE",
+                "message": "Chưa khai báo ngoại trú/tạm trú bị trừ 15 điểm (Mục 6.2).",
+            }
+        )
+
+    if form["failed_official_duty_count"] > 0:
+        d = -5 * form["failed_official_duty_count"]
+        deduction_points += d
+        breakdown_items.append(
+            {
+                "code": "6.3",
+                "category": 6,
+                "label": f"Không hoàn thành nhiệm vụ BCS/Đoàn-Hội ({form['failed_official_duty_count']} lần)",
+                "points": d,
+            }
+        )
+
+    if form["civic_week_status"] == "failed_reflection":
+        deduction_points -= 10
+        breakdown_items.append({"code": "6.4", "category": 6, "label": "Tuần SHCD: không đạt / thiếu bài thu hoạch", "points": -10})
+        warnings.append(
+            {
+                "severity": "warning",
+                "code": "6.4_CIVIC_REFLECTION",
+                "message": "Chưa đạt/thiếu bài thu hoạch Tuần SHCD bị trừ 10 điểm (Mục 6.4).",
+            }
+        )
+    elif form["civic_week_status"] == "missed":
+        deduction_points -= 20
+        breakdown_items.append({"code": "6.4", "category": 6, "label": "Tuần SHCD: vắng buổi bắt buộc", "points": -20})
+        warnings.append(
+            {
+                "severity": "danger",
+                "code": "6.4_CIVIC_MISSED",
+                "message": "Vắng buổi bắt buộc Tuần SHCD bị trừ 20 điểm (Mục 6.4).",
+            }
+        )
+
+    article8_cap_score: Optional[int] = None
+    article8_cap_reason: Optional[str] = None
+    if form["discipline_level"] == "reprimand":
+        deduction_points -= 10
+        article8_cap_score = 79
+        article8_cap_reason = "Theo Điều 8 Quy chế 1028, sinh viên bị kỷ luật mức Khiển trách có kết quả rèn luyện không vượt quá loại Khá (tối đa 79 điểm)."
+        breakdown_items.append({"code": "6.5", "category": 6, "label": "Kỷ luật mức Khiển trách", "points": -10})
+        warnings.append({"severity": "danger", "code": "6.5_REPRIMAND", "message": article8_cap_reason})
+    elif form["discipline_level"] == "warning":
+        deduction_points -= 20
+        article8_cap_score = 64
+        article8_cap_reason = "Theo Điều 8 Quy chế 1028, sinh viên bị kỷ luật mức Cảnh cáo có kết quả rèn luyện không vượt quá loại Trung bình (tối đa 64 điểm)."
+        breakdown_items.append({"code": "6.6", "category": 6, "label": "Kỷ luật mức Cảnh cáo", "points": -20})
+        warnings.append({"severity": "danger", "code": "6.6_WARNING", "message": article8_cap_reason})
+
+    # --- Layer 1 (Group Caps) & Layer 2 (Total Cap + Article 8) ---
+    raw_credits = [auto_credits[i] + self_credits[i] + ext_credits[i] for i in range(5)]
+    capped_credits = [min(caps[i], max(0, raw_credits[i])) for i in range(5)]
+    positive_subtotal = sum(capped_credits)
+    raw_total = max(0, min(100, positive_subtotal + deduction_points))
+
+    article8_cap_applied = False
+    total_score = raw_total
+    if article8_cap_score is not None and total_score > article8_cap_score:
+        total_score = article8_cap_score
+        article8_cap_applied = True
+
+    rank_code, rank_label = _classify_summary_rank(total_score)
+
+    # Next achievable rank tier (respecting Article 8 cap)
+    effective_ceiling = article8_cap_score if article8_cap_score is not None else 100
+    next_rank: Optional[Dict[str, Any]] = None
+    for code, label, min_s in reversed(_SUMMARY_RANK_BANDS):
+        if min_s > total_score and min_s <= effective_ceiling:
+            next_rank = {
+                "rank_code": code,
+                "rank_label": label,
+                "min_score": min_s,
+                "points_needed": min_s - total_score,
+            }
+            break
+
+    categories = [
+        {
+            **meta,
+            "auto_points": auto_credits[idx],
+            "self_points": self_credits[idx],
+            "external_points": ext_credits[idx],
+            "raw_points": raw_credits[idx],
+            "achieved": capped_credits[idx],
+            "max_credit": caps[idx],
+            "is_capped": raw_credits[idx] > caps[idx],
+        }
+        for idx, meta in enumerate(RUBRIC_CATEGORY_META)
+    ]
+
+    return {
+        "form": form,
+        "gpa_10": gpa_10,
+        "prev_gpa_10": prev_gpa_10,
+        "gpa_delta_10": gpa_delta_10,
+        "gpa_points": gpa_pts,
+        "gpa_delta_points": gpa_delta_pts,
+        "auto_credits": auto_credits,
+        "self_credits": self_credits,
+        "external_credits": ext_credits,
+        "raw_credits": raw_credits,
+        "capped_credits": capped_credits,
+        "max_caps": caps,
+        "positive_subtotal": positive_subtotal,
+        "deduction_points": deduction_points,
+        "raw_total": raw_total,
+        "total_score": total_score,
+        "article8_cap_applied": article8_cap_applied,
+        "article8_cap_score": article8_cap_score,
+        "article8_cap_reason": article8_cap_reason,
+        "rank_code": rank_code,
+        "rank_label": rank_label,
+        "next_rank": next_rank,
+        "warnings": warnings,
+        "breakdown_items": breakdown_items,
+        "categories": categories,
+    }
+
+
+def _ensure_semester_summaries_table(db: DRLDatabaseManager) -> None:
+    """Ensure `semester_summaries` exists even on an already-initialized SQLite database."""
+    try:
+        with db.transaction() as conn:
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS semester_summaries (
+                    user_id TEXT NOT NULL,
+                    semester TEXT NOT NULL,
+                    form_json TEXT NOT NULL DEFAULT '{}',
+                    auto_credits_json TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
+                    final_credits_json TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
+                    deduction_points INTEGER NOT NULL DEFAULT 0,
+                    total_score INTEGER NOT NULL DEFAULT 0,
+                    rank_code TEXT NOT NULL DEFAULT 'KEM',
+                    rank_label TEXT NOT NULL DEFAULT 'Chưa xếp loại',
+                    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted')),
+                    submitted_at TEXT,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY (user_id, semester)
+                );
+                """
+            )
+    except Exception:
+        pass
+
+
+def _load_user_auto_semester_events(
+    db: DRLDatabaseManager,
+    user_id: str,
+    semester: str,
+) -> Tuple[List[int], List[Dict[str, Any]], List[int]]:
+    """Return `(auto_credits_by_cat, completed_events_list, max_caps)` for a given semester."""
+    u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user_id,), table="users")
+    max_caps = list(DEFAULT_MAX_CREDIT)
+    if u_row and u_row.get("school_id") is not None:
+        r_row = db.fetch_one("SELECT max_credit FROM rubric WHERE school_id = ?;", (int(u_row["school_id"]),), table="rubric")
+        if r_row and r_row.get("max_credit"):
+            decoded_mc = decode_json_list(r_row["max_credit"], list(DEFAULT_MAX_CREDIT))
+            max_caps = [int(decoded_mc[i]) if i < len(decoded_mc) else DEFAULT_MAX_CREDIT[i] for i in range(5)]
+
+    subs, _ = _query_subscriptions_with_events(db, user_id, semester=semester)
+    auto_credits = [0, 0, 0, 0, 0]
+    completed_events: List[Dict[str, Any]] = []
+    for s in subs:
+        if str(s.get("status") or "").strip().lower() != "done":
+            continue
+        ev = s.get("event") or {}
+        c_int = int(ev.get("category") or 1)
+        pts = max(0, int(s.get("display_points") or 0))
+        if 1 <= c_int <= 5:
+            auto_credits[c_int - 1] += pts
+        completed_events.append(
+            {
+                "event_id": s["event_id"],
+                "title": ev.get("title") or "Hoạt động",
+                "category": c_int,
+                "rubric_item": ev.get("rubric_item") or f"{c_int}",
+                "role": s.get("role") or "participant",
+                "points": pts,
+                "evidence_count": int(s.get("evidence_count") or 0),
+                "event_start_datetime": ev.get("event_start_datetime"),
+                "organizer": ev.get("organizer"),
+            }
+        )
+    return auto_credits, completed_events, max_caps
+
+
+@router.get("/api/client/semester-summaries")
+async def api_list_semester_summaries(
+    user: User = Depends(require_current_user),
+):
+    """List all saved semester summary records for the logged-in student."""
+    def _list() -> Dict[str, Any]:
+        db = get_drl_db()
+        _ensure_semester_summaries_table(db)
+        rows = db.fetch_all(
+            """
+            SELECT semester, total_score, deduction_points, rank_code, rank_label, status, submitted_at, updated_at
+            FROM semester_summaries
+            WHERE user_id = ?
+            ORDER BY updated_at DESC;
+            """,
+            (user.user_id,),
+            table="semester_summaries",
+            fallback=[],
+        )
+        return {
+            "ok": True,
+            "semesters": _list_available_semesters(db),
+            "items": rows,
+        }
+
+    return await asyncio.to_thread(_list)
+
+
+@router.get("/api/client/semester-summary")
+async def api_get_semester_summary(
+    semester: Optional[str] = Query(None, description="Target semester (e.g. 'HK1, 26-27')"),
+    user: User = Depends(require_current_user),
+):
+    """Load saved draft/submission + live auto-synced event points for a semester."""
+    def _get() -> Dict[str, Any]:
+        db = get_drl_db()
+        _ensure_semester_summaries_table(db)
+        semesters = _list_available_semesters(db)
+        target_sem = (semester or "").strip()
+        if not target_sem or target_sem.lower() == "all":
+            target_sem = semesters[0] if semesters else _DEFAULT_SEMESTERS[0]
+
+        auto_credits, completed_events, max_caps = _load_user_auto_semester_events(db, user.user_id, target_sem)
+        saved_row = db.fetch_one(
+            "SELECT * FROM semester_summaries WHERE user_id = ? AND semester = ?;",
+            (user.user_id, target_sem),
+            table="semester_summaries",
+        )
+        saved_form: Optional[Dict[str, Any]] = None
+        record_status = "unsaved"
+        submitted_at: Optional[str] = None
+        updated_at: Optional[str] = None
+        if saved_row:
+            record_status = str(saved_row.get("status") or "draft")
+            submitted_at = saved_row.get("submitted_at")
+            updated_at = saved_row.get("updated_at")
+            try:
+                parsed = json.loads(saved_row.get("form_json") or "{}")
+                if isinstance(parsed, dict):
+                    saved_form = parsed
+            except Exception:
+                saved_form = None
+
+        computed = compute_semester_summary(saved_form, auto_credits, max_caps)
+        return {
+            "ok": True,
+            "semester": target_sem,
+            "semesters": semesters,
+            "status": record_status,
+            "submitted_at": submitted_at,
+            "updated_at": updated_at,
+            "completed_events": completed_events,
+            "computed": computed,
+        }
+
+    return await asyncio.to_thread(_get)
+
+
+@router.put("/api/client/semester-summary")
+async def api_save_semester_summary(
+    body: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Save draft or submit official semester summary for the logged-in student."""
+    def _save() -> Dict[str, Any]:
+        db = get_drl_db()
+        _ensure_semester_summaries_table(db)
+        semesters = _list_available_semesters(db)
+        target_sem = str(body.get("semester") or "").strip()
+        if not target_sem or target_sem.lower() == "all":
+            target_sem = semesters[0] if semesters else _DEFAULT_SEMESTERS[0]
+
+        req_status = str(body.get("status") or "draft").strip().lower()
+        if req_status not in ("draft", "submitted"):
+            raise HTTPException(status_code=400, detail="Trạng thái phải là 'draft' hoặc 'submitted'.")
+
+        form_payload = body.get("form") if isinstance(body.get("form"), dict) else body
+        auto_credits, completed_events, max_caps = _load_user_auto_semester_events(db, user.user_id, target_sem)
+        computed = compute_semester_summary(form_payload, auto_credits, max_caps)
+
+        if req_status == "submitted" and computed["form"]["gpa"] is None:
+            raise HTTPException(
+                status_code=400,
+                detail="Vui lòng nhập Điểm trung bình học kỳ (GPA) trước khi gửi tổng kết chính thức.",
+            )
+
+        now_str = now_iso_utc7()
+        existing = db.fetch_one(
+            "SELECT submitted_at FROM semester_summaries WHERE user_id = ? AND semester = ?;",
+            (user.user_id, target_sem),
+            table="semester_summaries",
+        )
+        submitted_at = now_str if req_status == "submitted" else (existing.get("submitted_at") if existing else None)
+
+        with db.transaction() as conn:
+            conn.execute(
+                """
+                INSERT INTO semester_summaries (
+                    user_id, semester, form_json, auto_credits_json, final_credits_json,
+                    deduction_points, total_score, rank_code, rank_label, status, submitted_at, updated_at
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT (user_id, semester) DO UPDATE SET
+                    form_json = excluded.form_json,
+                    auto_credits_json = excluded.auto_credits_json,
+                    final_credits_json = excluded.final_credits_json,
+                    deduction_points = excluded.deduction_points,
+                    total_score = excluded.total_score,
+                    rank_code = excluded.rank_code,
+                    rank_label = excluded.rank_label,
+                    status = excluded.status,
+                    submitted_at = excluded.submitted_at,
+                    updated_at = excluded.updated_at;
+                """,
+                (
+                    user.user_id,
+                    target_sem,
+                    json.dumps(computed["form"], ensure_ascii=False),
+                    json.dumps(computed["auto_credits"]),
+                    json.dumps(computed["capped_credits"]),
+                    int(computed["deduction_points"]),
+                    int(computed["total_score"]),
+                    str(computed["rank_code"]),
+                    str(computed["rank_label"]),
+                    req_status,
+                    submitted_at,
+                    now_str,
+                ),
+            )
+
+        return {
+            "ok": True,
+            "semester": target_sem,
+            "semesters": semesters,
+            "status": req_status,
+            "submitted_at": submitted_at,
+            "updated_at": now_str,
+            "completed_events": completed_events,
+            "computed": computed,
+            "message": (
+                f"Đã gửi tổng kết học kỳ {target_sem} thành công ({computed['total_score']}/100 · {computed['rank_label']})!"
+                if req_status == "submitted"
+                else f"Đã lưu bản nháp tổng kết học kỳ {target_sem}."
+            ),
+        }
+
+    return await asyncio.to_thread(_save)
+
+

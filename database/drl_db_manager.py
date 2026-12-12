@@ -93,6 +93,7 @@ ALLOWED_TABLES = frozenset(
         "google_oauth_tokens",
         "user_followed_fanpages",
         "notification_deliveries",
+        "semester_summaries",
     }
 )
 
@@ -109,6 +110,7 @@ TABLE_PRIMARY_KEYS: Dict[str, Tuple[str, ...]] = {
     "google_oauth_tokens": ("user_id",),
     "user_followed_fanpages": ("user_id", "fanpage_id"),
     "notification_deliveries": ("notification_id", "channel"),
+    "semester_summaries": ("user_id", "semester"),
 }
 
 IDENTITY_PK_TABLES: Dict[str, str] = {
@@ -371,6 +373,25 @@ CREATE TABLE IF NOT EXISTS notification_deliveries (
     FOREIGN KEY (notification_id) REFERENCES notifications (notification_id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS semester_summaries (
+    user_id TEXT NOT NULL,
+    semester TEXT NOT NULL,
+    form_json TEXT NOT NULL DEFAULT '{}',
+    auto_credits_json TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
+    final_credits_json TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
+    deduction_points INTEGER NOT NULL DEFAULT 0,
+    total_score INTEGER NOT NULL DEFAULT 0,
+    rank_code TEXT NOT NULL DEFAULT 'KEM',
+    rank_label TEXT NOT NULL DEFAULT 'Chưa xếp loại',
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted')),
+    submitted_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, semester),
+    FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_semester_summaries_user ON semester_summaries (user_id, updated_at);
+
 CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_events_semester ON events (semester);
@@ -544,6 +565,24 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         PRIMARY KEY (notification_id, channel)
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS semester_summaries (
+        user_id TEXT NOT NULL REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
+        semester TEXT NOT NULL,
+        form_json TEXT NOT NULL DEFAULT '{}',
+        auto_credits_json TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
+        final_credits_json TEXT NOT NULL DEFAULT '[0, 0, 0, 0, 0]',
+        deduction_points INTEGER NOT NULL DEFAULT 0,
+        total_score INTEGER NOT NULL DEFAULT 0,
+        rank_code TEXT NOT NULL DEFAULT 'KEM',
+        rank_label TEXT NOT NULL DEFAULT 'Chưa xếp loại',
+        status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'submitted')),
+        submitted_at TEXT,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, semester)
+    )
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_semester_summaries_user ON semester_summaries (user_id, updated_at)",
     "CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = FALSE",
     "CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = FALSE",
     "CREATE INDEX IF NOT EXISTS idx_events_semester ON events (semester)",
