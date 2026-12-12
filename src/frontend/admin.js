@@ -609,6 +609,123 @@ function renderAdminEventsFeed() {
   renderAdminEventsPagination(total, totalPages);
 }
 
+function _wireAdminCardDeckPagination(numsWrap) {
+  if (!numsWrap) return;
+  const cards = Array.from(numsWrap.querySelectorAll('.page-num-btn'));
+  if (!cards.length) return;
+  const activeIdx = Math.max(0, cards.findIndex((b) => b.classList.contains('active')));
+
+  function applyRestState() {
+    numsWrap.classList.remove('is-hovering');
+    cards.forEach((btn, idx) => {
+      const diff = idx - activeIdx;
+      const dist = Math.abs(diff);
+      const sign = diff === 0 ? 0 : diff > 0 ? 1 : -1;
+      const isAct = idx === activeIdx;
+      const y = isAct ? -14 : Math.min(4, dist * 1.4);
+      const x = isAct ? 0 : sign * Math.min(8, dist * 2.5);
+      const scale = isAct ? 1.12 : Math.max(0.9, 0.98 - dist * 0.025);
+      const rot = isAct ? 0 : sign * Math.min(8, 2.2 + dist * 1.5);
+      const z = isAct ? 20 : Math.max(1, 14 - dist);
+      btn.classList.remove('is-peaked');
+      btn.style.setProperty('--card-x', `${x.toFixed(1)}px`);
+      btn.style.setProperty('--card-y', `${y.toFixed(1)}px`);
+      btn.style.setProperty('--card-scale', scale.toFixed(3));
+      btn.style.setProperty('--card-rot', `${rot.toFixed(1)}deg`);
+      btn.style.setProperty('--card-z', String(z));
+      btn.style.setProperty('--label-opacity', isAct ? '1' : '0');
+      btn.style.setProperty('--label-y', isAct ? '0px' : '5px');
+    });
+  }
+
+  let cardCenters = [];
+  let rafId = null;
+  let lastPointerX = null;
+
+  function measureCenters() {
+    cardCenters = cards.map((btn) => {
+      const rect = btn.getBoundingClientRect();
+      return rect.left + rect.width * 0.5;
+    });
+  }
+
+  function renderPointerWave(pointerX) {
+    if (!cardCenters.length) measureCenters();
+    let bestIdx = -1;
+    let bestInfluence = -1;
+    const sigma = 54;
+    const denom = 2 * sigma * sigma;
+
+    cards.forEach((btn, idx) => {
+      const dx = cardCenters[idx] - pointerX;
+      const influence = Math.exp(-(dx * dx) / denom);
+      if (influence > bestInfluence) {
+        bestInfluence = influence;
+        bestIdx = idx;
+      }
+      const isAct = idx === activeIdx;
+      const y = -22 * influence + (isAct ? -6 * (1 - influence) : 3 * (1 - influence));
+      const spreadX = Math.tanh(dx / 46) * 14 * (1 - influence * 0.65);
+      const scale = 0.93 + 0.22 * influence + (isAct ? 0.04 * (1 - influence) : 0);
+      const rot = Math.max(-8, Math.min(8, (dx / 20) * (1 - influence * 0.75)));
+      const z = Math.round(5 + influence * 35);
+
+      btn.style.setProperty('--card-x', `${spreadX.toFixed(1)}px`);
+      btn.style.setProperty('--card-y', `${y.toFixed(1)}px`);
+      btn.style.setProperty('--card-scale', scale.toFixed(3));
+      btn.style.setProperty('--card-rot', `${rot.toFixed(1)}deg`);
+      btn.style.setProperty('--card-z', String(z));
+    });
+
+    cards.forEach((btn, idx) => {
+      const isPeaked = idx === bestIdx && bestInfluence > 0.35;
+      const showLabel = isPeaked || idx === activeIdx;
+      btn.classList.toggle('is-peaked', isPeaked);
+      btn.style.setProperty('--label-opacity', showLabel ? '1' : '0');
+      btn.style.setProperty('--label-y', showLabel ? '0px' : '4px');
+    });
+  }
+
+  applyRestState();
+
+  numsWrap.addEventListener('pointerenter', (ev) => {
+    measureCenters();
+    numsWrap.classList.add('is-hovering');
+    lastPointerX = ev.clientX;
+    renderPointerWave(lastPointerX);
+  });
+
+  numsWrap.addEventListener('pointermove', (ev) => {
+    lastPointerX = ev.clientX;
+    if (rafId !== null) return;
+    rafId = window.requestAnimationFrame(() => {
+      rafId = null;
+      if (lastPointerX !== null) renderPointerWave(lastPointerX);
+    });
+  });
+
+  numsWrap.addEventListener('pointerleave', () => {
+    lastPointerX = null;
+    if (rafId !== null) {
+      window.cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    applyRestState();
+  });
+
+  cards.forEach((btn, idx) => {
+    btn.addEventListener('focus', () => {
+      measureCenters();
+      numsWrap.classList.add('is-hovering');
+      if (cardCenters[idx] !== undefined) renderPointerWave(cardCenters[idx]);
+    });
+  });
+
+  numsWrap.addEventListener('focusout', (ev) => {
+    if (!numsWrap.contains(ev.relatedTarget)) applyRestState();
+  });
+}
+
 function renderAdminEventsPagination(total, totalPages) {
   const bar = document.getElementById('adminEventsPagination');
   if (!bar) return;
@@ -618,31 +735,27 @@ function renderAdminEventsPagination(total, totalPages) {
   }
 
   const cur = adminState.eventsPage;
-  const nums = [];
-  for (let p = 1; p <= totalPages; p++) {
-    if (p === 1 || p === totalPages || Math.abs(p - cur) <= 1) {
-      nums.push(p);
-    } else if (nums[nums.length - 1] !== '...') {
-      nums.push('...');
-    }
-  }
-
-  const pageBtns = nums
-    .map((p) => {
-      if (p === '...') return `<span class="page-ellipsis">…</span>`;
-      return `<button type="button" class="page-num-btn ${p === cur ? 'active' : ''}" onclick="goToAdminEventsPage(${p})">${p}</button>`;
-    })
-    .join('');
+  const overlapPx = totalPages > 22 ? -28 : totalPages > 14 ? -24 : totalPages > 8 ? -20 : -14;
+  const pageBtns = Array.from({ length: totalPages }, (_, i) => {
+    const p = i + 1;
+    const isActive = p === cur;
+    return `<button type="button" class="page-num-btn${isActive ? ' active' : ''}" aria-label="Trang ${p}" aria-current="${isActive ? 'page' : 'false'}" onclick="goToAdminEventsPage(${p})"><span class="page-num-label">${p}</span></button>`;
+  }).join('');
 
   bar.innerHTML = `
     <button type="button" class="page-nav-link" ${cur <= 1 ? 'disabled' : ''} onclick="goToAdminEventsPage(${cur - 1})">
       ‹ Trước
     </button>
-    ${pageBtns}
-    <button type="button" class="page-nav-link" ${cur >= totalPages ? 'disabled' : ''} onclick="goToAdminEventsPage(${cur + 1})">
-      Sau ›
-    </button>
+    <div class="page-numbers" style="--deck-overlap:${overlapPx}px;" role="navigation" aria-label="Phân trang sự kiện quản trị">${pageBtns}</div>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <span class="page-deck-counter">Trang ${cur}/${totalPages}</span>
+      <button type="button" class="page-nav-link" ${cur >= totalPages ? 'disabled' : ''} onclick="goToAdminEventsPage(${cur + 1})">
+        Sau ›
+      </button>
+    </div>
   `;
+
+  _wireAdminCardDeckPagination(bar.querySelector('.page-numbers'));
 }
 
 function goToAdminEventsPage(page) {

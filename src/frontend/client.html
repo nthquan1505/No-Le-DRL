@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=42" />
+  <link rel="stylesheet" href="/client.css?v=24" />
 </head>
 
 <body>
@@ -46,19 +46,19 @@
       </a>
 
       <nav class="nav-tabs" aria-label="Điều hướng chính">
-        <button type="button" id="navTabOverview" class="nav-tab-btn" data-label="Tổng quan" onclick="switchTab('overview')">
+        <button type="button" id="navTabOverview" class="nav-tab-btn" onclick="switchTab('overview')">
           Tổng quan
         </button>
-        <button type="button" id="navTabDiscover" class="nav-tab-btn" data-label="Khám phá" onclick="switchTab('discover')">
+        <button type="button" id="navTabDiscover" class="nav-tab-btn" onclick="switchTab('discover')">
           Khám phá
         </button>
-        <button type="button" id="navTabHistory" class="nav-tab-btn" data-label="Lịch sử" onclick="switchTab('history')">
+        <button type="button" id="navTabHistory" class="nav-tab-btn" onclick="switchTab('history')">
           Lịch sử
         </button>
-        <button type="button" id="navTabRecommend" class="nav-tab-btn" data-label="Đề xuất" onclick="switchTab('recommend')">
-          Đề xuất
+        <button type="button" id="navTabPlan" class="nav-tab-btn" onclick="switchTab('plan')">
+          Kế hoạch
         </button>
-        <button type="button" id="navTabTimetable" class="nav-tab-btn" data-label="Thời khóa biểu" onclick="switchTab('timetable')">
+        <button type="button" id="navTabTimetable" class="nav-tab-btn" onclick="switchTab('timetable')">
           Thời khóa biểu
         </button>
       </nav>
@@ -155,15 +155,6 @@
             onclick="syncGmailEvents()">Đồng bộ Email từ Gmail</button>
           <button type="button" class="dropdown-item" id="syncOutlookBtn" data-sync-btn="outlook"
             onclick="syncOutlookEvents()">Đồng bộ Email từ Outlook</button>
-          <button type="button" class="dropdown-item" onclick="closePopovers(); startUserTour(true);">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="10" />
-              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-              <line x1="12" x2="12.01" y1="17" y2="17" />
-            </svg>
-            Hướng dẫn sử dụng (Tour)
-          </button>
           <button type="button" class="dropdown-item danger" onclick="logoutStudent()">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" stroke-linejoin="round">
@@ -216,77 +207,18 @@
                 <span id="overviewRankBadge" class="badge-mint">Chưa xếp loại</span>
               </div>
             </div>
+
+            <div class="overview-score-footer">
+              <button type="button" id="overviewGoHistoryBtn" class="btn btn-primary overview-nav-btn"
+                onclick="switchTab('history')">
+                Lịch sử
+                <span aria-hidden="true">→</span>
+              </button>
+            </div>
           </div>
 
-          <!-- Interactive Raccoon Cave Habitat -->
-          <div id="overviewPetCard" class="card overview-card pet-slot-card pet-habitat-card" aria-label="Ổ gấu mèo ĐRL">
-            <!-- Layered Stone Cave & Botanical Vines Scene -->
-            <svg class="habitat-bg-svg" viewBox="0 0 350 212" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-              <defs>
-                <linearGradient id="habCaveBackdrop" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#F6ECE4" />
-                  <stop offset="100%" stop-color="#EFE0D4" />
-                </linearGradient>
-                <linearGradient id="habCaveHollow" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#3A2D2A" />
-                  <stop offset="65%" stop-color="#4C3B36" />
-                  <stop offset="100%" stop-color="#614D46" />
-                </linearGradient>
-                <linearGradient id="habRockWall" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#DECAC0" />
-                  <stop offset="100%" stop-color="#C8AEA1" />
-                </linearGradient>
-              </defs>
-
-              <rect width="350" height="212" fill="url(#habCaveBackdrop)" />
-              <circle cx="38" cy="144" r="56" fill="#E3D4C8" />
-              <circle cx="316" cy="140" r="60" fill="#E3D4C8" />
-
-              <!-- Outer Rocky Cave Arch -->
-              <path d="M -10 212 L -10 90 Q 18 14 104 8 Q 175 2 246 8 Q 332 14 360 90 L 360 212 Z" fill="url(#habRockWall)" />
-              <path d="M 10 174 Q 28 48 102 18 Q 66 40 44 104 Q 34 142 36 180 Z" fill="#D2B9AC" opacity="0.7" />
-              <path d="M 340 174 Q 322 48 248 18 Q 284 40 306 104 Q 316 142 314 180 Z" fill="#BA9D8E" opacity="0.55" />
-
-              <!-- Inner Stone Rim & Larger Deep Cozy Hollow -->
-              <path d="M 32 182 C 28 60, 80 20, 175 20 C 270 20, 322 60, 318 182 Z" fill="#B6998B" />
-              <path d="M 44 184 C 40 72, 90 30, 175 30 C 260 30, 310 72, 306 184 Z" fill="url(#habCaveHollow)" />
-              <ellipse cx="175" cy="176" rx="122" ry="20" fill="#2B211E" opacity="0.45" />
-
-              <!-- Earthy Floor & Mossy Path -->
-              <path d="M 0 172 Q 95 158 175 168 Q 255 178 350 166 L 350 212 L 0 212 Z" fill="#E7D8CB" />
-              <path d="M 0 186 Q 110 172 195 182 Q 275 190 350 180 L 350 212 L 0 212 Z" fill="#D9E8DE" />
-
-              <!-- Mossy Foreground Stones -->
-              <ellipse cx="38" cy="190" rx="30" ry="14" fill="#C9B2A5" />
-              <path d="M 14 185 Q 34 174 60 183 Q 44 188 22 188 Z" fill="#8CC4A6" />
-              <ellipse cx="316" cy="192" rx="34" ry="15" fill="#BFA698" />
-              <path d="M 288 186 Q 314 174 340 185 Q 322 190 296 189 Z" fill="#77B896" />
-
-              <!-- Overhanging Botanical Vines & Leaves -->
-              <g class="habitat-sway-left">
-                <path d="M 20 -4 Q 42 40 76 68" fill="none" stroke="#3B8C66" stroke-width="2.2" stroke-linecap="round" />
-                <path d="M 50 -4 Q 74 34 114 50" fill="none" stroke="#4D9B75" stroke-width="2" stroke-linecap="round" />
-                <path d="M 30 18 C 10 14, 8 34, 28 34 C 34 34, 36 24, 30 18 Z" fill="#3B8C66" />
-                <path d="M 46 34 C 28 34, 30 54, 50 50 C 56 48, 54 38, 46 34 Z" fill="#5BA37F" />
-                <path d="M 66 54 C 52 62, 60 78, 76 68 C 80 64, 74 54, 66 54 Z" fill="#8CC4A6" />
-                <path d="M 72 22 C 60 6, 82 2, 86 20 C 87 26, 78 28, 72 22 Z" fill="#5BA37F" />
-                <path d="M 94 38 C 88 22, 110 22, 110 38 C 110 44, 100 44, 94 38 Z" fill="#3B8C66" />
-              </g>
-              <g class="habitat-sway-right">
-                <path d="M 328 -4 Q 306 42 270 72" fill="none" stroke="#3B8C66" stroke-width="2.2" stroke-linecap="round" />
-                <path d="M 296 -4 Q 276 32 240 50" fill="none" stroke="#4D9B75" stroke-width="2" stroke-linecap="round" />
-                <path d="M 318 20 C 338 16, 340 36, 320 36 C 314 36, 312 26, 318 20 Z" fill="#3B8C66" />
-                <path d="M 300 38 C 318 38, 316 58, 296 54 C 290 52, 292 42, 300 38 Z" fill="#5BA37F" />
-                <path d="M 278 58 C 292 66, 284 82, 268 72 C 264 68, 270 58, 278 58 Z" fill="#8CC4A6" />
-                <path d="M 276 22 C 288 6, 266 2, 262 20 C 261 26, 270 28, 276 22 Z" fill="#5BA37F" />
-                <path d="M 252 38 C 258 22, 236 22, 236 38 C 236 44, 246 44, 252 38 Z" fill="#3B8C66" />
-              </g>
-
-              <!-- Lower Bushy Fern Clusters -->
-              <path d="M -4 170 Q 20 138 48 160 Q 30 168 10 178 Z" fill="#4D9B75" />
-              <path d="M 354 172 Q 328 140 300 162 Q 318 170 338 180 Z" fill="#4D9B75" />
-            </svg>
-          </div>
+          <!-- Reserved Empty Card for Future Virtual Pet -->
+          <div id="overviewPetCard" class="card overview-card pet-slot-card" aria-label="Khu vực thú cưng ảo"></div>
         </div>
 
         <!-- Right Card: Upcoming 3-Day Schedule (Today, Tomorrow, Day After Tomorrow) -->
@@ -300,12 +232,15 @@
           </div>
 
           <div id="overviewUpcomingAgenda" class="agenda-days-list">
-            <div class="raccoon-loader is-compact" role="status" aria-live="polite">
-              <div class="raccoon-loader-ring">
-                <img src="/assets/pet/loading_raccoon.png" class="raccoon-loader-img" alt="Đang tải" />
-              </div>
-              <div class="raccoon-loader-text">Trang đang tải, bạn đợi chút nhé.</div>
-            </div>
+            <div class="empty-box" style="padding: 28px 12px;">Đang tải lịch sự kiện...</div>
+          </div>
+
+          <div class="overview-upcoming-footer">
+            <button type="button" id="overviewGoPlanBtn" class="btn btn-primary overview-nav-btn"
+              onclick="switchTab('plan')">
+              Kế hoạch
+              <span aria-hidden="true">→</span>
+            </button>
           </div>
         </div>
       </div>
@@ -317,6 +252,10 @@
             <div class="goal-eyebrow">MỤC TIÊU HỌC KỲ</div>
             <h3 id="goalHeadline" class="goal-headline">Chỉ còn 90 điểm để chạm mốc Xuất sắc</h3>
           </div>
+          <button type="button" class="btn btn-primary" onclick="switchTab('discover')">
+            Khám phá hoạt động
+            <span aria-hidden="true">→</span>
+          </button>
         </div>
 
         <div class="goal-track-wrap">
@@ -341,169 +280,158 @@
     </section>
 
     <!-- ====================================================================
-         TAB 2: KHÁM PHÁ (Design A: 2-column airy layout + Top Tabs + Fanpage Popover)
+         TAB 2: KHÁM PHÁ (`ui_2_khampha.png` + sub-tab `Đang theo dõi`)
          ==================================================================== -->
     <section id="tab-discover" class="tab-view" aria-labelledby="navTabDiscover">
-      <div class="page-header-row discover-header-row discover-a-header">
+      <div class="page-header-row discover-header-row">
         <h1 class="page-title">Khám phá</h1>
-        <div class="discover-top-tabs" role="tablist" aria-label="Phân mục khám phá">
-          <button type="button" id="discoverSubTabAll" class="discover-top-tab-btn active" role="tab"
-            aria-selected="true" onclick="switchDiscoverSubTab('all')">
+        <div class="discover-subtabs" role="tablist" aria-label="Chế độ xem Khám phá">
+          <button type="button" id="discoverSubTabAll" class="discover-subtab-btn active" role="tab" aria-selected="true"
+            onclick="switchDiscoverSubTab('all')">
             <span>Tất cả hoạt động</span>
-            <span id="navAllEventsBadge" class="nav-tab-count" hidden>0</span>
           </button>
-          <button type="button" id="discoverSubTabInterested" class="discover-top-tab-btn" role="tab"
-            aria-selected="false" onclick="switchDiscoverSubTab('interested')">
-            <span>Đang quan tâm</span>
-            <span id="navInterestedBadge" class="nav-tab-count" hidden>0</span>
-          </button>
-          <button type="button" id="discoverSubTabRegistered" class="discover-top-tab-btn" role="tab"
-            aria-selected="false" onclick="switchDiscoverSubTab('registered')">
-            <span>Đã đăng ký / Đang tham gia</span>
-            <span id="navRegisteredBadge" class="nav-tab-count" hidden>0</span>
+          <button type="button" id="discoverSubTabFollowing" class="discover-subtab-btn" role="tab" aria-selected="false"
+            onclick="switchDiscoverSubTab('following')">
+            <span>Đang theo dõi</span>
+            <span id="navFollowingBadge" class="nav-tab-count" hidden>0</span>
           </button>
         </div>
       </div>
 
-      <div class="discover-a-layout">
-        <!-- Mobile Bottom-Sheet Backdrop (shown only on <= 960px when sheet is open) -->
-        <div id="discoverFilterBackdrop" class="discover-sheet-backdrop" hidden onclick="closeDiscoverFilterSheet()"></div>
+      <div class="sidebar-layout">
+        <!-- Shared Filter Card (applies to both `Tất cả hoạt động` and `Đang theo dõi`) -->
+        <aside class="card sidebar-card" aria-label="Bộ lọc hoạt động">
+          <div class="sidebar-head">
+            <h2 class="sidebar-title">Bộ lọc</h2>
+            <button type="button" class="link-btn" onclick="resetDiscoverFilters()">Đặt lại</button>
+          </div>
 
-        <!-- Left Column (Desktop) / Slide-up Bottom Sheet (Mobile <= 960px) -->
-        <aside id="discoverFilterSidebar" class="card sidebar-card discover-a-sidebar discover-b-sidebar" aria-label="Bộ lọc và Fanpages">
-          <div class="discover-sheet-top">
-            <span class="discover-sheet-handle" aria-hidden="true"></span>
-            <div class="discover-sheet-top-row">
-              <span class="discover-sheet-heading">Bộ lọc &amp; Fanpages</span>
-              <button type="button" class="discover-sheet-close" aria-label="Đóng bộ lọc" onclick="closeDiscoverFilterSheet()">✕</button>
+          <div class="filter-group">
+            <span class="filter-label">Học kỳ &amp; Năm học</span>
+            <div class="semester-split-row">
+              <select id="discoverTermSelect" class="filter-select" aria-label="Chọn học kỳ">
+                <option value="all" selected>Tất cả HK</option>
+                <option value="HK1">HK1</option>
+                <option value="HK2">HK2</option>
+                <option value="HK3">HK3</option>
+              </select>
+              <select id="discoverYearSelect" class="filter-select" aria-label="Chọn năm học">
+                <option value="all" selected>Tất cả năm</option>
+                <option value="26-27">26-27</option>
+                <option value="25-26">25-26</option>
+                <option value="24-25">24-25</option>
+              </select>
             </div>
           </div>
 
-          <div class="sidebar-mode-tabs" role="tablist" aria-label="Chuyển đổi Bộ lọc và Fanpages">
-            <button type="button" id="sidebarTabFilters" class="sidebar-mode-btn active" role="tab"
-              aria-selected="true" onclick="switchDiscoverSidebarTab('filters')">
-              <span>Bộ lọc</span>
-            </button>
-            <button type="button" id="sidebarTabFanpages" class="sidebar-mode-btn" role="tab"
-              aria-selected="false" onclick="switchDiscoverSidebarTab('fanpages')">
-              <span>Fanpages</span>
-              <span id="fanpageSelectedBadge" class="quick-filter-badge" hidden>0</span>
-            </button>
+          <div class="filter-divider"></div>
+
+          <div class="filter-group">
+            <label for="discoverSortSelect" class="filter-label">Sắp xếp theo</label>
+            <select id="discoverSortSelect" class="filter-select">
+              <option value="newest">Mới nhất</option>
+              <option value="deadline">Hạn đăng ký gần nhất</option>
+              <option value="event_start">Ngày diễn ra gần nhất</option>
+              <option value="credit">Điểm rèn luyện cao nhất</option>
+            </select>
           </div>
 
-          <div class="discover-sheet-body">
-          <!-- Pane 1: Compact Zero-Scroll Filters -->
-          <div id="sidebarPaneFilters" class="sidebar-mode-pane active">
-            <div class="sidebar-head" style="margin-bottom: 12px; padding-bottom: 10px;">
-              <h2 class="sidebar-title">Bộ lọc</h2>
-              <button type="button" class="link-btn" onclick="resetDiscoverFilters()">Đặt lại</button>
-            </div>
-
-            <div class="filter-group">
-              <span class="filter-label">Học kỳ &amp; Năm học</span>
-              <div class="semester-split-row">
-                <select id="discoverTermSelect" class="filter-select" aria-label="Chọn học kỳ" onchange="applyDiscoverFilterCard()">
-                  <option value="all" selected>Tất cả HK</option>
-                  <option value="HK1">HK1</option>
-                  <option value="HK2">HK2</option>
-                  <option value="HK3">HK3</option>
-                </select>
-                <select id="discoverYearSelect" class="filter-select" aria-label="Chọn năm học" onchange="applyDiscoverFilterCard()">
-                  <option value="all" selected>Tất cả năm</option>
-                  <option value="26-27">26-27</option>
-                  <option value="25-26">25-26</option>
-                  <option value="24-25">24-25</option>
-                </select>
-              </div>
-            </div>
-
+          <!-- Following-only: subscription status -->
+          <div id="followingOnlyFilters" hidden>
             <div class="filter-divider"></div>
-
             <div class="filter-group">
-              <span class="filter-label">Tiêu chí rèn luyện</span>
-              <div class="check-list">
-                <label id="catRowAll" class="check-row checked">
-                  <input type="checkbox" id="catCheckAll" checked onchange="onToggleAllCategories(this.checked)" />
-                  <span>Tất cả tiêu chí</span>
-                </label>
-                <label id="catRow1" class="check-row">
-                  <input type="checkbox" class="cat-filter-cb" value="1" onchange="onToggleCategoryCheckbox()" />
-                  <span>Mục 1 · Học tập</span>
-                </label>
-                <label id="catRow2" class="check-row">
-                  <input type="checkbox" class="cat-filter-cb" value="2" onchange="onToggleCategoryCheckbox()" />
-                  <span>Mục 2 · Nội quy, quy chế</span>
-                </label>
-                <label id="catRow3" class="check-row">
-                  <input type="checkbox" class="cat-filter-cb" value="3" onchange="onToggleCategoryCheckbox()" />
-                  <span>Mục 3 · Hoạt động xã hội</span>
-                </label>
-                <label id="catRow4" class="check-row">
-                  <input type="checkbox" class="cat-filter-cb" value="4" onchange="onToggleCategoryCheckbox()" />
-                  <span>Mục 4 · Cộng đồng</span>
-                </label>
-                <label id="catRow5" class="check-row">
-                  <input type="checkbox" class="cat-filter-cb" value="5" onchange="onToggleCategoryCheckbox()" />
-                  <span>Mục 5 · Công tác đoàn thể</span>
-                </label>
-              </div>
+              <label for="followingStatusSelect" class="filter-label">Trạng thái theo dõi</label>
+              <select id="followingStatusSelect" class="filter-select">
+                <option value="active" selected>Tất cả đang theo dõi</option>
+                <option value="interested">Quan tâm (chưa đăng ký)</option>
+                <option value="registered">Đã đăng ký</option>
+                <option value="in_progress">Đang diễn ra</option>
+                <option value="missed">Đã bỏ lỡ</option>
+              </select>
+              <label id="followingIncludeMissedRow" class="check-row" style="margin-top: 10px;">
+                <input type="checkbox" id="followingIncludeMissedCheck" onchange="onFollowingIncludeMissedToggle(this.checked)" />
+                <span>Xem thêm hoạt động đã bỏ lỡ</span>
+              </label>
             </div>
+          </div>
 
+          <div class="filter-divider"></div>
+
+          <div class="filter-group">
+            <span class="filter-label">Tiêu chí rèn luyện</span>
+            <div class="check-list">
+              <label id="catRowAll" class="check-row checked">
+                <input type="checkbox" id="catCheckAll" checked onchange="onToggleAllCategories(this.checked)" />
+                <span>Tất cả tiêu chí</span>
+              </label>
+              <label id="catRow1" class="check-row">
+                <input type="checkbox" class="cat-filter-cb" value="1" onchange="onToggleCategoryCheckbox()" />
+                <span>Mục 1 · Học tập</span>
+              </label>
+              <label id="catRow2" class="check-row">
+                <input type="checkbox" class="cat-filter-cb" value="2" onchange="onToggleCategoryCheckbox()" />
+                <span>Mục 2 · Nội quy, quy chế</span>
+              </label>
+              <label id="catRow3" class="check-row">
+                <input type="checkbox" class="cat-filter-cb" value="3" onchange="onToggleCategoryCheckbox()" />
+                <span>Mục 3 · Hoạt động xã hội</span>
+              </label>
+              <label id="catRow4" class="check-row">
+                <input type="checkbox" class="cat-filter-cb" value="4" onchange="onToggleCategoryCheckbox()" />
+                <span>Mục 4 · Cộng đồng</span>
+              </label>
+              <label id="catRow5" class="check-row">
+                <input type="checkbox" class="cat-filter-cb" value="5" onchange="onToggleCategoryCheckbox()" />
+                <span>Mục 5 · Công tác đoàn thể</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="filter-divider"></div>
+
+          <div class="filter-group">
+            <span class="filter-label">Hình thức</span>
+            <div class="check-list">
+              <label id="formatOnlineRow" class="check-row">
+                <input type="checkbox" id="formatOnlineCheck" onchange="onFormatFilterToggle()" />
+                <span>Online</span>
+              </label>
+              <label id="formatOfflineRow" class="check-row">
+                <input type="checkbox" id="formatOfflineCheck" onchange="onFormatFilterToggle()" />
+                <span>Offline</span>
+              </label>
+            </div>
+          </div>
+
+          <!-- All-activities-only: open registration filter -->
+          <div id="discoverOnlyFilters">
             <div class="filter-divider"></div>
-
             <div class="filter-group">
-              <span class="filter-label">Hình thức</span>
-              <div class="format-pill-row">
-                <label id="formatOnlineRow" class="format-pill-toggle">
-                  <input type="checkbox" id="formatOnlineCheck" onchange="onFormatFilterToggle()" />
-                  <span>Online</span>
-                </label>
-                <label id="formatOfflineRow" class="format-pill-toggle">
-                  <input type="checkbox" id="formatOfflineCheck" onchange="onFormatFilterToggle()" />
-                  <span>Offline</span>
-                </label>
-              </div>
+              <span class="filter-label">Trạng thái</span>
+              <label id="openOnlyRow" class="check-row">
+                <input type="checkbox" id="openOnlyCheck" onchange="onOpenOnlyCheckToggle(this.checked)" />
+                <span>Hiển thị hoạt động đang mở đăng ký</span>
+              </label>
             </div>
           </div>
 
-          <!-- Pane 2: Dedicated Fanpages List -->
-          <div id="sidebarPaneFanpages" class="sidebar-mode-pane" hidden>
-            <div class="sidebar-head" style="margin-bottom: 10px; padding-bottom: 10px;">
-              <h2 class="sidebar-title">Fanpages</h2>
-              <button type="button" class="link-btn" onclick="clearFanpageSelection()">Bỏ chọn</button>
-            </div>
-
-            <label id="followedFanpagesOnlyRow" class="check-row discover-fp-followed-toggle">
-              <input type="checkbox" id="followedFanpagesOnlyCheck" onchange="onFollowedFanpagesOnlyToggle(this.checked)" />
-              <span>Chỉ hiện đang theo dõi</span>
-            </label>
-
-            <div class="discover-fp-search-wrap">
-              <input type="search" id="discoverFanpageSearch" class="filter-select" style="width:100%;"
-                placeholder="Tìm tên fanpage..." oninput="renderDiscoverFanpageFilter()" />
-            </div>
-
-            <div id="discoverFanpageList" class="discover-fp-list">
-              <div class="raccoon-loader is-compact" role="status" aria-live="polite">
-                <div class="raccoon-loader-ring">
-                  <img src="/assets/pet/loading_raccoon.png" class="raccoon-loader-img" alt="Đang tải" />
-                </div>
-                <div class="raccoon-loader-text">Trang đang tải, bạn đợi chút nhé.</div>
-              </div>
-            </div>
-          </div>
+          <div class="filter-apply-wrap">
+            <button type="button" id="applyDiscoverFiltersBtn" class="btn btn-primary filter-apply-btn" onclick="applyDiscoverFilterCard()">Áp dụng</button>
           </div>
 
-          <!-- Mobile Bottom-Sheet Sticky Footer -->
-          <div class="discover-sheet-footer">
-            <button type="button" class="btn btn-outline btn-sm" onclick="resetDiscoverFilters()">Đặt lại</button>
-            <button type="button" id="discoverSheetApplyBtn" class="btn btn-primary btn-sm discover-sheet-apply-btn"
-              onclick="closeDiscoverFilterSheet()">Áp dụng</button>
+          <!-- Following-only: summary -->
+          <div id="followingSummaryBlock" class="history-score-block" hidden>
+            <div class="history-score-eyebrow">TỔNG QUAN THEO DÕI</div>
+            <div class="following-summary-count">
+              <strong id="followingSummaryCount">0</strong>
+              <span>hoạt động</span>
+            </div>
+            <span id="followingSummaryPoints" class="badge-mint">Dự kiến +0 điểm ĐRL</span>
           </div>
         </aside>
 
-        <!-- Right Main Column: Search + Mobile Quick Pills + Quick Bar + Feed -->
-        <div class="discover-main-col">
+        <!-- Right: Shared Search + Sub-view Feeds -->
+        <div>
           <div class="search-box">
             <svg class="search-icon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -514,70 +442,28 @@
               placeholder="Tìm tên hoạt động, đơn vị tổ chức..." oninput="onDiscoverSearchInput()" />
           </div>
 
-          <!-- Mobile Horizontal Quick-Filter Pill Strip (Option 2, shown <= 960px) -->
-          <div id="discoverMobilePillStrip" class="discover-mobile-pills" role="toolbar" aria-label="Bộ lọc nhanh trên di động">
-            <button type="button" id="mobileFilterTriggerBtn" class="mobile-filter-pill" aria-expanded="false"
-              aria-controls="discoverFilterSidebar" onclick="openDiscoverFilterSheet('filters')">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
-              </svg>
-              <span>Bộ lọc</span>
-              <span id="mobileFilterCountBadge" class="quick-filter-badge" hidden>0</span>
-            </button>
-            <button type="button" id="mobileFanpageTriggerBtn" class="mobile-filter-pill"
-              onclick="openDiscoverFilterSheet('fanpages')">
-              <span>Fanpages</span>
-              <span id="mobileFanpageCountBadge" class="quick-filter-badge" hidden>0</span>
-            </button>
-            <button type="button" id="mobileOpenOnlyPill" class="mobile-filter-pill" aria-pressed="false"
-              onclick="toggleMobileQuickFilter('openOnly')">
-              <span>Đang mở</span>
-            </button>
-            <button type="button" id="mobileOnlinePill" class="mobile-filter-pill" aria-pressed="false"
-              onclick="toggleMobileQuickFilter('online')">
-              <span>Online</span>
-            </button>
-            <button type="button" id="mobileOfflinePill" class="mobile-filter-pill" aria-pressed="false"
-              onclick="toggleMobileQuickFilter('offline')">
-              <span>Offline</span>
-            </button>
-          </div>
-
-          <!-- Quick Horizontal Bar: Open-only on Left, Range + Sort on Right -->
-          <div class="discover-quickbar">
-            <div class="discover-quickbar-left">
-              <label id="openOnlyRow" class="quick-filter-pill">
-                <input type="checkbox" id="openOnlyCheck" onchange="onOpenOnlyCheckToggle(this.checked)" />
-                <span>Đang mở đăng ký</span>
-              </label>
-            </div>
-
-            <div class="discover-quickbar-right">
-              <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
-              <div class="quick-sort-wrap">
-                <label for="discoverSortSelect" class="quick-sort-label">Sắp xếp:</label>
-                <select id="discoverSortSelect" class="filter-select quick-sort-select" onchange="applyDiscoverFilterCard()">
-                  <option value="newest">Mới nhất</option>
-                  <option value="deadline">Hạn đăng ký gần nhất</option>
-                  <option value="event_start">Ngày diễn ra gần nhất</option>
-                  <option value="credit">Điểm rèn luyện cao nhất</option>
-                </select>
-              </div>
-            </div>
-          </div>
-
+          <!-- SUB-VIEW 2A: TẤT CẢ HOẠT ĐỘNG -->
           <div id="discoverSubViewAll" class="discover-subview active">
+            <div class="feed-meta-row">
+              <span id="discoverRangeLabel" class="feed-range-muted">Hiển thị 0–0 trong 0 hoạt động</span>
+            </div>
+
             <div id="discoverFeedList" class="event-feed-list">
-              <div class="card raccoon-loader" role="status" aria-live="polite">
-                <div class="raccoon-loader-ring">
-                  <img src="/assets/pet/loading_raccoon.png" class="raccoon-loader-img" alt="Đang tải" />
-                </div>
-                <div class="raccoon-loader-text">Trang đang tải, bạn đợi chút nhé.</div>
-              </div>
+              <div class="card empty-box">Đang tải danh sách hoạt động...</div>
             </div>
 
             <div id="discoverPagination" class="pagination-bar"></div>
+          </div>
+
+          <!-- SUB-VIEW 2B: ĐANG THEO DÕI -->
+          <div id="discoverSubViewFollowing" class="discover-subview">
+            <div class="feed-meta-row">
+              <span id="followingRangeLabel" class="feed-range-muted">Hiển thị 0 hoạt động</span>
+            </div>
+
+            <div id="followingFeedList" class="event-feed-list">
+              <div class="card empty-box">Đang tải danh sách theo dõi...</div>
+            </div>
           </div>
         </div>
       </div>
@@ -635,14 +521,7 @@
               oninput="renderHistoryTab()" />
           </div>
 
-          <div id="historyAccordionStack" class="accordion-stack">
-            <div class="card raccoon-loader" role="status" aria-live="polite">
-              <div class="raccoon-loader-ring">
-                <img src="/assets/pet/loading_raccoon.png" class="raccoon-loader-img" alt="Đang tải" />
-              </div>
-              <div class="raccoon-loader-text">Trang đang tải, bạn đợi chút nhé.</div>
-            </div>
-          </div>
+          <div id="historyAccordionStack" class="accordion-stack"></div>
 
           <div class="history-footer-strip">
             <span id="historyPenaltyLabel" style="color: var(--danger); font-weight: 600;">Điểm trừ: 0</span>
@@ -652,112 +531,71 @@
     </section>
 
     <!-- ======================================================================
-         TAB 4: ĐỀ XUẤT (MMR + PLANNER)
+         TAB 4: KẾ HOẠCH (`POST /api/recommendation/plan`)
          ====================================================================== -->
-    <section id="tab-recommend" class="tab-view" aria-labelledby="navTabRecommend">
-      <div class="page-header-row rec-header-row">
-        <h1 class="page-title">Đề xuất</h1>
-        <div class="discover-subtabs" role="tablist" aria-label="Chế độ xem Đề xuất">
-          <button type="button" id="recSubTabMmr" class="discover-subtab-btn active" role="tab" aria-selected="true"
-            onclick="switchRecommendSubTab('mmr')">
-            <span>Gợi ý cho bạn</span>
-          </button>
-          <button type="button" id="recSubTabPlanner" class="discover-subtab-btn" role="tab" aria-selected="false"
-            onclick="switchRecommendSubTab('planner')">
-            <span>Kế hoạch tuần</span>
-          </button>
+    <section id="tab-plan" class="tab-view" aria-labelledby="navTabPlan">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">Kế hoạch tuần</h1>
+          <p class="page-subtitle">Gợi ý lịch tham gia hoạt động tối ưu theo mục tiêu điểm và thời gian rảnh của bạn.
+          </p>
         </div>
       </div>
 
-      <!-- SUB-VIEW 4A: GỢI Ý CHO BẠN (MMR) -->
-      <div id="recSubViewMmr" class="rec-subview active">
-        <div class="rec-mmr-shell">
-          <div class="rec-mmr-toolbar">
-            <button type="button" id="recBannerToggleBtn" class="rec-why-link" aria-expanded="false"
-              onclick="toggleRecommendBanner()">
-              <span>Vì sao có danh sách này?</span>
-              <span class="rec-chevron" aria-hidden="true">▾</span>
-            </button>
-
-            <form class="rec-count-control" onsubmit="applyRecommendTopN(); return false;">
-              <label for="recMmrTopNInput" class="rec-count-label">Hiển thị</label>
-              <input id="recMmrTopNInput" type="number" min="1" step="1" class="rec-count-input"
-                aria-label="Số lượng hoạt động đề xuất" />
-              <span id="recMmrEligibleTotal" class="rec-count-total">/ 0 hoạt động hợp lệ</span>
-              <button type="submit" id="recMmrApplyBtn" class="rec-count-apply-btn" title="Cập nhật số lượng"
-                aria-label="Cập nhật số lượng">↻</button>
-            </form>
+      <div style="display:grid; grid-template-columns: 300px minmax(0, 1fr); gap:24px; align-items:start;">
+        <!-- Left Planner Controls -->
+        <aside class="filter-sidebar card" style="padding:18px;">
+          <div class="filter-group">
+            <label class="filter-label" for="planWeekStart">Tuần bắt đầu</label>
+            <input id="planWeekStart" type="date" class="filter-select" style="width:100%;" />
           </div>
-
-          <div id="recBannerDrawer" class="rec-banner-drawer" hidden></div>
-
-          <div id="recMmrList" class="rec-mmr-list">
-            <div class="card empty-box">Đang tải gợi ý phù hợp cho bạn...</div>
+          <div class="filter-group">
+            <label class="filter-label" for="planWeeklyTarget">Mục tiêu điểm tuần (tùy chọn)</label>
+            <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select" style="width:100%;"
+              placeholder="Để trống = theo thiếu học kỳ" />
           </div>
-        </div>
-      </div>
-
-      <!-- SUB-VIEW 4B: KẾ HOẠCH TUẦN (PLANNER) -->
-      <div id="recSubViewPlanner" class="rec-subview">
-        <div class="card rec-plan-bar">
-          <div class="rec-plan-bar-main">
-            <div class="rec-week-stepper">
-              <button type="button" class="btn btn-outline btn-sm rec-week-step-btn" onclick="stepPlanWeek(-7)"
-                aria-label="Tuần trước">‹</button>
-              <input id="planWeekStart" type="date" class="filter-select rec-week-input" aria-label="Tuần bắt đầu"
-                onchange="onPlanWeekInputChange()" />
-              <button type="button" class="btn btn-outline btn-sm rec-week-step-btn" onclick="stepPlanWeek(7)"
-                aria-label="Tuần sau">›</button>
+          <div class="filter-group">
+            <label class="filter-label" for="planMode">Chế độ tối ưu</label>
+            <select id="planMode" class="filter-select" style="width:100%;">
+              <option value="balanced">Cân bằng</option>
+              <option value="fast">Nhanh đủ điểm</option>
+              <option value="interest">Ưu tiên sở thích</option>
+            </select>
+          </div>
+          <div class="filter-group" style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+            <div>
+              <label class="filter-label" for="planMaxCore">Tối đa Core</label>
+              <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select"
+                style="width:100%;" />
             </div>
-
-            <div class="rec-plan-bar-right">
-              <select id="planMode" class="filter-select rec-mode-select" aria-label="Chế độ tối ưu">
-                <option value="balanced">Cân bằng</option>
-                <option value="fast">Nhanh đủ điểm</option>
-                <option value="interest">Ưu tiên sở thích</option>
-              </select>
-
-              <button type="button" id="planAdvancedToggleBtn" class="btn btn-outline btn-sm" aria-expanded="false"
-                onclick="togglePlanAdvanced()">
-                Tùy chỉnh
-              </button>
-
-              <button id="planRunBtn" type="button" class="btn btn-primary btn-sm" onclick="loadWeeklyPlan()">
-                Lập kế hoạch
-              </button>
+            <div>
+              <label class="filter-label" for="planMaxOpt">Thêm Optional</label>
+              <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select"
+                style="width:100%;" />
             </div>
           </div>
-
-          <div id="planAdvancedRow" class="rec-plan-advanced" hidden>
-            <div class="rec-plan-adv-field">
-              <label class="rec-plan-adv-label" for="planWeeklyTarget">Mục tiêu điểm tuần</label>
-              <input id="planWeeklyTarget" type="number" min="0" step="1" class="filter-select"
-                placeholder="Theo thiếu học kỳ" />
-            </div>
-            <div class="rec-plan-adv-field">
-              <label class="rec-plan-adv-label" for="planMaxCore">Tối đa Core</label>
-              <input id="planMaxCore" type="number" min="1" max="20" value="4" class="filter-select" />
-            </div>
-            <div class="rec-plan-adv-field">
-              <label class="rec-plan-adv-label" for="planMaxOpt">Thêm Optional</label>
-              <input id="planMaxOpt" type="number" min="0" max="20" value="2" class="filter-select" />
-            </div>
-            <div class="rec-plan-adv-field">
-              <label class="rec-plan-adv-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
-              <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select"
-                placeholder="Không giới hạn" />
-            </div>
+          <div class="filter-group">
+            <label class="filter-label" for="planMaxBudget">Ngân sách tối đa (VNĐ)</label>
+            <input id="planMaxBudget" type="number" min="0" step="10000" class="filter-select" style="width:100%;"
+              placeholder="Không giới hạn" />
           </div>
-        </div>
+          <button id="planRunBtn" type="button" class="btn btn-primary" style="width:100%; margin-top:6px;"
+            onclick="loadWeeklyPlan()">
+            Lập kế hoạch
+          </button>
+        </aside>
 
-        <div id="planContent" class="rec-plan-content">
-          <div class="card empty-box">Đang lập kế hoạch tuần cho bạn...</div>
+        <!-- Right Plan Output -->
+        <div id="planContent">
+          <div class="card" style="padding:28px; text-align:center; color:var(--text-muted);">
+            Chọn tuần và nhấn <strong>Lập kế hoạch</strong> để xem lịch gợi ý cho bạn.
+          </div>
         </div>
       </div>
     </section>
 
     <!-- ====================================================================
-         TAB 5: THỜI KHÓA BIỂU (Google Calendar)
+         TAB 5: THỜI KHÓA BIỂU GOOGLE CALENDAR (XEM & CHỈNH SỬA)
          ==================================================================== -->
     <section id="tab-timetable" class="tab-view" aria-labelledby="navTabTimetable">
       <div class="page-header-row tt-header-row">
@@ -855,8 +693,7 @@
        MODAL 1: CHI TIẾT HOẠT ĐỘNG (`ui_4_modal_detail.png`)
        ====================================================================== -->
   <div id="detailModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'detailModal')">
-    <div id="detailModalLayout" class="detail-modal-layout">
-      <div id="detailModalDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
+    <div id="detailModalDialog" class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="detailModalTitle">
       <!-- Left Event Image Column (shown only when `images_url` is non-empty) -->
       <div id="detailImagePane" class="modal-image-pane" hidden>
         <div class="modal-image-stage">
@@ -1007,73 +844,24 @@
 
           <div id="detailRelatedLinkSection">
             <h3 class="detail-section-title">Đường dẫn liên quan</h3>
-            <div id="detailRelatedLinksList" class="related-link-list"></div>
+            <a id="detailRelatedLink" class="related-link-bar" href="#" target="_blank" rel="noopener noreferrer">
+              <span id="detailRelatedLinkText">Cổng thông tin &amp; biểu mẫu đăng ký chính thức</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+            <div id="detailRelatedLinkNotice" class="related-link-trust-notice" hidden></div>
           </div>
         </div>
 
         <div class="modal-footer">
           <span id="detailFooterStatus" class="modal-footer-note">Đang mở đăng ký</span>
           <div class="modal-footer-btns">
-            <button type="button" id="detailCloseBtn" class="btn btn-outline" hidden
-              onclick="closeModal('detailModal')">
-              Đóng
-            </button>
-            <button type="button" id="detailCancelSubBtn" class="btn btn-outline" hidden
-              onclick="onDetailCancelSubscription()">
-              Hủy đăng ký
-            </button>
+            <button type="button" class="btn btn-outline" onclick="closeModal('detailModal')">Đóng</button>
             <button type="button" id="detailPrimaryBtn" class="btn btn-primary" onclick="onDetailPrimaryAction()">
               Đăng ký tham gia ↗
             </button>
           </div>
         </div>
       </div>
-    </div>
-
-      <!-- Right Progress & Role Side Panel (shown for in-progress / participating events) -->
-      <aside id="detailProgressPanel" class="detail-progress-panel" hidden aria-label="Trạng thái & vai trò tham gia">
-        <div class="detail-progress-header">
-          <span class="detail-progress-label">Trạng thái:</span>
-          <span id="detailProgressStatusText" class="detail-progress-status">Đang tham gia</span>
-        </div>
-
-        <div class="detail-role-picker" role="radiogroup" aria-label="Chọn vai trò tham gia">
-          <button type="button" class="detail-role-circle-btn" data-role="participant" role="radio"
-            aria-checked="true" onclick="onDetailSelectRole('participant')">
-            <span class="detail-role-avatar-frame">
-              <img src="/assets/pet/role_participant.png" class="detail-role-avatar-img" alt="Người tham gia" />
-            </span>
-            <span class="detail-role-label">Người tham gia</span>
-          </button>
-
-          <button type="button" class="detail-role-circle-btn" data-role="host" role="radio"
-            aria-checked="false" onclick="onDetailSelectRole('host')">
-            <span class="detail-role-avatar-frame">
-              <img src="/assets/pet/role_host.png" class="detail-role-avatar-img" alt="Ban tổ chức" />
-            </span>
-            <span class="detail-role-label">Ban tổ chức</span>
-          </button>
-
-          <button type="button" class="detail-role-circle-btn" data-role="collaborator" role="radio"
-            aria-checked="false" onclick="onDetailSelectRole('collaborator')">
-            <span class="detail-role-avatar-frame">
-              <img src="/assets/pet/role_collaborator.png" class="detail-role-avatar-img" alt="Cộng tác viên" />
-            </span>
-            <span class="detail-role-label">Cộng tác viên</span>
-          </button>
-        </div>
-
-        <div class="detail-progress-actions">
-          <button type="button" id="detailProgressCancelBtn" class="btn detail-progress-cancel-btn"
-            onclick="onDetailCancelSubscription()">
-            Hủy tham gia
-          </button>
-          <button type="button" id="detailProgressCompleteBtn" class="btn btn-primary detail-progress-complete-btn"
-            onclick="onDetailMarkComplete()">
-            Đã hoàn thành
-          </button>
-        </div>
-      </aside>
     </div>
   </div>
 
@@ -1126,56 +914,6 @@
         <span id="evidenceUploadStatus" class="modal-footer-note">Các thay đổi được lưu tự động.</span>
         <div class="modal-footer-btns">
           <button type="button" class="btn btn-primary" onclick="closeModal('evidenceModal')">Hoàn tất</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- ======================================================================
-       MODAL 2B: XÁC NHẬN ẨN HOẠT ĐỘNG KHỎI TRANG KHÁM PHÁ
-       ====================================================================== -->
-  <div id="dismissConfirmModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'dismissConfirmModal')">
-    <div class="modal-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="dismissModalTitle">
-      <div class="modal-top">
-        <div class="modal-eyebrow-row">
-          <span class="modal-eyebrow">XÁC NHẬN ẨN HOẠT ĐỘNG</span>
-          <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('dismissConfirmModal')">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <path d="M18 6 6 18" />
-              <path d="m6 6 12 12" />
-            </svg>
-          </button>
-        </div>
-        <h2 id="dismissModalTitle" class="modal-title">Ẩn hoạt động khỏi trang Khám phá?</h2>
-        <div class="modal-sub-row">
-          <span id="dismissModalEventName" class="modal-org">Tên hoạt động</span>
-        </div>
-      </div>
-
-      <div class="modal-body">
-        <p id="dismissModalDesc" style="margin:0 0 12px; font-size:13.5px; color:var(--text-secondary); line-height:1.5;">
-          Hoạt động này sẽ được ẩn khỏi danh sách Khám phá của bạn.
-        </p>
-        <div class="dismiss-modal-reasons">
-          <div style="font-size:12.5px; font-weight:600; color:var(--muted); margin-bottom:8px;">
-            Lý do ít phù hợp (tùy chọn — giúp AI tinh chỉnh gợi ý):
-          </div>
-          <div id="dismissModalReasonChips" class="event-dismiss-chips">
-            <button type="button" class="dismiss-reason-chip" data-reason="too_far" onclick="selectDismissModalReason(this, 'too_far')">Xa / Khó đi</button>
-            <button type="button" class="dismiss-reason-chip" data-reason="inconvenient_time" onclick="selectDismissModalReason(this, 'inconvenient_time')">Trùng giờ / Bận</button>
-            <button type="button" class="dismiss-reason-chip" data-reason="low_points" onclick="selectDismissModalReason(this, 'low_points')">Ít điểm ĐRL</button>
-            <button type="button" class="dismiss-reason-chip" data-reason="not_interested" onclick="selectDismissModalReason(this, 'not_interested')">Không hợp gu</button>
-            <button type="button" class="dismiss-reason-chip" data-reason="deadline_too_close" onclick="selectDismissModalReason(this, 'deadline_too_close')">Sát hạn</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="modal-footer">
-        <span class="modal-footer-note">Bạn có thể bật lại trong bộ lọc nếu cần.</span>
-        <div class="modal-footer-btns">
-          <button type="button" class="btn btn-outline" onclick="closeModal('dismissConfirmModal')">Hủy</button>
-          <button type="button" id="dismissConfirmBtn" class="btn btn-primary" onclick="confirmDismissEvent()">Xác nhận ẩn</button>
         </div>
       </div>
     </div>
@@ -1476,7 +1214,7 @@
       <img
         id="petSpriteImg"
         class="pet-sprite-img"
-        src="/assets/pet/frame_r0_c0.png?v=orange2"
+        src="/assets/pet/frame_r0_c0.png"
         alt="Gấu Mèo ĐRL"
         width="72"
         height="81"
@@ -1694,43 +1432,10 @@
     </div>
   </div>
 
-  <!-- First-Time Interactive Web Tour (#5) -->
-  <div id="tourOverlay" class="tour-overlay" hidden>
-    <div id="tourSpotlight" class="tour-spotlight"></div>
-    <div id="tourPopover" class="tour-popover" role="dialog" aria-modal="true" aria-labelledby="tourTitle">
-      <div class="tour-step-meta">
-        <span id="tourStepBadge" class="badge-mint">Bước 1 / 6</span>
-        <button type="button" class="link-btn" onclick="endUserTour(true)">Bỏ qua</button>
-      </div>
-      <h3 id="tourTitle" class="tour-title">Chào mừng đến với No lệ ĐRL</h3>
-      <p id="tourBody" class="tour-body"></p>
-      <div class="tour-footer">
-        <button type="button" id="tourPrevBtn" class="btn btn-outline btn-sm" onclick="stepUserTour(-1)">Quay lại</button>
-        <button type="button" id="tourNextBtn" class="btn btn-primary btn-sm" onclick="stepUserTour(1)">Tiếp theo →</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Free-Roaming Physics Raccoon (Tap = Notifications, Drag = Move / Analyze Post / Cave Sleep) -->
-  <div id="dashboardRaccoon" class="dashboard-raccoon" role="button" tabindex="0"
-    aria-label="Gấu mèo ĐRL — Nhấn để xem thông báo, kéo thả lên bài viết để phân tích hoặc đưa vào hang để ngủ"
-    title="Nhấn để mở thông báo · Kéo lên bài viết để phân tích · Kéo lên thanh điều hướng để chuyển trang">
-    <img id="dashboardRaccoonImg" src="/assets/pet/sleep_0.png" alt="Gấu mèo ĐRL" class="dashboard-raccoon-img" draggable="false" />
-    <span id="dashPetUnreadBadge" class="dash-pet-unread-badge" hidden>0</span>
-  </div>
-  <div id="dashPetChatBubble" class="dash-pet-chat-bubble" hidden role="status" aria-live="polite"></div>
-
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=53"></script>
-  <script>
-    if ('serviceWorker' in navigator) {
-      window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js').catch(() => {});
-      });
-    }
-  </script>
+  <script src="/client.js?v=25"></script>
 </body>
 
 </html>
