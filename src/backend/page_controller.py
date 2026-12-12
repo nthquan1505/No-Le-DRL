@@ -92,8 +92,10 @@ def serve_client_root(request: Request):
 @router.get("/client/dashboard")
 @router.get("/client/feeds")
 @router.get("/client/following")
+@router.get("/client/hidden")
 @router.get("/client/recommend")
 @router.get("/client/plan")
+@router.get("/client/calendar")
 @router.get("/client/progress")
 @router.get("/client/summary")
 def serve_client_page(request: Request):

@@ -10,10 +10,12 @@ Merges the standalone `app.py` (`PrototypeService`) into the single FastAPI serv
 from __future__ import annotations
 
 import asyncio
+import ctypes
 from datetime import datetime
 from pathlib import Path
 import threading
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
+import uuid
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
@@ -181,14 +183,59 @@ async def api_client_mmr(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+class _PlannerCancelledError(BaseException):
+    """Async exception injected into a weekly planner worker thread when cancelled."""
+
+
+_ACTIVE_PLAN_JOBS_LOCK = threading.Lock()
+_ACTIVE_PLAN_JOBS: Dict[Tuple[str, str], Dict[str, Any]] = {}
+
+
+def _terminate_thread(thread: threading.Thread) -> bool:
+    """Inject `_PlannerCancelledError` into `thread` if it is still alive."""
+    tid = thread.ident
+    if tid is None or not thread.is_alive():
+        return False
+    res = ctypes.pythonapi.PyThreadState_SetAsyncExc(
+        ctypes.c_ulong(tid),
+        ctypes.py_object(_PlannerCancelledError),
+    )
+    if res > 1:
+        ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(tid), None)
+        return False
+    return res == 1
+
+
+def _cancel_plan_jobs(user_id: str, request_id: Optional[str] = None) -> int:
+    """Signal and terminate active weekly planner thread(s) for `user_id`."""
+    req_id = str(request_id or "").strip()
+    targets = []
+    with _ACTIVE_PLAN_JOBS_LOCK:
+        for (uid, jid), entry in list(_ACTIVE_PLAN_JOBS.items()):
+            if uid != user_id:
+                continue
+            if req_id and jid != req_id:
+                continue
+            targets.append(entry)
+    cancelled = 0
+    for entry in targets:
+        entry["cancel_event"].set()
+        if _terminate_thread(entry["thread"]):
+            cancelled += 1
+        elif entry["cancel_event"].is_set():
+            cancelled += 1
+    return cancelled
+
+
 @router.post("/api/client/plan")
 async def api_client_plan(
     request: Request,
     payload: Dict[str, Any] = Body(default_factory=dict),
     user: User = Depends(require_current_user),
 ):
-    """Run P7 Weekly Planner bound to the logged-in user and optional Google Calendar token."""
+    """Run P7 Weekly Planner in a dedicated cancellable thread per operation."""
     req = dict(payload or {})
+    request_id = str(req.pop("request_id", None) or "").strip() or uuid.uuid4().hex
     req["use_db_user"] = True
     req["user_id"] = user.user_id
     req["use_learned_profile"] = True
@@ -202,8 +249,55 @@ async def api_client_plan(
         calendar_token = credential(request)
     except Exception:
         calendar_token = None
+
+    done_event = threading.Event()
+    cancel_event = threading.Event()
+    outcome: Dict[str, Any] = {}
+
+    def _worker() -> None:
+        try:
+            outcome["result"] = svc.run_weekly_plan(req, calendar_token=calendar_token)
+        except _PlannerCancelledError:
+            outcome["cancelled"] = True
+        except BaseException as exc:  # noqa: BLE001
+            outcome["error"] = exc
+        finally:
+            done_event.set()
+
+    worker = threading.Thread(
+        target=_worker,
+        name=f"weekly-plan-{request_id[:8]}",
+        daemon=True,
+    )
+    job_key = (user.user_id, request_id)
+    with _ACTIVE_PLAN_JOBS_LOCK:
+        _ACTIVE_PLAN_JOBS[job_key] = {
+            "thread": worker,
+            "cancel_event": cancel_event,
+            "user_id": user.user_id,
+            "request_id": request_id,
+        }
+    worker.start()
+
     try:
-        return await asyncio.to_thread(svc.run_weekly_plan, req, calendar_token=calendar_token)
+        while not done_event.is_set():
+            if cancel_event.is_set() or await request.is_disconnected():
+                cancel_event.set()
+                _terminate_thread(worker)
+                return JSONResponse(
+                    status_code=499,
+                    content={"cancelled": True, "error": "Đã hủy lập kế hoạch tuần."},
+                )
+            await asyncio.sleep(0.05)
+
+        if cancel_event.is_set() or outcome.get("cancelled"):
+            return JSONResponse(
+                status_code=499,
+                content={"cancelled": True, "error": "Đã hủy lập kế hoạch tuần."},
+            )
+        if "error" in outcome:
+            raise outcome["error"]
+        return outcome["result"]
     except PlannerValidationError as exc:
         return JSONResponse(
             status_code=400,
@@ -211,6 +305,20 @@ async def api_client_plan(
         )
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
+    finally:
+        with _ACTIVE_PLAN_JOBS_LOCK:
+            _ACTIVE_PLAN_JOBS.pop(job_key, None)
+
+
+@router.post("/api/client/plan/cancel")
+async def api_client_plan_cancel(
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Terminate the active weekly planner thread(s) for the logged-in user."""
+    raw_id = (payload or {}).get("request_id")
+    cancelled = _cancel_plan_jobs(user.user_id, str(raw_id) if raw_id else None)
+    return {"ok": True, "cancelled": cancelled}
 
 
 @router.post("/api/client/behavior")
@@ -228,6 +336,24 @@ async def api_client_behavior(
     svc = await asyncio.to_thread(get_prototype_service)
     try:
         return await asyncio.to_thread(svc.record_recommendation_behavior, req)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
+@router.post("/api/client/behavior/revert")
+async def api_client_behavior_revert(
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Revert P4 behavior(s) for `(user_id, event_id)` and recompute learned weights."""
+    req = dict(payload or {})
+    req["user_id"] = user.user_id
+    raw_eid = str(req.get("event_id") or "").strip()
+    if raw_eid.isdigit():
+        req["event_id"] = f"db_{raw_eid}"
+    svc = await asyncio.to_thread(get_prototype_service)
+    try:
+        return await asyncio.to_thread(svc.revert_recommendation_behavior, req)
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
 
@@ -397,6 +523,15 @@ async def api_recommendation_behavior(body: Dict[str, Any] = Body(default_factor
     svc = await asyncio.to_thread(get_prototype_service)
     try:
         return await asyncio.to_thread(svc.record_recommendation_behavior, body)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
+@router.post("/api/recommendation/behavior/revert")
+async def api_recommendation_behavior_revert(body: Dict[str, Any] = Body(default_factory=dict)):
+    svc = await asyncio.to_thread(get_prototype_service)
+    try:
+        return await asyncio.to_thread(svc.revert_recommendation_behavior, body)
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
 
