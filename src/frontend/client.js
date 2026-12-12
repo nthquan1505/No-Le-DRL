@@ -250,6 +250,7 @@ const CLIENT_TAB_PATHS = {
   following: '/client/following',
   history: '/client/progress',
   plan: '/client/plan',
+  summary: '/client/summary',
 };
 
 function _resolveClientTabFromPath(pathname = window.location.pathname) {
@@ -258,6 +259,7 @@ function _resolveClientTabFromPath(pathname = window.location.pathname) {
   if (path === '/client/following') return 'following';
   if (path === '/client/progress') return 'history';
   if (path === '/client/plan') return 'plan';
+  if (path === '/client/summary') return 'summary';
   return 'overview';
 }
 
@@ -269,7 +271,7 @@ function _applyActiveTabUi(tabName) {
   }
   state.activeTab = mainTab;
 
-  const tabs = ['overview', 'discover', 'history', 'plan'];
+  const tabs = ['overview', 'discover', 'history', 'plan', 'summary'];
   tabs.forEach((t) => {
     const view = document.getElementById(`tab-${t}`);
     if (view) view.classList.toggle('active', t === mainTab);
@@ -278,6 +280,7 @@ function _applyActiveTabUi(tabName) {
   document.getElementById('navTabDiscover')?.classList.toggle('active', mainTab === 'discover');
   document.getElementById('navTabHistory')?.classList.toggle('active', mainTab === 'history');
   document.getElementById('navTabPlan')?.classList.toggle('active', mainTab === 'plan');
+  document.getElementById('navTabSummary')?.classList.toggle('active', mainTab === 'summary');
 
   const showFollowingSub = state.discoverSubTab === 'following';
   document.getElementById('discoverSubViewAll')?.classList.toggle('active', !showFollowingSub);
@@ -323,6 +326,8 @@ function switchTab(tabName, opts = {}) {
     renderHistoryTab();
   } else if (tabName === 'plan') {
     ensurePlanInit();
+  } else if (tabName === 'summary') {
+    ensureSummaryLoaded();
   }
   if (!opts.fromPopstate) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -380,7 +385,7 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     closePopovers();
-    ['detailModal', 'evidenceModal', 'settingsModal'].forEach(closeModal);
+    ['detailModal', 'evidenceModal', 'settingsModal', 'summaryConfirmModal'].forEach(closeModal);
   }
 });
 
@@ -413,6 +418,14 @@ function syncSemesterDropdownOptions(semestersList) {
       sel.value = 'all';
     }
   });
+  const sumSel = document.getElementById('summarySemesterSelect');
+  if (sumSel && state.semesters.length) {
+    const prevSum = sumSel.value;
+    sumSel.innerHTML = state.semesters
+      .map((s) => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`)
+      .join('');
+    sumSel.value = state.semesters.includes(prevSum) ? prevSum : state.semesters[0];
+  }
 }
 
 function syncSemesterSelection(val) {
@@ -3595,6 +3608,8 @@ async function bootstrapClientApp() {
       renderFollowingTab();
     } else if (initialTab === 'plan') {
       ensurePlanInit();
+    } else if (initialTab === 'summary') {
+      await ensureSummaryLoaded();
     }
   } catch (err) {
     showToast(err.message || 'Không thể tải dữ liệu bảng điều khiển.');
@@ -3789,4 +3804,982 @@ function renderWeeklyPlan(plan) {
       ${opt.map((ev) => renderEventCard(ev, true)).join('')}
     </div>
   `;
+}
+
+/* ==========================================================================
+   Tab 5: TỔNG KẾT HỌC KỲ (`GET/PUT /api/client/semester-summary`)
+   HCMUS 1028/QĐ-KHTN-CTSV live calculator + auto-save + Sticky Scoreboard
+   ========================================================================== */
+
+const SUMMARY_CAT_META = [
+  { idx: 0, category: 1, title: 'Mục 1 · Học tập', color: 'var(--cat-1)' },
+  { idx: 1, category: 2, title: 'Mục 2 · Nội quy, quy chế', color: 'var(--cat-2)' },
+  { idx: 2, category: 3, title: 'Mục 3 · Hoạt động CT-XH', color: 'var(--cat-3)' },
+  { idx: 3, category: 4, title: 'Mục 4 · Công dân, cộng đồng', color: 'var(--cat-4)' },
+  { idx: 4, category: 5, title: 'Mục 5 · Khuyến khích', color: 'var(--cat-5)' },
+];
+
+const SUMMARY_RANK_BANDS = [
+  { code: 'XUAT_SAC', label: 'Xuất sắc', min: 90, css: 'rank-xuat_sac' },
+  { code: 'TOT', label: 'Tốt', min: 80, css: 'rank-tot' },
+  { code: 'KHA', label: 'Khá', min: 65, css: 'rank-kha' },
+  { code: 'TRUNG_BINH', label: 'Trung bình', min: 50, css: 'rank-trung_binh' },
+  { code: 'YEU', label: 'Yếu', min: 35, css: 'rank-yeu' },
+  { code: 'KEM', label: 'Kém', min: 0, css: 'rank-kem' },
+];
+
+function _defaultSummaryForm() {
+  return {
+    gpa_scale: '10',
+    gpa: null,
+    prev_gpa: null,
+    maintained_excellent: false,
+    no_academic_violation: true,
+    no_university_rule_violation: true,
+    completed_course_evaluation: true,
+    no_law_violation: true,
+    class_exec_completed: false,
+    union_party_excellent: false,
+    policy_hardship_scholarship: false,
+    policy_orphan_both: false,
+    policy_disabled: false,
+    policy_poor_household: false,
+    policy_tuition_exemption: false,
+    residence_declared: true,
+    civic_week_status: 'completed',
+    discipline_level: 'none',
+    missed_surveys_count: 0,
+    failed_official_duty_count: 0,
+    violation_notes: '',
+    external_activities: [],
+  };
+}
+
+const summaryState = {
+  semester: null,
+  status: 'unsaved',
+  submittedAt: null,
+  updatedAt: null,
+  maxCaps: [30, 20, 25, 25, 30],
+  autoCredits: [0, 0, 0, 0, 0],
+  completedEvents: [],
+  form: _defaultSummaryForm(),
+  syncedListOpen: false,
+  displayedScore: 0,
+  scoreAnimFrame: null,
+  autosaveTimer: null,
+  saving: false,
+  loadedSemester: null,
+};
+
+function _summaryLocalKey(semester) {
+  const uid = state.dashboard?.user?.user_id || 'anon';
+  return `nole_drl_sem_summary_v1_${uid}_${semester}`;
+}
+
+function _readSummaryLocalDraft(semester) {
+  try {
+    const raw = localStorage.getItem(_summaryLocalKey(semester));
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function _writeSummaryLocalDraft(semester, form) {
+  try {
+    const now = new Date();
+    localStorage.setItem(
+      _summaryLocalKey(semester),
+      JSON.stringify({ savedAt: now.toISOString(), form }),
+    );
+    const label = document.getElementById('summaryAutosaveLabel');
+    if (label) {
+      label.textContent = `Đã lưu nháp cục bộ lúc ${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+    }
+  } catch (_) {}
+}
+
+function _clearSummaryLocalDraft(semester) {
+  try {
+    localStorage.removeItem(_summaryLocalKey(semester));
+  } catch (_) {}
+}
+
+function _scheduleSummaryAutosave() {
+  if (!summaryState.semester) return;
+  if (summaryState.autosaveTimer) clearTimeout(summaryState.autosaveTimer);
+  summaryState.autosaveTimer = setTimeout(() => {
+    _writeSummaryLocalDraft(summaryState.semester, summaryState.form);
+  }, 450);
+}
+
+function _parseOptionalNum(val, maxVal) {
+  if (val === null || val === undefined || String(val).trim() === '') return null;
+  const n = Number(String(val).trim().replace(',', '.'));
+  if (!Number.isFinite(n)) return null;
+  return Math.round(Math.max(0, Math.min(maxVal, n)) * 100) / 100;
+}
+
+function _gpa10FromForm(val, scale) {
+  if (val === null || val === undefined) return null;
+  return scale === '4'
+    ? Math.round(Math.min(10, Math.max(0, val * 2.5)) * 100) / 100
+    : Math.round(Math.min(10, Math.max(0, val)) * 100) / 100;
+}
+
+function _scoreGpa12(gpa10) {
+  if (gpa10 === null || gpa10 < 5.0) return 0;
+  if (gpa10 < 6.5) return 5;
+  if (gpa10 < 8.0) return 7;
+  if (gpa10 < 9.0) return 10;
+  return 15;
+}
+
+function _scoreDelta14(delta10) {
+  if (delta10 === null || delta10 < 0.1) return 0;
+  if (delta10 < 0.2) return 2;
+  if (delta10 < 0.4) return 4;
+  if (delta10 < 0.6) return 6;
+  if (delta10 < 0.8) return 8;
+  return 10;
+}
+
+function computeSummaryClientSide(form, autoCredits, maxCaps) {
+  const selfCredits = [0, 0, 0, 0, 0];
+  const extCredits = [0, 0, 0, 0, 0];
+  const warnings = [];
+
+  const gpa10 = _gpa10FromForm(form.gpa, form.gpa_scale);
+  const prevGpa10 = _gpa10FromForm(form.prev_gpa, form.gpa_scale);
+  const gpaDelta10 =
+    gpa10 !== null && prevGpa10 !== null ? Math.round((gpa10 - prevGpa10) * 100) / 100 : null;
+
+  if (form.no_academic_violation) {
+    selfCredits[0] += 15;
+  } else {
+    warnings.push({
+      severity: 'warning',
+      message: 'Vi phạm quy chế đào tạo/thi cử: không được cộng +15đ Mục 1.1.',
+    });
+  }
+
+  const gpaPts = _scoreGpa12(gpa10);
+  selfCredits[0] += gpaPts;
+  if (form.maintained_excellent) selfCredits[0] += 5;
+  const deltaPts = _scoreDelta14(gpaDelta10);
+  selfCredits[0] += deltaPts;
+
+  if (form.no_university_rule_violation) {
+    selfCredits[1] += 15;
+  } else {
+    warnings.push({
+      severity: 'warning',
+      message: 'Vi phạm nội quy nhà trường: không được cộng +15đ Mục 2.1.',
+    });
+  }
+
+  if (form.completed_course_evaluation) {
+    selfCredits[1] += 5;
+  } else {
+    warnings.push({
+      severity: 'info',
+      message: 'Chưa đánh giá >50% số môn học (không cộng +5đ Mục 2.2).',
+    });
+  }
+
+  if (form.no_law_violation) {
+    selfCredits[3] += 10;
+  } else {
+    warnings.push({
+      severity: 'danger',
+      message: 'Có vi phạm pháp luật: không được cộng +10đ Mục 4.1. Vui lòng ghi rõ giải trình.',
+    });
+  }
+  if (form.class_exec_completed) selfCredits[3] += 10;
+  if (form.union_party_excellent) selfCredits[3] += 10;
+
+  if (form.policy_hardship_scholarship) selfCredits[4] += 10;
+  if (form.policy_orphan_both) selfCredits[4] += 20;
+  if (form.policy_disabled) selfCredits[4] += 10;
+  if (form.policy_poor_household) selfCredits[4] += 10;
+  const has58to10 =
+    form.policy_orphan_both || form.policy_disabled || form.policy_poor_household;
+  if (form.policy_tuition_exemption && !has58to10) {
+    selfCredits[4] += 10;
+  } else if (form.policy_tuition_exemption && has58to10) {
+    warnings.push({
+      severity: 'info',
+      message: 'Mục 5.11 không cộng dồn khi đã chọn Mục 5.8, 5.9 hoặc 5.10.',
+    });
+  }
+
+  (form.external_activities || []).forEach((item) => {
+    const idx = Math.max(0, Math.min(4, Number(item.category || 3) - 1));
+    extCredits[idx] += Math.max(0, Number(item.points || 0));
+  });
+
+  let deductionPoints = 0;
+  const missedSurveys = Math.max(0, Math.min(10, Number(form.missed_surveys_count || 0)));
+  if (missedSurveys > 0) deductionPoints -= 5 * missedSurveys;
+  if (!form.residence_declared) {
+    deductionPoints -= 15;
+    warnings.push({
+      severity: 'danger',
+      message: 'Chưa khai báo ngoại trú/tạm trú bị trừ 15đ (Mục 6.2).',
+    });
+  }
+  const failedDuty = Math.max(0, Math.min(10, Number(form.failed_official_duty_count || 0)));
+  if (failedDuty > 0) deductionPoints -= 5 * failedDuty;
+
+  if (form.civic_week_status === 'failed_reflection') {
+    deductionPoints -= 10;
+    warnings.push({
+      severity: 'warning',
+      message: 'Thiếu bài thu hoạch / chưa đạt Tuần SHCD bị trừ 10đ (Mục 6.4).',
+    });
+  } else if (form.civic_week_status === 'missed') {
+    deductionPoints -= 20;
+    warnings.push({
+      severity: 'danger',
+      message: 'Vắng buổi bắt buộc Tuần SHCD bị trừ 20đ (Mục 6.4).',
+    });
+  }
+
+  let article8CapScore = null;
+  let article8CapReason = null;
+  if (form.discipline_level === 'reprimand') {
+    deductionPoints -= 10;
+    article8CapScore = 79;
+    article8CapReason =
+      'Điều 8 Quy chế 1028: Kỷ luật mức Khiển trách — xếp loại tối đa Khá (trần 79 điểm).';
+    warnings.push({ severity: 'danger', message: article8CapReason });
+  } else if (form.discipline_level === 'warning') {
+    deductionPoints -= 20;
+    article8CapScore = 64;
+    article8CapReason =
+      'Điều 8 Quy chế 1028: Kỷ luật mức Cảnh cáo — xếp loại tối đa Trung bình (trần 64 điểm).';
+    warnings.push({ severity: 'danger', message: article8CapReason });
+  }
+
+  const rawCredits = [0, 1, 2, 3, 4].map(
+    (i) => (autoCredits[i] || 0) + selfCredits[i] + extCredits[i],
+  );
+  const cappedCredits = [0, 1, 2, 3, 4].map((i) =>
+    Math.min(maxCaps[i] || 20, Math.max(0, rawCredits[i])),
+  );
+  const positiveSubtotal = cappedCredits.reduce((a, b) => a + b, 0);
+  const rawTotal = Math.max(0, Math.min(100, positiveSubtotal + deductionPoints));
+
+  let totalScore = rawTotal;
+  let article8CapApplied = false;
+  if (article8CapScore !== null && totalScore > article8CapScore) {
+    totalScore = article8CapScore;
+    article8CapApplied = true;
+  }
+
+  const rankBand =
+    SUMMARY_RANK_BANDS.find((b) => totalScore >= b.min) || SUMMARY_RANK_BANDS[5];
+
+  const ceiling = article8CapScore !== null ? article8CapScore : 100;
+  let nextRank = null;
+  for (let i = SUMMARY_RANK_BANDS.length - 1; i >= 0; i -= 1) {
+    const b = SUMMARY_RANK_BANDS[i];
+    if (b.min > totalScore && b.min <= ceiling) {
+      nextRank = { ...b, pointsNeeded: b.min - totalScore };
+      break;
+    }
+  }
+
+  const hasAnyViolation =
+    !form.no_academic_violation ||
+    !form.no_university_rule_violation ||
+    !form.no_law_violation ||
+    !form.residence_declared ||
+    form.civic_week_status !== 'completed' ||
+    form.discipline_level !== 'none' ||
+    missedSurveys > 0 ||
+    failedDuty > 0;
+
+  return {
+    gpa10,
+    prevGpa10,
+    gpaDelta10,
+    gpaPts,
+    deltaPts,
+    has58to10,
+    selfCredits,
+    extCredits,
+    rawCredits,
+    cappedCredits,
+    deductionPoints,
+    rawTotal,
+    totalScore,
+    article8CapScore,
+    article8CapReason,
+    article8CapApplied,
+    rankBand,
+    nextRank,
+    warnings,
+    hasAnyViolation,
+  };
+}
+
+async function ensureSummaryLoaded(forceSemester) {
+  const sel = document.getElementById('summarySemesterSelect');
+  const sem = forceSemester || (sel && sel.value) || state.semesters[0] || 'HK1, 26-27';
+  if (sel && sel.value !== sem && Array.from(sel.options).some((o) => o.value === sem)) {
+    sel.value = sem;
+  }
+  try {
+    const data = await apiJson(
+      `/api/client/semester-summary?semester=${encodeURIComponent(sem)}`,
+      { method: 'GET' },
+    );
+    if (Array.isArray(data.semesters) && data.semesters.length) {
+      syncSemesterDropdownOptions(data.semesters);
+      if (sel) sel.value = data.semester;
+    }
+    summaryState.semester = data.semester;
+    summaryState.loadedSemester = data.semester;
+    summaryState.status = data.status || 'unsaved';
+    summaryState.submittedAt = data.submitted_at || null;
+    summaryState.updatedAt = data.updated_at || null;
+    summaryState.completedEvents = Array.isArray(data.completed_events)
+      ? data.completed_events
+      : [];
+    summaryState.autoCredits = Array.isArray(data.computed?.auto_credits)
+      ? data.computed.auto_credits
+      : [0, 0, 0, 0, 0];
+    summaryState.maxCaps = Array.isArray(data.computed?.max_caps)
+      ? data.computed.max_caps
+      : [30, 20, 25, 25, 30];
+
+    let initialForm = {
+      ..._defaultSummaryForm(),
+      ...(data.computed?.form || {}),
+    };
+
+    // Restore newer local unsaved draft automatically if present
+    const localDraft = _readSummaryLocalDraft(data.semester);
+    const serverTime = data.updated_at ? Date.parse(data.updated_at) : 0;
+    const localTime = localDraft?.savedAt ? Date.parse(localDraft.savedAt) : 0;
+    const autosaveLabel = document.getElementById('summaryAutosaveLabel');
+    if (localDraft && localDraft.form && localTime > serverTime) {
+      initialForm = { ...initialForm, ...localDraft.form };
+      const d = new Date(localTime);
+      if (autosaveLabel) {
+        autosaveLabel.textContent = `Đã khôi phục bản nháp cục bộ lúc ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+      }
+    } else if (autosaveLabel) {
+      autosaveLabel.textContent = data.updated_at
+        ? `Cập nhật lần cuối: ${formatTimeVN(data.updated_at)} ${formatDateVN(data.updated_at)}`
+        : '';
+    }
+
+    summaryState.form = initialForm;
+    hydrateSummaryFormInputs();
+    renderSummarySyncedEvents();
+    renderSummaryExternalList();
+    renderSummaryLiveView();
+  } catch (err) {
+    showToast(err.message || 'Không thể tải dữ liệu tổng kết học kỳ.');
+  }
+}
+
+function onSummarySemesterChange(val) {
+  if (!val) return;
+  ensureSummaryLoaded(val);
+}
+
+function hydrateSummaryFormInputs() {
+  const f = summaryState.form;
+  const maxVal = f.gpa_scale === '4' ? '4' : '10';
+  const suffixText = f.gpa_scale === '4' ? '/ 4.0' : '/ 10';
+  const gpaInput = document.getElementById('sumGpaInput');
+  const prevInput = document.getElementById('sumPrevGpaInput');
+
+  if (gpaInput) {
+    gpaInput.max = maxVal;
+    gpaInput.placeholder = f.gpa_scale === '4' ? 'Ví dụ: 3.45' : 'Ví dụ: 8.35';
+    gpaInput.value = f.gpa !== null && f.gpa !== undefined ? String(f.gpa) : '';
+  }
+  if (prevInput) {
+    prevInput.max = maxVal;
+    prevInput.placeholder = f.gpa_scale === '4' ? 'Ví dụ: 3.20' : 'Ví dụ: 7.90';
+    prevInput.value = f.prev_gpa !== null && f.prev_gpa !== undefined ? String(f.prev_gpa) : '';
+  }
+  const s1 = document.getElementById('sumGpaSuffix');
+  const s2 = document.getElementById('sumPrevGpaSuffix');
+  if (s1) s1.textContent = suffixText;
+  if (s2) s2.textContent = suffixText;
+
+  document.getElementById('sumScale10Btn')?.classList.toggle('active', f.gpa_scale !== '4');
+  document.getElementById('sumScale4Btn')?.classList.toggle('active', f.gpa_scale === '4');
+
+  const setCheck = (id, val) => {
+    const el = document.getElementById(id);
+    if (el) el.checked = Boolean(val);
+  };
+  setCheck('sumMaintainedExcCheck', f.maintained_excellent);
+  setCheck('sumClassExecCheck', f.class_exec_completed);
+  setCheck('sumUnionPartyCheck', f.union_party_excellent);
+  setCheck('sumPolicyHardship', f.policy_hardship_scholarship);
+  setCheck('sumPolicyOrphan', f.policy_orphan_both);
+  setCheck('sumPolicyDisabled', f.policy_disabled);
+  setCheck('sumPolicyPoor', f.policy_poor_household);
+  setCheck('sumPolicyTuition', f.policy_tuition_exemption);
+
+  const ms = document.getElementById('sumMissedSurveysInput');
+  if (ms) ms.value = String(f.missed_surveys_count || 0);
+  const fd = document.getElementById('sumFailedDutyInput');
+  if (fd) fd.value = String(f.failed_official_duty_count || 0);
+  const notes = document.getElementById('sumViolationNotes');
+  if (notes) notes.value = f.violation_notes || '';
+
+  _syncSegmentedButtons();
+}
+
+function _syncSegmentedButtons() {
+  const f = summaryState.form;
+  document.querySelectorAll('[data-sum-group]').forEach((btn) => {
+    const grp = btn.getAttribute('data-sum-group');
+    const val = btn.getAttribute('data-sum-val');
+    const current = String(f[grp]);
+    btn.classList.toggle('active', current === val);
+  });
+}
+
+function setSummaryGpaScale(scale) {
+  const nextScale = scale === '4' ? '4' : '10';
+  if (summaryState.form.gpa_scale === nextScale) return;
+  const oldGpa = summaryState.form.gpa;
+  const oldPrev = summaryState.form.prev_gpa;
+  if (oldGpa !== null && oldGpa !== undefined) {
+    summaryState.form.gpa =
+      nextScale === '4'
+        ? Math.round(Math.min(4, oldGpa / 2.5) * 100) / 100
+        : Math.round(Math.min(10, oldGpa * 2.5) * 100) / 100;
+  }
+  if (oldPrev !== null && oldPrev !== undefined) {
+    summaryState.form.prev_gpa =
+      nextScale === '4'
+        ? Math.round(Math.min(4, oldPrev / 2.5) * 100) / 100
+        : Math.round(Math.min(10, oldPrev * 2.5) * 100) / 100;
+  }
+  summaryState.form.gpa_scale = nextScale;
+  hydrateSummaryFormInputs();
+  renderSummaryLiveView();
+  _scheduleSummaryAutosave();
+}
+
+function setSummaryBool(field, boolVal) {
+  summaryState.form[field] = Boolean(boolVal);
+  _syncSegmentedButtons();
+  renderSummaryLiveView();
+  _scheduleSummaryAutosave();
+}
+
+function setSummaryEnum(field, strVal) {
+  summaryState.form[field] = String(strVal);
+  _syncSegmentedButtons();
+  renderSummaryLiveView();
+  _scheduleSummaryAutosave();
+}
+
+function onSummaryFieldChange() {
+  const f = summaryState.form;
+  const maxVal = f.gpa_scale === '4' ? 4.0 : 10.0;
+  f.gpa = _parseOptionalNum(document.getElementById('sumGpaInput')?.value, maxVal);
+  f.prev_gpa = _parseOptionalNum(document.getElementById('sumPrevGpaInput')?.value, maxVal);
+
+  const getCheck = (id) => Boolean(document.getElementById(id)?.checked);
+  f.maintained_excellent = getCheck('sumMaintainedExcCheck');
+  f.class_exec_completed = getCheck('sumClassExecCheck');
+  f.union_party_excellent = getCheck('sumUnionPartyCheck');
+  f.policy_hardship_scholarship = getCheck('sumPolicyHardship');
+  f.policy_orphan_both = getCheck('sumPolicyOrphan');
+  f.policy_disabled = getCheck('sumPolicyDisabled');
+  f.policy_poor_household = getCheck('sumPolicyPoor');
+  f.policy_tuition_exemption = getCheck('sumPolicyTuition');
+
+  f.missed_surveys_count = Math.max(
+    0,
+    Math.min(10, parseInt(document.getElementById('sumMissedSurveysInput')?.value || '0', 10) || 0),
+  );
+  f.failed_official_duty_count = Math.max(
+    0,
+    Math.min(10, parseInt(document.getElementById('sumFailedDutyInput')?.value || '0', 10) || 0),
+  );
+  f.violation_notes = String(document.getElementById('sumViolationNotes')?.value || '');
+
+  renderSummaryLiveView();
+  _scheduleSummaryAutosave();
+}
+
+function toggleSummarySyncedEvents() {
+  summaryState.syncedListOpen = !summaryState.syncedListOpen;
+  const list = document.getElementById('sumSyncedList');
+  const btn = document.getElementById('sumToggleSyncedBtn');
+  if (list) list.hidden = !summaryState.syncedListOpen;
+  if (btn) btn.textContent = summaryState.syncedListOpen ? 'Thu gọn ▴' : 'Xem danh sách ▾';
+}
+
+function renderSummarySyncedEvents() {
+  const evs = summaryState.completedEvents || [];
+  const totalAuto = (summaryState.autoCredits || []).reduce((a, b) => a + b, 0);
+  const head = document.getElementById('sumSyncedHeadline');
+  if (head) {
+    head.textContent = evs.length
+      ? `${evs.length} hoạt động đã hoàn thành · Tổng +${totalAuto} điểm`
+      : 'Chưa có hoạt động hoàn thành nào trong học kỳ này';
+  }
+
+  const chipsEl = document.getElementById('sumSyncedCatChips');
+  if (chipsEl) {
+    const chips = SUMMARY_CAT_META.map((m) => {
+      const pts = summaryState.autoCredits[m.idx] || 0;
+      if (pts <= 0) return '';
+      return `<span class="summary-pts-chip is-positive">Mục ${m.category}: +${pts}đ</span>`;
+    }).filter(Boolean);
+    chipsEl.innerHTML = chips.length
+      ? chips.join('')
+      : '<span class="summary-pts-chip">0 điểm hoạt động</span>';
+  }
+
+  const listEl = document.getElementById('sumSyncedList');
+  if (!listEl) return;
+  if (!evs.length) {
+    listEl.innerHTML =
+      '<div style="font-size:12.5px; color:var(--muted);">Các hoạt động bạn đánh dấu hoàn thành ở tab Lịch sử sẽ tự động xuất hiện tại đây.</div>';
+    return;
+  }
+  listEl.innerHTML = evs
+    .map(
+      (ev) => `
+      <div class="summary-synced-row">
+        <div style="min-width:0;">
+          <div style="font-weight:600; color:var(--text);">${escapeHtml(ev.title)}</div>
+          <div class="summary-synced-row-meta">
+            Mục ${escapeHtml(ev.rubric_item || ev.category)} · ${escapeHtml(roleLabelVN(ev.role))} · ${ev.evidence_count > 0 ? `${ev.evidence_count} minh chứng` : 'Chưa có minh chứng'}
+          </div>
+        </div>
+        <span class="summary-pts-chip is-positive">+${Number(ev.points || 0)}đ</span>
+      </div>`,
+    )
+    .join('');
+}
+
+function toggleSummaryExtForm(forceState) {
+  const el = document.getElementById('sumExtForm');
+  if (!el) return;
+  const show = typeof forceState === 'boolean' ? forceState : el.hidden;
+  el.hidden = !show;
+  if (show) document.getElementById('sumExtTitle')?.focus();
+}
+
+function addSummaryExternalActivity() {
+  const titleEl = document.getElementById('sumExtTitle');
+  const catEl = document.getElementById('sumExtCat');
+  const ptsEl = document.getElementById('sumExtPts');
+  const noteEl = document.getElementById('sumExtNote');
+  const title = String(titleEl?.value || '').trim();
+  if (!title) {
+    showToast('Vui lòng nhập tên hoạt động ngoài hệ thống.');
+    titleEl?.focus();
+    return;
+  }
+  const category = Math.max(1, Math.min(5, parseInt(catEl?.value || '3', 10) || 3));
+  const points = Math.max(1, Math.min(30, parseInt(ptsEl?.value || '5', 10) || 5));
+  const evidence_note = String(noteEl?.value || '').trim();
+
+  if (!Array.isArray(summaryState.form.external_activities)) {
+    summaryState.form.external_activities = [];
+  }
+  summaryState.form.external_activities.push({
+    id: `ext_${Date.now()}`,
+    title,
+    category,
+    points,
+    evidence_note,
+  });
+
+  if (titleEl) titleEl.value = '';
+  if (noteEl) noteEl.value = '';
+  if (ptsEl) ptsEl.value = '5';
+  toggleSummaryExtForm(false);
+  renderSummaryExternalList();
+  renderSummaryLiveView();
+  _scheduleSummaryAutosave();
+}
+
+function removeSummaryExternalActivity(extId) {
+  summaryState.form.external_activities = (summaryState.form.external_activities || []).filter(
+    (item) => item.id !== extId,
+  );
+  renderSummaryExternalList();
+  renderSummaryLiveView();
+  _scheduleSummaryAutosave();
+}
+
+function renderSummaryExternalList() {
+  const listEl = document.getElementById('sumExtList');
+  if (!listEl) return;
+  const items = summaryState.form.external_activities || [];
+  if (!items.length) {
+    listEl.innerHTML = '';
+    return;
+  }
+  listEl.innerHTML = items
+    .map(
+      (item) => `
+      <div class="summary-ext-item">
+        <div style="min-width:0;">
+          <div style="font-size:13px; font-weight:700; color:var(--text);">${escapeHtml(item.title)}</div>
+          <div style="font-size:11.5px; color:var(--muted); margin-top:2px;">
+            Mục ${Number(item.category)} ${item.evidence_note ? `· ${escapeHtml(item.evidence_note)}` : ''}
+          </div>
+        </div>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <span class="summary-pts-chip is-positive">+${Number(item.points)}đ</span>
+          <button type="button" class="summary-ext-remove" title="Xóa hoạt động này"
+            onclick="removeSummaryExternalActivity('${escapeHtml(item.id)}')">✕</button>
+        </div>
+      </div>`,
+    )
+    .join('');
+}
+
+function _animateSummaryScore(targetScore) {
+  const el = document.getElementById('sumLiveScore');
+  if (!el) return;
+  if (summaryState.scoreAnimFrame) cancelAnimationFrame(summaryState.scoreAnimFrame);
+  const startScore = summaryState.displayedScore;
+  if (startScore === targetScore) {
+    el.textContent = String(targetScore);
+    return;
+  }
+  const duration = 260;
+  const startTime = performance.now();
+  const step = (now) => {
+    const t = Math.min(1, (now - startTime) / duration);
+    const eased = 1 - Math.pow(1 - t, 3);
+    const cur = Math.round(startScore + (targetScore - startScore) * eased);
+    el.textContent = String(cur);
+    if (t < 1) {
+      summaryState.scoreAnimFrame = requestAnimationFrame(step);
+    } else {
+      summaryState.displayedScore = targetScore;
+      summaryState.scoreAnimFrame = null;
+    }
+  };
+  summaryState.scoreAnimFrame = requestAnimationFrame(step);
+}
+
+function renderSummaryLiveView() {
+  const f = summaryState.form;
+  const res = computeSummaryClientSide(f, summaryState.autoCredits, summaryState.maxCaps);
+
+  // Status pill
+  const pill = document.getElementById('summaryStatusPill');
+  if (pill) {
+    pill.classList.remove('is-unsaved', 'is-draft', 'is-submitted');
+    if (summaryState.status === 'submitted') {
+      pill.classList.add('is-submitted');
+      pill.textContent = '✓ Đã gửi tổng kết';
+    } else if (summaryState.status === 'draft') {
+      pill.classList.add('is-draft');
+      pill.textContent = 'Bản nháp đã lưu';
+    } else {
+      pill.classList.add('is-unsaved');
+      pill.textContent = 'Chưa lưu';
+    }
+  }
+
+  // Inline GPA 1.2 badge
+  const gpaBadge = document.getElementById('sumGpaBadge');
+  if (gpaBadge) {
+    gpaBadge.className = 'summary-inline-badge';
+    if (res.gpa10 === null) {
+      gpaBadge.classList.add('is-neutral');
+      gpaBadge.textContent = 'Nhập GPA để tính điểm Mục 1.2';
+    } else {
+      const convNote = f.gpa_scale === '4' ? `≈ ${res.gpa10.toFixed(2)}/10 · ` : '';
+      if (res.gpaPts > 0) {
+        gpaBadge.classList.add('is-positive');
+        gpaBadge.textContent = `${convNote}→ +${res.gpaPts} điểm học tập (Mục 1.2)`;
+      } else {
+        gpaBadge.classList.add('is-warn');
+        gpaBadge.textContent = `${convNote}Dưới 5.0 → +0 điểm (Mục 1.2)`;
+      }
+    }
+  }
+
+  // Inline GPA Delta 1.4 badge
+  const deltaBadge = document.getElementById('sumDeltaBadge');
+  if (deltaBadge) {
+    if (res.gpaDelta10 === null) {
+      deltaBadge.hidden = true;
+    } else {
+      deltaBadge.hidden = false;
+      deltaBadge.className = 'summary-inline-badge';
+      if (res.deltaPts > 0) {
+        deltaBadge.classList.add('is-positive');
+        deltaBadge.textContent = `Tăng +${res.gpaDelta10.toFixed(2)}đ (hệ 10) → +${res.deltaPts} điểm (Mục 1.4)`;
+      } else if (res.gpaDelta10 > 0) {
+        deltaBadge.classList.add('is-neutral');
+        deltaBadge.textContent = `Tăng +${res.gpaDelta10.toFixed(2)}đ (cần ≥ +0.10 để cộng Mục 1.4)`;
+      } else {
+        deltaBadge.classList.add('is-neutral');
+        deltaBadge.textContent = `Chênh lệch ${res.gpaDelta10.toFixed(2)}đ · +0 điểm Mục 1.4`;
+      }
+    }
+  }
+
+  // Per-criterion inline point chips
+  const setChip = (id, pts, isNeg = false) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.className = 'summary-pts-chip';
+    if (pts > 0) {
+      el.classList.add('is-positive');
+      el.textContent = `+${pts}đ`;
+    } else if (pts < 0 || isNeg) {
+      el.classList.add('is-negative');
+      el.textContent = `${pts}đ`;
+    } else {
+      el.textContent = '0đ';
+    }
+  };
+  setChip('sumBadge11', f.no_academic_violation ? 15 : 0);
+  setChip('sumBadge21', f.no_university_rule_violation ? 15 : 0);
+  setChip('sumBadge22', f.completed_course_evaluation ? 5 : 0);
+  setChip('sumBadge41', f.no_law_violation ? 10 : 0);
+  setChip('sumBadge62', f.residence_declared ? 0 : -15, !f.residence_declared);
+  setChip(
+    'sumBadge64',
+    f.civic_week_status === 'missed' ? -20 : f.civic_week_status === 'failed_reflection' ? -10 : 0,
+    f.civic_week_status !== 'completed',
+  );
+  setChip(
+    'sumBadgeDisc',
+    f.discipline_level === 'warning' ? -20 : f.discipline_level === 'reprimand' ? -10 : 0,
+    f.discipline_level !== 'none',
+  );
+
+  // Additional deductions hint tag
+  const extraCount = Number(f.missed_surveys_count || 0) + Number(f.failed_official_duty_count || 0);
+  const moreTag = document.getElementById('sumMoreDeductionsTag');
+  if (moreTag) {
+    moreTag.textContent = extraCount > 0 ? `${extraCount} lần (-${extraCount * 5}đ)` : '0 lần';
+  }
+
+  // Policy 5.7-5.11 hint tag & mutual exclusion note
+  const policyPts =
+    (f.policy_hardship_scholarship ? 10 : 0) +
+    (f.policy_orphan_both ? 20 : 0) +
+    (f.policy_disabled ? 10 : 0) +
+    (f.policy_poor_household ? 10 : 0) +
+    (f.policy_tuition_exemption && !res.has58to10 ? 10 : 0);
+  const policyTag = document.getElementById('sumPolicyTag');
+  if (policyTag) policyTag.textContent = policyPts > 0 ? `+${policyPts}đ` : 'Không chọn';
+  document.getElementById('sumPolicyTuitionCard')?.classList.toggle('is-disabled-note', res.has58to10);
+
+  // Progressive Disclosure: Violation Alert & Explanation Box
+  const vioBox = document.getElementById('sumViolationDisclosure');
+  const vioBanner = document.getElementById('sumViolationBanner');
+  if (vioBox && vioBanner) {
+    vioBox.hidden = !res.hasAnyViolation;
+    if (res.hasAnyViolation) {
+      const hasDanger =
+        !f.no_law_violation ||
+        !f.residence_declared ||
+        f.civic_week_status === 'missed' ||
+        f.discipline_level !== 'none';
+      vioBox.classList.toggle('is-danger', hasDanger);
+      const msgs = [];
+      if (res.deductionPoints < 0) msgs.push(`Tổng điểm trừ hiện tại: ${res.deductionPoints} điểm.`);
+      if (res.article8CapReason) msgs.push(res.article8CapReason);
+      if (!msgs.length) {
+        msgs.push('Bạn đã chọn mục có vi phạm — điểm cộng tiêu chí tương ứng đã được điều chỉnh về 0đ.');
+      }
+      vioBanner.textContent = msgs.join(' ');
+    }
+  }
+
+  // --- Sticky Live Scoreboard ---
+  _animateSummaryScore(res.totalScore);
+
+  const rankBadge = document.getElementById('sumLiveRankBadge');
+  if (rankBadge) {
+    rankBadge.className = `summary-rank-badge ${res.rankBand.css}`;
+    rankBadge.textContent = res.rankBand.label;
+  }
+
+  const art8El = document.getElementById('sumArticle8Note');
+  if (art8El) {
+    art8El.hidden = !res.article8CapApplied;
+    if (res.article8CapApplied) {
+      art8El.textContent = `Trần Điều 8 đang áp dụng (từ ${res.rawTotal}đ → ${res.totalScore}đ · tối đa ${res.rankBand.label}).`;
+    }
+  }
+
+  const nextText = document.getElementById('sumNextTierText');
+  const nextPct = document.getElementById('sumNextTierPct');
+  const progFill = document.getElementById('sumProgressFill');
+  const discoverBtn = document.getElementById('sumGoDiscoverBtn');
+  if (res.nextRank) {
+    const pct = Math.max(0, Math.min(100, Math.round((res.totalScore / res.nextRank.min) * 100)));
+    if (nextText) {
+      nextText.textContent = `Còn thiếu ${res.nextRank.pointsNeeded} điểm để đạt ${res.nextRank.label} (${res.nextRank.min}đ)`;
+    }
+    if (nextPct) nextPct.textContent = `${pct}%`;
+    if (progFill) progFill.style.width = `${pct}%`;
+    if (discoverBtn) discoverBtn.hidden = false;
+  } else {
+    const pct = Math.min(100, res.totalScore);
+    if (nextText) {
+      nextText.textContent = res.article8CapScore !== null
+        ? `Đã chạm trần xếp loại tối đa theo Điều 8 (${res.rankBand.label})`
+        : 'Chúc mừng! Bạn đã đạt mốc xếp loại Xuất sắc (≥ 90đ)';
+    }
+    if (nextPct) nextPct.textContent = `${pct}%`;
+    if (progFill) progFill.style.width = `${pct}%`;
+    if (discoverBtn) discoverBtn.hidden = true;
+  }
+
+  // 5-Category mini breakdown bars
+  const barsEl = document.getElementById('sumCategoryBars');
+  if (barsEl) {
+    barsEl.innerHTML = SUMMARY_CAT_META.map((m) => {
+      const cap = summaryState.maxCaps[m.idx] || 20;
+      const achieved = res.cappedCredits[m.idx] || 0;
+      const raw = res.rawCredits[m.idx] || 0;
+      const pct = cap > 0 ? Math.min(100, Math.round((achieved / cap) * 100)) : 0;
+      const capNote = raw > cap ? ` (đạt trần)` : '';
+      return `
+        <div class="summary-cat-row">
+          <div class="summary-cat-row-head">
+            <span class="summary-cat-name">${m.title}</span>
+            <span class="summary-cat-val">${achieved} / ${cap}đ<span style="font-weight:500; color:var(--muted);">${capNote}</span></span>
+          </div>
+          <div class="summary-cat-track">
+            <div class="summary-cat-fill" style="width:${pct}%; background:${m.color};"></div>
+          </div>
+        </div>`;
+    }).join('');
+  }
+
+  const dedLine = document.getElementById('sumDeductionLine');
+  const dedVal = document.getElementById('sumDeductionVal');
+  if (dedLine && dedVal) {
+    dedLine.hidden = res.deductionPoints >= 0;
+    dedVal.textContent = `${res.deductionPoints}đ`;
+  }
+
+  // Warnings box
+  const warnBox = document.getElementById('sumWarningsBox');
+  if (warnBox) {
+    warnBox.hidden = res.warnings.length === 0;
+    warnBox.innerHTML = res.warnings
+      .slice(0, 4)
+      .map(
+        (w) =>
+          `<div class="summary-warn-item ${w.severity === 'danger' ? 'is-danger' : w.severity === 'info' ? 'is-info' : ''}">${escapeHtml(w.message)}</div>`,
+      )
+      .join('');
+  }
+}
+
+function openSummaryConfirmModal() {
+  const f = summaryState.form;
+  if (f.gpa === null || f.gpa === undefined) {
+    showToast('Vui lòng nhập Điểm trung bình học kỳ (GPA) trước khi gửi tổng kết.');
+    const inp = document.getElementById('sumGpaInput');
+    if (inp) {
+      inp.focus();
+      inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    return;
+  }
+  const res = computeSummaryClientSide(f, summaryState.autoCredits, summaryState.maxCaps);
+  const gpaDisplay =
+    f.gpa_scale === '4'
+      ? `${f.gpa.toFixed(2)} / 4.0 (≈ ${res.gpa10.toFixed(2)} / 10)`
+      : `${f.gpa.toFixed(2)} / 10`;
+
+  const complianceText = !res.hasAnyViolation
+    ? 'Không vi phạm nội quy, quy chế & pháp luật'
+    : `Có mục vi phạm / trừ điểm (${res.deductionPoints}đ)`;
+
+  const card = document.getElementById('summaryConfirmCard');
+  if (card) {
+    card.innerHTML = `
+      <div class="summary-confirm-row">
+        <span class="summary-confirm-label">Học kỳ &amp; Điểm trung bình (GPA)</span>
+        <span class="summary-confirm-val">${escapeHtml(summaryState.semester || '')} · ${escapeHtml(gpaDisplay)}</span>
+      </div>
+      <div class="summary-confirm-row">
+        <span class="summary-confirm-label">Chấp hành nội quy &amp; pháp luật</span>
+        <span class="summary-confirm-val" style="color:${res.hasAnyViolation ? 'var(--danger)' : 'var(--success)'};">${escapeHtml(complianceText)}</span>
+      </div>
+      <div class="summary-confirm-row">
+        <span class="summary-confirm-label">Tổng điểm &amp; Xếp loại dự kiến</span>
+        <span class="summary-confirm-val" style="color:var(--brand); font-size:15px;">${res.totalScore} / 100 điểm · ${escapeHtml(res.rankBand.label)}</span>
+      </div>`;
+  }
+  const modal = document.getElementById('summaryConfirmModal');
+  if (modal) modal.hidden = false;
+}
+
+async function confirmSubmitSummary() {
+  closeModal('summaryConfirmModal');
+  await saveSummaryToServer('submitted');
+}
+
+async function saveSummaryToServer(targetStatus) {
+  if (summaryState.saving) return;
+  const sem = summaryState.semester || document.getElementById('summarySemesterSelect')?.value || 'HK1, 26-27';
+  summaryState.saving = true;
+  const submitBtn = document.getElementById('sumSubmitBtn');
+  const draftBtn = document.getElementById('sumDraftBtn');
+  if (submitBtn) submitBtn.disabled = true;
+  if (draftBtn) draftBtn.disabled = true;
+
+  try {
+    const res = await apiJson('/api/client/semester-summary', {
+      method: 'PUT',
+      body: JSON.stringify({
+        semester: sem,
+        status: targetStatus,
+        form: summaryState.form,
+      }),
+    });
+    summaryState.status = res.status;
+    summaryState.submittedAt = res.submitted_at || null;
+    summaryState.updatedAt = res.updated_at || null;
+    summaryState.form = { ..._defaultSummaryForm(), ...(res.computed?.form || {}) };
+    summaryState.autoCredits = res.computed?.auto_credits || summaryState.autoCredits;
+    summaryState.completedEvents = res.completed_events || summaryState.completedEvents;
+    _clearSummaryLocalDraft(sem);
+
+    const autosaveLabel = document.getElementById('summaryAutosaveLabel');
+    if (autosaveLabel && res.updated_at) {
+      autosaveLabel.textContent =
+        targetStatus === 'submitted'
+          ? `Đã gửi lúc ${formatTimeVN(res.updated_at)} ${formatDateVN(res.updated_at)}`
+          : `Đã lưu nháp lên hệ thống lúc ${formatTimeVN(res.updated_at)}`;
+    }
+    hydrateSummaryFormInputs();
+    renderSummarySyncedEvents();
+    renderSummaryExternalList();
+    renderSummaryLiveView();
+    showToast(res.message || 'Đã lưu tổng kết học kỳ.');
+  } catch (err) {
+    showToast(err.message || 'Không thể lưu tổng kết học kỳ.');
+  } finally {
+    summaryState.saving = false;
+    if (submitBtn) submitBtn.disabled = false;
+    if (draftBtn) draftBtn.disabled = false;
+  }
 }

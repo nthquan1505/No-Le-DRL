@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=17" />
+  <link rel="stylesheet" href="/client.css?v=18" />
 </head>
 
 <body>
@@ -57,6 +57,9 @@
         </button>
         <button type="button" id="navTabPlan" class="nav-tab-btn" onclick="switchTab('plan')">
           Kế hoạch
+        </button>
+        <button type="button" id="navTabSummary" class="nav-tab-btn" onclick="switchTab('summary')">
+          Tổng kết
         </button>
       </nav>
 
@@ -531,6 +534,496 @@
         </div>
       </div>
     </section>
+
+    <!-- ======================================================================
+         TAB 5: TỔNG KẾT HỌC KỲ (`GET/PUT /api/client/semester-summary`)
+         ====================================================================== -->
+    <section id="tab-summary" class="tab-view" aria-labelledby="navTabSummary">
+      <div class="page-header-row summary-header-row">
+        <div>
+          <h1 class="page-title">Tổng kết học kỳ</h1>
+          <p class="summary-page-sub">
+            Tự đánh giá điểm rèn luyện theo Quy chế 1028/QĐ-KHTN-CTSV — kết hợp dữ liệu hoạt động đã đồng bộ.
+          </p>
+        </div>
+        <div class="summary-header-controls">
+          <span id="summaryAutosaveLabel" class="summary-autosave-note" aria-live="polite"></span>
+          <span id="summaryStatusPill" class="summary-status-pill is-unsaved">Chưa lưu</span>
+          <select id="summarySemesterSelect" class="pill-select" aria-label="Chọn học kỳ tổng kết"
+            onchange="onSummarySemesterChange(this.value)">
+            <option value="HK1, 26-27" selected>HK1, 26-27</option>
+            <option value="HK2, 25-26">HK2, 25-26</option>
+            <option value="HK1, 25-26">HK1, 25-26</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="summary-layout">
+        <!-- LEFT COLUMN: 3 Clean UX Form Cards -->
+        <div class="summary-form-col">
+
+          <!-- CARD 1: KẾT QUẢ HỌC TẬP (MỤC 1) -->
+          <div class="card summary-card">
+            <div class="summary-card-head">
+              <div class="summary-step-badge" style="background: var(--brand-soft); color: var(--brand);">1</div>
+              <div>
+                <h2 class="summary-card-title">Kết quả học tập &amp; Quy chế thi</h2>
+                <p class="summary-card-desc">Mục 1 (Tối đa 30 điểm) · Điểm sẽ được đối chiếu với phòng Đào tạo.</p>
+              </div>
+            </div>
+
+            <!-- GPA Input Row with Scale Switch & Instant Point Badge -->
+            <div class="summary-field-group">
+              <div class="summary-label-row">
+                <label for="sumGpaInput" class="summary-field-label">
+                  Điểm trung bình học kỳ (GPA) <span class="summary-req">*</span>
+                </label>
+                <div class="seg-mini" role="group" aria-label="Thang điểm GPA">
+                  <button type="button" id="sumScale10Btn" class="seg-mini-btn active"
+                    onclick="setSummaryGpaScale('10')">Thang 10</button>
+                  <button type="button" id="sumScale4Btn" class="seg-mini-btn"
+                    onclick="setSummaryGpaScale('4')">Thang 4</button>
+                </div>
+              </div>
+
+              <div class="summary-gpa-row">
+                <div class="summary-input-wrap">
+                  <input type="number" id="sumGpaInput" class="summary-num-input" step="0.01" min="0" max="10"
+                    placeholder="Ví dụ: 8.35" oninput="onSummaryFieldChange()" />
+                  <span id="sumGpaSuffix" class="summary-input-suffix">/ 10</span>
+                </div>
+                <span id="sumGpaBadge" class="summary-inline-badge is-neutral">Nhập GPA để tính điểm Mục 1.2</span>
+              </div>
+              <p class="summary-micro-copy">
+                Quy đổi chuẩn: 5.0–&lt;6.5 (+5đ) · 6.5–&lt;8.0 (+7đ) · 8.0–&lt;9.0 (+10đ) · ≥9.0 (+15đ).
+              </p>
+            </div>
+
+            <!-- Previous GPA & Improvement (1.3 / 1.4) -->
+            <div class="summary-two-col">
+              <div class="summary-field-group" style="margin-bottom:0;">
+                <label for="sumPrevGpaInput" class="summary-field-label">
+                  ĐTB học kỳ trước <span class="summary-opt">(tùy chọn — tính điểm tăng 1.4)</span>
+                </label>
+                <div class="summary-gpa-row">
+                  <div class="summary-input-wrap">
+                    <input type="number" id="sumPrevGpaInput" class="summary-num-input" step="0.01" min="0" max="10"
+                      placeholder="Ví dụ: 7.90" oninput="onSummaryFieldChange()" />
+                    <span id="sumPrevGpaSuffix" class="summary-input-suffix">/ 10</span>
+                  </div>
+                </div>
+                <div id="sumDeltaBadgeWrap" style="margin-top:6px;">
+                  <span id="sumDeltaBadge" class="summary-inline-badge is-neutral" hidden></span>
+                </div>
+              </div>
+
+              <div class="summary-field-group" style="margin-bottom:0;">
+                <span class="summary-field-label">Thành tích duy trì (Mục 1.3)</span>
+                <label class="summary-toggle-card" id="sumMaintainedExcCard">
+                  <input type="checkbox" id="sumMaintainedExcCheck" onchange="onSummaryFieldChange()" />
+                  <div class="summary-toggle-text">
+                    <strong>Giữ vững xếp loại Xuất sắc</strong>
+                    <span>So với học kỳ liền trước</span>
+                  </div>
+                  <span class="summary-pts-chip">+5đ</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="summary-divider"></div>
+
+            <!-- 1.1 Academic Compliance -->
+            <div class="summary-field-group" style="margin-bottom:0;">
+              <div class="summary-label-row">
+                <span class="summary-field-label">Ý thức chấp hành quy chế đào tạo &amp; quy chế thi (Mục 1.1)</span>
+                <span id="sumBadge11" class="summary-pts-chip is-positive">+15đ</span>
+              </div>
+              <div class="seg-control" role="radiogroup" aria-label="Chấp hành quy chế đào tạo và thi">
+                <button type="button" class="seg-btn active" data-sum-group="no_academic_violation" data-sum-val="true"
+                  onclick="setSummaryBool('no_academic_violation', true)">
+                  ✓ Không vi phạm (+15đ)
+                </button>
+                <button type="button" class="seg-btn is-warn-opt" data-sum-group="no_academic_violation" data-sum-val="false"
+                  onclick="setSummaryBool('no_academic_violation', false)">
+                  Có vi phạm quy chế thi / đào tạo (0đ)
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- CARD 2: Ý THỨC CHẤP HÀNH NỘI QUY, PHÁP LUẬT & NGHĨA VỤ -->
+          <div class="card summary-card">
+            <div class="summary-card-head">
+              <div class="summary-step-badge" style="background: var(--success-soft); color: var(--success);">2</div>
+              <div>
+                <h2 class="summary-card-title">Chấp hành nội quy, pháp luật &amp; nghĩa vụ</h2>
+                <p class="summary-card-desc">
+                  Mặc định chọn sẵn trạng thái tốt — bạn chỉ cần đổi nếu có phát sinh ngoại lệ trong học kỳ.
+                </p>
+              </div>
+            </div>
+
+            <!-- 2.1 University Rules -->
+            <div class="summary-field-group">
+              <div class="summary-label-row">
+                <span class="summary-field-label">Chấp hành nội quy, quy chế nhà trường (Mục 2.1)</span>
+                <span id="sumBadge21" class="summary-pts-chip is-positive">+15đ</span>
+              </div>
+              <div class="seg-control" role="radiogroup" aria-label="Chấp hành nội quy nhà trường">
+                <button type="button" class="seg-btn active" data-sum-group="no_university_rule_violation" data-sum-val="true"
+                  onclick="setSummaryBool('no_university_rule_violation', true)">
+                  ✓ Không vi phạm (+15đ)
+                </button>
+                <button type="button" class="seg-btn is-warn-opt" data-sum-group="no_university_rule_violation" data-sum-val="false"
+                  onclick="setSummaryBool('no_university_rule_violation', false)">
+                  Có vi phạm nội quy (0đ)
+                </button>
+              </div>
+            </div>
+
+            <!-- 4.1 Law Compliance -->
+            <div class="summary-field-group">
+              <div class="summary-label-row">
+                <span class="summary-field-label">Chấp hành pháp luật &amp; An toàn giao thông (Mục 4.1)</span>
+                <span id="sumBadge41" class="summary-pts-chip is-positive">+10đ</span>
+              </div>
+              <div class="seg-control" role="radiogroup" aria-label="Chấp hành pháp luật">
+                <button type="button" class="seg-btn active" data-sum-group="no_law_violation" data-sum-val="true"
+                  onclick="setSummaryBool('no_law_violation', true)">
+                  ✓ Không vi phạm pháp luật (+10đ)
+                </button>
+                <button type="button" class="seg-btn is-danger-opt" data-sum-group="no_law_violation" data-sum-val="false"
+                  onclick="setSummaryBool('no_law_violation', false)">
+                  Có vi phạm pháp luật (0đ)
+                </button>
+              </div>
+            </div>
+
+            <!-- 2.2 Course Evaluation -->
+            <div class="summary-field-group">
+              <div class="summary-label-row">
+                <span class="summary-field-label">Tham gia đánh giá môn học &gt; 50% số môn đăng ký (Mục 2.2)</span>
+                <span id="sumBadge22" class="summary-pts-chip is-positive">+5đ</span>
+              </div>
+              <div class="seg-control" role="radiogroup" aria-label="Đánh giá môn học">
+                <button type="button" class="seg-btn active" data-sum-group="completed_course_evaluation" data-sum-val="true"
+                  onclick="setSummaryBool('completed_course_evaluation', true)">
+                  ✓ Đã hoàn thành (+5đ)
+                </button>
+                <button type="button" class="seg-btn is-warn-opt" data-sum-group="completed_course_evaluation" data-sum-val="false"
+                  onclick="setSummaryBool('completed_course_evaluation', false)">
+                  Chưa hoàn thành đủ (0đ)
+                </button>
+              </div>
+            </div>
+
+            <div class="summary-divider"></div>
+
+            <!-- 6.2 Residence Declaration -->
+            <div class="summary-field-group">
+              <div class="summary-label-row">
+                <span class="summary-field-label">Khai báo tạm trú / ngoại trú theo quy định (Mục 6.2)</span>
+                <span id="sumBadge62" class="summary-pts-chip">0đ</span>
+              </div>
+              <div class="seg-control" role="radiogroup" aria-label="Khai báo ngoại trú">
+                <button type="button" class="seg-btn active" data-sum-group="residence_declared" data-sum-val="true"
+                  onclick="setSummaryBool('residence_declared', true)">
+                  ✓ Đã khai báo đầy đủ (0đ)
+                </button>
+                <button type="button" class="seg-btn is-danger-opt" data-sum-group="residence_declared" data-sum-val="false"
+                  onclick="setSummaryBool('residence_declared', false)">
+                  Chưa khai báo (-15đ)
+                </button>
+              </div>
+            </div>
+
+            <!-- 6.4 Civic Orientation Week -->
+            <div class="summary-field-group">
+              <div class="summary-label-row">
+                <span class="summary-field-label">Tuần sinh hoạt công dân sinh viên (Mục 6.4)</span>
+                <span id="sumBadge64" class="summary-pts-chip">0đ</span>
+              </div>
+              <div class="seg-control seg-3" role="radiogroup" aria-label="Tuần sinh hoạt công dân">
+                <button type="button" class="seg-btn active" data-sum-group="civic_week_status" data-sum-val="completed"
+                  onclick="setSummaryEnum('civic_week_status', 'completed')">
+                  ✓ Hoàn thành (0đ)
+                </button>
+                <button type="button" class="seg-btn is-warn-opt" data-sum-group="civic_week_status" data-sum-val="failed_reflection"
+                  onclick="setSummaryEnum('civic_week_status', 'failed_reflection')">
+                  Thiếu bài thu hoạch (-10đ)
+                </button>
+                <button type="button" class="seg-btn is-danger-opt" data-sum-group="civic_week_status" data-sum-val="missed"
+                  onclick="setSummaryEnum('civic_week_status', 'missed')">
+                  Vắng buổi bắt buộc (-20đ)
+                </button>
+              </div>
+            </div>
+
+            <!-- 6.5 / 6.6 Discipline Level -->
+            <div class="summary-field-group">
+              <div class="summary-label-row">
+                <span class="summary-field-label">Quyết định kỷ luật trong học kỳ (Mục 6.5–6.6 &amp; Điều 8)</span>
+                <span id="sumBadgeDisc" class="summary-pts-chip">0đ</span>
+              </div>
+              <div class="seg-control seg-3" role="radiogroup" aria-label="Mức độ kỷ luật">
+                <button type="button" class="seg-btn active" data-sum-group="discipline_level" data-sum-val="none"
+                  onclick="setSummaryEnum('discipline_level', 'none')">
+                  ✓ Không có (0đ)
+                </button>
+                <button type="button" class="seg-btn is-warn-opt" data-sum-group="discipline_level" data-sum-val="reprimand"
+                  onclick="setSummaryEnum('discipline_level', 'reprimand')">
+                  Khiển trách (-10đ · Tối đa Khá)
+                </button>
+                <button type="button" class="seg-btn is-danger-opt" data-sum-group="discipline_level" data-sum-val="warning"
+                  onclick="setSummaryEnum('discipline_level', 'warning')">
+                  Cảnh cáo (-20đ · Tối đa TB)
+                </button>
+              </div>
+            </div>
+
+            <!-- Progressive Disclosure: Additional Rare Deductions (6.1, 6.3) -->
+            <details class="summary-disclosure" id="sumMoreDeductionsDetails">
+              <summary class="summary-disclosure-toggle">
+                <span>Các mục trừ điểm bổ sung khác (Mục 6.1, 6.3)</span>
+                <span id="sumMoreDeductionsTag" class="summary-disclosure-hint">0 lần</span>
+              </summary>
+              <div class="summary-disclosure-body summary-two-col">
+                <div class="summary-field-group" style="margin-bottom:0;">
+                  <label for="sumMissedSurveysInput" class="summary-field-label">
+                    Số lần bỏ khảo sát / khai báo bắt buộc (6.1 · -5đ/lần)
+                  </label>
+                  <input type="number" id="sumMissedSurveysInput" class="summary-num-input" min="0" max="10" step="1"
+                    value="0" oninput="onSummaryFieldChange()" />
+                </div>
+                <div class="summary-field-group" style="margin-bottom:0;">
+                  <label for="sumFailedDutyInput" class="summary-field-label">
+                    Số lần không hoàn thành nhiệm vụ BCS/Đoàn-Hội (6.3 · -5đ/lần)
+                  </label>
+                  <input type="number" id="sumFailedDutyInput" class="summary-num-input" min="0" max="10" step="1"
+                    value="0" oninput="onSummaryFieldChange()" />
+                </div>
+              </div>
+            </details>
+
+            <!-- Progressive Disclosure: Violation Alert & Explanation (shown ONLY when any violation/deduction exists) -->
+            <div id="sumViolationDisclosure" class="summary-violation-box" hidden>
+              <div id="sumViolationBanner" class="summary-alert-banner"></div>
+              <div class="summary-field-group" style="margin-bottom:0; margin-top:12px;">
+                <label for="sumViolationNotes" class="summary-field-label">
+                  Giải trình / Ghi chú bổ sung (tùy chọn)
+                </label>
+                <textarea id="sumViolationNotes" class="textarea-input" rows="3" maxlength="2000"
+                  placeholder="Mô tả ngắn gọn tình huống hoặc thông tin đối chiếu với Cố vấn học tập / Phòng CTSV..."
+                  oninput="onSummaryFieldChange()"></textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- CARD 3: HOẠT ĐỘNG TỰ ĐỘNG ĐỒNG BỘ & ĐIỂM CỘNG KHÁC -->
+          <div class="card summary-card">
+            <div class="summary-card-head">
+              <div class="summary-step-badge" style="background: var(--blue-soft); color: var(--blue-icon);">3</div>
+              <div style="flex:1;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                  <h2 class="summary-card-title">Hoạt động đã đồng bộ &amp; Điểm cộng khác</h2>
+                  <span class="badge-mint">Đã đồng bộ tự động</span>
+                </div>
+                <p class="summary-card-desc">
+                  Điểm từ các hoạt động đã hoàn thành trên hệ thống được cộng tự động, không cần nhập lại.
+                </p>
+              </div>
+            </div>
+
+            <!-- Auto-Synced Completed Events Summary (Collapsible) -->
+            <div class="summary-synced-box">
+              <div class="summary-synced-top">
+                <div>
+                  <div class="summary-synced-title" id="sumSyncedHeadline">0 hoạt động đã hoàn thành trong học kỳ</div>
+                  <div class="summary-synced-chips" id="sumSyncedCatChips"></div>
+                </div>
+                <button type="button" id="sumToggleSyncedBtn" class="link-btn" onclick="toggleSummarySyncedEvents()">
+                  Xem danh sách ▾
+                </button>
+              </div>
+              <div id="sumSyncedList" class="summary-synced-list" hidden></div>
+            </div>
+
+            <!-- Leadership & Union/Party (4.7 & 4.8) -->
+            <div class="summary-two-col" style="margin-top:16px;">
+              <label class="summary-toggle-card">
+                <input type="checkbox" id="sumClassExecCheck" onchange="onSummaryFieldChange()" />
+                <div class="summary-toggle-text">
+                  <strong>Ban cán sự lớp (Mục 4.7)</strong>
+                  <span>Được đánh giá hoàn thành nhiệm vụ trở lên</span>
+                </div>
+                <span class="summary-pts-chip">+10đ</span>
+              </label>
+
+              <label class="summary-toggle-card">
+                <input type="checkbox" id="sumUnionPartyCheck" onchange="onSummaryFieldChange()" />
+                <div class="summary-toggle-text">
+                  <strong>Đoàn viên XS / Đảng viên tốt (Mục 4.8)</strong>
+                  <span>Xếp loại cuối năm/học kỳ theo Chi đoàn</span>
+                </div>
+                <span class="summary-pts-chip">+10đ</span>
+              </label>
+            </div>
+
+            <!-- Progressive Disclosure: Policy / Encouragement Criteria (Mục 5.7-5.11) -->
+            <details class="summary-disclosure" id="sumPolicyDetails" style="margin-top:14px;">
+              <summary class="summary-disclosure-toggle">
+                <span>Điểm khuyến khích &amp; Đối tượng chính sách (Mục 5.7–5.11)</span>
+                <span id="sumPolicyTag" class="summary-disclosure-hint">Không chọn</span>
+              </summary>
+              <div class="summary-disclosure-body summary-policy-grid">
+                <label class="summary-toggle-card">
+                  <input type="checkbox" id="sumPolicyHardship" onchange="onSummaryFieldChange()" />
+                  <div class="summary-toggle-text">
+                    <strong>Học bổng vượt khó (5.7)</strong>
+                    <span>Hoặc đề xuất từ Hội đồng Khoa</span>
+                  </div>
+                  <span class="summary-pts-chip">+10đ</span>
+                </label>
+                <label class="summary-toggle-card">
+                  <input type="checkbox" id="sumPolicyOrphan" onchange="onSummaryFieldChange()" />
+                  <div class="summary-toggle-text">
+                    <strong>Mồ côi cả cha lẫn mẹ (5.8)</strong>
+                    <span>Có hồ sơ xác nhận chính sách</span>
+                  </div>
+                  <span class="summary-pts-chip">+20đ</span>
+                </label>
+                <label class="summary-toggle-card">
+                  <input type="checkbox" id="sumPolicyDisabled" onchange="onSummaryFieldChange()" />
+                  <div class="summary-toggle-text">
+                    <strong>Sinh viên khuyết tật (5.9)</strong>
+                    <span>Khó khăn trong đi lại / sinh hoạt</span>
+                  </div>
+                  <span class="summary-pts-chip">+10đ</span>
+                </label>
+                <label class="summary-toggle-card">
+                  <input type="checkbox" id="sumPolicyPoor" onchange="onSummaryFieldChange()" />
+                  <div class="summary-toggle-text">
+                    <strong>Hộ nghèo / Cận nghèo (5.10)</strong>
+                    <span>Theo quy định Bộ GD&amp;ĐT</span>
+                  </div>
+                  <span class="summary-pts-chip">+10đ</span>
+                </label>
+                <label class="summary-toggle-card" id="sumPolicyTuitionCard">
+                  <input type="checkbox" id="sumPolicyTuition" onchange="onSummaryFieldChange()" />
+                  <div class="summary-toggle-text">
+                    <strong>Miễn giảm học phí (5.11)</strong>
+                    <span>Ngoài các diện 5.8, 5.9, 5.10</span>
+                  </div>
+                  <span class="summary-pts-chip">+10đ</span>
+                </label>
+              </div>
+            </details>
+
+            <!-- Progressive Disclosure: External Activities -->
+            <div class="summary-ext-section">
+              <div class="summary-ext-head">
+                <span class="summary-field-label" style="margin:0;">Hoạt động ngoài hệ thống / Minh chứng bổ sung</span>
+                <button type="button" class="btn btn-outline btn-sm" onclick="toggleSummaryExtForm()">
+                  + Thêm hoạt động ngoài trường
+                </button>
+              </div>
+
+              <div id="sumExtForm" class="summary-ext-form" hidden>
+                <div class="summary-ext-grid">
+                  <input type="text" id="sumExtTitle" class="text-input" maxlength="160"
+                    placeholder="Tên hoạt động (vd: Hiến máu nhân đạo tại địa phương)" />
+                  <select id="sumExtCat" class="filter-select" aria-label="Chọn mục ĐRL">
+                    <option value="1">Mục 1 · Học tập</option>
+                    <option value="2">Mục 2 · Nội quy</option>
+                    <option value="3" selected>Mục 3 · CT-XH</option>
+                    <option value="4">Mục 4 · Cộng đồng</option>
+                    <option value="5">Mục 5 · Khuyến khích</option>
+                  </select>
+                  <input type="number" id="sumExtPts" class="summary-num-input" min="1" max="30" value="5"
+                    placeholder="Điểm" />
+                </div>
+                <div class="summary-ext-row2">
+                  <input type="text" id="sumExtNote" class="text-input" maxlength="300"
+                    placeholder="Ghi chú minh chứng (số giấy chứng nhận, link ảnh...)" />
+                  <div style="display:flex; gap:8px;">
+                    <button type="button" class="btn btn-outline btn-sm" onclick="toggleSummaryExtForm(false)">Hủy</button>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="addSummaryExternalActivity()">Thêm</button>
+                  </div>
+                </div>
+              </div>
+
+              <div id="sumExtList" class="summary-ext-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT COLUMN: STICKY LIVE SCOREBOARD -->
+        <aside class="summary-sticky-col" aria-label="Bảng điểm rèn luyện trực tiếp">
+          <div class="card summary-scoreboard">
+            <div class="summary-score-eyebrow">ĐIỂM RÈN LUYỆN DỰ KIẾN</div>
+
+            <div class="summary-score-hero">
+              <div class="summary-score-digits">
+                <span id="sumLiveScore" class="summary-score-num">0</span>
+                <span class="summary-score-denom">/ 100</span>
+              </div>
+              <span id="sumLiveRankBadge" class="summary-rank-badge rank-kem">Kém</span>
+            </div>
+
+            <div id="sumArticle8Note" class="summary-article8-pill" hidden></div>
+
+            <!-- Progress bar toward next rank tier -->
+            <div class="summary-next-tier">
+              <div class="summary-next-top">
+                <span id="sumNextTierText" class="summary-next-text">Đang tính tiến độ...</span>
+                <span id="sumNextTierPct" class="summary-next-pct">0%</span>
+              </div>
+              <div class="summary-progress-track">
+                <div id="sumProgressFill" class="summary-progress-fill" style="width: 0%;"></div>
+              </div>
+              <button type="button" id="sumGoDiscoverBtn" class="summary-boost-link" hidden
+                onclick="switchTab('discover')">
+                Tìm hoạt động bù điểm ngay →
+              </button>
+            </div>
+
+            <!-- 5-Category Mini Breakdown -->
+            <div class="summary-breakdown">
+              <div class="summary-breakdown-title">Chi tiết 5 tiêu chí</div>
+              <div id="sumCategoryBars" class="summary-cat-bars"></div>
+              <div id="sumDeductionLine" class="summary-deduction-line" hidden>
+                <span>Mục 6 · Điểm trừ vi phạm</span>
+                <strong id="sumDeductionVal">0đ</strong>
+              </div>
+            </div>
+
+            <!-- Smart Warnings / Insights -->
+            <div id="sumWarningsBox" class="summary-warnings-box" hidden></div>
+
+            <!-- Action Buttons -->
+            <div class="summary-actions">
+              <button type="button" id="sumSubmitBtn" class="btn btn-primary summary-btn-full"
+                onclick="openSummaryConfirmModal()">
+                Gửi tổng kết học kỳ
+              </button>
+              <div class="summary-actions-row">
+                <button type="button" id="sumDraftBtn" class="btn btn-outline" style="flex:1;"
+                  onclick="saveSummaryToServer('draft')">
+                  Lưu nháp
+                </button>
+                <button type="button" class="btn btn-outline" style="flex:1;" onclick="window.print()">
+                  In / Xuất PDF
+                </button>
+              </div>
+            </div>
+
+            <p class="summary-disclaimer">
+              Điểm dự kiến theo Quy chế 1028/QĐ-KHTN-CTSV. Kết quả chính thức theo xác nhận của Hội đồng đánh giá.
+            </p>
+          </div>
+        </aside>
+      </div>
+    </section>
   </main>
 
   <!-- ======================================================================
@@ -986,10 +1479,48 @@
     </button>
   </div>
 
+  <!-- ======================================================================
+       MODAL 5: XÁC NHẬN GỬI TỔNG KẾT HỌC KỲ
+       ====================================================================== -->
+  <div id="summaryConfirmModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'summaryConfirmModal')">
+    <div class="modal-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="summaryConfirmTitle">
+      <div class="modal-top">
+        <div class="modal-eyebrow-row">
+          <span class="modal-eyebrow">XÁC NHẬN TỔNG KẾT HỌC KỲ</span>
+          <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('summaryConfirmModal')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <h2 id="summaryConfirmTitle" class="modal-title">Kiểm tra trước khi gửi</h2>
+      </div>
+
+      <div class="modal-body">
+        <p class="detail-paragraph" style="margin-bottom:14px;">
+          Vui lòng rà soát nhanh 3 thông tin chính dưới đây trước khi chốt phiếu tổng kết học kỳ. Bạn vẫn có thể cập nhật lại nếu cần.
+        </p>
+        <div id="summaryConfirmCard" class="summary-confirm-list"></div>
+      </div>
+
+      <div class="modal-footer">
+        <span class="modal-footer-note">Lưu trực tiếp vào hồ sơ học kỳ của bạn.</span>
+        <div class="modal-footer-btns">
+          <button type="button" class="btn btn-outline" onclick="closeModal('summaryConfirmModal')">Quay lại sửa</button>
+          <button type="button" id="summaryConfirmSubmitBtn" class="btn btn-primary" onclick="confirmSubmitSummary()">
+            Xác nhận gửi
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=17"></script>
+  <script src="/client.js?v=18"></script>
 </body>
 
 </html>
