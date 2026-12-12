@@ -3054,7 +3054,6 @@ function _renderSemesterTimelineBanner() {
 
   const eyebrowEl = document.getElementById('goalEyebrow');
   const headlineEl = document.getElementById('goalHeadline');
-  const actionBtn = document.getElementById('goalActionBtn');
   const markerEl = document.getElementById('goalMarker');
   const markerLabelEl = document.getElementById('goalMarkerLabel');
   const fillEl = document.getElementById('goalFillBar');
@@ -3074,15 +3073,6 @@ function _renderSemesterTimelineBanner() {
       headlineEl.textContent = `Học kỳ ${bounds.label} đã kết thúc (100%)`;
     } else {
       headlineEl.textContent = `Đã đi qua ${pct}% học kỳ — còn ${daysLeft} ngày nữa kết thúc`;
-    }
-  }
-  if (actionBtn) {
-    if (isPast80) {
-      actionBtn.innerHTML = `Tổng kết học kỳ <span aria-hidden="true">→</span>`;
-      actionBtn.onclick = openOverviewSemesterSummary;
-    } else {
-      actionBtn.innerHTML = `Khám phá hoạt động <span aria-hidden="true">→</span>`;
-      actionBtn.onclick = () => switchTab('discover');
     }
   }
   if (markerEl) markerEl.style.left = '80%';

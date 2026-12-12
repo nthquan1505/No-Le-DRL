@@ -61,9 +61,6 @@
         <button type="button" id="navTabTimetable" class="nav-tab-btn" data-label="Lịch" onclick="switchTab('timetable')">
           Lịch
         </button>
-        <button type="button" id="navTabSummary" class="nav-tab-btn" data-label="Tổng kết" onclick="switchTab('summary')">
-          Tổng kết
-        </button>
       </nav>
 
       <div class="nav-actions">
@@ -288,14 +285,6 @@
           <div id="overviewUpcomingAgenda" class="agenda-days-list">
             <div class="empty-box" style="padding: 28px 12px;">Đang tải lịch sự kiện...</div>
           </div>
-
-          <div class="overview-upcoming-footer">
-            <button type="button" id="overviewGoPlanBtn" class="btn btn-primary overview-nav-btn"
-              onclick="switchTab('plan')">
-              Kế hoạch
-              <span aria-hidden="true">→</span>
-            </button>
-          </div>
         </div>
       </div>
 
@@ -306,10 +295,6 @@
             <div id="goalEyebrow" class="goal-eyebrow">TIẾN ĐỘ HỌC KỲ</div>
             <h3 id="goalHeadline" class="goal-headline">Đang tính tiến độ học kỳ...</h3>
           </div>
-          <button type="button" id="goalActionBtn" class="btn btn-primary" onclick="switchTab('discover')">
-            Khám phá hoạt động
-            <span aria-hidden="true">→</span>
-          </button>
         </div>
 
         <div class="goal-track-wrap">
@@ -2302,7 +2287,7 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=59"></script>
+  <script src="/client.js?v=60"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
