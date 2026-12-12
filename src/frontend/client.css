@@ -1387,6 +1387,62 @@ button, input, select, textarea {
   padding: 22px 26px 20px;
 }
 
+.semester-summary-notice {
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #FDBA74;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.semester-summary-notice[hidden] {
+  display: none;
+}
+
+.semester-summary-notice-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+
+.semester-summary-notice-icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #FFF1E6;
+  color: var(--brand);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.semester-summary-notice-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.35;
+}
+
+.semester-summary-notice-desc {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.semester-summary-notice-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .goal-top {
   display: flex;
   align-items: center;

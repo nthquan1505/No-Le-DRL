@@ -1987,10 +1987,12 @@ function _tickDashPet(ts) {
 
   if (dashPet.mode === 'sleep') {
     const pos = _getCaveSleepPos();
-    if (pos) {
-      dashPet.x = pos.x;
-      dashPet.y = pos.y;
+    if (!pos) {
+      el.hidden = true;
+      return;
     }
+    dashPet.x = pos.x;
+    dashPet.y = pos.y;
     dashPet.facing = 1;
     dashPet.frameAccum += dt;
     if (dashPet.frameAccum >= 0.52) {
@@ -2952,32 +2954,168 @@ function renderOverviewTab(summary, upcoming3Days = null) {
   renderUpcoming3DaysAgenda(upcoming3Days || state.dashboard?.upcoming_3days || null);
   syncPetHabitatFromDashboard(summary, petCompanion.lastNotifObj);
 
-  // Goal Banner (`MỤC TIÊU HỌC KỲ`)
-  const target = Number(summary.target_score || (total < 90 ? 90 : 100));
-  const diff = Math.max(0, target - total);
-  const goalHeadline = document.getElementById('goalHeadline');
-  const goalMarker = document.getElementById('goalMarker');
-  const goalMarkerLabel = document.getElementById('goalMarkerLabel');
-  const goalFill = document.getElementById('goalFillBar');
-  const goalCurrent = document.getElementById('goalCurrentLabel');
+  // Semester Timeline Progress Banner (`TIẾN ĐỘ HỌC KỲ` + >=80% Summary Survey Notice)
+  _renderSemesterTimelineBanner();
+}
 
-  if (goalHeadline) {
-    if (total >= 100) {
-      goalHeadline.textContent = 'Xuất sắc! Bạn đã đạt tối đa 100/100 điểm rèn luyện';
-    } else if (total >= target) {
-      goalHeadline.textContent = `Chúc mừng! Bạn đã đạt mục tiêu ${target}/100 điểm rèn luyện`;
+function _inferCurrentSemesterLabel(now = new Date()) {
+  const y = now.getFullYear();
+  const m = now.getMonth() + 1;
+  const d = now.getDate();
+  let term;
+  let y1;
+  let y2;
+  if ((m === 9 && d >= 16) || m >= 10) {
+    term = 'HK1';
+    y1 = y % 100;
+    y2 = (y + 1) % 100;
+  } else if (m <= 4 || (m === 5 && d <= 15)) {
+    term = 'HK2';
+    y1 = (y - 1) % 100;
+    y2 = y % 100;
+  } else {
+    term = 'HK3';
+    y1 = (y - 1) % 100;
+    y2 = y % 100;
+  }
+  const pad2 = (n) => String(n).padStart(2, '0');
+  return `${term}, ${pad2(y1)}-${pad2(y2)}`;
+}
+
+function _getSemesterDateBounds(semesterLabel) {
+  const label = String(semesterLabel || '').trim();
+  const m = label.match(/^(HK[123])\s*,\s*(\d{2})-(\d{2})$/i);
+  if (!m) return null;
+  const term = m[1].toUpperCase();
+  const y1 = Number(m[2]);
+  const startYear = y1 >= 90 ? 1900 + y1 : 2000 + y1;
+  if (term === 'HK1') {
+    return {
+      label: `HK1, ${m[2]}-${m[3]}`,
+      start: new Date(startYear, 8, 16, 0, 0, 0),
+      end: new Date(startYear, 11, 31, 23, 59, 59),
+    };
+  }
+  if (term === 'HK2') {
+    return {
+      label: `HK2, ${m[2]}-${m[3]}`,
+      start: new Date(startYear + 1, 0, 1, 0, 0, 0),
+      end: new Date(startYear + 1, 4, 15, 23, 59, 59),
+    };
+  }
+  return {
+    label: `HK3, ${m[2]}-${m[3]}`,
+    start: new Date(startYear + 1, 4, 16, 0, 0, 0),
+    end: new Date(startYear + 1, 8, 15, 23, 59, 59),
+  };
+}
+
+function _formatShortDateDMY(dt) {
+  const dd = String(dt.getDate()).padStart(2, '0');
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  return `${dd}/${mm}/${dt.getFullYear()}`;
+}
+
+function _getOverviewTimelineSemesterLabel() {
+  const selVal = String(state.progressSemester || '').trim();
+  if (selVal && selVal !== 'all' && _getSemesterDateBounds(selVal)) {
+    return selVal;
+  }
+  return _inferCurrentSemesterLabel(new Date());
+}
+
+function openOverviewSemesterSummary() {
+  const semLabel = _getOverviewTimelineSemesterLabel();
+  const sumSel = document.getElementById('summarySemesterSelect');
+  if (sumSel && semLabel) {
+    const hasOpt = Array.from(sumSel.options).some((o) => o.value === semLabel);
+    if (hasOpt) sumSel.value = semLabel;
+  }
+  switchTab('summary');
+  if (typeof ensureSummaryLoaded === 'function' && semLabel) {
+    ensureSummaryLoaded(semLabel);
+  }
+}
+
+function _renderSemesterTimelineBanner() {
+  const now = new Date();
+  const semLabel = _getOverviewTimelineSemesterLabel();
+  const bounds = _getSemesterDateBounds(semLabel) || _getSemesterDateBounds(_inferCurrentSemesterLabel(now));
+  if (!bounds) return;
+
+  const startMs = bounds.start.getTime();
+  const endMs = bounds.end.getTime();
+  const nowMs = now.getTime();
+  const totalSpan = Math.max(1, endMs - startMs);
+  const rawRatio = (nowMs - startMs) / totalSpan;
+  const pct = Math.round(Math.min(100, Math.max(0, rawRatio * 100)));
+  const daysLeft = Math.max(0, Math.ceil((endMs - nowMs) / 86400000));
+  const isPast80 = pct >= 80;
+
+  const eyebrowEl = document.getElementById('goalEyebrow');
+  const headlineEl = document.getElementById('goalHeadline');
+  const actionBtn = document.getElementById('goalActionBtn');
+  const markerEl = document.getElementById('goalMarker');
+  const markerLabelEl = document.getElementById('goalMarkerLabel');
+  const fillEl = document.getElementById('goalFillBar');
+  const startLabelEl = document.getElementById('goalStartDateLabel');
+  const currentLabelEl = document.getElementById('goalCurrentLabel');
+  const endLabelEl = document.getElementById('goalEndDateLabel');
+  const noticeEl = document.getElementById('semesterSummaryNotice');
+  const noticeTitleEl = document.getElementById('semesterSummaryNoticeTitle');
+  const noticeDescEl = document.getElementById('semesterSummaryNoticeDesc');
+
+  if (eyebrowEl) eyebrowEl.textContent = `TIẾN ĐỘ HỌC KỲ · ${bounds.label}`;
+  if (headlineEl) {
+    if (nowMs < startMs) {
+      const daysUntil = Math.ceil((startMs - nowMs) / 86400000);
+      headlineEl.textContent = `Học kỳ ${bounds.label} sẽ bắt đầu sau ${daysUntil} ngày nữa`;
+    } else if (nowMs >= endMs) {
+      headlineEl.textContent = `Học kỳ ${bounds.label} đã kết thúc (100%)`;
     } else {
-      const targetTier = getDrlTargetRecommendation(target).tier;
-      goalHeadline.textContent = `Chỉ còn ${diff} điểm để chạm mục tiêu ${target}đ (${targetTier})`;
+      headlineEl.textContent = `Đã đi qua ${pct}% học kỳ — còn ${daysLeft} ngày nữa kết thúc`;
     }
   }
-  if (goalMarker) goalMarker.style.left = `${target}%`;
-  if (goalMarkerLabel) goalMarkerLabel.textContent = `Mục tiêu: ${target}`;
-  if (goalFill) goalFill.style.width = `${Math.min(100, Math.max(0, total))}%`;
-  if (goalCurrent) {
-    const clampedPos = Math.min(86, Math.max(14, total));
-    goalCurrent.style.left = `${clampedPos}%`;
-    goalCurrent.textContent = `Hiện tại: ${total} điểm`;
+  if (actionBtn) {
+    if (isPast80) {
+      actionBtn.innerHTML = `Tổng kết học kỳ <span aria-hidden="true">→</span>`;
+      actionBtn.onclick = openOverviewSemesterSummary;
+    } else {
+      actionBtn.innerHTML = `Khám phá hoạt động <span aria-hidden="true">→</span>`;
+      actionBtn.onclick = () => switchTab('discover');
+    }
+  }
+  if (markerEl) markerEl.style.left = '80%';
+  if (markerLabelEl) markerLabelEl.textContent = '80% · Mở tổng kết';
+  if (fillEl) fillEl.style.width = `${pct}%`;
+  if (startLabelEl) startLabelEl.textContent = _formatShortDateDMY(bounds.start);
+  if (endLabelEl) endLabelEl.textContent = _formatShortDateDMY(bounds.end);
+  if (currentLabelEl) {
+    const clampedPos = Math.min(82, Math.max(18, pct));
+    currentLabelEl.style.left = `${clampedPos}%`;
+    const dd = String(now.getDate()).padStart(2, '0');
+    const mm = String(now.getMonth() + 1).padStart(2, '0');
+    currentLabelEl.textContent =
+      nowMs < startMs
+        ? 'Chưa bắt đầu (0%)'
+        : nowMs >= endMs
+          ? 'Đã kết thúc (100%)'
+          : `Hôm nay ${dd}/${mm} (${pct}%)`;
+  }
+  if (noticeEl) {
+    noticeEl.hidden = !isPast80;
+    if (isPast80) {
+      if (noticeTitleEl) {
+        noticeTitleEl.textContent =
+          nowMs >= endMs
+            ? `Học kỳ ${bounds.label} đã kết thúc — hoàn tất phiếu tổng kết ngay!`
+            : `Học kỳ ${bounds.label} đã qua ${pct}% — đã mở phiếu khảo sát tổng kết!`;
+      }
+      if (noticeDescEl) {
+        noticeDescEl.textContent =
+          'Hãy điền phiếu tổng kết học kỳ để bổ sung các mục ĐRL thủ công (điểm GPA, nội quy, đánh giá học phần, khen thưởng...).';
+      }
+    }
   }
 }
 
@@ -4511,6 +4649,11 @@ function renderHistoryTab() {
 
               const pts = Number(s.display_points || 0);
               const isDone = s.status === 'done';
+              const endMs = ev.event_end_datetime ? Date.parse(ev.event_end_datetime) : NaN;
+              const isDoneBeforeEnd = isDone && !Number.isNaN(endMs) && Date.now() < endMs;
+              const ptsSuffix = isDone
+                ? (isDoneBeforeEnd ? ' (dự tính)' : '')
+                : ' (tạm tính)';
 
               return `
                 <tr>
@@ -4537,8 +4680,8 @@ function renderHistoryTab() {
                       </button>
                     </div>
                   </td>
-                  <td style="font-weight:700; color:${isDone ? 'var(--brand)' : 'var(--text-secondary)'}; font-variant-numeric:tabular-nums;">
-                    ${pts}${isDone ? '' : ' (tạm tính)'}
+                  <td style="font-weight:700; color:${isDone && !isDoneBeforeEnd ? 'var(--brand)' : 'var(--text-secondary)'}; font-variant-numeric:tabular-nums;">
+                    ${pts}${ptsSuffix}
                   </td>
                 </tr>
               `;
@@ -6251,6 +6394,8 @@ async function logoutStudent() {
 async function bootstrapClientApp() {
   const initialTab = _resolveClientTabFromPath();
   _applyActiveTabUi(initialTab);
+  _renderSemesterTimelineBanner();
+  initDashboardPhysicsRaccoon();
   wireEvidenceDropzone();
 
   // 1) Paint instantly from the tab-session cache (if any) ...
@@ -6295,25 +6440,42 @@ async function bootstrapClientApp() {
       hasParentEventField &&
       Boolean(cachedDash.data?.pet_state) &&
       Date.now() - (cachedDash.at || 0) < DASH_FRESH_MS;
-    if (!dashFresh) {
-      const dash = await apiJson('/api/client/dashboard', { method: 'GET' });
-      applyDashboardPayload(dash);
-    }
-    if (initialTab === 'discover' || initialTab === 'following' || initialTab === 'interested' || initialTab === 'registered') {
-      await ensureDiscoverLoaded();
-      applyDiscoverFiltersAndRender(true);
+    const dashTask = !dashFresh
+      ? apiJson('/api/client/dashboard', { method: 'GET' }).then((dash) => {
+          applyDashboardPayload(dash);
+        })
+      : Promise.resolve();
+
+    let tabTask = Promise.resolve();
+    const isDiscoverInitial =
+      initialTab === 'discover' ||
+      initialTab === 'following' ||
+      initialTab === 'interested' ||
+      initialTab === 'registered';
+    if (isDiscoverInitial) {
+      tabTask = ensureDiscoverLoaded().then(() => applyDiscoverFiltersAndRender(true));
     } else if (initialTab === 'hidden') {
-      await ensureHiddenEventsLoaded();
+      tabTask = ensureHiddenEventsLoaded();
     } else if (initialTab === 'recommend') {
-      await ensureRecommendMmrLoaded();
+      tabTask = ensureRecommendMmrLoaded();
     } else if (initialTab === 'timetable' || initialTab === 'plan') {
-      await ensurePlannerLoaded();
+      tabTask = ensurePlannerLoaded();
     } else if (initialTab === 'summary') {
-      await ensureSummaryLoaded();
+      tabTask = ensureSummaryLoaded();
     }
+
+    await Promise.all([dashTask, tabTask]);
     refreshGoogleCalendarConnectionStatus();
     maybeOpenFirstLoginOnboarding();
     maybeStartFirstTimeTour();
+
+    // Warm Feeds & Recommendation caches in the background so switching tabs is instant
+    if (!isDiscoverInitial) {
+      ensureDiscoverLoaded().catch(() => {});
+    }
+    if (initialTab !== 'recommend') {
+      ensureRecommendMmrLoaded().catch(() => {});
+    }
   } catch (err) {
     showToast(err.message || 'Không thể tải dữ liệu bảng điều khiển.');
   }
@@ -10018,49 +10180,83 @@ async function resetProfileLearningFromSettings() {
 
 
 /* ==========================================================================
-   FIRST-TIME INTERACTIVE WEB TOUR (#5)
+   FIRST-TIME & MANUAL INTERACTIVE WEB TOUR (#5)
    ========================================================================== */
 const USER_TOUR_STEPS = [
   {
     tab: 'overview',
     selector: '#tab-overview .overview-card',
-    title: '1. Tổng quan Điểm rèn luyện',
-    body: 'Theo dõi tổng điểm ĐRL tạm tính theo 5 mục tiêu chí, mục tiêu học kỳ và các nhắc nhở quan trọng từ thú cưng đồng hành.',
-  },
-  {
-    tab: 'discover',
-    selector: '#discoverSubTabInterested',
-    title: '2. Khám phá & Phân mục quan tâm',
-    body: 'Xem các sự kiện đang mở và chưa kết thúc, theo dõi nhanh 2 mục "Đang quan tâm" và "Đã đăng ký / Đang tham gia", hoặc khôi phục những hoạt động đã ẩn.',
-  },
-  {
-    tab: 'discover',
-    selector: '#discoverFanpageList',
-    title: '3. Theo dõi & Lọc Fanpage yêu thích',
-    body: 'Chọn lọc sự kiện theo từng Fanpage cụ thể hoặc bấm biểu tượng ngôi sao (★) để theo dõi những Fanpage bạn quan tâm nhất.',
-  },
-  {
-    tab: 'timetable',
-    selector: '#navTabTimetable',
-    title: '4. Thời khóa biểu & Kế hoạch tuần',
-    body: 'Kết nối Google Calendar để xem lịch học và dùng mục Kế hoạch tuần gợi ý ngay bên dưới để sắp xếp hoạt động ĐRL không bị trùng lịch.',
-  },
-  {
-    tab: 'history',
-    selector: '#navTabHistory',
-    title: '5. Lịch sử & Minh chứng ĐRL',
-    body: 'Quản lý các hoạt động đã tham gia, tải lên minh chứng (PDF/PNG/JPG) và xác nhận hoàn thành sau khi sự kiện kết thúc để nhận điểm ĐRL.',
+    title: 'Tổng quan · Tổng điểm ĐRL',
+    body: 'Theo dõi tổng điểm rèn luyện theo 5 mục tiêu chí, xếp loại hiện tại và thanh tiến độ học kỳ (tự động nhắc điền tổng kết khi vượt mốc 80%).',
   },
   {
     tab: 'overview',
-    selector: '#userMenuBtn',
-    title: '6. Hồ sơ, Đồng bộ & Xem lại hướng dẫn',
-    body: 'Mở menu tài khoản để cập nhật sở thích, đồng bộ Gmail/Outlook, bật thông báo Email hoặc mở lại hướng dẫn này bất cứ lúc nào.',
+    selector: '#overviewUpcomingCard',
+    title: 'Tổng quan · Sự kiện sắp diễn ra',
+    body: 'Xem nhanh danh sách hoạt động bạn đã quan tâm hoặc đăng ký trong 3 ngày tới (Hôm nay, Ngày mai, Ngày mốt) để không bỏ lỡ giờ tham gia.',
+  },
+  {
+    tab: 'overview',
+    selector: '#overviewPetCard',
+    title: 'Tổng quan · Tương tác cùng Gấu mèo ĐRL',
+    body: 'Nhấn vào gấu mèo để xem thông báo nhắc nhở & tiến độ sự kiện, hoặc kéo thả gấu mèo lên thanh điều hướng để chuyển nhanh sang trang Khám phá (Feeds).',
+  },
+  {
+    tab: 'discover',
+    subTab: 'all',
+    selector: '#discoverFilterSidebar',
+    title: 'Khám phá · Bộ lọc Học kỳ, Tiêu chí & Fanpages',
+    body: 'Lọc sự kiện theo Học kỳ, Năm học, 5 mục Tiêu chí rèn luyện, hình thức Online/Offline hoặc chuyển sang tab Fanpages để lọc và theo dõi (★) các trang yêu thích.',
+  },
+  {
+    tab: 'discover',
+    subTab: 'all',
+    selector: '#discoverFeedList',
+    title: 'Khám phá · Danh sách hoạt động & Kéo thả Gấu mèo',
+    body: 'Nhấn vào thẻ để xem chi tiết (link bài gốc, link đăng ký & chọn vai trò), bấm Quan tâm / Đăng ký, hoặc kéo thả gấu mèo lên thẻ để kiểm tra độ phù hợp.',
+  },
+  {
+    tab: 'discover',
+    subTab: 'all',
+    selector: '.discover-top-tabs',
+    title: 'Khám phá · Quan tâm, Đã đăng ký & Đã ẩn',
+    body: 'Chuyển nhanh giữa Tất cả hoạt động, Đang quan tâm, Đã đăng ký / Đang tham gia, và Đã ẩn (nơi bạn có thể bỏ ẩn hoạt động bất cứ lúc nào).',
+  },
+  {
+    tab: 'history',
+    selector: '#tab-history .sidebar-card',
+    title: 'Lịch sử · Tổng điểm ĐRL đã tích lũy',
+    body: 'Xem tổng điểm rèn luyện đã đạt được theo từng học kỳ, xếp loại hiện tại và cảnh báo các hoạt động còn thiếu minh chứng.',
+  },
+  {
+    tab: 'history',
+    selector: '#historyAccordionStack',
+    title: 'Lịch sử · Hoạt động đã hoàn thành & Minh chứng',
+    body: 'Quản lý danh sách hoạt động theo 5 mục tiêu chí, xem chi tiết, đổi vai trò và tải minh chứng. Hoạt động đã hoàn thành nhưng chưa qua giờ kết thúc sẽ hiển thị nhãn "(dự tính)".',
+  },
+  {
+    tab: 'recommend',
+    selector: '#tab-recommend .rec-mmr-shell',
+    title: 'Đề xuất · Gợi ý cá nhân hóa & Lý do',
+    body: 'Xem danh sách hoạt động được AI đề xuất riêng theo điểm còn thiếu, sở thích và lịch rảnh, kèm lý do chi tiết vì sao từng hoạt động phù hợp với bạn.',
+  },
+  {
+    tab: 'timetable',
+    selector: '#tab-timetable',
+    title: 'Lịch · Thời khóa biểu & Lập kế hoạch tuần',
+    body: 'Xem lịch Google Calendar đã liên kết theo Ngày/Tuần/Tháng, quản lý sự kiện trong lịch và chạy Lập kế hoạch tuần để sắp xếp hoạt động ĐRL không bị trùng giờ.',
+  },
+  {
+    tab: 'summary',
+    selector: '#tab-summary',
+    title: 'Tổng kết · Khảo sát cuối học kỳ & Tổng điểm ước tính',
+    body: 'Điền phiếu khảo sát cuối học kỳ cho các mục ĐRL cần khai báo thủ công (GPA, nội quy, đánh giá học phần, hoạt động ngoài...) và xem tổng điểm rèn luyện ước tính.',
   },
 ];
 
 let _tourActive = false;
 let _tourStepIdx = 0;
+let _tourRepositionTimer = null;
 
 function maybeStartFirstTimeTour() {
   if (_tourActive) return;
@@ -10096,12 +10292,50 @@ function stepUserTour(delta) {
 
 function endUserTour(markCompleted = true) {
   _tourActive = false;
+  if (_tourRepositionTimer) {
+    window.clearTimeout(_tourRepositionTimer);
+    _tourRepositionTimer = null;
+  }
   const overlay = document.getElementById('tourOverlay');
   if (overlay) overlay.hidden = true;
   if (markCompleted) {
     localStorage.setItem('nole_drl_tour_done', '1');
     if (state.dashboard?.user) state.dashboard.user.has_completed_tour = true;
     apiJson('/api/client/tour/complete', { method: 'POST', body: '{}' }).catch(() => { });
+  }
+}
+
+function _positionTourSpotlight(step) {
+  const spotlight = document.getElementById('tourSpotlight');
+  const popover = document.getElementById('tourPopover');
+  if (!step || !spotlight || !popover) return;
+  const target = document.querySelector(step.selector);
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  if (target) {
+    const rect = target.getBoundingClientRect();
+    const pad = 6;
+    const clampedTop = Math.max(4, rect.top - pad);
+    const clampedLeft = Math.max(4, rect.left - pad);
+    const clampedW = Math.min(vw - 8, rect.width + pad * 2);
+    const clampedH = Math.min(vh - clampedTop - 8, rect.height + pad * 2);
+    spotlight.style.display = 'block';
+    spotlight.style.left = `${clampedLeft}px`;
+    spotlight.style.top = `${clampedTop}px`;
+    spotlight.style.width = `${Math.max(40, clampedW)}px`;
+    spotlight.style.height = `${Math.max(40, clampedH)}px`;
+
+    const popW = Math.min(370, vw - 24);
+    const left = Math.min(vw - popW - 12, Math.max(12, rect.left));
+    let top = rect.bottom + 14;
+    if (top + 220 > vh) top = Math.max(16, rect.top - 220);
+    if (top + 220 > vh) top = Math.max(16, vh - 230);
+    popover.style.left = `${left}px`;
+    popover.style.top = `${top}px`;
+  } else {
+    spotlight.style.display = 'none';
+    popover.style.left = `${Math.max(12, (vw - 370) / 2)}px`;
+    popover.style.top = `${Math.max(60, (vh - 220) / 2)}px`;
   }
 }
 
@@ -10112,8 +10346,13 @@ function renderUserTourStep() {
   const popover = document.getElementById('tourPopover');
   if (!step || !overlay || !spotlight || !popover) return;
 
+  if (step.subTab && step.tab === 'discover') {
+    state.discoverSubTab = step.subTab;
+  }
   if (step.tab && state.activeTab !== step.tab) {
     switchTab(step.tab, { fromPopstate: true });
+  } else if (step.subTab && step.tab === 'discover') {
+    _syncDiscoverRightTabButtons();
   }
 
   overlay.hidden = false;
@@ -10125,31 +10364,22 @@ function renderUserTourStep() {
   if (prevBtn) prevBtn.disabled = _tourStepIdx === 0;
   if (nextBtn) nextBtn.textContent = _tourStepIdx === USER_TOUR_STEPS.length - 1 ? 'Hoàn tất ✓' : 'Tiếp theo →';
 
+  if (_tourRepositionTimer) {
+    window.clearTimeout(_tourRepositionTimer);
+    _tourRepositionTimer = null;
+  }
   window.requestAnimationFrame(() => {
     const target = document.querySelector(step.selector);
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
     if (target) {
       target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      const rect = target.getBoundingClientRect();
-      const pad = 6;
-      spotlight.style.display = 'block';
-      spotlight.style.left = `${Math.max(4, rect.left - pad)}px`;
-      spotlight.style.top = `${Math.max(4, rect.top - pad)}px`;
-      spotlight.style.width = `${Math.min(vw - 8, rect.width + pad * 2)}px`;
-      spotlight.style.height = `${Math.min(vh - 8, rect.height + pad * 2)}px`;
-
-      const popW = Math.min(370, vw - 24);
-      let left = Math.min(vw - popW - 12, Math.max(12, rect.left));
-      let top = rect.bottom + 14;
-      if (top + 200 > vh) top = Math.max(12, rect.top - 210);
-      popover.style.left = `${left}px`;
-      popover.style.top = `${top}px`;
-    } else {
-      spotlight.style.display = 'none';
-      popover.style.left = `${Math.max(12, (vw - 370) / 2)}px`;
-      popover.style.top = `${Math.max(60, (vh - 220) / 2)}px`;
     }
+    _positionTourSpotlight(step);
+    // Re-align spotlight once smooth scroll finishes
+    _tourRepositionTimer = window.setTimeout(() => {
+      if (_tourActive && USER_TOUR_STEPS[_tourStepIdx] === step) {
+        _positionTourSpotlight(step);
+      }
+    }, 320);
   });
 }
 

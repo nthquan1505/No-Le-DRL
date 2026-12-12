@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=43" />
+  <link rel="stylesheet" href="/client.css?v=44" />
 </head>
 
 <body>
@@ -140,6 +140,16 @@
             onclick="syncGmailEvents()">Đồng bộ Email từ Gmail</button>
           <button type="button" class="dropdown-item" id="syncOutlookBtn" data-sync-btn="outlook"
             onclick="syncOutlookEvents()">Đồng bộ Email từ Outlook</button>
+          <div class="dropdown-divider"></div>
+          <button type="button" class="dropdown-item" onclick="closePopovers(); startUserTour(true);">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10" />
+              <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+              <path d="M12 17h.01" />
+            </svg>
+            Hướng dẫn sử dụng
+          </button>
           <button type="button" class="dropdown-item danger" onclick="logoutStudent()">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
               stroke-linecap="round" stroke-linejoin="round">
@@ -289,32 +299,57 @@
         </div>
       </div>
 
-      <!-- Semester Goal Banner -->
+      <!-- Semester Timeline Progress Banner -->
       <div class="goal-banner">
         <div class="goal-top">
           <div>
-            <div class="goal-eyebrow">MỤC TIÊU HỌC KỲ</div>
-            <h3 id="goalHeadline" class="goal-headline">Chỉ còn 90 điểm để chạm mốc Xuất sắc</h3>
+            <div id="goalEyebrow" class="goal-eyebrow">TIẾN ĐỘ HỌC KỲ</div>
+            <h3 id="goalHeadline" class="goal-headline">Đang tính tiến độ học kỳ...</h3>
           </div>
-          <button type="button" class="btn btn-primary" onclick="switchTab('discover')">
+          <button type="button" id="goalActionBtn" class="btn btn-primary" onclick="switchTab('discover')">
             Khám phá hoạt động
             <span aria-hidden="true">→</span>
           </button>
         </div>
 
         <div class="goal-track-wrap">
-          <div id="goalMarker" class="goal-marker" style="left: 90%;">
-            <span id="goalMarkerLabel" class="goal-marker-label">Mục tiêu: 90</span>
+          <div id="goalMarker" class="goal-marker" style="left: 80%;">
+            <span id="goalMarkerLabel" class="goal-marker-label">80% · Mở tổng kết</span>
             <span class="goal-marker-tick"></span>
           </div>
           <div class="goal-track">
             <div id="goalFillBar" class="goal-fill" style="width: 0%;"></div>
           </div>
           <div class="goal-scale-labels">
-            <span>0</span>
-            <span id="goalCurrentLabel" class="goal-current-label" style="left: 50%;">Hiện tại: 0 điểm</span>
-            <span>100</span>
+            <span id="goalStartDateLabel">Bắt đầu</span>
+            <span id="goalCurrentLabel" class="goal-current-label" style="left: 50%;">Hôm nay: 0%</span>
+            <span id="goalEndDateLabel">Kết thúc</span>
           </div>
+        </div>
+
+        <!-- Shown automatically when >= 80% of the semester has elapsed -->
+        <div id="semesterSummaryNotice" class="semester-summary-notice" role="status" hidden>
+          <div class="semester-summary-notice-body">
+            <span class="semester-summary-notice-icon" aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+            </span>
+            <div>
+              <div id="semesterSummaryNoticeTitle" class="semester-summary-notice-title">
+                Đã đến thời điểm điền phiếu tổng kết học kỳ!
+              </div>
+              <div id="semesterSummaryNoticeDesc" class="semester-summary-notice-desc">
+                Học kỳ đã vượt mốc 80%. Hãy hoàn tất khảo sát tổng kết để tự đánh giá các mục ĐRL thủ công.
+              </div>
+            </div>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm semester-summary-notice-btn"
+            onclick="openOverviewSemesterSummary()">
+            Điền phiếu tổng kết →
+          </button>
         </div>
       </div>
 
@@ -2256,7 +2291,7 @@
   </div>
 
   <!-- Free-Roaming Physics Raccoon (Tap = Notifications, Drag = Move / Analyze Post / Cave Sleep) -->
-  <div id="dashboardRaccoon" class="dashboard-raccoon" role="button" tabindex="0"
+  <div id="dashboardRaccoon" class="dashboard-raccoon" hidden role="button" tabindex="0"
     aria-label="Gấu mèo ĐRL — Nhấn để xem thông báo, kéo thả lên bài viết để phân tích hoặc đưa vào hang để ngủ"
     title="Nhấn để mở thông báo · Kéo lên bài viết để phân tích · Kéo lên thanh điều hướng để chuyển trang">
     <img id="dashboardRaccoonImg" src="/assets/pet/sleep_0.png" alt="Gấu mèo ĐRL" class="dashboard-raccoon-img" draggable="false" />
@@ -2267,7 +2302,7 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=56"></script>
+  <script src="/client.js?v=59"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
