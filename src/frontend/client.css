@@ -1787,62 +1787,176 @@ button, input, select, textarea {
   color: #fff;
 }
 
-/* Pagination */
+/* Pagination — Stacked Card Deck with Continuous Gaussian Pointer Wave (60fps) */
 .pagination-bar {
-  margin-top: 22px;
+  margin-top: 20px;
+  padding-top: 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 14px;
 }
 
 .page-nav-link {
-  background: none;
-  border: none;
-  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 600;
   cursor: pointer;
-  padding: 6px 10px;
-  border-radius: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.15s ease;
 }
 
 .page-nav-link:hover:not(:disabled) {
-  color: var(--text);
-  background: var(--surface);
+  color: var(--brand-hover);
+  background: var(--brand-banner);
+  border-color: var(--brand-banner-border);
+  transform: translateY(-1px);
 }
 
 .page-nav-link:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: default;
 }
 
 .page-numbers {
   display: flex;
-  align-items: center;
-  gap: 6px;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 8px 26px 4px;
+  min-height: 60px;
+  max-width: 100%;
+  touch-action: pan-y;
+}
+
+.page-deck-counter {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.page-ellipsis {
+  color: var(--muted);
+  padding: 0 10px 12px 14px;
+  font-weight: 700;
+  user-select: none;
 }
 
 .page-num-btn {
-  min-width: 32px;
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
+  position: relative;
+  min-width: 40px;
+  height: 50px;
+  margin-left: var(--deck-overlap, -14px);
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 1.5px solid var(--border-strong);
+  background: linear-gradient(180deg, #FFFFFF 0%, #FFF7F2 100%);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 800;
   cursor: pointer;
+  z-index: var(--card-z, 1);
+  box-shadow: -2px 4px 10px rgba(45, 36, 36, 0.08);
+  transform: translate3d(var(--card-x, 0px), var(--card-y, 0px), 0)
+    scale(var(--card-scale, 1))
+    rotate(var(--card-rot, 0deg));
+  transform-origin: center bottom;
+  will-change: transform;
+  transition:
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.26s ease;
 }
 
-.page-num-btn:hover {
-  background: var(--surface);
-  border-color: var(--border);
+.page-num-btn:first-child,
+.page-ellipsis + .page-num-btn {
+  margin-left: 0;
+}
+
+.page-numbers.is-hovering .page-num-btn {
+  transition:
+    transform 0.14s cubic-bezier(0.22, 1, 0.36, 1),
+    background 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.page-num-label {
+  display: inline-block;
+  opacity: var(--label-opacity, 0);
+  transform: translateY(var(--label-y, 4px));
+  transition: opacity 0.16s ease, transform 0.18s ease;
+}
+
+.page-num-btn::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 7px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  opacity: 0.75;
+  transition: background 0.18s ease;
+}
+
+.page-num-btn.is-peaked:not(.active) {
+  border-color: var(--brand);
+  color: var(--brand-hover);
+  background: #FFFFFF;
+  box-shadow: 0 14px 26px rgba(45, 36, 36, 0.14);
+}
+
+.page-num-btn.is-peaked:not(.active)::after {
+  background: var(--brand);
+}
+
+.page-num-btn:focus-visible,
+.page-nav-link:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 
 .page-num-btn.active {
   background: var(--brand);
-  color: #fff;
+  border-color: var(--brand);
+  color: #FFFFFF;
+  box-shadow: 0 12px 24px rgba(255, 126, 95, 0.36);
+}
+
+.page-num-btn.active .page-num-label {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.page-num-btn.active::after {
+  background: #FFE5D9;
+  opacity: 1;
+}
+
+.page-num-btn.active:hover {
+  background: var(--brand-hover);
+  border-color: var(--brand-hover);
+  color: #FFFFFF;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-num-btn {
+    margin-left: 4px;
+    transition: none;
+    transform: none !important;
+  }
+  .page-num-label {
+    opacity: 1 !important;
+    transform: none !important;
+  }
 }
 
 /* ==========================================================================
