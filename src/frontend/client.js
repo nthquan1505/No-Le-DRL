@@ -1777,6 +1777,13 @@ function _startAnalyzeEventCard(cardEl, eventId) {
 
   closeDashPetBubble();
 
+  // Smoothly center the analyzed event card in the viewport so the pet and chat bubble stay clearly visible
+  try {
+    cardEl.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+  } catch (_) {
+    cardEl.scrollIntoView(true);
+  }
+
   const r = cardEl.getBoundingClientRect();
   const targetOffsetY = Math.max(8, Math.min(34, (r.height - dashPet.h) * 0.2));
   const dropFloorOffsetY = Math.max(targetOffsetY + 28, r.height - dashPet.h + dashPet.footPad);
@@ -5168,6 +5175,10 @@ function buildDetailTimelineHtml(ev) {
 function openEventDetailModal(eventId) {
   const { ev, subEntry } = findEventAndSubscription(eventId);
   if (!ev) return;
+
+  if (typeof closeDashPetBubble === 'function') {
+    closeDashPetBubble();
+  }
 
   const numEid = Number(ev.event_id);
   if (Number.isFinite(numEid) && !state.trackedClickEventIds.has(numEid)) {
