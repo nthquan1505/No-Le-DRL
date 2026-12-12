@@ -1537,8 +1537,209 @@ async def api_update_client_profile(
     return await asyncio.to_thread(_update)
 
 
+def _format_conflict_time_label(start_dt: datetime, end_dt: datetime, *, all_day: bool = False) -> str:
+    """Format a compact `dd/mm HH:MM–HH:MM` (or `Cả ngày dd/mm`) conflict label in UTC+7."""
+    s_local = start_dt.astimezone(UTC7_TIMEZONE)
+    e_local = end_dt.astimezone(UTC7_TIMEZONE)
+    if all_day:
+        return f"Cả ngày {s_local:%d/%m}"
+    if s_local.date() == e_local.date():
+        return f"{s_local:%d/%m %H:%M}–{e_local:%H:%M}"
+    return f"{s_local:%d/%m %H:%M}–{e_local:%d/%m %H:%M}"
+
+
+def _parse_gcal_event_bounds(g_ev: Dict[str, Any]) -> Optional[Tuple[datetime, datetime]]:
+    """Parse start/end bounds from a `list_events_for_range` event dict."""
+    s_raw = str(g_ev.get("start") or "").strip()
+    e_raw = str(g_ev.get("end") or "").strip()
+    if not s_raw or not e_raw:
+        return None
+    if g_ev.get("all_day"):
+        try:
+            d_start = datetime.strptime(s_raw[:10], "%Y-%m-%d").date()
+            d_end = datetime.strptime(e_raw[:10], "%Y-%m-%d").date()
+        except ValueError:
+            return None
+        return (
+            datetime.combine(d_start, datetime.min.time(), tzinfo=UTC7_TIMEZONE),
+            datetime.combine(d_end, datetime.min.time(), tzinfo=UTC7_TIMEZONE),
+        )
+    g_start = _parse_iso_utc7(s_raw)
+    g_end = _parse_iso_utc7(e_raw)
+    if g_start is None or g_end is None or g_end <= g_start:
+        return None
+    return g_start, g_end
+
+
+@router.get("/api/client/events/{event_id}/conflict-check")
+async def api_check_event_conflict(
+    event_id: int,
+    request: Request,
+    user: User = Depends(require_current_user),
+):
+    """Check whether registering for `event_id` conflicts with Google Calendar or registered DRL events."""
+    calendar_token = None
+    try:
+        from src.backend.google_web import credential
+
+        calendar_token = credential(request)
+    except Exception:
+        calendar_token = None
+
+    def _load_event_and_subs() -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+        db = get_drl_db()
+        ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+        if not ev_row or bool(ev_row.get("is_cancelled", False)):
+            return None, []
+        sub_rows = db.fetch_all(
+            """
+            SELECT e.event_id, e.title, e.location, e.event_start_datetime, e.event_end_datetime
+            FROM event_subscription s
+            JOIN events e ON e.event_id = s.event_id
+            WHERE s.user_id = ?
+              AND s.event_id != ?
+              AND COALESCE(e.is_cancelled, FALSE) = FALSE
+              AND LOWER(TRIM(COALESCE(s.status, ''))) IN ('registered', 'in_progress');
+            """,
+            (user.user_id, int(event_id)),
+            table="event_subscription",
+        )
+        return ev_row, sub_rows
+
+    ev, sub_rows = await asyncio.to_thread(_load_event_and_subs)
+    if ev is None:
+        raise HTTPException(status_code=404, detail="Event not found or cancelled.")
+
+    ev_start = _parse_iso_utc7(ev.get("event_start_datetime"))
+    if ev_start is None:
+        return {
+            "event_id": int(event_id),
+            "has_conflict": False,
+            "conflicts": [],
+            "google_calendar_checked": bool(calendar_token and calendar_token.get("access_token")),
+        }
+
+    ev_end = _parse_iso_utc7(ev.get("event_end_datetime"))
+    if ev_end is None or ev_end <= ev_start:
+        ev_end = ev_start + timedelta(hours=2)
+
+    conflicts: List[Dict[str, Any]] = []
+
+    google_checked = False
+    if calendar_token and calendar_token.get("access_token"):
+        try:
+            from src.backend.calendar_service import list_events_for_range
+
+            g_data = await asyncio.to_thread(
+                list_events_for_range,
+                calendar_token["access_token"],
+                time_min=ev_start,
+                time_max=ev_end,
+            )
+            google_checked = True
+            for g_ev in g_data.get("events") or []:
+                if str(g_ev.get("transparency") or "").lower() == "transparent":
+                    continue
+                bounds = _parse_gcal_event_bounds(g_ev)
+                if bounds is None:
+                    continue
+                g_start, g_end = bounds
+                if ev_start < g_end and ev_end > g_start:
+                    cal_name = str(g_ev.get("calendar_summary") or "").strip()
+                    conflicts.append(
+                        {
+                            "source": "google_calendar",
+                            "source_label": f"Google Calendar ({cal_name})" if cal_name else "Google Calendar",
+                            "title": str(g_ev.get("summary") or "(Không có tiêu đề)"),
+                            "start": str(g_ev.get("start") or ""),
+                            "end": str(g_ev.get("end") or ""),
+                            "time_label": _format_conflict_time_label(
+                                g_start, g_end, all_day=bool(g_ev.get("all_day"))
+                            ),
+                            "location": str(g_ev.get("location") or ""),
+                        }
+                    )
+        except Exception:
+            google_checked = False
+
+    for sub in sub_rows:
+        s_start = _parse_iso_utc7(sub.get("event_start_datetime"))
+        if s_start is None:
+            continue
+        s_end = _parse_iso_utc7(sub.get("event_end_datetime"))
+        if s_end is None or s_end <= s_start:
+            s_end = s_start + timedelta(hours=2)
+        if ev_start < s_end and ev_end > s_start:
+            conflicts.append(
+                {
+                    "source": "drl_subscription",
+                    "source_label": "Hoạt động ĐRL đã đăng ký",
+                    "title": str(sub.get("title") or f"Sự kiện #{sub.get('event_id')}"),
+                    "start": str(sub.get("event_start_datetime") or ""),
+                    "end": str(sub.get("event_end_datetime") or ""),
+                    "time_label": _format_conflict_time_label(s_start, s_end),
+                    "location": str(sub.get("location") or ""),
+                }
+            )
+
+    return {
+        "event_id": int(event_id),
+        "has_conflict": bool(conflicts),
+        "conflicts": conflicts,
+        "google_calendar_checked": google_checked,
+    }
+
+
+def _get_google_calendar_access_token(request: Request) -> Optional[str]:
+    """Return the user's Google Calendar OAuth access token if connected, else `None`."""
+    try:
+        from src.backend.google_web import credential
+
+        tok = credential(request)
+        if isinstance(tok, dict) and tok.get("access_token"):
+            return str(tok["access_token"])
+    except Exception:
+        pass
+    return None
+
+
+def _sync_registered_event_to_google_calendar(
+    access_token: Optional[str],
+    ev: Optional[Dict[str, Any]],
+) -> bool:
+    """Best-effort: add a newly registered DRL event to the user's primary Google Calendar."""
+    if not access_token or not ev:
+        return False
+    ev_start = _parse_iso_utc7(ev.get("event_start_datetime"))
+    if ev_start is None:
+        return False
+    ev_end = _parse_iso_utc7(ev.get("event_end_datetime"))
+    if ev_end is None or ev_end <= ev_start:
+        ev_end = ev_start + timedelta(hours=2)
+    title = str(ev.get("title") or "").strip()
+    if not title:
+        return False
+    payload: Dict[str, Any] = {
+        "summary": title,
+        "all_day": False,
+        "start": ev_start.isoformat(),
+        "end": ev_end.isoformat(),
+        "location": str(ev.get("location") or "").strip(),
+        "description": str(ev.get("description") or "").strip(),
+        "transparency": "opaque",
+    }
+    try:
+        from src.backend.calendar_service import create_calendar_event
+
+        create_calendar_event(access_token, payload, calendar_id="primary")
+        return True
+    except Exception:
+        return False
+
+
 @router.post("/api/client/subscriptions")
 async def api_subscribe_event(
+    request: Request,
     body: Dict[str, Any] = Body(default_factory=dict),
     user: User = Depends(require_current_user),
 ):
@@ -1546,6 +1747,7 @@ async def api_subscribe_event(
     if body.get("event_id") is None:
         raise HTTPException(status_code=400, detail="event_id is required.")
     eid = int(body["event_id"])
+    gcal_access_token = _get_google_calendar_access_token(request)
 
     def _subscribe() -> Dict[str, Any]:
         db = get_drl_db()
@@ -1594,7 +1796,15 @@ async def api_subscribe_event(
             "penalty_credit": min(0, int(existing.get("penalty_credit") or 0)) if existing else 0,
             "other_awards": existing.get("other_awards") if existing else "",
         }
+        was_registered = bool(
+            existing
+            and str(existing.get("status") or "").strip().lower()
+            in ("registered", "in_progress", "done")
+        )
         db.insert_record("event_subscription", record, or_replace=True, raise_on_error=True)
+        gcal_added = False
+        if record["status"] == "registered" and not was_registered:
+            gcal_added = _sync_registered_event_to_google_calendar(gcal_access_token, ev)
         if record["status"] == "done" and record["credit"] is None:
             finalize_completed_subscriptions(user.user_id, db=db)
         elif record["status"] == "missed":
@@ -1625,6 +1835,7 @@ async def api_subscribe_event(
             "ok": True,
             "subscription_status": record["status"],
             "registration_url": reg_url or None,
+            "google_calendar_added": gcal_added,
             "dashboard": _build_dashboard_payload(db, user.user_id),
         }
 
@@ -1659,10 +1870,13 @@ def _adjust_user_category_credit(db, user_id: str, category: Optional[int], delt
 @router.patch("/api/client/subscriptions/{event_id}")
 async def api_update_subscription_lifecycle(
     event_id: int,
+    request: Request,
     body: Dict[str, Any] = Body(default_factory=dict),
     user: User = Depends(require_current_user),
 ):
     """Client Steps 5–7 (`PRG(U)` + `CRD(U)`): Update subscription `status`/`role` and finalize `'done'` credits."""
+    gcal_access_token = _get_google_calendar_access_token(request)
+
     def _update_sub() -> Dict[str, Any]:
         db = get_drl_db()
         existing = db.fetch_one(
@@ -1775,7 +1989,7 @@ async def api_update_subscription_lifecycle(
                     event_title=str(ev_meta.get("title") or "").strip() if ev_meta else None,
                 )
         elif updates.get("status") in ("registered", "done"):
-            ev_meta = db.fetch_one("SELECT title FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+            ev_meta = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
             _record_client_behavior_safe(
                 user.user_id,
                 int(event_id),
@@ -1789,9 +2003,20 @@ async def api_update_subscription_lifecycle(
                 event_title=str(ev_meta.get("title") or "").strip() if ev_meta else None,
             )
 
+        was_registered = str(existing.get("status") or "").strip().lower() in (
+            "registered",
+            "in_progress",
+            "done",
+        )
+        gcal_added = False
+        if updates.get("status") == "registered" and not was_registered:
+            ev_for_gcal = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+            gcal_added = _sync_registered_event_to_google_calendar(gcal_access_token, ev_for_gcal)
+
         return {
             "ok": True,
             "finalized": finalized,
+            "google_calendar_added": gcal_added,
             "dashboard": _build_dashboard_payload(db, user.user_id),
         }
 

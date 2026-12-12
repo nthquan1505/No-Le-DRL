@@ -64,24 +64,6 @@
       </nav>
 
       <div class="nav-actions">
-        <!-- Google Calendar Status Pill -->
-        <button type="button" id="navCalendarStatusBtn" class="cal-status-pill is-disconnected"
-          aria-label="Kết nối Google Calendar" title="Kết nối Google Calendar"
-          onclick="onNavCalendarPillClick()">
-          <span class="cal-pill-icon" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-              stroke-linecap="round" stroke-linejoin="round">
-              <rect width="18" height="18" x="3" y="4" rx="2" />
-              <line x1="16" x2="16" y1="2" y2="6" />
-              <line x1="8" x2="8" y1="2" y2="6" />
-              <line x1="3" x2="21" y1="10" y2="10" />
-              <path id="navCalCheckPath" d="m9 16 2 2 4-4" style="display:none;" />
-            </svg>
-          </span>
-          <span id="navCalStatusDot" class="cal-pill-dot" hidden></span>
-          <span id="navCalStatusText" class="cal-pill-label" role="status" aria-atomic="true">Calendar</span>
-        </button>
-
         <!-- User Profile Menu -->
         <button type="button" id="userMenuBtn" class="user-menu-btn" onclick="toggleUserDropdown(event)">
           <div>
@@ -1024,6 +1006,45 @@
     </div>
   </div>
 
+  <div id="registerConflictModal" class="modal-backdrop" hidden onclick="if (event.target === this) resolveRegisterConflictModal(false)">
+    <div class="modal-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="regConflictModalTitle">
+      <div class="modal-top">
+        <div class="modal-eyebrow-row">
+          <span class="modal-eyebrow" style="color:#B45309;">CẢNH BÁO TRÙNG LỊCH</span>
+          <button type="button" class="modal-close" aria-label="Đóng" onclick="resolveRegisterConflictModal(false)">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round">
+              <path d="M18 6 6 18" />
+              <path d="m6 6 12 12" />
+            </svg>
+          </button>
+        </div>
+        <h2 id="regConflictModalTitle" class="modal-title">Phát hiện xung đột lịch trình</h2>
+        <div class="modal-sub-row">
+          <span id="regConflictEventName" class="modal-org">Tên hoạt động</span>
+        </div>
+      </div>
+
+      <div class="modal-body">
+        <p style="margin:0 0 10px; font-size:13.5px; color:var(--text-secondary); line-height:1.5;">
+          Hoạt động này trùng thời gian với các sự kiện sau trong lịch của bạn:
+        </p>
+        <ul id="regConflictList" style="margin:0 0 12px; padding-left:18px; display:flex; flex-direction:column; gap:6px; font-size:13px; color:var(--text);"></ul>
+        <p style="margin:0; font-size:13.5px; font-weight:500; color:var(--text); line-height:1.5;">
+          Bạn có vẫn muốn tiếp tục đăng ký và thêm hoạt động này vào lịch không?
+        </p>
+      </div>
+
+      <div class="modal-footer">
+        <span class="modal-footer-note">Nếu tiếp tục, sự kiện sẽ được ghi nhận vào lịch của bạn.</span>
+        <div class="modal-footer-btns">
+          <button type="button" class="btn btn-outline" onclick="resolveRegisterConflictModal(false)">Hủy</button>
+          <button type="button" id="regConflictContinueBtn" class="btn btn-primary" onclick="resolveRegisterConflictModal(true)">Vẫn tiếp tục đăng ký</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- ======================================================================
        MODAL 3: HỒ SƠ CÁ NHÂN, LỊCH (.ICS) & CHUYỂN TIẾP EMAIL (`SCH(U)` & `EML(U)`)
        ====================================================================== -->
@@ -1431,12 +1452,12 @@
   <!-- ======================================================================
        MODAL 6: LẬP KẾ HOẠCH TUẦN (POPUP CẤU HÌNH)
        ====================================================================== -->
-  <div id="plannerConfigModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'plannerConfigModal')">
+  <div id="plannerConfigModal" class="modal-backdrop" hidden onclick="if (event.target === this) cancelPlannerConfigModal()">
     <div class="modal-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="plannerModalTitle">
       <div class="modal-top">
         <div class="modal-eyebrow-row">
           <span class="modal-eyebrow">LẬP KẾ HOẠCH ĐRL</span>
-          <button type="button" class="modal-close" aria-label="Đóng" onclick="closeModal('plannerConfigModal')">
+          <button type="button" class="modal-close" aria-label="Đóng" onclick="cancelPlannerConfigModal()">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
               stroke-linecap="round" stroke-linejoin="round">
               <path d="M18 6 6 18" />
@@ -1466,8 +1487,8 @@
         <div class="tt-form-grid-2">
           <div class="field-block">
             <label for="planWeeklyTarget" class="field-label">Mục tiêu điểm tuần</label>
-            <input id="planWeeklyTarget" type="number" min="0" step="1" class="text-input"
-              placeholder="Theo thiếu học kỳ" />
+            <input id="planWeeklyTarget" type="number" min="1" max="100" step="1" inputmode="numeric" class="text-input"
+              placeholder="Theo thiếu học kỳ (1–100)" />
           </div>
           <div class="field-block">
             <label for="planMaxCore" class="field-label">Số lượng hoạt động mong muốn</label>
@@ -1485,7 +1506,7 @@
 
         <div class="modal-footer tt-modal-footer">
           <div class="modal-footer-btns" style="margin-left:auto;">
-            <button type="button" class="btn btn-outline" onclick="closeModal('plannerConfigModal')">Hủy</button>
+            <button type="button" class="btn btn-outline" onclick="cancelPlannerConfigModal()">Hủy</button>
             <button type="submit" id="planRunBtn" class="btn btn-primary">Xác nhận</button>
           </div>
         </div>

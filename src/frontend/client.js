@@ -626,6 +626,11 @@ document.addEventListener('click', (ev) => {
 document.addEventListener('keydown', (ev) => {
   if (ev.key === 'Escape') {
     closePopovers();
+    resolveRegisterConflictModal(false);
+    const plannerModalEl = document.getElementById('plannerConfigModal');
+    if (plannerModalEl && !plannerModalEl.hidden) {
+      cancelPlannerConfigModal();
+    }
     ['detailModal', 'evidenceModal', 'dismissConfirmModal', 'settingsModal', 'calendarEventModal', 'onboardingModal'].forEach(closeModal);
   }
 });
@@ -3244,22 +3249,92 @@ function applyOptimisticSubscription(eventId, nextSub) {
   };
 }
 
+let _pendingRegConflictResolver = null;
+
+function resolveRegisterConflictModal(confirmed) {
+  const modal = document.getElementById('registerConflictModal');
+  if (modal) modal.hidden = true;
+  if (_pendingRegConflictResolver) {
+    const resolve = _pendingRegConflictResolver;
+    _pendingRegConflictResolver = null;
+    resolve(Boolean(confirmed));
+  }
+}
+
+async function confirmEventRegistrationConflict(ev) {
+  const eid = Number(ev?.event_id);
+  if (!eid) return true;
+  let data = null;
+  try {
+    data = await apiJson(`/api/client/events/${eid}/conflict-check`, { method: 'GET' });
+  } catch (_) {
+    return true;
+  }
+  const conflicts = Array.isArray(data?.conflicts) ? data.conflicts : [];
+  if (!data?.has_conflict || !conflicts.length) {
+    return true;
+  }
+
+  const modal = document.getElementById('registerConflictModal');
+  const nameEl = document.getElementById('regConflictEventName');
+  const listEl = document.getElementById('regConflictList');
+  if (!modal || !listEl) return true;
+
+  if (nameEl) nameEl.textContent = ev?.title || `Sự kiện #${eid}`;
+  listEl.innerHTML = conflicts
+    .map((c) => {
+      const title = escapeHtml(c.title || '(Không có tiêu đề)');
+      const timeLabel = c.time_label ? `<strong>${escapeHtml(c.time_label)}</strong>` : '';
+      const srcLabel = c.source_label ? `<span style="color:var(--muted);">(${escapeHtml(c.source_label)})</span>` : '';
+      return `<li>${title}${timeLabel ? ` · ${timeLabel}` : ''} ${srcLabel}</li>`;
+    })
+    .join('');
+
+  if (_pendingRegConflictResolver) {
+    _pendingRegConflictResolver(false);
+    _pendingRegConflictResolver = null;
+  }
+  modal.hidden = false;
+  setTimeout(() => document.getElementById('regConflictContinueBtn')?.focus(), 40);
+  return new Promise((resolve) => {
+    _pendingRegConflictResolver = resolve;
+  });
+}
+
 async function onClickRegisterLink(domEvent, eventId) {
-  if (domEvent) domEvent.stopPropagation();
+  if (domEvent) {
+    domEvent.stopPropagation();
+    domEvent.preventDefault();
+  }
   const eid = Number(eventId);
   const { ev, subEntry } = findEventAndSubscription(eid);
   if (!ev) return;
 
   const regTrust = getExternalUrlTrust(ev.registration_url);
   if (regTrust && !confirmExternalUrlNavigation(regTrust)) {
-    if (domEvent) domEvent.preventDefault();
     return;
   }
 
+  const openRegUrl = () => {
+    if (regTrust?.url) {
+      window.open(regTrust.url, '_blank', 'noopener,noreferrer');
+    }
+  };
+
   if (state.pendingSubEventIds.has(eid)) return;
-  if (subEntry && subEntry.status !== 'interested') return;
+  if (subEntry && subEntry.status !== 'interested') {
+    openRegUrl();
+    return;
+  }
 
   state.pendingSubEventIds.add(eid);
+  const proceed = await confirmEventRegistrationConflict(ev);
+  if (!proceed) {
+    state.pendingSubEventIds.delete(eid);
+    return;
+  }
+  openRegUrl();
+
   const rollback = applyOptimisticSubscription(eid, {
     status: 'registered',
     role: subEntry?.role || 'participant',
@@ -3309,8 +3384,16 @@ async function quickSubscribeEvent(domEvent, eventId) {
     return;
   }
 
-  const optimisticStatus = ev.registration_url ? 'interested' : 'registered';
   state.pendingSubEventIds.add(eid);
+  if (!ev.registration_url) {
+    const proceed = await confirmEventRegistrationConflict(ev);
+    if (!proceed) {
+      state.pendingSubEventIds.delete(eid);
+      return;
+    }
+  }
+
+  const optimisticStatus = ev.registration_url ? 'interested' : 'registered';
   const rollback = applyOptimisticSubscription(eid, {
     status: optimisticStatus,
     role: 'participant',
@@ -3879,6 +3962,10 @@ async function onDetailPrimaryAction() {
     if (ev.registration_url && subEntry.status === 'interested') {
       if (isRegClosed) return;
       if (regTrust && !confirmExternalUrlNavigation(regTrust)) return;
+      state.pendingSubEventIds.add(eid);
+      const proceed = await confirmEventRegistrationConflict(ev);
+      state.pendingSubEventIds.delete(eid);
+      if (!proceed) return;
       if (safeRegUrl) window.open(safeRegUrl, '_blank', 'noopener,noreferrer');
       await updateSubscriptionLifecycle(eid, 'registered');
       return;
@@ -3892,10 +3979,15 @@ async function onDetailPrimaryAction() {
 
   const role = document.getElementById('detailRoleSelect')?.value || 'participant';
   if (regTrust && !confirmExternalUrlNavigation(regTrust)) return;
+  state.pendingSubEventIds.add(eid);
+  const proceed = await confirmEventRegistrationConflict(ev);
+  if (!proceed) {
+    state.pendingSubEventIds.delete(eid);
+    return;
+  }
   if (safeRegUrl) {
     window.open(safeRegUrl, '_blank', 'noopener,noreferrer');
   }
-  state.pendingSubEventIds.add(eid);
   const rollback = applyOptimisticSubscription(eid, { status: 'registered', role });
   showToast(
     ev.registration_url
@@ -5277,6 +5369,44 @@ function updatePlannerModalWeekHint() {
   hint.textContent = `Khung tuần: T2 ${_formatDdMm(mon)} – CN ${_formatDdMm(sun)}/${year}`;
 }
 
+function cancelPlannerConfigModal() {
+  recState.plannerRequestSeq += 1;
+  const activeRequestId = recState.plannerRequestId || null;
+  recState.plannerRequestId = null;
+  if (recState.plannerAbortController) {
+    try {
+      recState.plannerAbortController.abort();
+    } catch (_) {
+      // ignore abort errors
+    }
+    recState.plannerAbortController = null;
+  }
+  if (activeRequestId || recState.plannerLoading) {
+    fetch('/api/client/plan/cancel', {
+      method: 'POST',
+      credentials: 'same-origin',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        'ngrok-skip-browser-warning': 'true',
+      },
+      body: JSON.stringify(activeRequestId ? { request_id: activeRequestId } : {}),
+    }).catch(() => {});
+  }
+  recState.plannerLoading = false;
+  const btn = document.getElementById('planRunBtn');
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = 'Xác nhận';
+  }
+  const modalErr = document.getElementById('plannerModalError');
+  if (modalErr) {
+    modalErr.hidden = true;
+    modalErr.textContent = '';
+  }
+  closeModal('plannerConfigModal');
+}
+
 function submitPlannerConfigModal(ev) {
   if (ev) ev.preventDefault();
   loadWeeklyPlan({ fromModal: true });
@@ -5507,7 +5637,7 @@ async function loadWeeklyPlan({ fromModal = false } = {}) {
 
   const pickedWeek = document.getElementById('planWeekStart')?.value || _getMondayYmd(recState.calAnchorDate);
   const weekStart = _getMondayYmd(pickedWeek);
-  const weeklyTargetRaw = document.getElementById('planWeeklyTarget')?.value;
+  const weeklyTargetRaw = String(document.getElementById('planWeeklyTarget')?.value ?? '').trim();
   const mode = document.getElementById('planMode')?.value || 'balanced';
   const maxCore = Math.max(1, Number(document.getElementById('planMaxCore')?.value || 4));
   const budgetRaw = document.getElementById('planMaxBudget')?.value;
@@ -5517,14 +5647,35 @@ async function loadWeeklyPlan({ fromModal = false } = {}) {
     max_events_k: maxCore,
   };
   if (weekStart) planner.week_start = weekStart;
-  if (weeklyTargetRaw !== '' && weeklyTargetRaw !== null && weeklyTargetRaw !== undefined) {
-    planner.weekly_target = Number(weeklyTargetRaw);
+  if (weeklyTargetRaw !== '') {
+    const parsedTarget = Number(weeklyTargetRaw);
+    if (!Number.isInteger(parsedTarget) || parsedTarget < 1 || parsedTarget > 100) {
+      if (fromModal && modalErr) {
+        modalErr.textContent = 'Mục tiêu điểm tuần phải là số nguyên dương từ 1 đến 100.';
+        modalErr.hidden = false;
+      }
+      document.getElementById('planWeeklyTarget')?.focus();
+      return;
+    }
+    planner.weekly_target = parsedTarget;
   }
   if (budgetRaw !== '' && budgetRaw !== null && budgetRaw !== undefined) {
     planner.max_budget_vnd = Number(budgetRaw);
   }
 
+  if (recState.plannerAbortController) {
+    try {
+      recState.plannerAbortController.abort();
+    } catch (_) {
+      // ignore abort errors
+    }
+  }
+  const abortController = new AbortController();
+  recState.plannerAbortController = abortController;
+
   const reqSeq = ++recState.plannerRequestSeq;
+  const requestId = `plan_${Date.now()}_${reqSeq}`;
+  recState.plannerRequestId = requestId;
   recState.plannerLoading = true;
   if (btn) {
     btn.disabled = true;
@@ -5537,7 +5688,9 @@ async function loadWeeklyPlan({ fromModal = false } = {}) {
   try {
     const data = await apiJson('/api/client/plan', {
       method: 'POST',
+      signal: abortController.signal,
       body: JSON.stringify({
+        request_id: requestId,
         planner,
         ..._buildSchedulePayloadExtra(),
       }),
@@ -5558,7 +5711,7 @@ async function loadWeeklyPlan({ fromModal = false } = {}) {
     }
     renderWeeklyPlan(data);
   } catch (err) {
-    if (reqSeq !== recState.plannerRequestSeq) return;
+    if (err?.name === 'AbortError' || reqSeq !== recState.plannerRequestSeq) return;
     recState.plannerLastError = err.message || 'Lỗi không xác định';
     if (fromModal && modalErr) {
       modalErr.textContent = recState.plannerLastError;
@@ -5569,6 +5722,8 @@ async function loadWeeklyPlan({ fromModal = false } = {}) {
   } finally {
     if (reqSeq === recState.plannerRequestSeq) {
       recState.plannerLoading = false;
+      recState.plannerAbortController = null;
+      recState.plannerRequestId = null;
       if (btn) {
         btn.disabled = false;
         btn.textContent = 'Xác nhận';
@@ -6567,23 +6722,6 @@ function _formatDdMm(ymd) {
 
 function _applyGoogleCalendarConnectionUi(connected) {
   ttState.connected = Boolean(connected);
-
-  const navBtn = document.getElementById('navCalendarStatusBtn');
-  const navDot = document.getElementById('navCalStatusDot');
-  const navText = document.getElementById('navCalStatusText');
-  const navCheck = document.getElementById('navCalCheckPath');
-  if (navBtn) {
-    navBtn.classList.toggle('is-connected', ttState.connected);
-    navBtn.classList.toggle('is-disconnected', !ttState.connected);
-    const label = ttState.connected
-      ? 'Google Calendar đã kết nối — Mở lịch'
-      : 'Kết nối Google Calendar';
-    navBtn.setAttribute('aria-label', label);
-    navBtn.setAttribute('title', label);
-  }
-  if (navDot) navDot.hidden = !ttState.connected;
-  if (navCheck) navCheck.style.display = ttState.connected ? '' : 'none';
-  if (navText) navText.textContent = ttState.connected ? 'Đã kết nối' : 'Kết nối lịch';
 
   // Hide login link in dropdown when connected; show connected status row instead
   const connectLink = document.getElementById('dropdownConnectCalendarLink');
