@@ -6594,6 +6594,29 @@ body.discover-sheet-lock {
   animation: recSpin 0.75s linear infinite;
 }
 
+/* Shared spinning-icon loading state for reload & sync buttons (Client + Admin) */
+button.is-spinning {
+  cursor: wait;
+  opacity: 0.85;
+}
+
+button.is-spinning .spin-icon {
+  animation: recSpin 0.75s linear infinite;
+  transform-origin: center;
+}
+
+.spin-icon {
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button.is-spinning .spin-icon,
+  .rec-count-apply-btn.is-loading .rec-reload-icon {
+    animation-duration: 2.2s;
+  }
+}
+
 @keyframes recSpin {
   from {
     transform: rotate(0deg);

@@ -6132,6 +6132,7 @@ async function submitSettingsModal() {
 function setEmailSyncButtonsDisabled(provider, disabled) {
   document.querySelectorAll(`[data-sync-btn="${provider}"]`).forEach((btn) => {
     btn.disabled = disabled;
+    btn.classList.toggle('is-spinning', Boolean(disabled));
     btn.setAttribute('aria-busy', disabled ? 'true' : 'false');
   });
 }
@@ -7083,13 +7084,50 @@ function clearPlannerSuggestions() {
   previewPlannerWeek();
 }
 
-async function refreshUnifiedCalendarWeek() {
-  const planWeek = recState.plannerPayload?.planner_result?.week_start || '';
-  const curMonday = _getMondayYmd(recState.calAnchorDate || _toYmdLocal(new Date()));
-  if (recState.plannerPayload && planWeek && curMonday === planWeek && recState.calViewMode !== 'month') {
-    await loadWeeklyPlan();
+const _ttRefreshSpinState = { startedAt: 0, timer: null };
+const TT_MIN_SPIN_MS = 550;
+
+function _setTimetableRefreshSpinning(isSpinning) {
+  const btn = document.getElementById('ttRefreshBtn');
+  if (!btn) return;
+  if (_ttRefreshSpinState.timer) {
+    window.clearTimeout(_ttRefreshSpinState.timer);
+    _ttRefreshSpinState.timer = null;
+  }
+  if (isSpinning) {
+    _ttRefreshSpinState.startedAt = performance.now();
+    btn.disabled = true;
+    btn.classList.add('is-spinning');
+    btn.setAttribute('aria-busy', 'true');
+    return;
+  }
+  const elapsed = performance.now() - (_ttRefreshSpinState.startedAt || 0);
+  const remaining = Math.max(0, TT_MIN_SPIN_MS - elapsed);
+  const stopNow = () => {
+    btn.disabled = false;
+    btn.classList.remove('is-spinning');
+    btn.setAttribute('aria-busy', 'false');
+    _ttRefreshSpinState.timer = null;
+  };
+  if (remaining > 16) {
+    _ttRefreshSpinState.timer = window.setTimeout(stopNow, remaining);
   } else {
-    await previewPlannerWeek();
+    stopNow();
+  }
+}
+
+async function refreshUnifiedCalendarWeek() {
+  _setTimetableRefreshSpinning(true);
+  try {
+    const planWeek = recState.plannerPayload?.planner_result?.week_start || '';
+    const curMonday = _getMondayYmd(recState.calAnchorDate || _toYmdLocal(new Date()));
+    if (recState.plannerPayload && planWeek && curMonday === planWeek && recState.calViewMode !== 'month') {
+      await loadWeeklyPlan();
+    } else {
+      await previewPlannerWeek();
+    }
+  } finally {
+    _setTimetableRefreshSpinning(false);
   }
 }
 
@@ -7295,8 +7333,7 @@ async function previewPlannerWeek() {
     errBox.hidden = true;
     errBox.textContent = '';
   }
-  const refreshBtn = document.getElementById('ttRefreshBtn');
-  if (refreshBtn) refreshBtn.disabled = true;
+  _setTimetableRefreshSpinning(true);
 
   recState.plannerPayload = null;
   recState.plannerLastError = null;
@@ -7323,8 +7360,8 @@ async function previewPlannerWeek() {
       errBox.hidden = false;
     }
   } finally {
-    if (seq === recState.plannerPreviewSeq && refreshBtn) {
-      refreshBtn.disabled = false;
+    if (seq === recState.plannerPreviewSeq) {
+      _setTimetableRefreshSpinning(false);
     }
   }
 
