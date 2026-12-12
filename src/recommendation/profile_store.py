@@ -423,3 +423,94 @@ class RecProfileStore:
         with self._connect() as conn:
             row = conn.execute(query, (uid, eid, act)).fetchone()
             return row is not None
+
+    def delete_behaviors(
+        self,
+        user_id: str,
+        event_id: str,
+        actions: Sequence[str],
+    ) -> int:
+        """Delete behavior log rows matching `(user_id, event_id, action IN actions)`."""
+        uid = str(user_id).strip()
+        eid = str(event_id).strip()
+        clean_actions = [
+            str(a).strip() for a in actions if str(a).strip() in VALID_BEHAVIOR_ACTIONS
+        ]
+        if not uid or not eid or not clean_actions:
+            return 0
+
+        placeholders = ", ".join("?" for _ in clean_actions)
+        query = (
+            f"DELETE FROM rec_behavior_log "
+            f"WHERE user_id = ? AND event_id = ? AND action IN ({placeholders})"
+        )
+        params: Tuple[Any, ...] = (uid, eid, *clean_actions)
+        if self._db is not None:
+            with self._db.transaction() as conn:
+                cur = conn.execute(query, params)
+                return int(cur.rowcount or 0)
+
+        with self._connect() as conn:
+            cur = conn.execute(query, params)
+            return int(cur.rowcount or 0)
+
+    def clear_behaviors(self, user_id: str) -> int:
+        """Delete all behavior log rows for `user_id`."""
+        uid = str(user_id).strip()
+        if not uid:
+            return 0
+        query = "DELETE FROM rec_behavior_log WHERE user_id = ?"
+        if self._db is not None:
+            with self._db.transaction() as conn:
+                cur = conn.execute(query, (uid,))
+                return int(cur.rowcount or 0)
+
+        with self._connect() as conn:
+            cur = conn.execute(query, (uid,))
+            return int(cur.rowcount or 0)
+
+    def list_behaviors_chronological(self, user_id: str) -> List[Dict[str, Any]]:
+        """List all behavior log entries for `user_id` in chronological (`log_id ASC`) order."""
+        uid = str(user_id).strip()
+        if not uid:
+            return []
+
+        query = """
+            SELECT log_id, user_id, event_id, action, dismiss_reason,
+                   score_components_json, weights_before_json, weights_after_json,
+                   created_at
+            FROM rec_behavior_log
+            WHERE user_id = ?
+            ORDER BY log_id ASC
+        """
+        if self._db is not None:
+            rows = self._db.fetch_all(
+                query,
+                params=(uid,),
+                table="rec_behavior_log",
+                raise_on_error=True,
+            )
+        else:
+            with self._connect() as conn:
+                rows = conn.execute(query, (uid,)).fetchall()
+
+        results: List[Dict[str, Any]] = []
+        for row in rows:
+            results.append(
+                {
+                    "log_id": int(row["log_id"]),
+                    "user_id": str(row["user_id"]),
+                    "event_id": str(row["event_id"]),
+                    "action": str(row["action"]),
+                    "dismiss_reason": row["dismiss_reason"],
+                    "score_components": (
+                        json.loads(row["score_components_json"])
+                        if row["score_components_json"] is not None
+                        else None
+                    ),
+                    "weights_before": json.loads(row["weights_before_json"]),
+                    "weights_after": json.loads(row["weights_after_json"]),
+                    "created_at": str(row["created_at"]),
+                }
+            )
+        return results

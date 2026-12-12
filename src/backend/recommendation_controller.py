@@ -232,6 +232,24 @@ async def api_client_behavior(
         return JSONResponse(status_code=400, content={"error": str(exc)})
 
 
+@router.post("/api/client/behavior/revert")
+async def api_client_behavior_revert(
+    payload: Dict[str, Any] = Body(default_factory=dict),
+    user: User = Depends(require_current_user),
+):
+    """Revert P4 behavior(s) for `(user_id, event_id)` and recompute learned weights."""
+    req = dict(payload or {})
+    req["user_id"] = user.user_id
+    raw_eid = str(req.get("event_id") or "").strip()
+    if raw_eid.isdigit():
+        req["event_id"] = f"db_{raw_eid}"
+    svc = await asyncio.to_thread(get_prototype_service)
+    try:
+        return await asyncio.to_thread(svc.revert_recommendation_behavior, req)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
 @router.post("/api/client/profile/reset")
 async def api_client_profile_reset(
     payload: Dict[str, Any] = Body(default_factory=dict),
@@ -397,6 +415,15 @@ async def api_recommendation_behavior(body: Dict[str, Any] = Body(default_factor
     svc = await asyncio.to_thread(get_prototype_service)
     try:
         return await asyncio.to_thread(svc.record_recommendation_behavior, body)
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"error": str(exc)})
+
+
+@router.post("/api/recommendation/behavior/revert")
+async def api_recommendation_behavior_revert(body: Dict[str, Any] = Body(default_factory=dict)):
+    svc = await asyncio.to_thread(get_prototype_service)
+    try:
+        return await asyncio.to_thread(svc.revert_recommendation_behavior, body)
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"error": str(exc)})
 
