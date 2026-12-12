@@ -740,31 +740,345 @@ button, input, select, textarea {
   padding: 24px 26px;
 }
 
-.overview-score-footer {
-  margin-top: 14px;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  justify-content: flex-end;
-}
-
-.overview-upcoming-footer {
-  margin-top: auto;
-  padding-top: 14px;
-  border-top: 1px solid var(--border);
-  display: flex;
-  justify-content: flex-end;
-}
-
-.overview-nav-btn {
-  width: auto;
-  justify-content: center;
-  gap: 6px;
-}
-
 .pet-slot-card {
   flex: 1;
-  min-height: 170px;
+  min-height: 212px;
+}
+
+/* ==========================================================================
+   RACCOON CAVE HABITAT & PHYSICS ROAMING PET (`#overviewPetCard` + `#dashboardRaccoon`)
+   ========================================================================== */
+.pet-habitat-card {
+  position: relative;
+  padding: 0 !important;
+  overflow: hidden;
+  user-select: none;
+  background: #EFE0D4;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.pet-habitat-card.is-drop-target {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(255, 126, 95, 0.28), var(--shadow-card);
+}
+
+.habitat-bg-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+@keyframes habitatSwayLeft {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(2.3deg); }
+}
+
+@keyframes habitatSwayRight {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-2.1deg); }
+}
+
+.habitat-sway-left {
+  transform-origin: 20px 0px;
+  animation: habitatSwayLeft 5.4s ease-in-out infinite;
+}
+
+.habitat-sway-right {
+  transform-origin: 328px 0px;
+  animation: habitatSwayRight 5.9s ease-in-out infinite;
+}
+
+.dashboard-raccoon {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 85;
+  width: 156px;
+  height: 126px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  transform-origin: 50% 100%;
+  will-change: transform;
+}
+
+.dashboard-raccoon.is-dragging {
+  cursor: grabbing;
+  z-index: 120;
+}
+
+.dashboard-raccoon.is-dragging .dashboard-raccoon-img {
+  transform: scale(1.06);
+  filter: drop-shadow(0 12px 14px rgba(32, 22, 18, 0.28));
+}
+
+.dashboard-raccoon.is-flipped .dashboard-raccoon-img {
+  transform: scaleX(-1);
+}
+
+.dashboard-raccoon.is-dragging.is-flipped .dashboard-raccoon-img {
+  transform: scaleX(-1) scale(1.06);
+}
+
+.dashboard-raccoon-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 4px 6px rgba(32, 22, 18, 0.24));
+  transition: filter 0.14s ease;
+}
+
+@keyframes dashPetRipple {
+  0% { transform: translate(-50%, -50%) scale(0.35); opacity: 0.85; }
+  100% { transform: translate(-50%, -50%) scale(1.65); opacity: 0; }
+}
+
+.dash-pet-click-ripple {
+  position: fixed;
+  z-index: 84;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--brand);
+  background: rgba(255, 126, 95, 0.14);
+  pointer-events: none;
+  animation: dashPetRipple 0.48s ease-out forwards;
+}
+
+.event-card.is-pet-drop-target {
+  border-color: var(--brand) !important;
+  box-shadow: 0 0 0 3px rgba(255, 126, 95, 0.28), var(--shadow-card) !important;
+}
+
+.dash-pet-chat-bubble {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 125;
+  width: 372px;
+  max-width: calc(100vw - 24px);
+  background: var(--surface);
+  border: 1.5px solid var(--border-strong);
+  border-radius: 18px;
+  padding: 16px 18px 17px;
+  box-shadow: 0 16px 36px rgba(45, 36, 36, 0.18);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.5;
+  pointer-events: auto;
+}
+
+.dash-pet-chat-bubble::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  width: 12px;
+  height: 12px;
+  background: var(--surface);
+  border-right: 1.5px solid var(--border-strong);
+  border-bottom: 1.5px solid var(--border-strong);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.dash-pet-chat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 9px;
+}
+
+.dash-pet-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.dash-pet-verdict.is-great {
+  background: var(--success-soft);
+  color: var(--success);
+  border: 1px solid var(--success-border);
+}
+
+.dash-pet-verdict.is-good {
+  background: var(--brand-soft);
+  color: var(--brand-hover);
+  border: 1px solid var(--brand-banner-border);
+}
+
+.dash-pet-verdict.is-warn {
+  background: var(--amber-bg);
+  color: var(--amber-text);
+  border: 1px solid var(--amber-border);
+}
+
+.dash-pet-verdict.is-bad {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border: 1px solid #F5C2BE;
+}
+
+.dash-pet-verdict.is-thinking {
+  background: var(--surface-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.dash-pet-chat-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.dash-pet-chat-close:hover {
+  background: var(--surface-subtle);
+  color: var(--text);
+}
+
+.dash-pet-chat-title {
+  font-weight: 800;
+  font-size: 14.5px;
+  color: var(--text);
+  margin-bottom: 8px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.dash-pet-chat-reasons {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+/* Single unified raccoon: hide old floating pet button, keep #notifPopover fixed */
+#petWidget #notifBtn,
+#petWidget #petSpeechBubble {
+  display: none !important;
+}
+
+#petWidget {
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+#petWidget #notifPopover {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  left: 16px;
+  top: 76px;
+  z-index: 130;
+  pointer-events: auto;
+}
+
+.dash-pet-unread-badge {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 9;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #FFFFFF;
+  border: 2px solid #FFFFFF;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 8px rgba(45, 36, 36, 0.22);
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  .dashboard-raccoon {
+    width: 112px;
+    height: 90px;
+  }
+
+  .dash-pet-unread-badge {
+    top: 2px;
+    right: 6px;
+    min-width: 19px;
+    height: 19px;
+    font-size: 10px;
+  }
+
+  #petWidget #notifPopover {
+    left: 12px !important;
+    right: 12px !important;
+    top: auto !important;
+    bottom: 12px !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 75dvh;
+    overflow-y: auto;
+  }
+
+  .dash-pet-chat-bubble {
+    width: calc(100vw - 24px);
+    max-width: 340px;
+    padding: 13px 15px;
+  }
+}
+
+/* Nav Tab Drag-Hover Target (0.5s dwell to switch page) */
+.nav-tab-btn.is-pet-nav-hover {
+  color: var(--brand);
+  background: var(--brand-soft);
+  border-radius: 10px;
+  padding: 0 10px;
+}
+
+.nav-tab-btn.is-pet-nav-hover::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 4px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--brand);
+  transform-origin: left center;
+  animation: navPetDwellFill 0.5s linear forwards;
+}
+
+@keyframes navPetDwellFill {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
 }
 
 .upcoming-agenda-card {
@@ -5430,12 +5744,243 @@ button, input, select, textarea {
   font-size: 13px;
 }
 
+/* Option 2 Mobile Filter Sheet & Quick Pill Strip (hidden on desktop) */
+.discover-sheet-backdrop,
+.discover-sheet-top,
+.discover-sheet-footer,
+.discover-mobile-pills {
+  display: none;
+}
+
+.discover-sheet-body {
+  display: contents;
+}
+
+body.discover-sheet-lock {
+  overflow: hidden;
+}
+
 @media (max-width: 960px) {
+  .discover-a-header {
+    gap: 12px;
+  }
+
+  .discover-top-tabs {
+    width: 100%;
+    max-width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .discover-top-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .discover-top-tab-btn {
+    flex-shrink: 0;
+  }
+
   .discover-a-layout {
     grid-template-columns: 1fr;
+    gap: 0;
   }
+
+  /* Mobile Horizontal Quick-Filter Pill Strip */
+  .discover-mobile-pills {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    padding: 2px 0 4px;
+    margin-top: 10px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .discover-mobile-pills::-webkit-scrollbar {
+    display: none;
+  }
+
+  .mobile-filter-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 13px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-secondary);
+    font-size: 13px;
+    font-weight: 600;
+    font-family: inherit;
+    white-space: nowrap;
+    flex-shrink: 0;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .mobile-filter-pill:hover {
+    border-color: var(--brand);
+  }
+
+  .mobile-filter-pill.is-active {
+    background: var(--brand-soft);
+    border-color: var(--brand);
+    color: var(--brand-hover);
+    font-weight: 700;
+  }
+
+  .mobile-filter-pill .quick-filter-badge {
+    min-width: 18px;
+    height: 18px;
+    font-size: 10.5px;
+  }
+
+  /* Compact Quickbar on mobile: Đang mở lives in pill strip, keep range + sort clean */
+  .discover-quickbar {
+    margin-top: 8px;
+    margin-bottom: 12px;
+  }
+
+  .discover-quickbar-left {
+    display: none;
+  }
+
+  .discover-quickbar-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .quick-sort-label {
+    display: none;
+  }
+
+  .quick-sort-select {
+    min-width: 0;
+    max-width: 180px;
+    height: 34px;
+    font-size: 12.5px;
+  }
+
+  /* Slide-up Bottom Sheet reusing .discover-a-sidebar */
+  .discover-sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 104;
+    background: rgba(45, 36, 36, 0.45);
+    backdrop-filter: blur(2px);
+  }
+
   .discover-a-sidebar {
-    position: static;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    z-index: 105;
+    width: 100%;
+    max-height: 86dvh;
+    margin: 0;
+    padding: 0;
+    border: none;
+    border-top: 1px solid var(--border);
+    border-radius: 20px 20px 0 0;
+    box-shadow: 0 -16px 40px rgba(45, 36, 36, 0.22);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transform: translateY(105%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.26s ease;
+  }
+
+  .discover-a-sidebar.is-sheet-open {
+    transform: translateY(0);
+    visibility: visible;
+    pointer-events: auto;
+  }
+
+  .discover-sheet-top {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 10px 18px 8px;
+    flex-shrink: 0;
+  }
+
+  .discover-sheet-handle {
+    width: 40px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    margin-bottom: 10px;
+  }
+
+  .discover-sheet-top-row {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .discover-sheet-heading {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--text);
+  }
+
+  .discover-sheet-close {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 1px solid var(--border);
+    background: var(--surface-subtle);
+    color: var(--text-secondary);
+    font-size: 14px;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .discover-a-sidebar .sidebar-mode-tabs {
+    margin: 4px 18px 12px;
+    flex-shrink: 0;
+  }
+
+  .discover-sheet-body {
+    display: block;
+    flex: 1 1 auto;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 0 18px 18px;
+  }
+
+  .discover-sheet-body .discover-fp-list {
+    max-height: none;
+  }
+
+  .discover-sheet-footer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+
+  .discover-sheet-apply-btn {
+    flex: 1;
+    justify-content: center;
   }
 }
 

@@ -366,7 +366,7 @@ function statusLabelVN(status) {
     case 'registered':
       return 'Đã đăng ký';
     case 'interested':
-      return 'Đang theo dõi';
+      return 'Đang quan tâm';
     case 'missed':
       return 'Đã bỏ lỡ';
     default:
@@ -605,18 +605,160 @@ function switchDiscoverSidebarTab(mode) {
 
 function _syncFanpageQuickBtnUi() {
   const badge = document.getElementById('fanpageSelectedBadge');
-  if (!badge) return;
   const selCount = state.selectedFanpageIds ? state.selectedFanpageIds.size : 0;
   const followedOnly = Boolean(state.followedFanpagesOnly);
-  if (selCount > 0) {
-    badge.textContent = String(selCount);
-    badge.hidden = false;
-  } else if (followedOnly) {
-    badge.textContent = '★';
-    badge.hidden = false;
-  } else {
-    badge.hidden = true;
+  if (badge) {
+    if (selCount > 0) {
+      badge.textContent = String(selCount);
+      badge.hidden = false;
+    } else if (followedOnly) {
+      badge.textContent = '★';
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
   }
+  _syncMobileDiscoverPillsUi();
+}
+
+function openDiscoverFilterSheet(mode = 'filters') {
+  const sidebar = document.getElementById('discoverFilterSidebar');
+  const backdrop = document.getElementById('discoverFilterBackdrop');
+  if (!sidebar) return;
+  switchDiscoverSidebarTab(mode === 'fanpages' ? 'fanpages' : 'filters');
+  if (backdrop) backdrop.hidden = false;
+  sidebar.classList.add('is-sheet-open');
+  document.body.classList.add('discover-sheet-lock');
+  document.getElementById('mobileFilterTriggerBtn')?.setAttribute('aria-expanded', 'true');
+  _syncMobileDiscoverPillsUi();
+}
+
+function closeDiscoverFilterSheet() {
+  const sidebar = document.getElementById('discoverFilterSidebar');
+  const backdrop = document.getElementById('discoverFilterBackdrop');
+  if (sidebar) sidebar.classList.remove('is-sheet-open');
+  if (backdrop) backdrop.hidden = true;
+  document.body.classList.remove('discover-sheet-lock');
+  document.getElementById('mobileFilterTriggerBtn')?.setAttribute('aria-expanded', 'false');
+}
+
+function toggleMobileQuickFilter(kind) {
+  if (kind === 'openOnly') {
+    const cb = document.getElementById('openOnlyCheck');
+    if (cb) {
+      cb.checked = !cb.checked;
+      onOpenOnlyCheckToggle(cb.checked);
+    }
+    return;
+  }
+  if (kind === 'online') {
+    const cb = document.getElementById('formatOnlineCheck');
+    if (cb) {
+      cb.checked = !cb.checked;
+      onFormatFilterToggle();
+    }
+    return;
+  }
+  if (kind === 'offline') {
+    const cb = document.getElementById('formatOfflineCheck');
+    if (cb) {
+      cb.checked = !cb.checked;
+      onFormatFilterToggle();
+    }
+  }
+}
+
+function _syncMobileDiscoverPillsUi() {
+  const termVal = document.getElementById('discoverTermSelect')?.value || 'all';
+  const yearVal = document.getElementById('discoverYearSelect')?.value || 'all';
+  const checkedCats = Array.from(document.querySelectorAll('.cat-filter-cb')).filter((cb) => cb.checked).length;
+  const openOnly = Boolean(document.getElementById('openOnlyCheck')?.checked);
+  const online = Boolean(document.getElementById('formatOnlineCheck')?.checked);
+  const offline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
+
+  let filterCount = 0;
+  if (termVal !== 'all') filterCount += 1;
+  if (yearVal !== 'all') filterCount += 1;
+  filterCount += checkedCats;
+  if (online) filterCount += 1;
+  if (offline) filterCount += 1;
+
+  const filterBtn = document.getElementById('mobileFilterTriggerBtn');
+  const filterBadge = document.getElementById('mobileFilterCountBadge');
+  if (filterBtn) filterBtn.classList.toggle('is-active', filterCount > 0);
+  if (filterBadge) {
+    filterBadge.textContent = String(filterCount);
+    filterBadge.hidden = filterCount === 0;
+  }
+
+  const selFpCount = state.selectedFanpageIds ? state.selectedFanpageIds.size : 0;
+  const followedOnly = Boolean(state.followedFanpagesOnly);
+  const fpBtn = document.getElementById('mobileFanpageTriggerBtn');
+  const fpBadge = document.getElementById('mobileFanpageCountBadge');
+  if (fpBtn) fpBtn.classList.toggle('is-active', selFpCount > 0 || followedOnly);
+  if (fpBadge) {
+    if (selFpCount > 0) {
+      fpBadge.textContent = String(selFpCount);
+      fpBadge.hidden = false;
+    } else if (followedOnly) {
+      fpBadge.textContent = '★';
+      fpBadge.hidden = false;
+    } else {
+      fpBadge.hidden = true;
+    }
+  }
+
+  const syncTogglePill = (id, active) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.toggle('is-active', active);
+    el.setAttribute('aria-pressed', active ? 'true' : 'false');
+  };
+  syncTogglePill('mobileOpenOnlyPill', openOnly);
+  syncTogglePill('mobileOnlinePill', online);
+  syncTogglePill('mobileOfflinePill', offline);
+
+  const applyBtn = document.getElementById('discoverSheetApplyBtn');
+  if (applyBtn) {
+    const total = Array.isArray(state.filteredEvents) ? state.filteredEvents.length : 0;
+    applyBtn.textContent = `Xem ${total} hoạt động`;
+  }
+}
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.body.classList.contains('discover-sheet-lock')) {
+    closeDiscoverFilterSheet();
+  }
+});
+
+window.addEventListener('resize', () => {
+  if (window.innerWidth > 960 && document.body.classList.contains('discover-sheet-lock')) {
+    closeDiscoverFilterSheet();
+  }
+});
+
+function _positionNotifPopoverNearPet() {
+  const np = document.getElementById('notifPopover');
+  const petEl = document.getElementById('dashboardRaccoon');
+  if (!np || np.hidden) return;
+  const pw = np.offsetWidth || 360;
+  const ph = np.offsetHeight || 420;
+  if (!petEl || petEl.hidden) {
+    np.style.left = `${Math.max(12, window.innerWidth - pw - 16)}px`;
+    np.style.top = '76px';
+    return;
+  }
+  const r = petEl.getBoundingClientRect();
+  // Prefer placing to the right of the raccoon, fallback to left, then clamped
+  let left = r.right + 12;
+  if (left + pw > window.innerWidth - 12) {
+    left = r.left - pw - 12;
+  }
+  left = Math.max(12, Math.min(window.innerWidth - pw - 12, Math.round(left)));
+  let top = Math.round(r.bottom - ph);
+  if (top < 74) top = Math.max(74, Math.min(window.innerHeight - ph - 12, Math.round(r.top)));
+  np.style.left = `${left}px`;
+  np.style.top = `${top}px`;
 }
 
 function toggleNotifPopover(ev) {
@@ -630,6 +772,9 @@ function toggleNotifPopover(ev) {
   if (ud) ud.hidden = true;
   if (np) {
     np.hidden = !np.hidden;
+    if (!np.hidden) {
+      _positionNotifPopoverNearPet();
+    }
     if (bubble) bubble.hidden = !np.hidden || !bubble.textContent;
   }
 }
@@ -645,8 +790,11 @@ function toggleUserDropdown(ev) {
 document.addEventListener('click', (ev) => {
   const navActions = document.querySelector('.nav-actions');
   const petWidget = document.getElementById('petWidget');
+  const dashRaccoon = document.getElementById('dashboardRaccoon');
   const inNav = navActions && navActions.contains(ev.target);
-  const inPet = petWidget && petWidget.contains(ev.target);
+  const inPet =
+    (petWidget && petWidget.contains(ev.target)) ||
+    (dashRaccoon && dashRaccoon.contains(ev.target));
   if (!inNav && !inPet) {
     closePopovers();
   } else if (inNav && !inPet) {
@@ -927,6 +1075,17 @@ const PET_DEFAULT_FRAMES = {
     'frame_r3_c3.png',
   ],
   focus: ['frame_r3_c4.png', 'frame_r3_c5.png', 'frame_r3_c6.png', 'frame_r3_c7.png'],
+  walk: ['walk_0.png', 'walk_1.png', 'walk_2.png', 'walk_3.png', 'walk_4.png', 'walk_5.png'],
+  walk_back: ['walk_back_0.png', 'walk_back_1.png', 'walk_back_2.png', 'walk_back_3.png', 'walk_back_4.png', 'walk_back_5.png'],
+  sleep: ['sleep_0.png', 'sleep_1.png', 'sleep_2.png'],
+  mailbox: ['mailbox_0.png', 'mailbox_1.png', 'mailbox_2.png', 'mailbox_3.png', 'mailbox_4.png', 'mailbox_5.png', 'mailbox_6.png', 'mailbox_7.png'],
+  dig_bin: ['dig_bin_0.png', 'dig_bin_1.png', 'dig_bin_2.png', 'dig_bin_3.png', 'dig_bin_4.png', 'dig_bin_5.png', 'dig_bin_6.png', 'dig_bin_7.png'],
+  read_paper: ['read_paper_0.png', 'read_paper_1.png', 'read_paper_2.png', 'read_paper_3.png', 'read_paper_4.png', 'read_paper_5.png', 'read_paper_6.png', 'read_paper_7.png'],
+  eat_apple: ['eat_apple_0.png', 'eat_apple_1.png', 'eat_apple_2.png', 'eat_apple_3.png'],
+  run: ['run_0.png', 'run_1.png', 'run_2.png', 'run_3.png', 'run_4.png', 'run_5.png'],
+  jump: ['jump_0.png', 'jump_1.png', 'jump_2.png', 'jump_3.png'],
+  climb: ['climb_0.png', 'climb_1.png', 'climb_2.png', 'climb_3.png'],
+  climb_read: ['climb_read_0.png', 'climb_read_1.png', 'climb_read_2.png', 'climb_read_3.png'],
 };
 
 const PET_MOOD_LABELS = {
@@ -1081,7 +1240,7 @@ function startPetAnimationLoop() {
   petCompanion.frameDataUrls = petCompanion.frameDataUrls || {};
 
   // Fetch states + bundled frames once (reduces 200+ req/min to 1 cached request)
-  const PET_ASSET_VER = 'orange2';
+  const PET_ASSET_VER = 'orange8';
   fetch(`/assets/pet/states.json?v=${PET_ASSET_VER}`)
     .then((r) => (r.ok ? r.json() : null))
     .then((data) => {
@@ -1162,7 +1321,14 @@ function setPetMood(mood, bubbleText) {
 function updatePetCompanion(summary, notifObj, prgPrompts) {
   wirePetDragging();
   startPetAnimationLoop();
+  syncPetHabitatFromDashboard(summary, notifObj);
   const unread = Number(notifObj?.unread_count || 0);
+  dashPet.unreadCount = unread;
+  const unreadBadge = document.getElementById('dashPetUnreadBadge');
+  if (unreadBadge) {
+    unreadBadge.textContent = unread > 99 ? '99+' : String(unread);
+    unreadBadge.hidden = unread <= 0;
+  }
   const items = notifObj?.items || [];
   const missingEv = Number(summary?.missing_evidence_count || 0);
   const ptsLeft = Number(summary?.points_to_target || 0);
@@ -1204,6 +1370,1222 @@ function updatePetCompanion(summary, notifObj, prgPrompts) {
     return;
   }
   setPetMood('idle', ptsLeft > 0 ? `Còn thiếu ${ptsLeft}đ để đạt mục tiêu ĐRL` : '');
+}
+
+/* ==========================================================================
+   FREE-ROAMING PHYSICS RACCOON & CAVE SLEEP (`#dashboardRaccoon` + `#overviewPetCard`)
+   ========================================================================== */
+const dashPet = {
+  wired: false,
+  rafId: null,
+  lastTs: 0,
+  mode: 'sleep', // 'sleep' | 'entering_cave' | 'drag' | 'fall' | 'idle' | 'run' | 'climb' | 'card_drop' | 'card_approach' | 'card_climb' | 'card_cling' | 'notif_open'
+  preNotifMode: null,
+  notifMailPlayed: false,
+  x: 0,
+  y: 0,
+  vx: 0,
+  vy: 0,
+  w: 156,
+  h: 126,
+  footPad: 9,
+  facing: 1, // 1 = right, -1 = left
+  standingEl: null,
+  stateTimer: 2.2,
+  frameIdx: 0,
+  frameAccum: 0,
+  pointerId: null,
+  dragMoved: false,
+  dragStartX: 0,
+  dragStartY: 0,
+  grabOffX: 0,
+  grabOffY: 0,
+  lastPointerX: 0,
+  lastPointerY: 0,
+  lastPointerTs: 0,
+  unreadCount: 0,
+  target: null, // { x, y, targetEl?, goCave?, age }
+  climbWall: null, // { x, topY, side: 1|-1, el }
+  climbCooldown: 0,
+  landBounce: 0, // 0..1 damped squash-and-stretch on landing
+  caveEnterProgress: 0,
+  caveEnterStartX: 0,
+  caveEnterStartY: 0,
+  hoveredCardEl: null,
+  navHoverEl: null,
+  navHoverTimer: 0,
+  navHoverSwitchedEl: null,
+  analyzeEvent: null,
+  analyzeTimer: 0,
+  cardClingOffsetY: 16,
+  cardClimbStartOffsetY: 80,
+  bubbleHideTimer: 0,
+};
+
+function _dashPetFrameSrc(fname) {
+  if (petCompanion.frameDataUrls && petCompanion.frameDataUrls[fname]) {
+    return petCompanion.frameDataUrls[fname];
+  }
+  return `/assets/pet/${fname}`;
+}
+
+function _setDashPetSprite(stateName, idx) {
+  const img = document.getElementById('dashboardRaccoonImg');
+  if (!img) return;
+  const list =
+    (petCompanion.framesByMood && petCompanion.framesByMood[stateName]) ||
+    PET_DEFAULT_FRAMES[stateName] ||
+    PET_DEFAULT_FRAMES.idle;
+  const fname = list[idx % list.length];
+  if (fname) {
+    const src = _dashPetFrameSrc(fname);
+    if (img.getAttribute('data-frame') !== fname || (src.startsWith('data:') && !img.src.startsWith('data:'))) {
+      img.src = src;
+      img.setAttribute('data-frame', fname);
+    }
+  }
+}
+
+function _isOverviewActive() {
+  const tabOverview = document.getElementById('tab-overview');
+  return Boolean(tabOverview && tabOverview.classList.contains('active'));
+}
+
+function _getCaveSleepPos() {
+  if (!_isOverviewActive()) return null;
+  const cave = document.getElementById('overviewPetCard');
+  if (!cave) return null;
+  const r = cave.getBoundingClientRect();
+  if (r.width < 20 || r.height < 20) return null;
+  return {
+    x: r.left + (r.width - dashPet.w) * 0.5,
+    y: r.bottom - dashPet.h - Math.max(8, r.height * 0.08),
+    rect: r,
+  };
+}
+
+function _isOverCave(cx, cy) {
+  if (!_isOverviewActive()) return false;
+  const cave = document.getElementById('overviewPetCard');
+  if (!cave) return false;
+  const r = cave.getBoundingClientRect();
+  if (r.width < 20 || r.height < 20) return false;
+  return cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom;
+}
+
+function _collectOverviewPlatforms() {
+  const plats = [];
+  const selectors = [
+    '.tab-view.active .card:not(.pet-habitat-card)',
+    '.tab-view.active .goal-banner',
+    '.tab-view.active .accordion-item',
+    '.tab-view.active .rec-mmr-card',
+    '.tab-view.active .tt-day-col',
+    '.tab-view.active .search-box',
+  ];
+  const seen = new Set();
+  document.querySelectorAll(selectors.join(', ')).forEach((el) => {
+    if (seen.has(el)) return;
+    seen.add(el);
+    if (el.offsetParent === null) return;
+    const r = el.getBoundingClientRect();
+    if (r.width > 48 && r.height > 20 && r.top > 56 && r.top < window.innerHeight + 24) {
+      plats.push({ el, left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
+  });
+  // Sort top-to-bottom so swept landing hits the highest card first
+  plats.sort((a, b) => a.top - b.top);
+  return plats;
+}
+
+function _findGapJumpPlatform(fromEl, fromRect, dir) {
+  const plats = _collectOverviewPlatforms();
+  let best = null;
+  let bestDist = Infinity;
+  for (const p of plats) {
+    if (p.el === fromEl) continue;
+    const gap = dir > 0 ? p.left - fromRect.right : fromRect.left - p.right;
+    const dy = p.top - fromRect.top; // negative = higher card, positive = lower card
+    if (gap >= -18 && gap <= 240 && dy >= -140 && dy <= 180) {
+      const score = Math.max(0, gap) + Math.abs(dy) * 0.45;
+      if (score < bestDist) {
+        bestDist = score;
+        best = { plat: p, gap: Math.max(24, gap), dy };
+      }
+    }
+  }
+  return best;
+}
+
+function _launchGapJump(dir, gapInfo) {
+  const g = 1550;
+  // Choose upward impulse enough to clear higher cards or arc gracefully over flat gaps
+  const lift = gapInfo ? Math.max(60, -gapInfo.dy + 52) : 65;
+  const vy = -Math.min(640, Math.max(380, Math.sqrt(2 * g * lift)));
+  const dy = gapInfo ? gapInfo.dy : 0;
+  const disc = Math.max(0, vy * vy + 2 * g * Math.max(0, dy));
+  const airTime = Math.max(0.32, (-vy + Math.sqrt(disc)) / g);
+  const travel = gapInfo ? gapInfo.gap + 56 : 140;
+  const vx = dir * Math.min(480, Math.max(210, travel / airTime));
+
+  dashPet.standingEl = null;
+  dashPet.mode = 'fall';
+  dashPet.vy = vy;
+  dashPet.vx = vx;
+  dashPet.facing = dir;
+}
+
+function _applyDashPetDom(el, extraScale = 1) {
+  let sx = extraScale;
+  let sy = extraScale;
+  if (dashPet.landBounce > 0 && dashPet.mode !== 'drag' && dashPet.mode !== 'fall') {
+    // Damped squash -> pop stretch -> settle (t goes 0 -> 1 as landBounce decays 1 -> 0)
+    const t = 1 - dashPet.landBounce;
+    const wave = Math.sin(t * Math.PI * 2.0) * Math.pow(1 - t, 1.35);
+    sx *= 1 + 0.16 * wave;
+    sy *= 1 - 0.18 * wave;
+  }
+  const scaleStr = Math.abs(sx - 1) > 0.002 || Math.abs(sy - 1) > 0.002
+    ? ` scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`
+    : '';
+  el.style.transform = `translate3d(${Math.round(dashPet.x)}px, ${Math.round(dashPet.y)}px, 0)${scaleStr}`;
+  el.classList.toggle('is-flipped', dashPet.facing < 0);
+  el.classList.toggle('is-dragging', dashPet.mode === 'drag');
+}
+
+function _spawnDashPetRipple(clientX, clientY) {
+  const dot = document.createElement('span');
+  dot.className = 'dash-pet-click-ripple';
+  dot.style.left = `${clientX}px`;
+  dot.style.top = `${clientY}px`;
+  document.body.appendChild(dot);
+  window.setTimeout(() => dot.remove(), 500);
+}
+
+function _findEventCardUnderPoint(cx, cy) {
+  const cards = document.querySelectorAll('.tab-view.active .event-card[data-event-id]');
+  for (const card of cards) {
+    if (card.offsetParent === null) continue;
+    const r = card.getBoundingClientRect();
+    if (cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) {
+      return card;
+    }
+  }
+  return null;
+}
+
+function _clearHoveredEventCard() {
+  if (dashPet.hoveredCardEl) {
+    dashPet.hoveredCardEl.classList.remove('is-pet-drop-target');
+    dashPet.hoveredCardEl = null;
+  }
+}
+
+function _findNavTabUnderPoint(px, py) {
+  const tabs = document.querySelectorAll('.top-nav .nav-tab-btn');
+  for (const btn of tabs) {
+    if (btn.offsetParent === null) continue;
+    const r = btn.getBoundingClientRect();
+    if (px >= r.left - 4 && px <= r.right + 4 && py >= r.top - 10 && py <= r.bottom + 14) {
+      return btn;
+    }
+  }
+  return null;
+}
+
+function _clearNavHover() {
+  if (dashPet.navHoverEl) {
+    dashPet.navHoverEl.classList.remove('is-pet-nav-hover');
+    dashPet.navHoverEl = null;
+  }
+  dashPet.navHoverTimer = 0;
+  dashPet.navHoverSwitchedEl = null;
+}
+
+function closeDashPetBubble() {
+  const b = document.getElementById('dashPetChatBubble');
+  if (b) b.hidden = true;
+  dashPet.bubbleHideTimer = 0;
+  if (
+    dashPet.mode === 'card_drop' ||
+    dashPet.mode === 'card_approach' ||
+    dashPet.mode === 'card_climb' ||
+    dashPet.mode === 'card_cling'
+  ) {
+    dashPet.standingEl = null;
+    dashPet.mode = 'fall';
+    dashPet.vy = 0;
+    dashPet.vx = 0;
+  }
+}
+
+function _positionDashPetBubble() {
+  const b = document.getElementById('dashPetChatBubble');
+  if (!b || b.hidden) return;
+  const bw = b.offsetWidth || 372;
+  const bh = b.offsetHeight || 150;
+  const cx = dashPet.x + dashPet.w * 0.5;
+  const left = Math.max(12, Math.min(window.innerWidth - bw - 12, Math.round(cx - bw * 0.5)));
+  const top = Math.max(72, Math.round(dashPet.y - bh - 12));
+  b.style.left = `${left}px`;
+  b.style.top = `${top}px`;
+}
+
+function _showDashPetBubble({ tone = 'thinking', verdict = '', title = '', reasons = [] }) {
+  const b = document.getElementById('dashPetChatBubble');
+  if (!b) return;
+  const reasonsHtml = reasons.length
+    ? `<ul class="dash-pet-chat-reasons">${reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join('')}</ul>`
+    : '';
+  b.innerHTML = `
+    <div class="dash-pet-chat-head">
+      <span class="dash-pet-verdict is-${escapeHtml(tone)}">${escapeHtml(verdict)}</span>
+      <button type="button" class="dash-pet-chat-close" aria-label="Đóng" onclick="closeDashPetBubble()">✕</button>
+    </div>
+    ${title ? `<div class="dash-pet-chat-title">${escapeHtml(title)}</div>` : ''}
+    ${reasonsHtml}
+  `;
+  b.hidden = false;
+  _positionDashPetBubble();
+}
+
+function _evaluateEventSuitability(ev) {
+  if (!ev) {
+    return {
+      tone: 'warn',
+      verdict: 'Không có dữ liệu',
+      title: 'Không tìm thấy thông tin hoạt động',
+      reasons: ['Thử thả gấu mèo lên một thẻ hoạt động khác nhé.'],
+    };
+  }
+
+  const title = ev.title || 'Hoạt động ĐRL';
+  const isRegClosed = typeof isClientRegistrationClosed === 'function' && isClientRegistrationClosed(ev);
+  const hasConflict = Boolean(ev.schedule_conflict || ev.has_conflict);
+  const score = Number(ev.score_total);
+  const gain = Number(ev.gain);
+  const fit = Number(ev.fit);
+  const interest = Number(ev.interested ?? ev.interest);
+  const urgency = Number(ev.urgency);
+  const pts = Number(ev.estimated_points ?? ev.credit_points ?? ev.points ?? 0);
+  const catId = Number(ev.category_id || 0);
+
+  // Check if user's rubric category still needs points
+  let catNeedText = '';
+  let catFull = false;
+  const cats = state.dashboard?.summary?.categories || [];
+  if (catId && cats.length) {
+    const match = cats.find((c) => Number(c.category_id ?? c.id) === catId);
+    if (match) {
+      const earned = Number(match.earned ?? match.score ?? 0);
+      const cap = Number(match.max_score ?? match.cap ?? 0);
+      if (cap > 0 && earned >= cap) {
+        catFull = true;
+        catNeedText = `Mục ${catId} của bạn đã đạt trần (${earned}/${cap}đ).`;
+      } else if (cap > 0) {
+        catNeedText = `Mục ${catId} còn thiếu ${Math.max(0, cap - earned)}đ (hoạt động cộng +${pts || '?'}đ).`;
+      }
+    }
+  }
+
+  const reasons = [];
+  if (isRegClosed) {
+    reasons.push('Hoạt động này đã hết hạn đăng ký.');
+    return { tone: 'bad', verdict: 'Đã quá hạn đăng ký', title, reasons };
+  }
+  if (hasConflict) {
+    reasons.push('Bị trùng giờ với lịch trên Google Calendar của bạn.');
+  }
+  if (catNeedText) {
+    reasons.push(catNeedText);
+  } else if (pts > 0) {
+    reasons.push(`Dự kiến cộng +${pts} điểm rèn luyện${catId ? ` (Mục ${catId})` : ''}.`);
+  }
+  if (!Number.isNaN(interest) && interest >= 0.65) {
+    reasons.push('Rất khớp với chủ đề & sở thích của bạn.');
+  } else if (!Number.isNaN(interest) && interest < 0.3) {
+    reasons.push('Ít liên quan đến nhóm sở thích bạn đã chọn.');
+  }
+  if (!Number.isNaN(fit) && fit >= 0.7 && !hasConflict) {
+    reasons.push('Thời gian và hình thức thuận tiện với lịch học.');
+  }
+  if (!Number.isNaN(urgency) && urgency >= 0.7) {
+    reasons.push('Sắp hết hạn đăng ký — nên chốt sớm nếu muốn đi.');
+  }
+  if (ev.is_online) {
+    reasons.push('Hình thức Online, dễ sắp xếp tham gia.');
+  }
+  if (!reasons.length) {
+    reasons.push('Hoạt động đang mở đăng ký và phù hợp để tích lũy ĐRL.');
+  }
+
+  let tone = 'good';
+  let verdict = 'Khá phù hợp';
+  if (hasConflict) {
+    tone = 'bad';
+    verdict = 'Trùng lịch học!';
+  } else if (catFull && (Number.isNaN(interest) || interest < 0.65)) {
+    tone = 'warn';
+    verdict = 'Chưa thật sự tối ưu';
+  } else if ((!Number.isNaN(score) && score >= 0.68) || (!Number.isNaN(gain) && gain >= 0.6 && !catFull)) {
+    tone = 'great';
+    verdict = 'Rất phù hợp với bạn!';
+  } else if (!Number.isNaN(score) && score < 0.42) {
+    tone = 'warn';
+    verdict = 'Cân nhắc thêm';
+  }
+
+  return { tone, verdict, title, reasons: reasons.slice(0, 3) };
+}
+
+function _startAnalyzeEventCard(cardEl, eventId) {
+  const eid = Number(eventId);
+  const ev =
+    (state.allEvents || []).find((e) => Number(e.event_id) === eid) ||
+    (state.filteredEvents || []).find((e) => Number(e.event_id) === eid) ||
+    null;
+
+  closeDashPetBubble();
+
+  const r = cardEl.getBoundingClientRect();
+  const targetOffsetY = Math.max(8, Math.min(34, (r.height - dashPet.h) * 0.2));
+  const dropFloorOffsetY = Math.max(targetOffsetY + 28, r.height - dashPet.h + dashPet.footPad);
+  const rightEdgeX = Math.min(window.innerWidth - dashPet.w + 10, r.right - dashPet.w * 0.34);
+  const bottomLandY = Math.min(window.innerHeight - dashPet.h + dashPet.footPad, Math.max(68, r.top + dropFloorOffsetY));
+
+  const dx = rightEdgeX - dashPet.x;
+  const dy = Math.max(0, bottomLandY - dashPet.y);
+  const g = 2200;
+  // Give a snappy little hop toward the right side while falling
+  const vy = dy < 36 ? -260 : -140;
+  const flightT = Math.max(0.22, (-vy + Math.sqrt(Math.max(0, vy * vy + 2 * g * dy))) / g);
+  const vx = Math.max(-720, Math.min(720, dx / flightT));
+
+  dashPet.standingEl = cardEl;
+  dashPet.cardClingOffsetY = targetOffsetY;
+  dashPet.cardClimbStartOffsetY = dropFloorOffsetY;
+  dashPet.vx = vx;
+  dashPet.vy = vy;
+  dashPet.facing = dx >= 0 ? 1 : -1;
+  dashPet.mode = 'card_drop';
+  dashPet.analyzeEvent = ev;
+  dashPet.analyzeTimer = 0.52;
+  dashPet.frameIdx = 0;
+  dashPet.frameAccum = 0;
+  dashPet.bubbleHideTimer = 0;
+}
+
+function _startEnteringCave() {
+  const pos = _getCaveSleepPos();
+  if (!pos) {
+    dashPet.mode = 'sleep';
+    return;
+  }
+  dashPet.mode = 'entering_cave';
+  dashPet.target = null;
+  dashPet.climbWall = null;
+  dashPet.standingEl = null;
+  dashPet.vx = 0;
+  dashPet.vy = 0;
+  dashPet.facing = 1;
+  dashPet.frameIdx = 0;
+  dashPet.frameAccum = 0;
+  dashPet.caveEnterProgress = 0;
+  // Start at the mouth/front edge of the cave so walk_back visibly walks INTO the hollow
+  dashPet.caveEnterStartX = pos.x;
+  dashPet.caveEnterStartY = Math.min(window.innerHeight - dashPet.h, pos.rect.bottom - dashPet.h + 10);
+  dashPet.x = dashPet.caveEnterStartX;
+  dashPet.y = dashPet.caveEnterStartY;
+}
+
+function _resolveClickTarget(clientX, clientY) {
+  const plats = _collectOverviewPlatforms();
+  // 1. If user clicked inside a card (or just above its top edge), snap onto that card's top surface
+  for (const p of plats) {
+    const r = p.el.getBoundingClientRect();
+    if (clientX >= r.left && clientX <= r.right && clientY >= r.top - 26 && clientY <= r.bottom) {
+      const clampedX = Math.max(r.left + 22, Math.min(r.right - 22, clientX));
+      return { x: clampedX, y: r.top, targetEl: p.el, goCave: false, age: 0 };
+    }
+  }
+  // 2. Otherwise (empty gap between cards / background), snap down to the nearest real surface below the click
+  let bestTop = window.innerHeight;
+  let bestEl = null;
+  for (const p of plats) {
+    if (clientX >= p.left + 12 && clientX <= p.right - 12 && p.top >= clientY && p.top < bestTop) {
+      bestTop = p.top;
+      bestEl = p.el;
+    }
+  }
+  const clampedX = Math.max(dashPet.w * 0.5, Math.min(window.innerWidth - dashPet.w * 0.5, clientX));
+  return { x: clampedX, y: bestTop, targetEl: bestEl, goCave: false, age: 0 };
+}
+
+function _findBestClimbWall(currentCenterX, currentFeetY, target) {
+  const walls = [];
+  const plats = _collectOverviewPlatforms();
+  // Prefer the exact target card's left/right walls if climbing onto a specific card
+  const candidates = target.targetEl
+    ? plats.filter((p) => p.el === target.targetEl)
+    : plats.filter((p) => {
+        const r = p.el.getBoundingClientRect();
+        return r.top < currentFeetY - 22 && r.bottom > target.y - 20;
+      });
+
+  const pool = candidates.length ? candidates : plats;
+  for (const p of pool) {
+    const r = p.el.getBoundingClientRect();
+    if (r.top < currentFeetY - 22) {
+      walls.push({
+        x: r.left - dashPet.w * 0.56,
+        topY: r.top,
+        side: 1,
+        el: p.el,
+        landX: r.left + 14,
+      });
+      walls.push({
+        x: r.right - dashPet.w * 0.44,
+        topY: r.top,
+        side: -1,
+        el: p.el,
+        landX: r.right - dashPet.w - 14,
+      });
+    }
+  }
+  if (!walls.length) {
+    walls.push({ x: -10, topY: Math.max(72, target.y), side: -1, el: null, landX: 16 });
+    walls.push({
+      x: window.innerWidth - dashPet.w + 10,
+      topY: Math.max(72, target.y),
+      side: 1,
+      el: null,
+      landX: window.innerWidth - dashPet.w - 16,
+    });
+  }
+
+  let best = null;
+  let bestScore = Infinity;
+  for (const w of walls) {
+    const wallCenterX = w.x + dashPet.w * 0.5;
+    const distFromPet = Math.abs(wallCenterX - currentCenterX);
+    const distToTarget = Math.abs(wallCenterX - target.x);
+    const score = distFromPet * 0.75 + distToTarget * 0.45;
+    if (score < bestScore) {
+      bestScore = score;
+      best = w;
+    }
+  }
+  return best;
+}
+
+function _tickDashPet(ts) {
+  dashPet.rafId = window.requestAnimationFrame(_tickDashPet);
+  const el = document.getElementById('dashboardRaccoon');
+  if (!el) return;
+
+  const inCave = dashPet.mode === 'sleep' || dashPet.mode === 'entering_cave';
+  const shouldShow = !document.hidden && (!inCave || _isOverviewActive());
+  el.hidden = !shouldShow;
+  if (!shouldShow) {
+    dashPet.lastTs = ts;
+    return;
+  }
+
+  const dt = dashPet.lastTs ? Math.min(0.04, Math.max(0.001, (ts - dashPet.lastTs) / 1000)) : 0.016;
+  dashPet.lastTs = ts;
+  if (dashPet.climbCooldown > 0) dashPet.climbCooldown = Math.max(0, dashPet.climbCooldown - dt);
+  if (dashPet.landBounce > 0) dashPet.landBounce = Math.max(0, dashPet.landBounce - dt / 0.28);
+  if (dashPet.bubbleHideTimer > 0) {
+    dashPet.bubbleHideTimer = Math.max(0, dashPet.bubbleHideTimer - dt);
+    if (dashPet.bubbleHideTimer === 0) closeDashPetBubble();
+  }
+  if (dashPet.target) {
+    dashPet.target.age = (dashPet.target.age || 0) + dt;
+    // Keep target.y synced if targetEl moved on scroll
+    if (dashPet.target.targetEl) {
+      const tr = dashPet.target.targetEl.getBoundingClientRect();
+      dashPet.target.y = tr.top;
+    }
+    // Safety timeout so an unreachable gap can never loop forever
+    if (dashPet.target.age > 6.5) {
+      dashPet.target = null;
+    }
+  }
+
+  const navEl = document.querySelector('.top-nav');
+  const minY = (navEl ? navEl.getBoundingClientRect().bottom : 66) + 2;
+  const maxX = Math.max(0, window.innerWidth - dashPet.w);
+  const floorY = window.innerHeight - dashPet.h + dashPet.footPad;
+
+  if (dashPet.mode === 'entering_cave') {
+    const pos = _getCaveSleepPos();
+    if (!pos) {
+      dashPet.mode = 'sleep';
+      return;
+    }
+    dashPet.caveEnterProgress = Math.min(1, dashPet.caveEnterProgress + dt / 0.68);
+    const t = dashPet.caveEnterProgress;
+    const ease = 1 - Math.pow(1 - t, 2);
+    dashPet.x = dashPet.caveEnterStartX + (pos.x - dashPet.caveEnterStartX) * ease;
+    dashPet.y = dashPet.caveEnterStartY + (pos.y - dashPet.caveEnterStartY) * ease;
+    dashPet.facing = 1;
+
+    dashPet.frameAccum += dt;
+    if (dashPet.frameAccum >= 0.095) {
+      dashPet.frameAccum = 0;
+      dashPet.frameIdx = (dashPet.frameIdx + 1) % 6;
+    }
+    _setDashPetSprite('walk_back', dashPet.frameIdx);
+    _applyDashPetDom(el, 1 - 0.08 * ease);
+
+    if (dashPet.caveEnterProgress >= 1) {
+      dashPet.mode = 'sleep';
+      dashPet.x = pos.x;
+      dashPet.y = pos.y;
+      dashPet.frameIdx = 0;
+      dashPet.frameAccum = 0;
+    }
+    return;
+  }
+
+  if (dashPet.mode === 'sleep') {
+    const pos = _getCaveSleepPos();
+    if (pos) {
+      dashPet.x = pos.x;
+      dashPet.y = pos.y;
+    }
+    dashPet.facing = 1;
+    dashPet.frameAccum += dt;
+    if (dashPet.frameAccum >= 0.52) {
+      dashPet.frameAccum = 0;
+      dashPet.frameIdx = (dashPet.frameIdx + 1) % 3;
+    }
+    _setDashPetSprite('sleep', dashPet.frameIdx);
+    _applyDashPetDom(el);
+    return;
+  }
+
+  if (
+    dashPet.mode === 'card_drop' ||
+    dashPet.mode === 'card_approach' ||
+    dashPet.mode === 'card_climb' ||
+    dashPet.mode === 'card_cling'
+  ) {
+    const stillVisible =
+      dashPet.standingEl &&
+      dashPet.standingEl.isConnected &&
+      dashPet.standingEl.offsetParent !== null &&
+      Boolean(dashPet.standingEl.closest('.tab-view.active'));
+    if (!stillVisible) {
+      closeDashPetBubble();
+      dashPet.standingEl = null;
+      dashPet.mode = 'fall';
+      return;
+    }
+
+    const r = dashPet.standingEl.getBoundingClientRect();
+    const rightEdgeX = Math.min(window.innerWidth - dashPet.w + 10, r.right - dashPet.w * 0.34);
+    const bottomLandY = Math.min(floorY, Math.max(minY, r.top + dashPet.cardClimbStartOffsetY));
+    dashPet.frameAccum += dt;
+
+    if (dashPet.mode === 'card_drop') {
+      // Stage 1: Jump/fall directly toward the right edge of the card
+      dashPet.vy += 2200 * dt;
+      dashPet.x += dashPet.vx * dt;
+      dashPet.y += dashPet.vy * dt;
+      // Don't overshoot past rightEdgeX
+      if ((dashPet.vx > 0 && dashPet.x >= rightEdgeX) || (dashPet.vx < 0 && dashPet.x <= rightEdgeX)) {
+        dashPet.x = rightEdgeX;
+        dashPet.vx = 0;
+      }
+      if (dashPet.y >= bottomLandY && dashPet.vy >= 0) {
+        dashPet.y = bottomLandY;
+        dashPet.vy = 0;
+        dashPet.vx = 0;
+        dashPet.landBounce = 0.8;
+        dashPet.mode = 'card_approach';
+        dashPet.frameIdx = 0;
+        dashPet.frameAccum = 0;
+      } else {
+        _setDashPetSprite('jump', dashPet.vy < -40 ? 2 : dashPet.vy < 140 ? 3 : 1);
+      }
+    } else if (dashPet.mode === 'card_approach') {
+      // Stage 2: Fast sprint to finish reaching the right edge if needed
+      dashPet.y = bottomLandY;
+      const dx = rightEdgeX - dashPet.x;
+      if (Math.abs(dx) <= 10) {
+        dashPet.x = rightEdgeX;
+        dashPet.facing = -1;
+        dashPet.mode = 'card_climb';
+        dashPet.analyzeTimer = 0.52;
+        dashPet.frameIdx = 0;
+        dashPet.frameAccum = 0;
+        _showDashPetBubble({
+          tone: 'thinking',
+          verdict: 'Đang đọc & phân tích...',
+          title: dashPet.analyzeEvent?.title || 'Đang kiểm tra hoạt động...',
+          reasons: ['Đang đối chiếu điểm ĐRL, sở thích và lịch học của bạn...'],
+        });
+      } else {
+        dashPet.facing = dx > 0 ? 1 : -1;
+        const step = Math.min(Math.abs(dx), 420 * dt);
+        dashPet.x += dashPet.facing * step;
+        if (dashPet.frameAccum >= 0.07) {
+          dashPet.frameAccum = 0;
+          dashPet.frameIdx = (dashPet.frameIdx + 1) % 6;
+        }
+        _setDashPetSprite('run', dashPet.frameIdx);
+      }
+    } else if (dashPet.mode === 'card_climb') {
+      // Stage 3: Climb up the right edge of the card while reading
+      dashPet.x = rightEdgeX;
+      dashPet.facing = -1;
+      dashPet.analyzeTimer = Math.max(0, dashPet.analyzeTimer - dt);
+      const t = 1 - dashPet.analyzeTimer / 0.52;
+      const ease = 1 - Math.pow(1 - t, 2);
+      const curOffY =
+        dashPet.cardClimbStartOffsetY +
+        (dashPet.cardClingOffsetY - dashPet.cardClimbStartOffsetY) * ease;
+      dashPet.y = Math.max(minY, r.top + curOffY);
+
+      if (dashPet.frameAccum >= 0.11) {
+        dashPet.frameAccum = 0;
+        dashPet.frameIdx = (dashPet.frameIdx + 1) % 4;
+      }
+      _setDashPetSprite('climb_read', dashPet.frameIdx);
+
+      if (dashPet.analyzeTimer <= 0) {
+        const verdictObj = _evaluateEventSuitability(dashPet.analyzeEvent);
+        _showDashPetBubble(verdictObj);
+        dashPet.mode = 'card_cling';
+        dashPet.bubbleHideTimer = 14.0;
+        dashPet.frameIdx = 0;
+        dashPet.frameAccum = 0;
+      }
+    } else {
+      // Stick comfortably to the right border of the card while reading
+      dashPet.x = rightEdgeX;
+      dashPet.facing = -1;
+      dashPet.y = Math.max(minY, r.top + dashPet.cardClingOffsetY);
+      if (dashPet.frameAccum >= 0.34) {
+        dashPet.frameAccum = 0;
+        dashPet.frameIdx = (dashPet.frameIdx + 1) % 4;
+      }
+      _setDashPetSprite('climb_read', dashPet.frameIdx);
+    }
+
+    _applyDashPetDom(el);
+    _positionDashPetBubble();
+    return;
+  }
+
+  if (dashPet.mode === 'notif_open') {
+    const np = document.getElementById('notifPopover');
+    if (!np || np.hidden) {
+      // Notifications closed -> restore previous mode (sleep if in cave, otherwise idle)
+      dashPet.mode = dashPet.preNotifMode === 'sleep' ? 'sleep' : 'idle';
+      dashPet.preNotifMode = null;
+      dashPet.stateTimer = 1.6 + Math.random() * 1.8;
+      dashPet.frameIdx = 0;
+      dashPet.frameAccum = 0;
+      _applyDashPetDom(el);
+      return;
+    }
+
+    // Keep anchored to cave or card if page scrolls while reading notifications
+    if (dashPet.preNotifMode === 'sleep') {
+      const pos = _getCaveSleepPos();
+      if (pos) {
+        dashPet.x = pos.x;
+        dashPet.y = pos.y;
+      }
+    } else if (dashPet.standingEl && dashPet.standingEl.isConnected && dashPet.standingEl.offsetParent !== null) {
+      const r = dashPet.standingEl.getBoundingClientRect();
+      dashPet.y = Math.max(minY, r.top - dashPet.h + dashPet.footPad);
+    }
+
+    dashPet.frameAccum += dt;
+    // Standing still in idle while notifications remain open (no running/moving)
+    if (dashPet.frameAccum >= 0.36) {
+      dashPet.frameAccum = 0;
+      dashPet.frameIdx = (dashPet.frameIdx + 1) % 5;
+    }
+    _setDashPetSprite('idle', dashPet.frameIdx);
+
+    _applyDashPetDom(el);
+    _positionNotifPopoverNearPet();
+    return;
+  }
+
+  if (dashPet.mode === 'drag') {
+    dashPet.frameAccum += dt;
+    if (dashPet.frameAccum >= 0.14) {
+      dashPet.frameAccum = 0;
+      dashPet.frameIdx = (dashPet.frameIdx + 1) % 2;
+    }
+    // 0.5s dwell on a top-nav tab while dragging switches to that page!
+    if (dashPet.navHoverEl && dashPet.navHoverEl !== dashPet.navHoverSwitchedEl) {
+      dashPet.navHoverTimer += dt;
+      if (dashPet.navHoverTimer >= 0.5) {
+        const btnToClick = dashPet.navHoverEl;
+        dashPet.navHoverSwitchedEl = btnToClick;
+        btnToClick.classList.remove('is-pet-nav-hover');
+        btnToClick.click();
+      }
+    }
+    _setDashPetSprite('jump', dashPet.frameIdx === 0 ? 2 : 3);
+    _applyDashPetDom(el);
+    return;
+  }
+
+  if (dashPet.mode === 'climb') {
+    const wall = dashPet.climbWall;
+    if (!wall) {
+      dashPet.mode = 'fall';
+      return;
+    }
+    // Keep hugging the wall even if page scrolls
+    if (wall.el) {
+      const r = wall.el.getBoundingClientRect();
+      wall.x = wall.side === 1 ? r.left - dashPet.w * 0.56 : r.right - dashPet.w * 0.44;
+      wall.topY = r.top;
+      wall.landX = wall.side === 1 ? r.left + 12 : r.right - dashPet.w - 12;
+    }
+    dashPet.x = wall.x;
+    dashPet.facing = wall.side;
+    dashPet.y -= 142 * dt;
+
+    dashPet.frameAccum += dt;
+    if (dashPet.frameAccum >= 0.105) {
+      dashPet.frameAccum = 0;
+      dashPet.frameIdx = (dashPet.frameIdx + 1) % 4;
+    }
+    _setDashPetSprite('climb', dashPet.frameIdx);
+
+    const feetY = dashPet.y + dashPet.h - dashPet.footPad;
+    const stopY = Math.max(minY + 12, wall.topY);
+    if (feetY <= stopY) {
+      if (wall.el) {
+        // Mantle cleanly onto the top edge of the climbed card!
+        dashPet.y = wall.topY - dashPet.h + dashPet.footPad;
+        dashPet.x = Math.max(0, Math.min(maxX, wall.landX));
+        dashPet.standingEl = wall.el;
+        dashPet.climbWall = null;
+        dashPet.climbCooldown = 0.55;
+        dashPet.mode = dashPet.target ? 'run' : 'idle';
+        dashPet.stateTimer = 2.0;
+      } else {
+        // Reached target height on a viewport wall: leap toward target!
+        dashPet.climbWall = null;
+        dashPet.mode = 'fall';
+        const tx = dashPet.target ? dashPet.target.x : window.innerWidth * 0.5;
+        dashPet.facing = tx >= dashPet.x + dashPet.w * 0.5 ? 1 : -1;
+        dashPet.vx = dashPet.facing * 240;
+        dashPet.vy = -210;
+      }
+    }
+    _applyDashPetDom(el);
+    return;
+  }
+
+  if (dashPet.mode === 'fall') {
+    const prevFeetY = dashPet.y + dashPet.h - dashPet.footPad;
+    dashPet.vy += 1550 * dt;
+    // Gentle air drag so gap jumps preserve horizontal momentum
+    dashPet.vx *= Math.pow(0.992, dt * 60);
+    dashPet.x += dashPet.vx * dt;
+    dashPet.y += dashPet.vy * dt;
+
+    // Ceiling & Wall collisions
+    if (dashPet.y < minY) {
+      dashPet.y = minY;
+      if (dashPet.vy < 0) dashPet.vy = -dashPet.vy * 0.25;
+    }
+    if (dashPet.x <= 0) {
+      dashPet.x = 0;
+      dashPet.vx = Math.abs(dashPet.vx) * 0.45;
+      dashPet.facing = 1;
+    } else if (dashPet.x >= maxX) {
+      dashPet.x = maxX;
+      dashPet.vx = -Math.abs(dashPet.vx) * 0.45;
+      dashPet.facing = -1;
+    }
+
+    const nextFeetY = dashPet.y + dashPet.h - dashPet.footPad;
+    const footCenterX = dashPet.x + dashPet.w * 0.5;
+    let landed = false;
+
+    if (dashPet.vy >= 0) {
+      const plats = _collectOverviewPlatforms();
+      for (const p of plats) {
+        if (
+          footCenterX >= p.left + 8 &&
+          footCenterX <= p.right - 8 &&
+          prevFeetY <= p.top + 18 &&
+          nextFeetY >= p.top - 2
+        ) {
+          dashPet.y = p.top - dashPet.h + dashPet.footPad;
+          dashPet.vy = 0;
+          dashPet.vx = 0;
+          dashPet.standingEl = p.el;
+          landed = true;
+          break;
+        }
+      }
+    }
+
+    if (!landed && dashPet.y >= floorY) {
+      dashPet.y = floorY;
+      dashPet.vy = 0;
+      dashPet.vx = 0;
+      dashPet.standingEl = null;
+      landed = true;
+    }
+
+    if (landed) {
+      dashPet.landBounce = 1.0;
+      dashPet.mode = dashPet.target ? 'run' : 'idle';
+      dashPet.stateTimer = 1.4 + Math.random() * 2.2;
+      dashPet.frameIdx = 0;
+      dashPet.frameAccum = 0;
+    } else {
+      const jumpIdx = dashPet.vy < -80 ? 2 : dashPet.vy < 120 ? 3 : 1;
+      _setDashPetSprite('jump', jumpIdx);
+    }
+    _applyDashPetDom(el);
+    return;
+  }
+
+  // Grounded states: 'idle' or 'run'
+  let platLeft = 0;
+  let platRight = window.innerWidth;
+  if (dashPet.standingEl) {
+    const stillVisible =
+      dashPet.standingEl.isConnected &&
+      dashPet.standingEl.offsetParent !== null &&
+      Boolean(dashPet.standingEl.closest('.tab-view.active'));
+    const r = stillVisible ? dashPet.standingEl.getBoundingClientRect() : { width: 0, top: -999 };
+    if (!stillVisible || r.width < 20 || r.top > window.innerHeight + 10 || r.top < minY - 10) {
+      dashPet.standingEl = null;
+      dashPet.mode = 'fall';
+      dashPet.vy = 0;
+    } else {
+      dashPet.y = r.top - dashPet.h + dashPet.footPad;
+      platLeft = r.left + 6;
+      platRight = r.right - 6;
+      const footCenterX = dashPet.x + dashPet.w * 0.5;
+      if (footCenterX < platLeft - 6 || footCenterX > platRight + 6) {
+        const gapInfo = _findGapJumpPlatform(dashPet.standingEl, r, dashPet.facing);
+        if (gapInfo) {
+          _launchGapJump(dashPet.facing, gapInfo);
+        } else {
+          dashPet.standingEl = null;
+          dashPet.mode = 'fall';
+          dashPet.vy = 0;
+        }
+      }
+    }
+  } else {
+    dashPet.y = floorY;
+  }
+
+  // If user clicked a destination, steer toward it (running, jumping, or climbing!)
+  if (dashPet.target && dashPet.mode !== 'fall') {
+    const curCenterX = dashPet.x + dashPet.w * 0.5;
+    const curFeetY = dashPet.y + dashPet.h - dashPet.footPad;
+    const tgt = dashPet.target;
+
+    // If user clicked the cave and we arrived near it, walk inside to sleep!
+    if (tgt.goCave && Math.abs(curCenterX - tgt.x) < 34 && Math.abs(curFeetY - tgt.y) < 70) {
+      _startEnteringCave();
+      return;
+    }
+
+    const onTargetSurface =
+      (tgt.targetEl && dashPet.standingEl === tgt.targetEl) ||
+      (!tgt.targetEl && !dashPet.standingEl);
+    const needClimb = !onTargetSurface && tgt.y < curFeetY - 32 && dashPet.climbCooldown <= 0;
+    let desiredX = tgt.x;
+    let wallCandidate = null;
+    if (needClimb) {
+      wallCandidate = _findBestClimbWall(curCenterX, curFeetY, tgt);
+      if (wallCandidate) {
+        desiredX = wallCandidate.x + dashPet.w * 0.5;
+      }
+    }
+
+    const dxToDesired = desiredX - curCenterX;
+    if (needClimb && wallCandidate && Math.abs(dxToDesired) <= 28) {
+      // Grab the wall and climb up!
+      dashPet.climbWall = wallCandidate;
+      dashPet.standingEl = null;
+      dashPet.mode = 'climb';
+      dashPet.frameIdx = 0;
+      dashPet.frameAccum = 0;
+      _applyDashPetDom(el);
+      return;
+    }
+
+    if (onTargetSurface && Math.abs(tgt.x - curCenterX) <= 22) {
+      dashPet.target = null;
+      dashPet.mode = 'idle';
+      dashPet.stateTimer = 1.8 + Math.random() * 2.0;
+      dashPet.frameIdx = 0;
+      dashPet.frameAccum = 0;
+    } else if (!needClimb && Math.abs(tgt.x - curCenterX) <= 22) {
+      // Horizontally aligned: if target surface is below our current card, hop off nearest edge; else done!
+      if (dashPet.standingEl && tgt.y > curFeetY + 42) {
+        const distL = Math.abs(curCenterX - platLeft);
+        const distR = Math.abs(platRight - curCenterX);
+        dashPet.facing = distL < distR ? -1 : 1;
+        dashPet.mode = 'run';
+      } else {
+        dashPet.target = null;
+        dashPet.mode = 'idle';
+        dashPet.stateTimer = 1.8 + Math.random() * 2.0;
+        dashPet.frameIdx = 0;
+        dashPet.frameAccum = 0;
+      }
+    } else {
+      dashPet.mode = 'run';
+      dashPet.facing = dxToDesired >= 0 ? 1 : -1;
+    }
+  }
+
+  if (dashPet.mode === 'idle') {
+    dashPet.stateTimer -= dt;
+    dashPet.frameAccum += dt;
+    if (dashPet.frameAccum >= 0.36) {
+      dashPet.frameAccum = 0;
+      dashPet.frameIdx = (dashPet.frameIdx + 1) % 5;
+    }
+    _setDashPetSprite('idle', dashPet.frameIdx);
+    if (dashPet.stateTimer <= 0) {
+      dashPet.mode = 'run';
+      dashPet.facing = Math.random() < 0.5 ? -1 : 1;
+      dashPet.stateTimer = 1.8 + Math.random() * 2.4;
+      dashPet.frameIdx = 0;
+      dashPet.frameAccum = 0;
+    }
+  } else if (dashPet.mode === 'run') {
+    const speed = dashPet.target ? 168 : 118;
+    dashPet.x += dashPet.facing * speed * dt;
+    if (!dashPet.target) dashPet.stateTimer -= dt;
+
+    const footCenterX = dashPet.x + dashPet.w * 0.5;
+    if (dashPet.standingEl) {
+      if (footCenterX <= platLeft + 8 || footCenterX >= platRight - 8) {
+        const curRect = dashPet.standingEl.getBoundingClientRect();
+        const gapInfo = _findGapJumpPlatform(dashPet.standingEl, curRect, dashPet.facing);
+        const wantOff = dashPet.target
+          ? (dashPet.facing < 0 && dashPet.target.x < platLeft) ||
+            (dashPet.facing > 0 && dashPet.target.x > platRight) ||
+            dashPet.target.y > dashPet.y + dashPet.h + 24
+          : gapInfo
+            ? Math.random() < 0.45
+            : Math.random() < 0.25;
+        if (wantOff) {
+          if (gapInfo && (!dashPet.target || dashPet.target.y <= curRect.top + 160)) {
+            _launchGapJump(dashPet.facing, gapInfo);
+          } else {
+            dashPet.standingEl = null;
+            dashPet.mode = 'fall';
+            dashPet.vy = -260;
+            dashPet.vx = dashPet.facing * 200;
+          }
+        } else {
+          dashPet.facing = footCenterX <= platLeft + 8 ? 1 : -1;
+          dashPet.x = Math.min(Math.max(dashPet.x, platLeft - dashPet.w * 0.5 + 10), platRight - dashPet.w * 0.5 - 10);
+        }
+      }
+    } else {
+      if (dashPet.x <= 2) {
+        dashPet.x = 2;
+        if (!dashPet.target) dashPet.facing = 1;
+      } else if (dashPet.x >= maxX - 2) {
+        dashPet.x = maxX - 2;
+        if (!dashPet.target) dashPet.facing = -1;
+      }
+    }
+
+    dashPet.frameAccum += dt;
+    if (dashPet.frameAccum >= 0.09) {
+      dashPet.frameAccum = 0;
+      dashPet.frameIdx = (dashPet.frameIdx + 1) % 6;
+    }
+    _setDashPetSprite('run', dashPet.frameIdx);
+
+    if (!dashPet.target && dashPet.mode === 'run' && dashPet.stateTimer <= 0) {
+      dashPet.mode = 'idle';
+      dashPet.stateTimer = 1.5 + Math.random() * 2.5;
+      dashPet.frameIdx = 0;
+      dashPet.frameAccum = 0;
+    }
+  }
+
+  _applyDashPetDom(el);
+  _positionDashPetBubble();
+}
+
+function _syncDashPetSize() {
+  const isMobile = window.innerWidth <= 640;
+  dashPet.w = isMobile ? 112 : 156;
+  dashPet.h = isMobile ? 90 : 126;
+  dashPet.footPad = isMobile ? 6 : 9;
+}
+
+function initDashboardPhysicsRaccoon() {
+  const el = document.getElementById('dashboardRaccoon');
+  if (!el) return;
+  if (dashPet.wired) return;
+  dashPet.wired = true;
+
+  _syncDashPetSize();
+  window.addEventListener('resize', () => {
+    _syncDashPetSize();
+    _positionNotifPopoverNearPet();
+  });
+
+  const pos = _getCaveSleepPos();
+  if (pos) {
+    dashPet.x = pos.x;
+    dashPet.y = pos.y;
+  } else {
+    dashPet.x = 120;
+    dashPet.y = 320;
+  }
+  dashPet.mode = 'sleep';
+  _applyDashPetDom(el);
+
+  el.addEventListener('pointerdown', (ev) => {
+    if (ev.button !== undefined && ev.button !== 0) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    dashPet.pointerId = ev.pointerId;
+    dashPet.dragMoved = false;
+    dashPet.dragStartX = ev.clientX;
+    dashPet.dragStartY = ev.clientY;
+    dashPet.grabOffX = ev.clientX - dashPet.x;
+    dashPet.grabOffY = ev.clientY - dashPet.y;
+    dashPet.lastPointerX = ev.clientX;
+    dashPet.lastPointerY = ev.clientY;
+    dashPet.lastPointerTs = performance.now();
+    try {
+      el.setPointerCapture(ev.pointerId);
+    } catch (_) { }
+  });
+
+  el.addEventListener('pointermove', (ev) => {
+    if (dashPet.pointerId === null || ev.pointerId !== dashPet.pointerId) return;
+    if (!dashPet.dragMoved) {
+      if (Math.hypot(ev.clientX - dashPet.dragStartX, ev.clientY - dashPet.dragStartY) < 6) {
+        return;
+      }
+      dashPet.dragMoved = true;
+      closeDashPetBubble();
+      const np = document.getElementById('notifPopover');
+      if (np) np.hidden = true;
+      dashPet.mode = 'drag';
+      dashPet.target = null;
+      dashPet.climbWall = null;
+      dashPet.standingEl = null;
+      dashPet.vx = 0;
+      dashPet.vy = 0;
+    }
+
+    const now = performance.now();
+    const dt = Math.max(0.008, (now - dashPet.lastPointerTs) / 1000);
+    const dx = ev.clientX - dashPet.lastPointerX;
+    const dy = ev.clientY - dashPet.lastPointerY;
+
+    dashPet.vx = Math.max(-850, Math.min(850, dx / dt));
+    dashPet.vy = Math.max(-850, Math.min(850, dy / dt));
+    if (Math.abs(dx) > 1.5) dashPet.facing = dx > 0 ? 1 : -1;
+
+    dashPet.x = Math.max(0, Math.min(window.innerWidth - dashPet.w, ev.clientX - dashPet.grabOffX));
+    dashPet.y = Math.max(0, Math.min(window.innerHeight - dashPet.h, ev.clientY - dashPet.grabOffY));
+    dashPet.lastPointerX = ev.clientX;
+    dashPet.lastPointerY = ev.clientY;
+    dashPet.lastPointerTs = now;
+
+    const cx = dashPet.x + dashPet.w * 0.5;
+    const cy = dashPet.y + dashPet.h * 0.55;
+    document.getElementById('overviewPetCard')?.classList.toggle('is-drop-target', _isOverCave(cx, cy));
+
+    const hitCard = _findEventCardUnderPoint(cx, cy);
+    if (hitCard !== dashPet.hoveredCardEl) {
+      _clearHoveredEventCard();
+      if (hitCard) {
+        hitCard.classList.add('is-pet-drop-target');
+        dashPet.hoveredCardEl = hitCard;
+      }
+    }
+
+    const hitNav =
+      _findNavTabUnderPoint(ev.clientX, ev.clientY) ||
+      _findNavTabUnderPoint(cx, dashPet.y + 24);
+    if (hitNav !== dashPet.navHoverEl) {
+      _clearNavHover();
+      if (hitNav && !hitNav.classList.contains('active')) {
+        hitNav.classList.add('is-pet-nav-hover');
+        dashPet.navHoverEl = hitNav;
+        dashPet.navHoverTimer = 0;
+      }
+    }
+  });
+
+  const finishDrag = (ev) => {
+    if (dashPet.pointerId === null || ev.pointerId !== dashPet.pointerId) return;
+    try {
+      el.releasePointerCapture(ev.pointerId);
+    } catch (_) { }
+    dashPet.pointerId = null;
+    document.getElementById('overviewPetCard')?.classList.remove('is-drop-target');
+    _clearHoveredEventCard();
+    _clearNavHover();
+
+    // Clean click / tap (no drag) -> toggle the notifications popup right beside the raccoon!
+    if (!dashPet.dragMoved) {
+      closeDashPetBubble();
+      toggleNotifPopover(ev);
+      const np = document.getElementById('notifPopover');
+      if (np && !np.hidden) {
+        dashPet.preNotifMode = dashPet.mode === 'notif_open' ? dashPet.preNotifMode : dashPet.mode;
+        dashPet.mode = 'notif_open';
+        dashPet.frameIdx = 0;
+        dashPet.frameAccum = 0;
+        dashPet.vx = 0;
+        dashPet.vy = 0;
+        _setDashPetSprite('idle', 0);
+      }
+      return;
+    }
+
+    const cx = dashPet.x + dashPet.w * 0.5;
+    const cy = dashPet.y + dashPet.h * 0.55;
+    const droppedCard = _findEventCardUnderPoint(cx, cy);
+    if (_isOverCave(cx, cy)) {
+      _startEnteringCave();
+    } else if (droppedCard) {
+      _startAnalyzeEventCard(droppedCard, droppedCard.getAttribute('data-event-id'));
+    } else {
+      dashPet.mode = 'fall';
+      // Gently dampen throw velocity so drops feel weighty and cute
+      dashPet.vx *= 0.55;
+      dashPet.vy = Math.min(dashPet.vy * 0.45, 200);
+    }
+  };
+
+  el.addEventListener('pointerup', finishDrag);
+  el.addEventListener('pointercancel', finishDrag);
+
+  if (!dashPet.rafId) {
+    dashPet.rafId = window.requestAnimationFrame(_tickDashPet);
+  }
+}
+
+function syncPetHabitatFromDashboard() {
+  initDashboardPhysicsRaccoon();
 }
 
 function renderPetProgress(summary, subscriptions, prgPrompts) {
@@ -1531,6 +2913,7 @@ function renderOverviewTab(summary, upcoming3Days = null) {
 
   renderHorseshoeGauge(categories);
   renderUpcoming3DaysAgenda(upcoming3Days || state.dashboard?.upcoming_3days || null);
+  syncPetHabitatFromDashboard(summary, petCompanion.lastNotifObj);
 
   // Goal Banner (`MỤC TIÊU HỌC KỲ`)
   const target = Number(summary.target_score || (total < 90 ? 90 : 100));
@@ -1852,6 +3235,7 @@ async function applyDiscoverFilterCard() {
   state.formatOffline = Boolean(document.getElementById('formatOfflineCheck')?.checked);
   state.followingIncludeMissed = Boolean(document.getElementById('followingIncludeMissedCheck')?.checked);
   syncCategoryCheckRowStyles();
+  _syncMobileDiscoverPillsUi();
 
   const serverParamsChanged = prevSem !== nextSem || prevIncludeEnded !== nextIncludeEnded;
   if (serverParamsChanged) {
@@ -1930,6 +3314,7 @@ function resetDiscoverFilters() {
   document.getElementById('followedFanpagesOnlyRow')?.classList.remove('checked');
   renderDiscoverFanpageFilter();
   syncCategoryCheckRowStyles();
+  _syncMobileDiscoverPillsUi();
   if ((hadSemester || wasIncludeEnded) && state.discoverSubTab !== 'following') {
     state.discoverLoadedAt = 0;
     loadDiscoverEvents(true);
@@ -1963,24 +3348,45 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
     ? state.discoverSubTab
     : 'all';
 
+  // Build set of tracked event IDs (interested / registered / in_progress / done)
+  // so `Tất cả hoạt động` only shows untracked/discoverable events.
+  const dashSubs = Array.isArray(state.dashboard?.subscriptions) ? state.dashboard.subscriptions : [];
+  const trackedStatusSet = new Set(['interested', 'registered', 'in_progress', 'done']);
+  const trackedEventIds = new Set();
+  dashSubs.forEach((s) => {
+    const st = _normalizeSubStatus(s.status);
+    if (trackedStatusSet.has(st)) {
+      const eid = Number(s.event_id || s.event?.event_id);
+      if (eid) trackedEventIds.add(eid);
+    }
+  });
+  const isEventTracked = (e) => {
+    if (e?.subscription) {
+      const st = _normalizeSubStatus(e.subscription.status);
+      if (trackedStatusSet.has(st)) return true;
+    }
+    return trackedEventIds.has(Number(e?.event_id));
+  };
+
   // Update badge for `Tất cả hoạt động`
   const allBadge = document.getElementById('navAllEventsBadge');
   if (allBadge) {
-    const activeTotal = (state.allEvents || []).filter(
-      (e) => _normalizeSubStatus(e?.subscription?.status) !== 'done'
-    ).length;
+    const activeTotal = (state.allEvents || []).filter((e) => !isEventTracked(e)).length;
     allBadge.textContent = String(activeTotal);
     allBadge.hidden = activeTotal === 0;
   }
   _syncFanpageQuickBtnUi();
 
   // Build candidate source:
+  // - `all`: untracked events only (hides interested / registered / in_progress / done)
   // - `interested`: strictly events whose current subscription status is `'interested'`
   // - `registered`: strictly events whose current subscription status is `'registered'` or `'in_progress'`
-  let sourcePool = state.allEvents.slice();
+  let sourcePool =
+    subTab === 'all'
+      ? state.allEvents.filter((e) => !isEventTracked(e))
+      : state.allEvents.slice();
   if (subTab === 'interested' || subTab === 'registered') {
     const allById = new Map(state.allEvents.map((e) => [Number(e.event_id), e]));
-    const dashSubs = Array.isArray(state.dashboard?.subscriptions) ? state.dashboard.subscriptions : [];
     const subItems = [];
     const seen = new Set();
     dashSubs.forEach((s) => {
@@ -2173,14 +3579,14 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
     extLinks.push(`<span style="font-size:12px; color:var(--muted);">Nhấn để xem chi tiết hoạt động</span>`);
   }
 
-  const actionLabel = ev.registration_url ? 'Theo dõi' : 'Đăng ký';
+  const actionLabel = ev.registration_url ? 'Quan tâm' : 'Đăng ký';
   let subBtnHtml;
   if (subStatus === 'done') {
     subBtnHtml = `<button type="button" class="event-sub-btn registered" disabled aria-disabled="true" onclick="event.stopPropagation()">Đã hoàn thành</button>`;
   } else if (isRegistered) {
     subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="unfollowEventFromCard(event, ${eid})">Hủy đăng ký</button>`;
   } else if (isInterested) {
-    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="unfollowEventFromCard(event, ${eid})">Bỏ theo dõi</button>`;
+    subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="unfollowEventFromCard(event, ${eid})">Bỏ quan tâm</button>`;
   } else if (isMissed) {
     subBtnHtml = `<button type="button" class="event-sub-btn ended" disabled aria-disabled="true" onclick="event.stopPropagation()">Đã bỏ lỡ</button>`;
   } else if (isRegClosed) {
@@ -2190,7 +3596,7 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
   }
 
   return `
-    <article class="card event-card" onclick="openEventDetailModal(${eid})">
+    <article class="card event-card" data-event-id="${eid}" onclick="openEventDetailModal(${eid})">
       <!-- Top Bar: Organizer + DRL Pill -->
       <div class="event-card-top">
         <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
@@ -2270,6 +3676,7 @@ function renderDiscoverFeed() {
         ? 'Hiển thị 0–0 trong 0 hoạt động'
         : `Hiển thị ${startIdx + 1}–${startIdx + pageItems.length} trong ${total} hoạt động`;
   }
+  _syncMobileDiscoverPillsUi();
 
   const feedEl = document.getElementById('discoverFeedList');
   if (!feedEl) return;
@@ -2278,7 +3685,7 @@ function renderDiscoverFeed() {
     const curSub = state.discoverSubTab || 'all';
     const emptyMsg =
       curSub === 'interested'
-        ? 'Chưa có hoạt động nào đang theo dõi khớp với bộ lọc hiện tại.'
+        ? 'Chưa có hoạt động nào đang quan tâm khớp với bộ lọc hiện tại.'
         : curSub === 'registered'
         ? 'Chưa có hoạt động nào đã đăng ký hoặc đang tham gia khớp với bộ lọc hiện tại.'
         : 'Không tìm thấy hoạt động phù hợp với bộ lọc hiện tại.';
@@ -2574,7 +3981,7 @@ async function unfollowEventFromCard(domEvent, eventId) {
   const msg =
     st === 'registered' || st === 'in_progress'
       ? 'Đã hủy đăng ký hoạt động.'
-      : 'Đã bỏ theo dõi hoạt động.';
+      : 'Đã bỏ quan tâm hoạt động.';
   await removeSubscription(eid, msg);
 }
 
@@ -2610,7 +4017,7 @@ function renderFollowingTab() {
   if (!items.length) {
     const emptyMsg =
       rightTab === 'interested'
-        ? 'Chưa có hoạt động nào ở mục Theo dõi.'
+        ? 'Chưa có hoạt động nào ở mục Đang quan tâm.'
         : 'Chưa có hoạt động nào đã đăng ký hoặc đang tham gia.';
     feedEl.innerHTML = `<div class="empty-box" style="padding:20px 14px; font-size:13px; color:var(--muted); text-align:center;">${emptyMsg}</div>`;
     return;
@@ -3154,7 +4561,7 @@ async function quickSubscribeEvent(domEvent, eventId) {
   });
   showToast(
     ev.registration_url
-      ? 'Đã theo dõi hoạt động! Nhấn "Đăng ký ↗" để điền biểu mẫu.'
+      ? 'Đã đánh dấu quan tâm hoạt động! Nhấn "Đăng ký ↗" để điền biểu mẫu.'
       : 'Đã đăng ký tham gia hoạt động!'
   );
 
@@ -3635,7 +5042,7 @@ function openEventDetailModal(eventId) {
       cancelSubBtn.hidden = true;
     } else if (subNorm === 'interested') {
       cancelSubBtn.hidden = false;
-      cancelSubBtn.textContent = 'Bỏ theo dõi';
+      cancelSubBtn.textContent = 'Bỏ quan tâm';
     } else {
       cancelSubBtn.hidden = true;
     }
@@ -3698,7 +5105,7 @@ async function onDetailCancelSubscription() {
   const msg =
     st === 'registered' || st === 'in_progress'
       ? 'Đã hủy tham gia hoạt động.'
-      : 'Đã bỏ theo dõi hoạt động.';
+      : 'Đã bỏ quan tâm hoạt động.';
   await removeSubscription(eid, msg);
 }
 
@@ -3832,7 +5239,7 @@ async function removeSubscription(eventId, customToastMsg = null) {
     } else if (state.allEvents.length) {
       applyDiscoverFiltersAndRender(false);
     }
-    showToast(customToastMsg || (wasDone ? 'Đã xóa hoạt động khỏi lịch sử cá nhân.' : 'Đã bỏ theo dõi hoạt động.'));
+    showToast(customToastMsg || (wasDone ? 'Đã xóa hoạt động khỏi lịch sử cá nhân.' : 'Đã bỏ quan tâm hoạt động.'));
   } catch (err) {
     rollback();
     showToast(err.message);
@@ -7346,7 +8753,7 @@ function openDismissConfirmModal(event, eventId) {
         'Bạn đang ở trạng thái Đã đăng ký hoạt động này. Xác nhận ẩn sẽ chỉ ẩn thẻ khỏi trang Khám phá (không hủy đăng ký của bạn).';
     } else if (st === 'interested') {
       descEl.textContent =
-        'Bạn đang theo dõi hoạt động này. Xác nhận ẩn sẽ chỉ ẩn thẻ khỏi trang Khám phá (không bỏ theo dõi hoạt động).';
+        'Bạn đang quan tâm hoạt động này. Xác nhận ẩn sẽ chỉ ẩn thẻ khỏi trang Khám phá (không bỏ quan tâm hoạt động).';
     } else {
       descEl.textContent = 'Bạn có chắc chắn muốn ẩn hoạt động này khỏi trang Khám phá không?';
     }
@@ -7493,8 +8900,8 @@ const USER_TOUR_STEPS = [
   {
     tab: 'discover',
     selector: '#discoverSubTabInterested',
-    title: '2. Khám phá & Phân mục theo dõi',
-    body: 'Xem các sự kiện đang mở và chưa kết thúc, đồng thời theo dõi nhanh 2 mục "Theo dõi" và "Đã đăng ký / Đang tham gia" ở cột bên phải.',
+    title: '2. Khám phá & Phân mục quan tâm',
+    body: 'Xem các sự kiện đang mở và chưa kết thúc, đồng thời theo dõi nhanh 2 mục "Đang quan tâm" và "Đã đăng ký / Đang tham gia".',
   },
   {
     tab: 'discover',

@@ -1,46 +1,129 @@
-{
-  "idle": [
-    "frame_r0_c0.png",
-    "frame_r0_c1.png",
-    "frame_r0_c2.png",
-    "frame_r0_c3.png",
-    "frame_r0_c4.png"
-  ],
-  "urgent": [
-    "frame_r0_c5.png",
-    "frame_r0_c6.png",
-    "frame_r0_c7.png",
-    "frame_r1_c0.png",
-    "frame_r1_c1.png",
-    "frame_r1_c2.png",
-    "frame_r1_c3.png"
-  ],
-  "recommend": [
-    "frame_r1_c4.png",
-    "frame_r1_c5.png",
-    "frame_r1_c6.png",
-    "frame_r1_c7.png"
-  ],
-  "celebrate": [
-    "frame_r2_c0.png",
-    "frame_r2_c1.png",
-    "frame_r2_c2.png",
-    "frame_r2_c3.png"
-  ],
-  "conflict": [
-    "frame_r2_c4.png",
-    "frame_r2_c5.png",
-    "frame_r2_c6.png",
-    "frame_r2_c7.png",
-    "frame_r3_c0.png",
-    "frame_r3_c1.png",
-    "frame_r3_c2.png",
-    "frame_r3_c3.png"
-  ],
-  "focus": [
-    "frame_r3_c4.png",
-    "frame_r3_c5.png",
-    "frame_r3_c6.png",
-    "frame_r3_c7.png"
-  ]
+﻿{
+    "idle":  [
+                 "frame_r0_c0.png",
+                 "frame_r0_c1.png",
+                 "frame_r0_c2.png",
+                 "frame_r0_c3.png",
+                 "frame_r0_c4.png"
+             ],
+    "urgent":  [
+                   "frame_r0_c5.png",
+                   "frame_r0_c6.png",
+                   "frame_r0_c7.png",
+                   "frame_r1_c0.png",
+                   "frame_r1_c1.png",
+                   "frame_r1_c2.png",
+                   "frame_r1_c3.png"
+               ],
+    "recommend":  [
+                      "frame_r1_c4.png",
+                      "frame_r1_c5.png",
+                      "frame_r1_c6.png",
+                      "frame_r1_c7.png"
+                  ],
+    "celebrate":  [
+                      "frame_r2_c0.png",
+                      "frame_r2_c1.png",
+                      "frame_r2_c2.png",
+                      "frame_r2_c3.png"
+                  ],
+    "conflict":  [
+                     "frame_r2_c4.png",
+                     "frame_r2_c5.png",
+                     "frame_r2_c6.png",
+                     "frame_r2_c7.png",
+                     "frame_r3_c0.png",
+                     "frame_r3_c1.png",
+                     "frame_r3_c2.png",
+                     "frame_r3_c3.png"
+                 ],
+    "focus":  [
+                  "frame_r3_c4.png",
+                  "frame_r3_c5.png",
+                  "frame_r3_c6.png",
+                  "frame_r3_c7.png"
+              ],
+    "walk":  [
+                 "walk_0.png",
+                 "walk_1.png",
+                 "walk_2.png",
+                 "walk_3.png",
+                 "walk_4.png",
+                 "walk_5.png"
+             ],
+    "walk_back":  [
+                      "walk_back_0.png",
+                      "walk_back_1.png",
+                      "walk_back_2.png",
+                      "walk_back_3.png",
+                      "walk_back_4.png",
+                      "walk_back_5.png"
+                  ],
+    "sleep":  [
+                  "sleep_0.png",
+                  "sleep_1.png",
+                  "sleep_2.png"
+              ],
+    "mailbox":  [
+                    "mailbox_0.png",
+                    "mailbox_1.png",
+                    "mailbox_2.png",
+                    "mailbox_3.png",
+                    "mailbox_4.png",
+                    "mailbox_5.png",
+                    "mailbox_6.png",
+                    "mailbox_7.png"
+                ],
+    "dig_bin":  [
+                    "dig_bin_0.png",
+                    "dig_bin_1.png",
+                    "dig_bin_2.png",
+                    "dig_bin_3.png",
+                    "dig_bin_4.png",
+                    "dig_bin_5.png",
+                    "dig_bin_6.png",
+                    "dig_bin_7.png"
+                ],
+    "read_paper":  [
+                       "read_paper_0.png",
+                       "read_paper_1.png",
+                       "read_paper_2.png",
+                       "read_paper_3.png",
+                       "read_paper_4.png",
+                       "read_paper_5.png",
+                       "read_paper_6.png",
+                       "read_paper_7.png"
+                   ],
+    "eat_apple":  [
+                      "eat_apple_0.png",
+                      "eat_apple_1.png",
+                      "eat_apple_2.png",
+                      "eat_apple_3.png"
+                  ],
+    "run":  [
+                "run_0.png",
+                "run_1.png",
+                "run_2.png",
+                "run_3.png",
+                "run_4.png",
+                "run_5.png"
+            ],
+    "jump":  [
+                 "jump_0.png",
+                 "jump_1.png",
+                 "jump_2.png",
+                 "jump_3.png"
+             ],
+    "climb":  [
+                  "climb_0.png",
+                  "climb_1.png",
+                  "climb_2.png",
+                  "climb_3.png"
+              ],
+    "climb_read":  [
+                       "climb_read_0.png",
+                       "climb_read_1.png",
+                       "climb_read_2.png",
+                       "climb_read_3.png"
+                   ]
 }
