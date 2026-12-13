@@ -1155,8 +1155,30 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
         assert sub_id is not None
         sub_row = self.db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (sub_id,), table="events")
         assert sub_row is not None
+        self.assertNotIn("semester", sub_row)
         self.assertEqual(sub_row["event_start_datetime"], "2026-05-10T08:00:00+07:00")
-        self.assertEqual(sub_row["semester"], "HK2, 25-26")
+        from database.drl_db_manager import infer_event_semester
+        self.assertEqual(infer_event_semester(sub_row, program="de_an"), "HK2, 25-26")
+
+        # Subscribe a de_an user so we verify reschedule also updates event_subscription.semester
+        self.db.insert_record(
+            "users",
+            {"user_id": "u_resched", "username": "u_resched", "program": "de_an"},
+            or_replace=True,
+            raise_on_error=True,
+        )
+        self.db.insert_record(
+            "event_subscription",
+            {"user_id": "u_resched", "event_id": int(sub_id), "role": "participant", "status": "registered"},
+            or_replace=True,
+            raise_on_error=True,
+        )
+        sub_before = self.db.fetch_one(
+            "SELECT semester FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+            ("u_resched", int(sub_id)),
+        )
+        assert sub_before is not None
+        self.assertEqual(sub_before["semester"], "HK2, 25-26")
 
         # Parent contest arrives AFTER Vòng I -> automatically relinks Vòng I's parent_event_id!
         parent_ev = pipeline.extract_email(
@@ -1174,7 +1196,7 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
         assert sub_after_parent is not None
         self.assertEqual(sub_after_parent["parent_event_id"], parent_ev.event_id)
 
-        # Reschedule Vòng I from 10/05/2026 (HK2) to 14h00 ngày 20/05/2026 (HK3) without end time -> clears stale end time & updates semester!
+        # Reschedule Vòng I from 10/05/2026 (HK2) to 14h00 ngày 20/05/2026 (HK3) without end time -> clears stale end time & updates subscription semester!
         resched = pipeline.extract_email(
             subject="[CẬP NHẬT THỜI GIAN] Cuộc thi Học thuật Hóa học Xanh 2026 - Vòng I: Sơ khảo",
             sender="hoahoc@hcmus.edu.vn",
@@ -1190,7 +1212,13 @@ class TestEndToEndDatabaseLifecycle(unittest.TestCase):
         assert sub_resched is not None
         self.assertEqual(sub_resched["event_start_datetime"], "2026-05-20T14:00:00+07:00")
         self.assertIsNone(sub_resched["event_end_datetime"])
-        self.assertEqual(sub_resched["semester"], "HK3, 25-26")
+        self.assertEqual(infer_event_semester(sub_resched, program="de_an"), "HK3, 25-26")
+        sub_after = self.db.fetch_one(
+            "SELECT semester FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+            ("u_resched", int(sub_id)),
+        )
+        assert sub_after is not None
+        self.assertEqual(sub_after["semester"], "HK3, 25-26")
 
 
 class TestScraperUrlAndRelayHelpers(unittest.TestCase):

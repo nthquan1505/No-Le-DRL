@@ -2538,8 +2538,8 @@ class CreditCalculator(CreditCalculatorProtocol):
         with self.db.transaction() as conn:
             ph = "%s" if self.db.is_postgres else "?"
             existing_sub = conn.execute(
-                f"SELECT credit FROM event_subscription WHERE user_id = {ph} AND event_id = {ph};",
-                (str(user_id), int(event_id)),
+                f"SELECT credit FROM event_subscription WHERE user_id = {ph} AND event_id = {ph} AND role = {ph};",
+                (str(user_id), int(event_id), canon_role),
             ).fetchone()
             prev_credit = (
                 int(existing_sub["credit"])
@@ -2558,9 +2558,17 @@ class CreditCalculator(CreditCalculatorProtocol):
                 awarded_credit = max(0, real_credit - other_family_credited)
 
             if existing_sub is None:
-                cols = "user_id, event_id, role, status, credit, penalty_credit"
-                vals: Tuple[Any, ...] = (str(user_id), int(event_id), canon_role, "done", awarded_credit, 0)
-                phs = ", ".join([ph] * 6)
+                u_prog_row = conn.execute(
+                    f"SELECT program FROM users WHERE user_id = {ph};",
+                    (str(user_id),),
+                ).fetchone()
+                from database.drl_db_manager import infer_event_semester, normalize_program
+
+                u_prog = normalize_program(u_prog_row["program"] if u_prog_row is not None else None)
+                sub_sem = infer_event_semester(ev, program=u_prog)
+                cols = "user_id, event_id, role, status, credit, penalty_credit, semester"
+                vals: Tuple[Any, ...] = (str(user_id), int(event_id), canon_role, "done", awarded_credit, 0, sub_sem)
+                phs = ", ".join([ph] * 7)
                 if other_awards is not None:
                     cols += ", other_awards"
                     vals = (*vals, other_awards)
@@ -2569,15 +2577,15 @@ class CreditCalculator(CreditCalculatorProtocol):
             else:
                 if other_awards is not None:
                     conn.execute(
-                        f"UPDATE event_subscription SET role = {ph}, status = 'done', credit = {ph}, penalty_credit = 0, other_awards = {ph} "
-                        f"WHERE user_id = {ph} AND event_id = {ph};",
-                        (canon_role, awarded_credit, other_awards, str(user_id), int(event_id)),
+                        f"UPDATE event_subscription SET status = 'done', credit = {ph}, penalty_credit = 0, other_awards = {ph} "
+                        f"WHERE user_id = {ph} AND event_id = {ph} AND role = {ph};",
+                        (awarded_credit, other_awards, str(user_id), int(event_id), canon_role),
                     )
                 else:
                     conn.execute(
-                        f"UPDATE event_subscription SET role = {ph}, status = 'done', credit = {ph}, penalty_credit = 0 "
-                        f"WHERE user_id = {ph} AND event_id = {ph};",
-                        (canon_role, awarded_credit, str(user_id), int(event_id)),
+                        f"UPDATE event_subscription SET status = 'done', credit = {ph}, penalty_credit = 0 "
+                        f"WHERE user_id = {ph} AND event_id = {ph} AND role = {ph};",
+                        (awarded_credit, str(user_id), int(event_id), canon_role),
                     )
 
             pen_sync = self._sync_user_penalty_points_in_tx(conn, str(user_id))
@@ -2723,9 +2731,9 @@ class CreditCalculator(CreditCalculatorProtocol):
                 )
                 awarded_credit = max(0, raw_credit - other_family_credited)
                 cur = conn.execute(
-                    f"UPDATE event_subscription SET credit = {ph}, role = {ph}, penalty_credit = 0 "
-                    f"WHERE user_id = {ph} AND event_id = {ph} AND status = 'done' AND credit IS NULL;",
-                    (awarded_credit, sub_role, uid, eid),
+                    f"UPDATE event_subscription SET credit = {ph}, penalty_credit = 0 "
+                    f"WHERE user_id = {ph} AND event_id = {ph} AND role = {ph} AND status = 'done' AND credit IS NULL;",
+                    (awarded_credit, uid, eid, sub_role),
                 )
                 if cur.rowcount == 0:
                     continue

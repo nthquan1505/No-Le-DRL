@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=44" />
+  <link rel="stylesheet" href="/client.css?v=49" />
 </head>
 
 <body>
@@ -1414,15 +1414,30 @@
           <!-- Role & Lifecycle Bar (when subscribing or already subscribed) -->
           <div id="detailRoleRow"
             style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:10px 14px; background:var(--surface-subtle); border-radius:10px;">
-            <div style="display:flex; align-items:center; gap:10px;">
-              <label for="detailRoleSelect" style="font-size:12.5px; font-weight:700; color:var(--text);">Vai trò tham
-                gia:</label>
-              <select id="detailRoleSelect" class="filter-select"
-                style="width:auto; padding:6px 30px 6px 10px; background-color:var(--surface);">
-                <option value="participant">Người tham gia</option>
-                <option value="collaborator">Cộng tác viên / Tình nguyện viên</option>
-                <option value="host">Ban tổ chức (BTC)</option>
-              </select>
+            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+              <span style="font-size:12.5px; font-weight:700; color:var(--text);">Vai trò tham gia:</span>
+              <div id="detailRoleCheckboxes" class="detail-role-checkboxes" role="group" aria-label="Chọn vai trò tham gia"
+                style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+                <label class="detail-role-check-item" style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+                  <input type="checkbox" class="detail-role-checkbox" value="participant"
+                    onchange="onDetailRoleCheckboxToggle('participant', this.checked)" />
+                  <span>Người tham gia</span>
+                </label>
+                <label class="detail-role-check-item" style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+                  <input type="checkbox" class="detail-role-checkbox" value="collaborator"
+                    onchange="onDetailRoleCheckboxToggle('collaborator', this.checked)" />
+                  <span>Cộng tác viên</span>
+                </label>
+                <label class="detail-role-check-item" style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+                  <input type="checkbox" class="detail-role-checkbox" value="host"
+                    onchange="onDetailRoleCheckboxToggle('host', this.checked)" />
+                  <span>Ban tổ chức</span>
+                </label>
+                <button type="button" id="detailSaveRolesBtn" class="btn btn-primary btn-sm" hidden
+                  onclick="onDetailSaveRoles()">
+                  Lưu vai trò
+                </button>
+              </div>
             </div>
             <div id="detailLifecycleControls" style="display:flex; align-items:center; gap:8px;"></div>
           </div>
@@ -1459,8 +1474,8 @@
           <span id="detailProgressStatusText" class="detail-progress-status">Đang tham gia</span>
         </div>
 
-        <div class="detail-role-picker" role="radiogroup" aria-label="Chọn vai trò tham gia">
-          <button type="button" class="detail-role-circle-btn" data-role="participant" role="radio"
+        <div class="detail-role-picker" role="group" aria-label="Chọn vai trò tham gia (có thể chọn nhiều)">
+          <button type="button" class="detail-role-circle-btn" data-role="participant" role="checkbox"
             aria-checked="true" onclick="onDetailSelectRole('participant')">
             <span class="detail-role-avatar-frame">
               <img src="/assets/pet/role_participant.png" class="detail-role-avatar-img" alt="Người tham gia" />
@@ -1468,7 +1483,7 @@
             <span class="detail-role-label">Người tham gia</span>
           </button>
 
-          <button type="button" class="detail-role-circle-btn" data-role="host" role="radio"
+          <button type="button" class="detail-role-circle-btn" data-role="host" role="checkbox"
             aria-checked="false" onclick="onDetailSelectRole('host')">
             <span class="detail-role-avatar-frame">
               <img src="/assets/pet/role_host.png" class="detail-role-avatar-img" alt="Ban tổ chức" />
@@ -1476,7 +1491,7 @@
             <span class="detail-role-label">Ban tổ chức</span>
           </button>
 
-          <button type="button" class="detail-role-circle-btn" data-role="collaborator" role="radio"
+          <button type="button" class="detail-role-circle-btn" data-role="collaborator" role="checkbox"
             aria-checked="false" onclick="onDetailSelectRole('collaborator')">
             <span class="detail-role-avatar-frame">
               <img src="/assets/pet/role_collaborator.png" class="detail-role-avatar-img" alt="Cộng tác viên" />
@@ -1486,6 +1501,10 @@
         </div>
 
         <div class="detail-progress-actions">
+          <button type="button" id="detailProgressSaveRolesBtn" class="btn btn-primary"
+            onclick="onDetailSaveRoles()" disabled>
+            Lưu vai trò
+          </button>
           <button type="button" id="detailProgressCancelBtn" class="btn detail-progress-cancel-btn"
             onclick="onDetailCancelSubscription()">
             Hủy tham gia
@@ -1677,6 +1696,11 @@
               <label for="setStartYearSelect" class="field-label">Khóa / Năm nhập học</label>
               <select id="setStartYearSelect" class="text-input"></select>
             </div>
+          </div>
+
+          <div class="field-block">
+            <label class="field-label">Chương trình đào tạo</label>
+            <div id="setProgramBtns" class="pref-chip-group" role="radiogroup" aria-label="Chương trình đào tạo"></div>
           </div>
 
           <div class="field-block">
@@ -2149,6 +2173,10 @@
             <div id="obCohortChips" class="pref-chip-group" role="radiogroup" aria-label="Chọn khóa"></div>
           </div>
           <div class="field-block">
+            <label class="field-label">Chương trình đào tạo</label>
+            <div id="obProgramBtns" class="pref-chip-group" role="radiogroup" aria-label="Chương trình đào tạo"></div>
+          </div>
+          <div class="field-block">
             <label class="field-label">Cơ sở học chính</label>
             <div id="obCampusCards" class="onboard-card-grid" role="radiogroup" aria-label="Chọn cơ sở học"></div>
           </div>
@@ -2287,7 +2315,7 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=60"></script>
+  <script src="/client.js?v=71"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {

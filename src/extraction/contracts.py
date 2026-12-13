@@ -413,7 +413,6 @@ class ExtractedEventDraft:
             "min_credit": None,
             "is_mandatory": bool(self.is_mandatory),
             "penalty_credit": min(0, int(self.penalty_credit or 0)),
-            "semester": sem,
             "parent_event_id": self.parent_event_id,
         }
 

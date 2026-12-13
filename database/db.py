@@ -17,7 +17,13 @@ from urllib.parse import parse_qs, urlparse
 import uuid
 
 from config import FEEDS_DIR, LOCAL_TIMEZONE
-from .drl_db_manager import DRLDatabaseManager, decode_json_list, get_drl_db
+from .drl_db_manager import (
+    DRLDatabaseManager,
+    decode_json_list,
+    get_drl_db,
+    infer_event_semester,
+    normalize_program,
+)
 from .models import (
     EmailMessage,
     EventRecord,
@@ -720,17 +726,17 @@ def get_all_events(
     """Query active events from `drl_database.db` (`events` table)."""
     db = init_db()
     sem_filter = (semester or "").strip()
+    rows = db.fetch_all(
+        "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
+        table="events",
+    )
     if sem_filter and sem_filter.lower() != "all":
-        rows = db.fetch_all(
-            "SELECT * FROM events WHERE is_cancelled = FALSE AND semester LIKE ? ORDER BY event_id DESC;",
-            (f"%{sem_filter}%",),
-            table="events",
-        )
-    else:
-        rows = db.fetch_all(
-            "SELECT * FROM events WHERE is_cancelled = FALSE ORDER BY event_id DESC;",
-            table="events",
-        )
+        sem_low = sem_filter.lower()
+        rows = [
+            r
+            for r in rows
+            if sem_low in str(infer_event_semester(r) or "").lower()
+        ]
     fp_slug: Optional[str] = None
     fp_name: Optional[str] = None
     if fanpage_id is not None:
@@ -829,8 +835,16 @@ def subscribe_user_to_event(
     urgency: Optional[float] = None,
     credit: Optional[int] = None,
     other_awards: str = "",
+    semester: Optional[str] = None,
 ) -> EventSubscription:
     db = init_db()
+    ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+    u_row = db.fetch_one("SELECT program FROM users WHERE user_id = ?;", (str(user_id),), table="users")
+    eff_sem = (
+        str(semester).strip()
+        if semester is not None and str(semester).strip()
+        else infer_event_semester(ev_row, program=normalize_program((u_row or {}).get("program")))
+    )
     payload = {
         "user_id": str(user_id),
         "event_id": int(event_id),
@@ -842,15 +856,16 @@ def subscribe_user_to_event(
         "status": status,
         "credit": credit,
         "other_awards": other_awards,
+        "semester": eff_sem,
     }
     db.insert_record("event_subscription", payload, or_replace=True, raise_on_error=True)
-    ev = get_event_by_id(event_id)
+    ev = EventRecord.from_db_row(ev_row) if ev_row else get_event_by_id(event_id)
     return EventSubscription.from_db_row(payload, event=ev)
 
 
 def update_event_subscription(user_id: str, event_id: int, **updates: Any) -> Optional[EventSubscription]:
     db = init_db()
-    allowed = {"gain", "fit", "interested", "urgency", "role", "status", "credit", "other_awards"}
+    allowed = {"gain", "fit", "interested", "urgency", "role", "status", "credit", "other_awards", "semester"}
     clean_updates = {k: v for k, v in updates.items() if k in allowed}
     if clean_updates:
         db.update_records("event_subscription", clean_updates, {"user_id": str(user_id), "event_id": int(event_id)})

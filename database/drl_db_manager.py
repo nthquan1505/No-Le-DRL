@@ -101,7 +101,7 @@ TABLE_PRIMARY_KEYS: Dict[str, Tuple[str, ...]] = {
     "rubric": ("school_id",),
     "events": ("event_id",),
     "users": ("user_id",),
-    "event_subscription": ("user_id", "event_id"),
+    "event_subscription": ("user_id", "event_id", "role"),
     "fanpages": ("fanpage_id",),
     "notifications": ("notification_id",),
     "rec_user_profile": ("user_id",),
@@ -129,7 +129,6 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("penalty_credit", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0)"),
         ("coordinate", "TEXT"),
         ("registration_url", "TEXT"),
-        ("semester", "TEXT"),
         ("parent_event_id", "INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE"),
         ("moderation_status", "TEXT NOT NULL DEFAULT 'approved'"),
         ("eligible_schools", "TEXT NOT NULL DEFAULT '[]'"),
@@ -138,6 +137,7 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
         ("faculty", "TEXT"),
+        ("program", "TEXT NOT NULL DEFAULT 'de_an' CHECK (program IN ('de_an', 'dai_tra'))"),
         ("default_coordinate", "TEXT"),
         ("target_score", "INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))"),
         ("penalty_points", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0)"),
@@ -151,6 +151,7 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("interested", "REAL CHECK (interested IS NULL OR (interested >= 0.0 AND interested <= 1.0))"),
         ("urgency", "REAL CHECK (urgency IS NULL OR (urgency >= 0.0 AND urgency <= 1.0))"),
         ("penalty_credit", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0)"),
+        ("semester", "TEXT"),
     ),
     "fanpages": (
         ("facebook_url", "TEXT"),
@@ -176,7 +177,6 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("penalty_credit", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0)"),
         ("coordinate", "TEXT"),
         ("registration_url", "TEXT"),
-        ("semester", "TEXT"),
         ("parent_event_id", "INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE"),
         ("moderation_status", "TEXT NOT NULL DEFAULT 'approved'"),
         ("eligible_schools", "TEXT NOT NULL DEFAULT '[]'"),
@@ -185,6 +185,7 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
         ("faculty", "TEXT"),
+        ("program", "TEXT NOT NULL DEFAULT 'de_an' CHECK (program IN ('de_an', 'dai_tra'))"),
         ("default_coordinate", "TEXT"),
         ("target_score", "INTEGER CHECK (target_score IS NULL OR (target_score >= 0 AND target_score <= 100))"),
         ("penalty_points", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0)"),
@@ -198,6 +199,7 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("interested", "DOUBLE PRECISION CHECK (interested IS NULL OR (interested >= 0.0 AND interested <= 1.0))"),
         ("urgency", "DOUBLE PRECISION CHECK (urgency IS NULL OR (urgency >= 0.0 AND urgency <= 1.0))"),
         ("penalty_credit", "INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0)"),
+        ("semester", "TEXT"),
     ),
     "fanpages": (
         ("facebook_url", "TEXT"),
@@ -252,7 +254,6 @@ CREATE TABLE IF NOT EXISTS events (
     min_credit INTEGER,
     is_mandatory BOOLEAN NOT NULL DEFAULT 0 CHECK (is_mandatory IN (0, 1)),
     penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
-    semester TEXT,
     parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE,
     moderation_status TEXT NOT NULL DEFAULT 'approved'
 );
@@ -264,6 +265,7 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT,
     school_id INTEGER,
     faculty TEXT,
+    program TEXT NOT NULL DEFAULT 'de_an' CHECK (program IN ('de_an', 'dai_tra')),
     default_coordinate TEXT,
     start_year INTEGER,
     weights TEXT NOT NULL DEFAULT '[0.25, 0.25, 0.25, 0.25]',
@@ -285,12 +287,13 @@ CREATE TABLE IF NOT EXISTS event_subscription (
     fit REAL CHECK (fit IS NULL OR (fit >= 0.0 AND fit <= 1.0)),
     interested REAL CHECK (interested IS NULL OR (interested >= 0.0 AND interested <= 1.0)),
     urgency REAL CHECK (urgency IS NULL OR (urgency >= 0.0 AND urgency <= 1.0)),
-    role TEXT CHECK (role IS NULL OR role IN ('participant', 'host', 'collaborator')),
+    role TEXT NOT NULL DEFAULT 'participant' CHECK (role IN ('participant', 'host', 'collaborator')),
     status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed')),
     credit INTEGER,
     penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
     other_awards TEXT,
-    PRIMARY KEY (user_id, event_id),
+    semester TEXT,
+    PRIMARY KEY (user_id, event_id, role),
     FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
     FOREIGN KEY (event_id) REFERENCES events (event_id) ON DELETE CASCADE ON UPDATE CASCADE
 );
@@ -394,10 +397,10 @@ CREATE INDEX IF NOT EXISTS idx_semester_summaries_user ON semester_summaries (us
 
 CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = 0;
 CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = 0;
-CREATE INDEX IF NOT EXISTS idx_events_semester ON events (semester);
 CREATE INDEX IF NOT EXISTS idx_events_parent_event_id ON events (parent_event_id);
 CREATE INDEX IF NOT EXISTS idx_users_school_id ON users (school_id);
 CREATE INDEX IF NOT EXISTS idx_event_subscription_event_id ON event_subscription (event_id);
+CREATE INDEX IF NOT EXISTS idx_event_subscription_user_semester ON event_subscription (user_id, semester);
 CREATE INDEX IF NOT EXISTS idx_event_subscription_done_uncredited ON event_subscription (status, credit);
 CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON notifications (user_id, is_read, created_at);
 CREATE INDEX IF NOT EXISTS idx_notifications_event_id ON notifications (event_id);
@@ -443,7 +446,6 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         min_credit INTEGER,
         is_mandatory BOOLEAN NOT NULL DEFAULT FALSE,
         penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
-        semester TEXT,
         parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE,
         moderation_status TEXT NOT NULL DEFAULT 'approved'
     )
@@ -456,6 +458,7 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         email TEXT,
         school_id INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE,
         faculty TEXT,
+        program TEXT NOT NULL DEFAULT 'de_an' CHECK (program IN ('de_an', 'dai_tra')),
         default_coordinate TEXT,
         start_year INTEGER,
         weights TEXT NOT NULL DEFAULT '[0.25, 0.25, 0.25, 0.25]',
@@ -477,12 +480,13 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         fit DOUBLE PRECISION CHECK (fit IS NULL OR (fit >= 0.0 AND fit <= 1.0)),
         interested DOUBLE PRECISION CHECK (interested IS NULL OR (interested >= 0.0 AND interested <= 1.0)),
         urgency DOUBLE PRECISION CHECK (urgency IS NULL OR (urgency >= 0.0 AND urgency <= 1.0)),
-        role TEXT CHECK (role IS NULL OR role IN ('participant', 'host', 'collaborator')),
+        role TEXT NOT NULL DEFAULT 'participant' CHECK (role IN ('participant', 'host', 'collaborator')),
         status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed')),
         credit INTEGER,
         penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
         other_awards TEXT,
-        PRIMARY KEY (user_id, event_id)
+        semester TEXT,
+        PRIMARY KEY (user_id, event_id, role)
     )
     """,
     """
@@ -585,10 +589,10 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
     "CREATE INDEX IF NOT EXISTS idx_semester_summaries_user ON semester_summaries (user_id, updated_at)",
     "CREATE INDEX IF NOT EXISTS idx_events_unclassified ON events (category) WHERE is_cancelled = FALSE",
     "CREATE INDEX IF NOT EXISTS idx_events_uncredited ON events (min_credit) WHERE is_cancelled = FALSE",
-    "CREATE INDEX IF NOT EXISTS idx_events_semester ON events (semester)",
     "CREATE INDEX IF NOT EXISTS idx_events_parent_event_id ON events (parent_event_id)",
     "CREATE INDEX IF NOT EXISTS idx_users_school_id ON users (school_id)",
     "CREATE INDEX IF NOT EXISTS idx_event_subscription_event_id ON event_subscription (event_id)",
+    "CREATE INDEX IF NOT EXISTS idx_event_subscription_user_semester ON event_subscription (user_id, semester)",
     "CREATE INDEX IF NOT EXISTS idx_event_subscription_done_uncredited ON event_subscription (status, credit)",
     "CREATE INDEX IF NOT EXISTS idx_notifications_user_unread ON notifications (user_id, is_read, created_at)",
     "CREATE INDEX IF NOT EXISTS idx_notifications_event_id ON notifications (event_id)",
@@ -638,13 +642,52 @@ def parse_event_category(raw: Any) -> Tuple[Optional[int], Optional[str]]:
     return None, None
 
 
-def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
+PROGRAM_DE_AN = "de_an"
+PROGRAM_DAI_TRA = "dai_tra"
+DEFAULT_PROGRAM = PROGRAM_DE_AN
+VALID_PROGRAMS = (PROGRAM_DE_AN, PROGRAM_DAI_TRA)
+
+
+def parse_program_strict(value: Any) -> Optional[str]:
+    """Parse a user training program token strictly into `'de_an'` or `'dai_tra'`, or `None` if invalid."""
+    if value is None:
+        return None
+    text = str(value).strip().lower()
+    if not text:
+        return None
+    compact = re.sub(r"[\s\-_]+", "", text)
+    if compact in ("dean", "đềán", "deán", "đềan", "3", "3hk", "3hocky", "3họckỳ"):
+        return PROGRAM_DE_AN
+    if compact in ("daitra", "đạitrà", "daitrà", "đạitra", "2", "2hk", "2hocky", "2họckỳ"):
+        return PROGRAM_DAI_TRA
+    if "đại trà" in text or "dai tra" in text or "dai_tra" in text:
+        return PROGRAM_DAI_TRA
+    if "đề án" in text or "de an" in text or "de_an" in text:
+        return PROGRAM_DE_AN
+    return None
+
+
+def normalize_program(value: Any) -> str:
+    """Normalize a training program value to `'de_an'` (default) or `'dai_tra'`."""
+    return parse_program_strict(value) or DEFAULT_PROGRAM
+
+
+def infer_semester_label(
+    value: Union[datetime, str, None],
+    program: Optional[str] = None,
+) -> Optional[str]:
     """Infer semester label in `'HK1, 25-26'` format from an ISO timestamp or datetime.
 
-    HCMUS semester calendar boundaries (evaluated in UTC+7):
-      - HK1 (`YY-(YY+1)`): Sep 16 – Dec 31 (second half of Sep through Dec)
-      - HK2 (`(YY-1)-YY`): Jan 1 – May 15 (Jan through middle of May)
-      - HK3 (`(YY-1)-YY`): May 16 – Sep 15 (second half of May through middle of Sep)
+    Evaluated in UTC+7 according to the user's training program (`users.program`):
+
+    - `'de_an'` (Đề án — 3 học kỳ/năm, default):
+      - HK1 (`YY-(YY+1)`): Sep 16 – Dec 31
+      - HK2 (`(YY-1)-YY`): Jan 1 – May 15
+      - HK3 (`(YY-1)-YY`): May 16 – Sep 15
+
+    - `'dai_tra'` (Đại trà — 2 học kỳ/năm):
+      - HK1 (`YY-(YY+1)` / `(YY-1)-YY`): Sep 15 – Jan 31 (next year)
+      - HK2 (`(YY-1)-YY`): Feb 1 – Sep 14 (i.e. 01 Feb to before 15 Sep)
     """
     if value is None:
         return None
@@ -667,6 +710,20 @@ def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
     y = dt.year
     m = dt.month
     d = dt.day
+    prog = normalize_program(program)
+
+    if prog == PROGRAM_DAI_TRA:
+        if (m == 9 and d >= 15) or m in (10, 11, 12):
+            term = "HK1"
+            y1, y2 = y % 100, (y + 1) % 100
+        elif m == 1:
+            term = "HK1"
+            y1, y2 = (y - 1) % 100, y % 100
+        else:
+            term = "HK2"
+            y1, y2 = (y - 1) % 100, y % 100
+        return f"{term}, {y1:02d}-{y2:02d}"
+
     if (m == 9 and d >= 16) or m in (10, 11, 12):
         term = "HK1"
         y1, y2 = y % 100, (y + 1) % 100
@@ -679,12 +736,36 @@ def infer_semester_label(value: Union[datetime, str, None]) -> Optional[str]:
     return f"{term}, {y1:02d}-{y2:02d}"
 
 
-def infer_semester_end_datetime(semester_label: Optional[str]) -> Optional[str]:
+def infer_event_semester(
+    ev_row: Optional[Dict[str, Any]],
+    program: Optional[str] = None,
+) -> Optional[str]:
+    """Infer semester label for an event dict using its canonical anchor datetime and user program."""
+    if not isinstance(ev_row, dict):
+        return None
+    anchor = (
+        ev_row.get("event_start_datetime")
+        or ev_row.get("reg_end_datetime")
+        or ev_row.get("reg_start_datetime")
+        or ev_row.get("event_end_datetime")
+        or ev_row.get("created_at")
+    )
+    return infer_semester_label(anchor, program=program)
+
+
+def infer_semester_end_datetime(
+    semester_label: Optional[str],
+    program: Optional[str] = None,
+) -> Optional[str]:
     """Return the canonical UTC+7 end datetime ISO string for a semester label like `'HK1, 26-27'`.
 
-    - `HK1, YY-(YY+1)` -> `YYYY-12-31T23:59:00+07:00`
-    - `HK2, YY-(YY+1)` -> `(YYYY+1)-05-14T23:59:00+07:00`
-    - `HK3, YY-(YY+1)` -> `(YYYY+1)-09-14T23:59:00+07:00`
+    - `'de_an'` (3 học kỳ/năm):
+      - `HK1, YY-(YY+1)` -> `YYYY-12-31T23:59:00+07:00`
+      - `HK2, YY-(YY+1)` -> `(YYYY+1)-05-14T23:59:00+07:00`
+      - `HK3, YY-(YY+1)` -> `(YYYY+1)-09-14T23:59:00+07:00`
+    - `'dai_tra'` (2 học kỳ/năm):
+      - `HK1, YY-(YY+1)` -> `(YYYY+1)-01-31T23:59:00+07:00`
+      - `HK2, YY-(YY+1)` -> `(YYYY+1)-09-14T23:59:00+07:00`
     """
     text = str(semester_label or "").strip()
     if not text:
@@ -695,6 +776,11 @@ def infer_semester_end_datetime(semester_label: Optional[str]) -> Optional[str]:
     term = m.group(1).upper()
     y1 = int(m.group(2))
     start_year = (1900 + y1) if y1 >= 90 else (2000 + y1)
+    prog = normalize_program(program)
+    if prog == PROGRAM_DAI_TRA:
+        if term == "HK1":
+            return f"{start_year + 1:04d}-01-31T23:59:00+07:00"
+        return f"{start_year + 1:04d}-09-14T23:59:00+07:00"
     if term == "HK1":
         return f"{start_year:04d}-12-31T23:59:00+07:00"
     if term == "HK2":
@@ -1351,6 +1437,75 @@ class DRLDatabaseManager:
                             "ADD CONSTRAINT event_subscription_status_check "
                             "CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed'));"
                         )
+                    # Upgrade PK from (user_id, event_id) to (user_id, event_id, role) if needed
+                    pk_cols_pg = [
+                        r["column_name"]
+                        for r in conn.execute(
+                            """
+                            SELECT kcu.column_name
+                            FROM information_schema.table_constraints tc
+                            JOIN information_schema.key_column_usage kcu
+                              ON tc.constraint_name = kcu.constraint_name
+                             AND tc.table_schema = kcu.table_schema
+                            WHERE tc.table_schema = current_schema()
+                              AND tc.table_name = 'event_subscription'
+                              AND tc.constraint_type = 'PRIMARY KEY'
+                            ORDER BY kcu.ordinal_position;
+                            """
+                        ).fetchall()
+                    ]
+                    if pk_cols_pg and "role" not in pk_cols_pg:
+                        conn.execute(
+                            "UPDATE event_subscription SET role = 'participant' WHERE role IS NULL OR TRIM(role) = '';"
+                        )
+                        conn.execute(
+                            "ALTER TABLE event_subscription ALTER COLUMN role SET DEFAULT 'participant';"
+                        )
+                        conn.execute(
+                            "ALTER TABLE event_subscription ALTER COLUMN role SET NOT NULL;"
+                        )
+                        pk_con = conn.execute(
+                            "SELECT conname FROM pg_constraint "
+                            "WHERE conrelid = 'event_subscription'::regclass AND contype = 'p';"
+                        ).fetchone()
+                        if pk_con and pk_con.get("conname"):
+                            conn.execute(
+                                f"ALTER TABLE event_subscription DROP CONSTRAINT IF EXISTS \"{pk_con['conname']}\";"
+                            )
+                        conn.execute(
+                            "ALTER TABLE event_subscription ADD PRIMARY KEY (user_id, event_id, role);"
+                        )
+                # Backfill event_subscription.semester from events dates + users.program
+                ev_pg_cols = {
+                    row["column_name"]
+                    for row in conn.execute(
+                        "SELECT column_name FROM information_schema.columns "
+                        "WHERE table_schema = current_schema() AND table_name = 'events';"
+                    ).fetchall()
+                }
+                if "event_start_datetime" in ev_pg_cols:
+                    sub_rows = conn.execute(
+                        """
+                        SELECT es.user_id, es.event_id, u.program,
+                               e.event_start_datetime, e.reg_end_datetime, e.reg_start_datetime,
+                               e.event_end_datetime, e.created_at
+                        FROM event_subscription es
+                        JOIN events e ON e.event_id = es.event_id
+                        LEFT JOIN users u ON u.user_id = es.user_id
+                        WHERE es.semester IS NULL OR TRIM(es.semester) = '';
+                        """
+                    ).fetchall()
+                    for sr in sub_rows:
+                        sem_val = infer_event_semester(dict(sr), program=sr.get("program"))
+                        if sem_val:
+                            conn.execute(
+                                "UPDATE event_subscription SET semester = %s WHERE user_id = %s AND event_id = %s;",
+                                (sem_val, sr["user_id"], sr["event_id"]),
+                            )
+                # Drop legacy events.semester column now that semester lives in event_subscription
+                if "semester" in ev_pg_cols:
+                    conn.execute("DROP INDEX IF EXISTS idx_events_semester;")
+                    conn.execute("ALTER TABLE events DROP COLUMN IF EXISTS semester;")
                 self._schema_ready = True
                 return True
 
@@ -1376,7 +1531,13 @@ class DRLDatabaseManager:
                     "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'event_subscription';"
                 ).fetchone()
                 ddl_sql = str(ddl_row["sql"] or "") if ddl_row else ""
-                if ddl_sql and "'missed'" not in ddl_sql:
+                es_pk_cols = [
+                    row["name"]
+                    for row in conn.execute("PRAGMA table_info(event_subscription);").fetchall()
+                    if int(row["pk"] or 0) > 0
+                ]
+                needs_es_rebuild = bool(ddl_sql and ("'missed'" not in ddl_sql or "role" not in es_pk_cols))
+                if needs_es_rebuild:
                     conn.commit()
                     conn.execute("PRAGMA foreign_keys = OFF;")
                     conn.executescript(
@@ -1389,20 +1550,23 @@ class DRLDatabaseManager:
                             fit REAL CHECK (fit IS NULL OR (fit >= 0.0 AND fit <= 1.0)),
                             interested REAL CHECK (interested IS NULL OR (interested >= 0.0 AND interested <= 1.0)),
                             urgency REAL CHECK (urgency IS NULL OR (urgency >= 0.0 AND urgency <= 1.0)),
-                            role TEXT CHECK (role IS NULL OR role IN ('participant', 'host', 'collaborator')),
+                            role TEXT NOT NULL DEFAULT 'participant' CHECK (role IN ('participant', 'host', 'collaborator')),
                             status TEXT CHECK (status IS NULL OR status IN ('interested', 'registered', 'in_progress', 'done', 'missed')),
                             credit INTEGER,
                             penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
                             other_awards TEXT,
-                            PRIMARY KEY (user_id, event_id),
+                            semester TEXT,
+                            PRIMARY KEY (user_id, event_id, role),
                             FOREIGN KEY (user_id) REFERENCES users (user_id) ON DELETE CASCADE ON UPDATE CASCADE,
                             FOREIGN KEY (event_id) REFERENCES events (event_id) ON DELETE CASCADE ON UPDATE CASCADE
                         );
                         INSERT INTO event_subscription_new (
-                            user_id, event_id, gain, fit, interested, urgency, role, status, credit, penalty_credit, other_awards
+                            user_id, event_id, gain, fit, interested, urgency, role, status, credit, penalty_credit, other_awards, semester
                         )
                         SELECT
-                            user_id, event_id, gain, fit, interested, urgency, role, status, credit, COALESCE(penalty_credit, 0), other_awards
+                            user_id, event_id, gain, fit, interested, urgency,
+                            COALESCE(NULLIF(TRIM(role), ''), 'participant'),
+                            status, credit, COALESCE(penalty_credit, 0), other_awards, semester
                         FROM event_subscription;
                         DROP TABLE event_subscription;
                         ALTER TABLE event_subscription_new RENAME TO event_subscription;
@@ -1412,6 +1576,32 @@ class DRLDatabaseManager:
                     conn.execute("PRAGMA foreign_keys = ON;")
             conn.executescript(SCHEMA_SQL_SQLITE)
             conn.execute("PRAGMA foreign_keys = ON;")
+            # Backfill event_subscription.semester from events dates + users.program
+            ev_cols = {row["name"] for row in conn.execute("PRAGMA table_info(events);").fetchall()}
+            if "event_start_datetime" in ev_cols:
+                sub_rows = conn.execute(
+                    """
+                    SELECT es.user_id, es.event_id, u.program,
+                           e.event_start_datetime, e.reg_end_datetime, e.reg_start_datetime,
+                           e.event_end_datetime, e.created_at
+                    FROM event_subscription es
+                    JOIN events e ON e.event_id = es.event_id
+                    LEFT JOIN users u ON u.user_id = es.user_id
+                    WHERE es.semester IS NULL OR TRIM(es.semester) = '';
+                    """
+                ).fetchall()
+                for sr in sub_rows:
+                    sr_dict = dict(sr)
+                    sem_val = infer_event_semester(sr_dict, program=sr_dict.get("program"))
+                    if sem_val:
+                        conn.execute(
+                            "UPDATE event_subscription SET semester = ? WHERE user_id = ? AND event_id = ?;",
+                            (sem_val, sr_dict["user_id"], sr_dict["event_id"]),
+                        )
+            # Drop legacy events.semester column now that semester lives in event_subscription
+            if "semester" in ev_cols:
+                conn.execute("DROP INDEX IF EXISTS idx_events_semester;")
+                conn.execute("ALTER TABLE events DROP COLUMN semester;")
             self._schema_ready = True
             return True
 
@@ -1646,9 +1836,8 @@ class DRLDatabaseManager:
             if "category" in payload and payload["category"] is not None:
                 cat_s = str(payload["category"]).strip()
                 payload["category"] = cat_s if cat_s else None
-            if "semester" in payload and payload["semester"] is not None:
-                sem_s = str(payload["semester"]).strip()
-                payload["semester"] = sem_s if sem_s else None
+            # `semester` is now per-user in `event_subscription`, not stored in `events`
+            payload.pop("semester", None)
             for dt_col in (
                 "reg_start_datetime",
                 "reg_end_datetime",
@@ -1657,6 +1846,33 @@ class DRLDatabaseManager:
             ):
                 if dt_col in payload and payload[dt_col] is not None:
                     payload[dt_col] = to_iso_utc7(payload[dt_col])
+        elif table == "users":
+            if "program" in payload:
+                payload["program"] = normalize_program(payload["program"])
+        elif table == "event_subscription":
+            if is_insert:
+                role_s = str(payload.get("role") or "").strip().lower()
+                payload["role"] = role_s if role_s in ("participant", "host", "collaborator") else "participant"
+            elif "role" in payload:
+                role_s = str(payload.get("role") or "").strip().lower()
+                payload["role"] = role_s if role_s in ("participant", "host", "collaborator") else "participant"
+            if "semester" in payload and payload["semester"] is not None:
+                sem_s = str(payload["semester"]).strip()
+                payload["semester"] = sem_s if sem_s else None
+            elif is_insert and payload.get("user_id") is not None and payload.get("event_id") is not None:
+                ev_row = self.fetch_one(
+                    "SELECT event_start_datetime, reg_end_datetime, reg_start_datetime, event_end_datetime, created_at "
+                    "FROM events WHERE event_id = ?;",
+                    (int(payload["event_id"]),),
+                )
+                u_row = self.fetch_one(
+                    "SELECT program FROM users WHERE user_id = ?;",
+                    (str(payload["user_id"]),),
+                )
+                payload["semester"] = infer_event_semester(
+                    ev_row,
+                    program=normalize_program((u_row or {}).get("program")),
+                )
         elif table == "notifications":
             if is_insert:
                 payload["created_at"] = to_iso_utc7(payload.get("created_at")) or now_str
@@ -1824,6 +2040,79 @@ class DRLDatabaseManager:
             raise_on_error=raise_on_error,
         )
         return fallback if res is None else int(res)
+
+    def recalculate_user_subscription_semesters(
+        self,
+        user_id: str,
+        program: Optional[str] = None,
+    ) -> int:
+        """Recompute `event_subscription.semester` for all subscriptions of `user_id` using their `program`."""
+        uid = str(user_id or "").strip()
+        if not uid:
+            return 0
+        if program is None:
+            u_row = self.fetch_one("SELECT program FROM users WHERE user_id = ?;", (uid,), table="users")
+            eff_program = normalize_program((u_row or {}).get("program"))
+        else:
+            eff_program = normalize_program(program)
+
+        rows = self.fetch_all(
+            """
+            SELECT es.event_id, es.semester AS current_semester,
+                   e.event_start_datetime, e.reg_end_datetime, e.reg_start_datetime,
+                   e.event_end_datetime, e.created_at
+            FROM event_subscription es
+            JOIN events e ON e.event_id = es.event_id
+            WHERE es.user_id = ?;
+            """,
+            (uid,),
+        )
+        if not rows:
+            return 0
+
+        updated = 0
+        ph = "%s" if self.is_postgres else "?"
+        with self.transaction() as conn:
+            for r in rows:
+                new_sem = infer_event_semester(r, program=eff_program)
+                if new_sem != r.get("current_semester"):
+                    conn.execute(
+                        f"UPDATE event_subscription SET semester = {ph} WHERE user_id = {ph} AND event_id = {ph};",
+                        (new_sem, uid, int(r["event_id"])),
+                    )
+                    updated += 1
+        return updated
+
+    def recalculate_event_subscription_semesters_for_event(self, event_id: int) -> int:
+        """Recompute `event_subscription.semester` for all subscribers of `event_id` after event dates change."""
+        eid = int(event_id)
+        rows = self.fetch_all(
+            """
+            SELECT es.user_id, es.semester AS current_semester, u.program,
+                   e.event_start_datetime, e.reg_end_datetime, e.reg_start_datetime,
+                   e.event_end_datetime, e.created_at
+            FROM event_subscription es
+            JOIN events e ON e.event_id = es.event_id
+            LEFT JOIN users u ON u.user_id = es.user_id
+            WHERE es.event_id = ?;
+            """,
+            (eid,),
+        )
+        if not rows:
+            return 0
+
+        updated = 0
+        ph = "%s" if self.is_postgres else "?"
+        with self.transaction() as conn:
+            for r in rows:
+                new_sem = infer_event_semester(r, program=r.get("program"))
+                if new_sem != r.get("current_semester"):
+                    conn.execute(
+                        f"UPDATE event_subscription SET semester = {ph} WHERE user_id = {ph} AND event_id = {ph};",
+                        (new_sem, str(r["user_id"]), eid),
+                    )
+                    updated += 1
+        return updated
 
     # ------------------------------------------------------------------
     # Introspection & Health Diagnostics

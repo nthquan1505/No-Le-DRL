@@ -12,7 +12,7 @@ import requests
 
 from config import FEEDS_DIR
 from database import get_drl_db
-from database.drl_db_manager import infer_semester_label, parse_event_category
+from database.drl_db_manager import infer_event_semester, infer_semester_label, parse_event_category
 from src.frontend import VIEW_DIR, render_view
 from src.model import get_current_user_optional, is_admin_authenticated
 
@@ -240,7 +240,7 @@ def get_public_landing_summary(
 
         general_rows = db.fetch_all(
             """
-            SELECT event_id, title, category, min_credit, semester, is_online,
+            SELECT event_id, title, category, min_credit, is_online,
                    location, event_start_datetime, reg_end_datetime, sources
             FROM events
             WHERE COALESCE(is_cancelled, FALSE) = FALSE
@@ -256,7 +256,7 @@ def get_public_landing_summary(
         )
         email_rows = db.fetch_all(
             """
-            SELECT event_id, title, category, min_credit, semester, is_online,
+            SELECT event_id, title, category, min_credit, is_online,
                    location, event_start_datetime, reg_end_datetime, sources
             FROM events
             WHERE COALESCE(is_cancelled, FALSE) = FALSE
@@ -283,7 +283,7 @@ def get_public_landing_summary(
         ):
             fb_rows = db.fetch_all(
                 """
-                SELECT event_id, title, category, min_credit, semester, is_online,
+                SELECT event_id, title, category, min_credit, is_online,
                        location, event_start_datetime, reg_end_datetime, sources
                 FROM events
                 WHERE COALESCE(is_cancelled, FALSE) = FALSE

@@ -39,7 +39,15 @@ from database import (
     normalize_fb_url,
     now_iso_utc7,
 )
-from database.drl_db_manager import UTC7_TIMEZONE, infer_semester_label, parse_event_category
+from database.drl_db_manager import (
+    PROGRAM_DAI_TRA,
+    UTC7_TIMEZONE,
+    infer_event_semester,
+    infer_semester_label,
+    normalize_program,
+    parse_event_category,
+    parse_program_strict,
+)
 from src.backend.recommendation_controller import get_prototype_service
 from src.backend.runtime import manager, trigger_unified_scrape
 from src.credit_calculation.credit_calculator import (
@@ -136,10 +144,15 @@ def _is_subscription_done(sub_row: Optional[Dict[str, Any]]) -> bool:
     return bool(sub_row and str(sub_row.get("status") or "").strip().lower() == "done")
 
 
-def _is_event_ended(ev_row: Dict[str, Any], now_dt: datetime) -> bool:
+def _is_event_ended(
+    ev_row: Dict[str, Any],
+    now_dt: datetime,
+    *,
+    program: Optional[str] = None,
+) -> bool:
     """Return True if an event is from a non-current semester or past its end datetime (or start-day/deadline fallback when end is omitted)."""
-    current_sem = infer_semester_label(now_dt)
-    ev_sem = str(ev_row.get("semester") or "").strip()
+    current_sem = infer_semester_label(now_dt, program=program)
+    ev_sem = infer_event_semester(ev_row, program=program) or ""
     if current_sem and ev_sem and ev_sem.lower() != current_sem.lower():
         return True
 
@@ -267,17 +280,52 @@ def _semester_sort_key(label: str) -> Tuple[int, int, str]:
     return (-1, -1, label)
 
 
-def _list_available_semesters(db: DRLDatabaseManager) -> List[str]:
-    rows = db.fetch_all(
-        "SELECT DISTINCT semester FROM events WHERE semester IS NOT NULL AND TRIM(semester) <> '';",
+def _list_available_semesters(
+    db: DRLDatabaseManager,
+    *,
+    user_id: Optional[str] = None,
+    program: Optional[str] = None,
+) -> List[str]:
+    eff_program = program
+    if eff_program is None and user_id:
+        u_row = db.fetch_one("SELECT program FROM users WHERE user_id = ?;", (user_id,), table="users")
+        eff_program = (u_row or {}).get("program")
+    norm_prog = normalize_program(eff_program)
+
+    found: set[str] = set()
+    if user_id:
+        sub_rows = db.fetch_all(
+            "SELECT DISTINCT semester FROM event_subscription WHERE user_id = ? AND semester IS NOT NULL AND TRIM(semester) <> '';",
+            (user_id,),
+            fallback=[],
+        )
+    else:
+        sub_rows = db.fetch_all(
+            "SELECT DISTINCT semester FROM event_subscription WHERE semester IS NOT NULL AND TRIM(semester) <> '';",
+            fallback=[],
+        )
+    for r in sub_rows:
+        if isinstance(r, dict) and r.get("semester") is not None and str(r["semester"]).strip():
+            found.add(str(r["semester"]).strip())
+
+    ev_rows = db.fetch_all(
+        "SELECT event_start_datetime, reg_end_datetime, reg_start_datetime, event_end_datetime, created_at "
+        "FROM events WHERE COALESCE(is_cancelled, FALSE) = FALSE;",
         fallback=[],
     )
-    found = {
-        str(r["semester"]).strip()
-        for r in rows
-        if isinstance(r, dict) and r.get("semester") is not None and str(r["semester"]).strip()
+    for er in ev_rows:
+        sem = infer_event_semester(er, program=norm_prog)
+        if sem:
+            found.add(sem)
+
+    defaults = {
+        s
+        for s in _DEFAULT_SEMESTERS
+        if not (norm_prog == PROGRAM_DAI_TRA and s.upper().startswith("HK3"))
     }
-    merged = sorted(found | set(_DEFAULT_SEMESTERS), key=_semester_sort_key, reverse=True)
+    if norm_prog == PROGRAM_DAI_TRA:
+        found = {s for s in found if not s.upper().startswith("HK3")}
+    merged = sorted(found | defaults, key=_semester_sort_key, reverse=True)
     return merged
 
 
@@ -383,10 +431,12 @@ def _format_event_for_client(
     calc: CreditCalculator,
     rec_info: Optional[Dict[str, Any]] = None,
     sub_row: Optional[Dict[str, Any]] = None,
+    sub_roles: Optional[List[str]] = None,
     subevents: Optional[List[Dict[str, Any]]] = None,
     parent_description: Optional[str] = None,
     user_school: Optional[str] = None,
     user_faculty: Optional[str] = None,
+    user_program: Optional[str] = None,
     now_dt: Optional[datetime] = None,
 ) -> Dict[str, Any]:
     now = now_dt or datetime.now(UTC7_TIMEZONE)
@@ -414,7 +464,7 @@ def _format_event_for_client(
     ev_start = _parse_iso_utc7(ev_row.get("event_start_datetime"))
     ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
 
-    is_ended = _is_event_ended(ev_row, now)
+    is_ended = _is_event_ended(ev_row, now, program=user_program)
     if not reg_url:
         # Walk-in / no-form events remain open for registration until the event ends.
         is_open = not is_ended
@@ -466,7 +516,11 @@ def _format_event_for_client(
         "images_url": decode_json_list(ev_row.get("images_url"), []),
         "created_at": ev_row.get("created_at"),
         "updated_at": ev_row.get("updated_at"),
-        "semester": str(ev_row["semester"]).strip() if ev_row.get("semester") is not None and str(ev_row["semester"]).strip() else None,
+        "semester": (
+            str(sub_row["semester"]).strip()
+            if sub_row and sub_row.get("semester") is not None and str(sub_row["semester"]).strip()
+            else infer_event_semester(ev_row, program=user_program)
+        ),
         "category": cat_int,
         "category_raw": str(raw_cat_val).strip() if raw_cat_val is not None and str(raw_cat_val).strip() else None,
         "rubric_item_id": inferred_ref,
@@ -490,8 +544,18 @@ def _format_event_for_client(
             {
                 "status": sub_row.get("status"),
                 "role": sub_row.get("role"),
+                "roles": (
+                    list(sub_roles)
+                    if sub_roles
+                    else [normalize_role(sub_row.get("role"))]
+                ),
                 "credit": sub_row.get("credit"),
                 "penalty_credit": min(0, int(sub_row.get("penalty_credit") or 0)),
+                "semester": (
+                    str(sub_row["semester"]).strip()
+                    if sub_row.get("semester") is not None and str(sub_row["semester"]).strip()
+                    else infer_event_semester(ev_row, program=user_program)
+                ),
                 "evidence_count": len(_parse_evidence_list(sub_row.get("other_awards"))),
             }
             if sub_row
@@ -508,18 +572,24 @@ def _query_subscriptions_with_events(
     calc: Optional[CreditCalculator] = None,
     user_school: Optional[str] = None,
     user_faculty: Optional[str] = None,
+    user_program: Optional[str] = None,
     now_dt: Optional[datetime] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
     now = now_dt or datetime.now(UTC7_TIMEZONE)
     active_calc = calc or CreditCalculator(db=db)
+    eff_program = user_program
+    if eff_program is None:
+        u_prog_row = db.fetch_one("SELECT program FROM users WHERE user_id = ?;", (user_id,), table="users")
+        eff_program = normalize_program((u_prog_row or {}).get("program"))
+    else:
+        eff_program = normalize_program(eff_program)
     sem_filter = (semester or "").strip()
     if sem_filter and sem_filter.lower() != "all":
         subs_raw = db.fetch_all(
             """
             SELECT es.*
             FROM event_subscription es
-            JOIN events e ON e.event_id = es.event_id
-            WHERE es.user_id = ? AND e.semester LIKE ?
+            WHERE es.user_id = ? AND es.semester LIKE ?
             ORDER BY es.event_id DESC;
             """,
             (user_id, f"%{sem_filter}%"),
@@ -547,6 +617,14 @@ def _query_subscriptions_with_events(
 
     subevents_by_parent = _fetch_subevents_by_parent(db, list(events_by_id.keys()))
     parent_descs = _fetch_parent_descriptions(db, list(events_by_id.values()))
+    roles_by_eid: Dict[int, List[str]] = {}
+    for sr in subs_raw:
+        r_eid = int(sr["event_id"])
+        r_role = normalize_role(sr.get("role"))
+        bucket = roles_by_eid.setdefault(r_eid, [])
+        if r_role not in bucket:
+            bucket.append(r_role)
+
     subscriptions: List[Dict[str, Any]] = []
     missing_evidence_count = 0
 
@@ -560,10 +638,12 @@ def _query_subscriptions_with_events(
             ev_row,
             calc=active_calc,
             sub_row=s,
+            sub_roles=roles_by_eid.get(eid),
             subevents=subevents_by_parent.get(eid),
             parent_description=parent_descs.get(int(p_eid)) if p_eid is not None else None,
             user_school=user_school,
             user_faculty=user_faculty,
+            user_program=eff_program,
             now_dt=now,
         )
         ev_files = _parse_evidence_list(s.get("other_awards"))
@@ -581,6 +661,11 @@ def _query_subscriptions_with_events(
                 "event_id": eid,
                 "status": str(s.get("status") or "interested"),
                 "role": role,
+                "semester": (
+                    str(s["semester"]).strip()
+                    if s.get("semester") is not None and str(s["semester"]).strip()
+                    else ev_client.get("semester")
+                ),
                 "gain": s.get("gain"),
                 "fit": s.get("fit"),
                 "interested": s.get("interested"),
@@ -627,6 +712,7 @@ def _build_dashboard_payload(
         weights.append(0.25)
 
     user_faculty = _resolve_user_faculty(u_row)
+    user_program = normalize_program(u_row.get("program"))
     calc = CreditCalculator(db=db)
     subscriptions, missing_evidence_count = _query_subscriptions_with_events(
         db,
@@ -635,6 +721,7 @@ def _build_dashboard_payload(
         calc=calc,
         user_school=school_name,
         user_faculty=user_faculty,
+        user_program=user_program,
         now_dt=now,
     )
 
@@ -740,6 +827,7 @@ def _build_dashboard_payload(
                 parent_description=upcoming_parent_descs.get(int(p_eid)) if p_eid is not None else None,
                 user_school=school_name,
                 user_faculty=user_faculty,
+                user_program=user_program,
                 now_dt=now,
             )
             upcoming_unique_events[eid] = formatted
@@ -786,6 +874,7 @@ def _build_dashboard_payload(
             "school_id": school_id,
             "school_name": school_name,
             "faculty": user_faculty,
+            "program": user_program,
             "start_year": start_year,
             "cohort": cohort,
             "default_coordinate": u_row.get("default_coordinate"),
@@ -818,7 +907,7 @@ def _build_dashboard_payload(
             "categories": categories_summary,
         },
         "subscriptions": subscriptions,
-        "semesters": _list_available_semesters(db),
+        "semesters": _list_available_semesters(db, user_id=user_id, program=user_program),
         "selected_semester": (semester or "").strip() or "all",
         "notifications": {
             "unread_count": unread_count,
@@ -924,13 +1013,18 @@ async def api_query_client_subscriptions(
     semester: Optional[str] = Query(None, description="Semester filter for event_subscription JOIN events (e.g. 'HK1, 25-26')"),
     user: User = Depends(require_current_user),
 ):
-    """Query `event_subscription` where `user_id = user.user_id` and `events.semester LIKE %semester%`."""
+    """Query `event_subscription` where `user_id = user.user_id` and `event_subscription.semester LIKE %semester%`."""
     def _query() -> Dict[str, Any]:
         db = get_drl_db()
         sem_clean = (semester or "").strip()
-        subs, missing_ev = _query_subscriptions_with_events(db, user.user_id, semester=sem_clean or None)
-
         u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        user_program = normalize_program((u_row or {}).get("program"))
+        subs, missing_ev = _query_subscriptions_with_events(
+            db,
+            user.user_id,
+            semester=sem_clean or None,
+            user_program=user_program,
+        )
         max_caps = list(DEFAULT_MAX_CREDIT)
         if u_row and u_row.get("school_id") is not None:
             r_row = db.fetch_one("SELECT max_credit FROM rubric WHERE school_id = ?;", (int(u_row["school_id"]),), table="rubric")
@@ -974,7 +1068,7 @@ async def api_query_client_subscriptions(
         return {
             "ok": True,
             "selected_semester": sem_clean if (sem_clean and sem_clean.lower() != "all") else "all",
-            "semesters": _list_available_semesters(db),
+            "semesters": _list_available_semesters(db, user_id=user.user_id, program=user_program),
             "count": len(subs),
             "subscriptions": subs,
             "summary": {
@@ -1029,47 +1123,37 @@ async def api_discover_events(
         include_hidden = bool(req.get("include_hidden", False))
         sem_raw = str(req.get("semester") or "").strip()
         sem_filter = sem_raw if (sem_raw and sem_raw.lower() != "all") else ""
+        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        user_school = _resolve_user_school_name(db, u_row)
+        user_faculty = _resolve_user_faculty(u_row)
+        user_program = normalize_program((u_row or {}).get("program"))
+
+        rows = db.fetch_all(
+            """
+            SELECT e.*
+            FROM events e
+            WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
+              AND COALESCE(e.moderation_status, 'approved') = 'approved'
+              AND e.parent_event_id IS NULL
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM event_subscription s
+                  WHERE s.user_id = ?
+                    AND s.event_id = e.event_id
+                    AND LOWER(TRIM(COALESCE(s.status, ''))) = 'done'
+              )
+            ORDER BY e.event_id DESC;
+            """,
+            (user.user_id,),
+            table="events",
+        )
         if sem_filter:
-            rows = db.fetch_all(
-                """
-                SELECT e.*
-                FROM events e
-                WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
-                  AND COALESCE(e.moderation_status, 'approved') = 'approved'
-                  AND e.parent_event_id IS NULL
-                  AND e.semester LIKE ?
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM event_subscription s
-                      WHERE s.user_id = ?
-                        AND s.event_id = e.event_id
-                        AND LOWER(TRIM(COALESCE(s.status, ''))) = 'done'
-                  )
-                ORDER BY e.event_id DESC;
-                """,
-                (f"%{sem_filter}%", user.user_id),
-                table="events",
-            )
-        else:
-            rows = db.fetch_all(
-                """
-                SELECT e.*
-                FROM events e
-                WHERE COALESCE(e.is_cancelled, FALSE) = FALSE
-                  AND COALESCE(e.moderation_status, 'approved') = 'approved'
-                  AND e.parent_event_id IS NULL
-                  AND NOT EXISTS (
-                      SELECT 1
-                      FROM event_subscription s
-                      WHERE s.user_id = ?
-                        AND s.event_id = e.event_id
-                        AND LOWER(TRIM(COALESCE(s.status, ''))) = 'done'
-                  )
-                ORDER BY e.event_id DESC;
-                """,
-                (user.user_id,),
-                table="events",
-            )
+            sem_filter_low = sem_filter.lower()
+            rows = [
+                r
+                for r in rows
+                if sem_filter_low in str(infer_event_semester(r, program=user_program) or "").lower()
+            ]
 
         subs_map = {
             int(s["event_id"]): s
@@ -1104,17 +1188,13 @@ async def api_discover_events(
             else None
         )
 
-        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
-        user_school = _resolve_user_school_name(db, u_row)
-        user_faculty = _resolve_user_faculty(u_row)
-
         keep_ended = include_ended
         visible_rows = []
         matched_fp_by_eid: Dict[int, List[int]] = {}
         ongoing_counts_by_fp: Dict[int, int] = {int(fp["fanpage_id"]): 0 for fp in fanpages_list}
         for r in rows:
             eid = int(r["event_id"])
-            is_ended = _is_event_ended(r, ref_now)
+            is_ended = _is_event_ended(r, ref_now, program=user_program)
             m_fps = _match_event_fanpage_ids(r, fanpages_list)
             matched_fp_by_eid[eid] = m_fps
             if not is_ended:
@@ -1234,6 +1314,7 @@ async def api_discover_events(
                 subevents=subevents_by_parent.get(eid),
                 user_school=user_school,
                 user_faculty=user_faculty,
+                user_program=user_program,
                 now_dt=ref_now,
             )
             item["fanpage_ids"] = matched_fp_by_eid.get(eid, [])
@@ -1274,7 +1355,7 @@ async def api_discover_events(
             "has_more": has_more,
             "events": events_out,
             "fanpages": fanpages_list,
-            "semesters": _list_available_semesters(db),
+            "semesters": _list_available_semesters(db, user_id=user.user_id, program=user_program),
             "selected_semester": sem_filter or "all",
             "explanation_banner": (rec_out.get("explanation") or {}).get("banner") if rec_out else None,
             "why_not_summary": rec_out.get("why_not_summary") if rec_out else None,
@@ -1348,6 +1429,8 @@ async def api_client_hidden_events(user: User = Depends(require_current_user)):
             )
         }
 
+        u_row = db.fetch_one("SELECT program FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        user_program = normalize_program((u_row or {}).get("program"))
         calc = CreditCalculator(db=db)
         ref_now = datetime.now(UTC7_TIMEZONE)
         events_out: List[Dict[str, Any]] = []
@@ -1359,6 +1442,7 @@ async def api_client_hidden_events(user: User = Depends(require_current_user)):
                 row,
                 calc=calc,
                 sub_row=subs_map.get(eid),
+                user_program=user_program,
                 now_dt=ref_now,
             )
             meta = dismiss_meta.get(eid) or {}
@@ -1387,23 +1471,29 @@ async def api_client_event_detail(
         if not row:
             raise HTTPException(status_code=404, detail="Không tìm thấy hoạt động.")
 
-        sub_row = db.fetch_one(
+        sub_rows = db.fetch_all(
             "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
             (user.user_id, int(event_id)),
             table="event_subscription",
         )
+        sub_row = sub_rows[0] if sub_rows else None
+        sub_roles = [normalize_role(r.get("role")) for r in sub_rows] if sub_rows else None
         subevents_by_parent = (
             _fetch_subevents_by_parent(db, [int(event_id)])
             if row.get("parent_event_id") is None
             else {}
         )
+        u_row = db.fetch_one("SELECT program FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        user_program = normalize_program((u_row or {}).get("program"))
         calc = CreditCalculator(db=db)
         ref_now = datetime.now(UTC7_TIMEZONE)
         item = _format_event_for_client(
             row,
             calc=calc,
             sub_row=sub_row,
+            sub_roles=sub_roles,
             subevents=subevents_by_parent.get(int(event_id)),
+            user_program=user_program,
             now_dt=ref_now,
         )
         return {"event": item}
@@ -1474,6 +1564,15 @@ async def api_update_client_profile(
                     raise HTTPException(status_code=400, detail="Khoa không hợp lệ.")
                 updates["faculty"] = norm_fac
 
+        if "program" in body and body["program"] is not None:
+            parsed_prog = parse_program_strict(body["program"])
+            if not parsed_prog:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Chương trình đào tạo không hợp lệ. Vui lòng chọn 'Đề án' (de_an) hoặc 'Đại trà' (dai_tra).",
+                )
+            updates["program"] = parsed_prog
+
         if "preferred_formats" in body and isinstance(body["preferred_formats"], list):
             updates["preferred_formats"] = [str(x).strip() for x in body["preferred_formats"] if str(x).strip()]
 
@@ -1522,6 +1621,8 @@ async def api_update_client_profile(
 
         if updates:
             db.update_records("users", updates, {"user_id": user.user_id})
+            if "program" in updates:
+                db.recalculate_user_subscription_semesters(user.user_id, program=updates["program"])
             if "manual_penalty" in updates:
                 sync_user_penalty_points(user.user_id, db=db)
             try:
@@ -1755,11 +1856,13 @@ async def api_subscribe_event(
         if not ev or bool(ev.get("is_cancelled", False)):
             raise HTTPException(status_code=404, detail="Event not found or cancelled.")
 
-        existing = db.fetch_one(
+        existing_rows = db.fetch_all(
             "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
             (user.user_id, eid),
             table="event_subscription",
         )
+        existing_by_role = {normalize_role(r.get("role")): r for r in existing_rows}
+        existing = existing_rows[0] if existing_rows else None
         reg_url = str(ev.get("registration_url") or "").strip()
         initial_status = "registered" if not reg_url else "interested"
         requested_status = str(body.get("status") or "").strip().lower()
@@ -1773,35 +1876,49 @@ async def api_subscribe_event(
         elif requested_status and requested_status not in VALID_SUBSCRIPTION_STATUSES:
             raise HTTPException(status_code=400, detail=f"Invalid status '{requested_status}'.")
 
-        role = normalize_role(body.get("role") or (existing.get("role") if existing else "participant"))
+        u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+        user_program = normalize_program((u_row or {}).get("program"))
+        sub_semester = infer_event_semester(ev, program=user_program)
+
+        raw_roles = body.get("roles")
+        target_roles: List[str] = []
+        if isinstance(raw_roles, list):
+            for r_item in raw_roles:
+                nr = normalize_role(r_item)
+                if nr not in target_roles:
+                    target_roles.append(nr)
+        if not target_roles:
+            target_roles = [normalize_role(body.get("role") or (existing.get("role") if existing else "participant"))]
+
         gain_val = _clamp01(body.get("gain"))
         if gain_val is None and existing and existing.get("gain") is not None:
             gain_val = _clamp01(existing.get("gain"))
-        if gain_val is None:
-            u_row = db.fetch_one("SELECT * FROM users WHERE user_id = ?;", (user.user_id,), table="users")
-            if u_row is not None:
-                calc = CreditCalculator(db=db)
-                gain_val = round(calc.gain_calc(ev, u_row), 6)
+        if gain_val is None and u_row is not None:
+            calc = CreditCalculator(db=db)
+            gain_val = round(calc.gain_calc(ev, u_row), 6)
 
-        record = {
-            "user_id": user.user_id,
-            "event_id": eid,
-            "gain": gain_val,
-            "fit": _clamp01(body.get("fit")),
-            "interested": _clamp01(body.get("interested")),
-            "urgency": _clamp01(body.get("urgency")),
-            "role": role,
-            "status": existing["status"] if (existing and not body.get("status")) else initial_status,
-            "credit": existing.get("credit") if existing else None,
-            "penalty_credit": min(0, int(existing.get("penalty_credit") or 0)) if existing else 0,
-            "other_awards": existing.get("other_awards") if existing else "",
-        }
-        was_registered = bool(
-            existing
-            and str(existing.get("status") or "").strip().lower()
-            in ("registered", "in_progress", "done")
+        was_registered = any(
+            str(r.get("status") or "").strip().lower() in ("registered", "in_progress", "done")
+            for r in existing_rows
         )
-        db.insert_record("event_subscription", record, or_replace=True, raise_on_error=True)
+        record: Dict[str, Any] = {}
+        for role_val in target_roles:
+            ex_role = existing_by_role.get(role_val)
+            record = {
+                "user_id": user.user_id,
+                "event_id": eid,
+                "gain": gain_val,
+                "fit": _clamp01(body.get("fit")) if body.get("fit") is not None else (ex_role.get("fit") if ex_role else None),
+                "interested": _clamp01(body.get("interested")) if body.get("interested") is not None else (ex_role.get("interested") if ex_role else None),
+                "urgency": _clamp01(body.get("urgency")) if body.get("urgency") is not None else (ex_role.get("urgency") if ex_role else None),
+                "role": role_val,
+                "status": ex_role["status"] if (ex_role and not body.get("status")) else initial_status,
+                "credit": ex_role.get("credit") if ex_role else None,
+                "penalty_credit": min(0, int(ex_role.get("penalty_credit") or 0)) if ex_role else 0,
+                "other_awards": ex_role.get("other_awards") if ex_role else (existing.get("other_awards") if existing else ""),
+                "semester": sub_semester,
+            }
+            db.insert_record("event_subscription", record, or_replace=True, raise_on_error=True)
         gcal_added = False
         if record["status"] == "registered" and not was_registered:
             gcal_added = _sync_registered_event_to_google_calendar(gcal_access_token, ev)
@@ -1879,16 +1996,104 @@ async def api_update_subscription_lifecycle(
 
     def _update_sub() -> Dict[str, Any]:
         db = get_drl_db()
-        existing = db.fetch_one(
+        existing_rows = db.fetch_all(
             "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
             (user.user_id, int(event_id)),
             table="event_subscription",
         )
-        if not existing:
+        if not existing_rows:
             raise HTTPException(status_code=404, detail="Subscription not found.")
+        existing = existing_rows[0]
+        existing_by_role = {normalize_role(r.get("role")): r for r in existing_rows}
+
+        # Multi-role sync mode: `roles: [...]` creates records for newly selected roles and deletes deselected ones
+        if "roles" in body and isinstance(body["roles"], list):
+            requested_roles: List[str] = []
+            for r_item in body["roles"]:
+                nr = normalize_role(r_item)
+                if nr not in requested_roles:
+                    requested_roles.append(nr)
+
+            ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
+            cat = None
+            if ev_row:
+                _, inferred_cat = infer_rubric_item(ev_row)
+                ev_maj_cat, _ = parse_event_category(ev_row.get("category"))
+                cat = ev_maj_cat if ev_maj_cat is not None else inferred_cat
+
+            # Delete deselected roles (and rollback their finalized credits if any)
+            for old_role, old_row in list(existing_by_role.items()):
+                if old_role not in requested_roles:
+                    if old_row.get("status") == "done" and int(old_row.get("credit") or 0) > 0:
+                        _adjust_user_category_credit(db, user.user_id, cat, -int(old_row["credit"]))
+                    db.delete_records(
+                        "event_subscription",
+                        {"user_id": user.user_id, "event_id": int(event_id), "role": old_role},
+                    )
+
+            if not requested_roles:
+                sync_user_penalty_points(user.user_id, db=db)
+                _revert_client_behavior_safe(user.user_id, int(event_id), ("save", "joined"))
+                return {
+                    "ok": True,
+                    "removed": True,
+                    "roles": [],
+                    "finalized": [],
+                    "google_calendar_added": False,
+                    "dashboard": _build_dashboard_payload(db, user.user_id),
+                }
+
+            # Create records for newly selected roles
+            u_row = db.fetch_one("SELECT program FROM users WHERE user_id = ?;", (user.user_id,), table="users")
+            sub_sem = existing.get("semester") or infer_event_semester(
+                ev_row, program=normalize_program((u_row or {}).get("program"))
+            )
+            template_status = str(body.get("status") or existing.get("status") or "interested").strip()
+            if template_status not in VALID_SUBSCRIPTION_STATUSES:
+                raise HTTPException(status_code=400, detail=f"Invalid status '{template_status}'.")
+            for new_role in requested_roles:
+                if new_role not in existing_by_role:
+                    db.insert_record(
+                        "event_subscription",
+                        {
+                            "user_id": user.user_id,
+                            "event_id": int(event_id),
+                            "gain": existing.get("gain"),
+                            "fit": existing.get("fit"),
+                            "interested": existing.get("interested"),
+                            "urgency": existing.get("urgency"),
+                            "role": new_role,
+                            "status": template_status,
+                            "credit": None,
+                            "penalty_credit": 0,
+                            "other_awards": existing.get("other_awards") or "",
+                            "semester": sub_sem,
+                        },
+                        or_replace=True,
+                        raise_on_error=True,
+                    )
+
+            # Refresh existing_rows after role add/delete so optional status update below applies cleanly
+            existing_rows = db.fetch_all(
+                "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+                (user.user_id, int(event_id)),
+                table="event_subscription",
+            )
+            existing = existing_rows[0]
+            body_without_roles = {k: v for k, v in body.items() if k not in ("roles", "role")}
+            if not body_without_roles.get("status"):
+                sync_user_penalty_points(user.user_id, db=db)
+                finalized = finalize_completed_subscriptions(user.user_id, db=db)
+                return {
+                    "ok": True,
+                    "roles": requested_roles,
+                    "finalized": finalized,
+                    "google_calendar_added": False,
+                    "dashboard": _build_dashboard_payload(db, user.user_id),
+                }
 
         updates: Dict[str, Any] = {}
-        if body.get("role"):
+        if body.get("role") and "roles" not in body:
             updates["role"] = normalize_role(body["role"])
         if body.get("status"):
             st = str(body["status"]).strip()
@@ -1919,26 +2124,30 @@ async def api_update_subscription_lifecycle(
                         )
             updates["status"] = st
 
-        # Rollback previously finalized credit if leaving `'done'` (e.g. `done` -> `missed`)
+        # Rollback previously finalized credits if leaving `'done'` (e.g. `done` -> `missed`)
         if (
-            existing.get("status") == "done"
-            and "status" in updates
+            "status" in updates
             and updates["status"] != "done"
         ):
-            old_credit = int(existing.get("credit") or 0)
-            if old_credit > 0:
+            total_old_credit = sum(
+                int(r.get("credit") or 0)
+                for r in existing_rows
+                if r.get("status") == "done" and int(r.get("credit") or 0) > 0
+            )
+            if total_old_credit > 0:
                 ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
                 cat = None
                 if ev_row:
                     _, inferred_cat = infer_rubric_item(ev_row)
                     ev_maj_cat, _ = parse_event_category(ev_row.get("category"))
                     cat = ev_maj_cat if ev_maj_cat is not None else inferred_cat
-                _adjust_user_category_credit(db, user.user_id, cat, -old_credit)
+                _adjust_user_category_credit(db, user.user_id, cat, -total_old_credit)
             updates["credit"] = None
 
-        # If role changed on an already-done subscription, recalculate credit & adjust users.credits
+        # If single role changed on an already-done subscription, recalculate credit & adjust users.credits
         if (
-            existing.get("status") == "done"
+            len(existing_rows) == 1
+            and existing.get("status") == "done"
             and existing.get("credit") is not None
             and "role" in updates
             and updates["role"] != normalize_role(existing.get("role"))
@@ -1956,11 +2165,20 @@ async def api_update_subscription_lifecycle(
                 _adjust_user_category_credit(db, user.user_id, cat, new_credit - old_credit)
 
         if updates:
-            db.update_records(
-                "event_subscription",
-                updates,
-                {"user_id": user.user_id, "event_id": int(event_id)},
-            )
+            if "role" in updates and len(existing_rows) == 1:
+                db.update_records(
+                    "event_subscription",
+                    updates,
+                    {"user_id": user.user_id, "event_id": int(event_id), "role": normalize_role(existing.get("role"))},
+                )
+            else:
+                non_role_updates = {k: v for k, v in updates.items() if k != "role"}
+                if non_role_updates:
+                    db.update_records(
+                        "event_subscription",
+                        non_role_updates,
+                        {"user_id": user.user_id, "event_id": int(event_id)},
+                    )
 
         if "status" in updates and updates["status"] != "done":
             apply_subscription_penalty_for_status(user.user_id, int(event_id), updates["status"], db=db)
@@ -2026,30 +2244,52 @@ async def api_update_subscription_lifecycle(
 @router.delete("/api/client/subscriptions/{event_id}")
 async def api_remove_subscription(
     event_id: int,
+    role: Optional[str] = Query(None, description="Optional specific role to remove; omit to remove all roles for this event"),
     user: User = Depends(require_current_user),
 ):
-    """Remove an `event_subscription` row and rollback any finalized credit if it was `'done'`."""
+    """Remove `event_subscription` row(s) and rollback any finalized credit if `'done'`."""
     def _remove() -> Dict[str, Any]:
         db = get_drl_db()
-        existing = db.fetch_one(
-            "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
-            (user.user_id, int(event_id)),
-            table="event_subscription",
+        if role:
+            norm_r = normalize_role(role)
+            existing_rows = db.fetch_all(
+                "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ? AND role = ?;",
+                (user.user_id, int(event_id), norm_r),
+                table="event_subscription",
+            )
+            where_del: Dict[str, Any] = {"user_id": user.user_id, "event_id": int(event_id), "role": norm_r}
+        else:
+            existing_rows = db.fetch_all(
+                "SELECT * FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+                (user.user_id, int(event_id)),
+                table="event_subscription",
+            )
+            where_del = {"user_id": user.user_id, "event_id": int(event_id)}
+
+        total_credit_to_rollback = sum(
+            int(r.get("credit") or 0)
+            for r in existing_rows
+            if r.get("status") == "done" and int(r.get("credit") or 0) > 0
         )
-        if existing and existing.get("status") == "done" and int(existing.get("credit") or 0) > 0:
+        if total_credit_to_rollback > 0:
             ev_row = db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (int(event_id),), table="events")
             cat = None
             if ev_row:
                 _, inferred_cat = infer_rubric_item(ev_row)
                 ev_maj_cat, _ = parse_event_category(ev_row.get("category"))
                 cat = ev_maj_cat if ev_maj_cat is not None else inferred_cat
-            _adjust_user_category_credit(db, user.user_id, cat, -int(existing["credit"]))
+            _adjust_user_category_credit(db, user.user_id, cat, -total_credit_to_rollback)
 
-        db.delete_records("event_subscription", {"user_id": user.user_id, "event_id": int(event_id)})
+        db.delete_records("event_subscription", where_del)
+        remaining = db.fetch_all(
+            "SELECT 1 FROM event_subscription WHERE user_id = ? AND event_id = ?;",
+            (user.user_id, int(event_id)),
+        )
         sync_user_penalty_points(user.user_id, db=db)
-        _revert_client_behavior_safe(user.user_id, int(event_id), ("save", "joined"))
-        ev_dir = EVIDENCE_ROOT / _safe_segment(user.user_id) / str(int(event_id))
-        shutil.rmtree(ev_dir, ignore_errors=True)
+        if not remaining:
+            _revert_client_behavior_safe(user.user_id, int(event_id), ("save", "joined"))
+            ev_dir = EVIDENCE_ROOT / _safe_segment(user.user_id) / str(int(event_id))
+            shutil.rmtree(ev_dir, ignore_errors=True)
         return {"ok": True, "dashboard": _build_dashboard_payload(db, user.user_id)}
 
     return await asyncio.to_thread(_remove)
@@ -3127,7 +3367,7 @@ async def api_list_semester_summaries(
         )
         return {
             "ok": True,
-            "semesters": _list_available_semesters(db),
+            "semesters": _list_available_semesters(db, user_id=user.user_id),
             "items": rows,
         }
 
@@ -3143,7 +3383,7 @@ async def api_get_semester_summary(
     def _get() -> Dict[str, Any]:
         db = get_drl_db()
         _ensure_semester_summaries_table(db)
-        semesters = _list_available_semesters(db)
+        semesters = _list_available_semesters(db, user_id=user.user_id)
         target_sem = (semester or "").strip()
         if not target_sem or target_sem.lower() == "all":
             target_sem = semesters[0] if semesters else _DEFAULT_SEMESTERS[0]
@@ -3193,7 +3433,7 @@ async def api_save_semester_summary(
     def _save() -> Dict[str, Any]:
         db = get_drl_db()
         _ensure_semester_summaries_table(db)
-        semesters = _list_available_semesters(db)
+        semesters = _list_available_semesters(db, user_id=user.user_id)
         target_sem = str(body.get("semester") or "").strip()
         if not target_sem or target_sem.lower() == "all":
             target_sem = semesters[0] if semesters else _DEFAULT_SEMESTERS[0]

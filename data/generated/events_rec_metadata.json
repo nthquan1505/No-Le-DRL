@@ -1,6 +1,6 @@
 {
   "schema_version": "events-rec-embeddings-v1",
-  "source_fingerprint": "a2ce27022207944b11d79ff553c48c0f6589400e81bc38da8a9523b81016797d",
+  "source_fingerprint": "6badb00aa9dac25ca1c2e15e6350ff6c4c95f7d8ef6d505a1d428e2478552e4c",
   "fields": [
     "title",
     "description",
@@ -11,8 +11,8 @@
   "embedding_dimension": 384,
   "dtype": "float32",
   "normalization": "l2",
-  "embedded_events_count": 259,
-  "generation_timestamp_utc": "2026-12-12T19:42:35+00:00",
+  "embedded_events_count": 287,
+  "generation_timestamp_utc": "2026-12-13T17:48:47+00:00",
   "records": [
     {
       "embedding_row": 0,
@@ -4019,14 +4019,15 @@
       "topic": [
         "sinh học",
         "công tác đoàn - đảng",
-        "chính trị - xã hội"
+        "chính trị - xã hội",
+        "văn hóa truyền thống"
       ],
       "format": [
         "cuộc thi",
         "thử thách",
         "cá nhân"
       ],
-      "embedding_text": "passage: [HTTCBVI] HÀNH TRÌNH THEO CHÂN BÁC MÙA VI – NĂM 2026: CUỘC THI TRỰC TUYẾN MYALOHA – BẢNG A, ĐỢT 1. Chủ đề: sinh học, công tác đoàn - đảng, chính trị - xã hội. Hình thức: cuộc thi, thử thách, cá nhân. Cuộc thi trực tuyến MyAloha - Bảng A (Đợt 1) là sân chơi giúp sinh viên tìm hiểu về cuộc đời, sự nghiệp, tư tưởng, đạo đức và phong cách Hồ Chí Minh, cũng như truyền thống của Đoàn - Hội. Người tham gia sẽ thực hiện bài thi trắc nghiệm trực tuyến để thử thách kiến thức và có cơ hội nhận giải thưởng cho thành tích cao nhất."
+      "embedding_text": "passage: [HTTCBVI] HÀNH TRÌNH THEO CHÂN BÁC MÙA VI – NĂM 2026: CUỘC THI TRỰC TUYẾN MYALOHA – BẢNG A, ĐỢT 1. Chủ đề: sinh học, công tác đoàn - đảng, chính trị - xã hội, văn hóa truyền thống. Hình thức: cuộc thi, thử thách, cá nhân. Cuộc thi trực tuyến MyAloha - Bảng A (Đợt 1) là sân chơi giúp sinh viên tìm hiểu về cuộc đời, sự nghiệp, tư tưởng, đạo đức và phong cách Hồ Chí Minh, cũng như truyền thống của Đoàn - Hội. Người tham gia sẽ thực hiện bài thi trắc nghiệm trực tuyến để thử thách kiến thức và có cơ hội nhận giải thưởng cho thành tích cao nhất."
     },
     {
       "embedding_row": 223,
@@ -4130,22 +4131,6 @@
     },
     {
       "embedding_row": 229,
-      "event_id": "db_373",
-      "event_title": "THAY AVATAR CHÀO ĐÓN CHIẾN DỊCH XUÂN TÌNH NGUYỆN 2027 🎊",
-      "topic": [
-        "cộng đồng",
-        "thiện nguyện",
-        "thi đua và danh hiệu"
-      ],
-      "format": [
-        "chiến dịch",
-        "hoạt động tình nguyện",
-        "tuyển thành viên"
-      ],
-      "embedding_text": "passage: THAY AVATAR CHÀO ĐÓN CHIẾN DỊCH XUÂN TÌNH NGUYỆN 2027 🎊. Chủ đề: cộng đồng, thiện nguyện, thi đua và danh hiệu. Hình thức: chiến dịch, hoạt động tình nguyện, tuyển thành viên. Không khí những ngày cuối năm đang rộn ràng hơn bao giờ hết khi sắc vàng hoa mai cùng linh vật Xuân Đinh Mùi chính thức cập bến. CLB Sinh viên 5 tốt HCMUS chính thức khởi động Chiến dịch Xuân tình nguyện năm 2027 với tinh thần nhiệt huyết và sẻ chia vì cộng đồng. Sáu đội hình tình nguyện đã sẵn sàng bước vào hành trình mang mùa xuân ấm áp đến với mọi người. Đội hình “Xuân sẻ"
-    },
-    {
-      "embedding_row": 230,
       "event_id": "db_374",
       "event_title": "WORKSHOP MACHINE LEARNING & AI FOR LIFE SCIENCES 2026",
       "topic": [
@@ -4160,7 +4145,7 @@
       "embedding_text": "passage: WORKSHOP MACHINE LEARNING & AI FOR LIFE SCIENCES 2026. Chủ đề: AI, sinh học, nghiên cứu khoa học. Hình thức: workshop, cá nhân. Workshop cung cấp kiến thức và kỹ năng thực hành ứng dụng trí tuệ nhân tạo (AI) và học máy (Machine Learning) trong lĩnh vực khoa học sự sống dành cho người học có nền tảng Python. Người tham gia sẽ được học tập trực tiếp từ các chuyên gia, thực hiện dự án Capstone và nhận chứng nhận từ Trường Đại học Khoa học tự nhiên nếu hoàn thành yêu cầu tham dự."
     },
     {
-      "embedding_row": 231,
+      "embedding_row": 230,
       "event_id": "db_376",
       "event_title": "TUYỂN QUÂN FESTIVAL 2027 – SÂN KHẤU ÂM NHẠC ĐANG CHỜ BẠN! 🎶",
       "topic": [
@@ -4175,7 +4160,7 @@
       "embedding_text": "passage: TUYỂN QUÂN FESTIVAL 2027 – SÂN KHẤU ÂM NHẠC ĐANG CHỜ BẠN! 🎶. Chủ đề: âm nhạc, vũ đạo và sân khấu, văn hóa truyền thống. Hình thức: ngày hội, tuyển thành viên. Một sân khấu âm nhạc quy mô lớn tại Trường Đại học Khoa học tự nhiên đang chuẩn bị trở lại! Festival 2027 không chỉ là nơi hội tụ những sắc màu âm nhạc mà còn là cơ hội để sinh viên thể hiện tài năng, cá tính và tinh thần nhiệt huyết của tuổi trẻ. Để chuẩn bị cho hành trình này, Khoa Địa chất chính thức tìm kiếm những gương mặt tài năng, nhiệt huyết, sẵn sàng cùng nhau góp mặt và tạo nên những dấu ấn riêng tại Festival 2027! Bạn có đam mê ca..."
     },
     {
-      "embedding_row": 232,
+      "embedding_row": 231,
       "event_id": "db_379",
       "event_title": "SAB in HCMUS - Tuyển tình nguyện viên Ấm Áp Mùa Đông",
       "topic": [
@@ -4189,7 +4174,7 @@
       "embedding_text": "passage: SAB in HCMUS - Tuyển tình nguyện viên Ấm Áp Mùa Đông. Chủ đề: thiện nguyện, cộng đồng. Hình thức: hoạt động tình nguyện, tuyển cộng tác viên. Chương trình Ấm Áp Mùa Đông là hoạt động thiện nguyện nhằm mang đến sự sẻ chia và hơi ấm cho các em nhỏ có hoàn cảnh đặc biệt tại Chùa Kỳ Quang 2. Các tình nguyện viên sẽ tham gia hỗ trợ tổ chức, giao lưu và trao gửi yêu thương đến các em trong chuyến thăm vào ngày 13/12/2026."
     },
     {
-      "embedding_row": 233,
+      "embedding_row": 232,
       "event_id": "db_380",
       "event_title": "[HTTT] Hội thảo “Định hướng phát triển hệ sinh thái và chuỗi giá trị ngành Công nghệ Robot và tự động hóa”",
       "topic": [
@@ -4197,7 +4182,8 @@
         "đổi mới sáng tạo",
         "kinh tế - kinh doanh",
         "công tác đoàn - đảng",
-        "kỹ năng mềm"
+        "kỹ năng mềm",
+        "nghiên cứu khoa học"
       ],
       "format": [
         "hội nghị",
@@ -4205,10 +4191,10 @@
         "diễn đàn",
         "cá nhân"
       ],
-      "embedding_text": "passage: [HTTT] Hội thảo “Định hướng phát triển hệ sinh thái và chuỗi giá trị ngành Công nghệ Robot và tự động hóa”. Chủ đề: điện tử - viễn thông, đổi mới sáng tạo, kinh tế - kinh doanh, công tác đoàn - đảng, kỹ năng mềm. Hình thức: hội nghị, seminar, diễn đàn, cá nhân. Hội thảo là diễn đàn kết nối các chuyên gia, nhà khoa học và doanh nghiệp để chia sẻ kinh nghiệm, đề xuất giải pháp thúc đẩy nghiên cứu và phát triển nguồn nhân lực trong lĩnh vực Robot và Tự động hóa. Người tham dự sẽ được lắng nghe các diễn giả trình bày về định hướng phát triển hệ sinh thái công nghệ này tại TP. Hồ Chí Minh."
+      "embedding_text": "passage: [HTTT] Hội thảo “Định hướng phát triển hệ sinh thái và chuỗi giá trị ngành Công nghệ Robot và tự động hóa”. Chủ đề: điện tử - viễn thông, đổi mới sáng tạo, kinh tế - kinh doanh, công tác đoàn - đảng, kỹ năng mềm, nghiên cứu khoa học. Hình thức: hội nghị, seminar, diễn đàn, cá nhân. Hội thảo là diễn đàn kết nối các chuyên gia, nhà khoa học và doanh nghiệp để chia sẻ kinh nghiệm, đề xuất giải pháp thúc đẩy nghiên cứu và phát triển nguồn nhân lực trong lĩnh vực Robot và Tự động hóa. Người tham dự sẽ được lắng nghe các diễn giả trình bày về định hướng phát triển hệ sinh thái công nghệ này tại TP. Hồ Chí Minh."
     },
     {
-      "embedding_row": 234,
+      "embedding_row": 233,
       "event_id": "db_381",
       "event_title": "Tuổi trẻ Trường Đại học Khoa học tự nhiên - Cuộc thi trực tuyến tìm hiểu Nghị quyết Đại hội XIV",
       "topic": [
@@ -4223,7 +4209,7 @@
       "embedding_text": "passage: Tuổi trẻ Trường Đại học Khoa học tự nhiên - Cuộc thi trực tuyến tìm hiểu Nghị quyết Đại hội XIV. Chủ đề: chính trị - xã hội, công tác đoàn - đảng. Hình thức: cuộc thi, cá nhân, hội nghị. Cuộc thi trực tuyến tìm hiểu Nghị quyết Đại hội XIV và Nghị quyết Hội nghị Trung ương lần thứ 2, 3, 4 khóa XIV của Đảng được tổ chức nhằm giúp sinh viên nắm vững các nội dung quan trọng. Người tham gia sẽ thực hiện bài thi trắc nghiệm trực tuyến trên ứng dụng Tuyên giáo với tối đa 03 lượt thi mỗi tuần."
     },
     {
-      "embedding_row": 235,
+      "embedding_row": 234,
       "event_id": "db_382",
       "event_title": "[THAM QUAN THƯ VIỆN] MỞ ĐĂNG KÝ THAM QUAN THƯ VIỆN CHUYẾN SỐ 3: THƯ VIỆN TRƯỜNG ĐẠI HỌC NGÂN HÀNG TP. HỒ CHÍ MINH",
       "topic": [
@@ -4239,7 +4225,7 @@
       "embedding_text": "passage: [THAM QUAN THƯ VIỆN] MỞ ĐĂNG KÝ THAM QUAN THƯ VIỆN CHUYẾN SỐ 3: THƯ VIỆN TRƯỜNG ĐẠI HỌC NGÂN HÀNG TP. HỒ CHÍ MINH. Chủ đề: học thuật, văn hóa truyền thống, kinh tế - kinh doanh, kỹ năng mềm. Hình thức: tham quan thực tế, cá nhân. Câu lạc bộ Sách tổ chức chuyến tham quan thực tế tại Thư viện trường Đại học Ngân hàng TP.HCM nhằm tạo cơ hội cho sinh viên khám phá không gian học tập hiện đại và giao lưu, học hỏi mô hình vận hành thư viện. Người tham gia sẽ được trải nghiệm hệ thống tài liệu phong phú, tham quan các khu vực tự học và kết nối với các bạn sinh viên có cùng đam mê đọc sách."
     },
     {
-      "embedding_row": 236,
+      "embedding_row": 235,
       "event_id": "db_383",
       "event_title": "[SINH VIÊN KHỎE ĐỢT 1] - Sinh viên khỏe đợt 1 năm 2026 - 2027",
       "topic": [
@@ -4254,21 +4240,23 @@
       "embedding_text": "passage: [SINH VIÊN KHỎE ĐỢT 1] - Sinh viên khỏe đợt 1 năm 2026 - 2027. Chủ đề: sức khỏe thể chất, thi đua và danh hiệu. Hình thức: thử thách, cá nhân, đồng đội. Chương trình Sinh viên khỏe đợt 1 năm 2026 - 2027 là hoạt động rèn luyện thể chất dành cho sinh viên, giúp các bạn chinh phục các thử thách vận động cá nhân hoặc đồng đội. Người tham gia sẽ thực hiện các bài tập như hít đất, tâng cầu, Jumping Jack hoặc squat tại cơ sở phường Chợ Quán để góp phần hoàn thành tiêu chí Thể lực tốt trong danh hiệu Sinh viên 5 tốt và nhận quà tặng hấp dẫn."
     },
     {
-      "embedding_row": 237,
+      "embedding_row": 236,
       "event_id": "db_385",
       "event_title": "[DEBUG CUỐI KỲ ĐỢT 1] - MỞ FORM ĐĂNG KÝ",
       "topic": [
         "học thuật",
         "lập trình",
-        "công tác đoàn - đảng"
+        "công tác đoàn - đảng",
+        "toán học"
       ],
       "format": [
-        "lớp học"
+        "lớp học",
+        "đồng đội"
       ],
-      "embedding_text": "passage: [DEBUG CUỐI KỲ ĐỢT 1] - MỞ FORM ĐĂNG KÝ. Chủ đề: học thuật, lập trình, công tác đoàn - đảng. Hình thức: lớp học. DEBUG Cuối Kỳ là hoạt động ôn tập thường niên giúp sinh viên khoa Công nghệ thông tin củng cố kiến thức trọng tâm, làm quen với các dạng bài thi của các học phần năm nhất. Người tham gia sẽ được hệ thống lại bài vở, luyện đề và nhận tài liệu hỗ trợ thông qua các buổi học trực tuyến trên nền tảng Zoom."
+      "embedding_text": "passage: [DEBUG CUỐI KỲ ĐỢT 1] - MỞ FORM ĐĂNG KÝ. Chủ đề: học thuật, lập trình, công tác đoàn - đảng, toán học. Hình thức: lớp học, đồng đội. DEBUG Cuối Kỳ là hoạt động ôn tập thường niên giúp sinh viên khoa Công nghệ thông tin củng cố kiến thức trọng tâm, làm quen với các dạng bài thi của các học phần năm nhất. Người tham gia sẽ được hệ thống lại bài vở, luyện đề và nhận tài liệu hỗ trợ thông qua các buổi học trực tuyến trên nền tảng Zoom."
     },
     {
-      "embedding_row": 238,
+      "embedding_row": 237,
       "event_id": "db_386",
       "event_title": "HỒI ỨC CHIẾN SỰ- GHI SỬ CÔNG ƠN",
       "topic": [
@@ -4284,7 +4272,7 @@
       "embedding_text": "passage: HỒI ỨC CHIẾN SỰ- GHI SỬ CÔNG ƠN. Chủ đề: văn hóa truyền thống, chính trị - xã hội, công tác đoàn - đảng. Hình thức: cuộc thi, đồng đội, thử thách. HỒI ỨC CHIẾN SỰ- GHI SỬ CÔNG ƠN là hoạt động chạy trạm theo đội, nơi sinh viên và học sinh cùng khám phá các địa điểm văn hóa, lịch sử tại TP. Hồ Chí Minh. Người tham gia sẽ vận dụng kiến thức, tư duy và khả năng phối hợp đồng đội để chinh phục các thử thách trong hành trình. Đội thi xuất sắc nhất sẽ có cơ hội nhận được tổng giải thưởng trị giá 1.500.000 đồng."
     },
     {
-      "embedding_row": 239,
+      "embedding_row": 238,
       "event_id": "db_387",
       "event_title": "Đoàn Khoa - Liên Chi Hội Khoa Toán - Tin học HCMUS - Giải bóng chuyền HCMUS ACTIVE YOUTH 2026",
       "topic": [
@@ -4299,7 +4287,7 @@
       "embedding_text": "passage: Đoàn Khoa - Liên Chi Hội Khoa Toán - Tin học HCMUS - Giải bóng chuyền HCMUS ACTIVE YOUTH 2026. Chủ đề: thể thao đồng đội, công tác đoàn - đảng, giải trí và đố vui. Hình thức: giải đấu, đồng đội. Giải bóng chuyền HCMUS ACTIVE YOUTH 2026 là sân chơi thể thao dành cho sinh viên Trường Đại học Khoa học tự nhiên, ĐHQG-HCM nhằm chào mừng kỷ niệm 30 năm thành lập Hội Sinh viên trường. Sinh viên tham gia theo hình thức đội hình bóng chuyền 6 người (Nam, Nữ) để giao lưu, tranh tài và phát huy tinh thần đồng đội."
     },
     {
-      "embedding_row": 240,
+      "embedding_row": 239,
       "event_id": "db_388",
       "event_title": "BEE Club - Tuyển quân Chiến dịch Xuân Tình Nguyện 2027",
       "topic": [
@@ -4318,7 +4306,7 @@
       "embedding_text": "passage: BEE Club - Tuyển quân Chiến dịch Xuân Tình Nguyện 2027. Chủ đề: cộng đồng, thiện nguyện, công tác đoàn - đảng, ngoại ngữ khác, tiếng anh. Hình thức: tuyển thành viên, chiến dịch, hoạt động tình nguyện, đồng đội. BEE Club tổ chức tuyển quân cho chiến dịch Xuân Tình Nguyện 2027 với hai đội hình hoạt động tại Phường Tân Phú và Phường Bình Hưng Hòa. Sinh viên tham gia sẽ có cơ hội phát huy thế mạnh ngoại ngữ, kết nối văn hóa, sẻ chia tri thức và lan tỏa những giá trị tích cực đến cộng đồng thông qua các hoạt động tình nguyện ý nghĩa."
     },
     {
-      "embedding_row": 241,
+      "embedding_row": 240,
       "event_id": "db_390",
       "event_title": "CHƯƠNG TRÌNH TẬP HUẤN SINH VIÊN “LÀM CHỦ TRÍ TUỆ NHÂN TẠO BẰNG TƯ DUY TOÁN HỌC”",
       "topic": [
@@ -4336,7 +4324,7 @@
       "embedding_text": "passage: CHƯƠNG TRÌNH TẬP HUẤN SINH VIÊN “LÀM CHỦ TRÍ TUỆ NHÂN TẠO BẰNG TƯ DUY TOÁN HỌC”. Chủ đề: AI, học thuật, kỹ năng số, toán học, kỹ năng mềm. Hình thức: tập huấn, workshop, cá nhân. Chương trình tập huấn giúp sinh viên khai thác hiệu quả các công cụ trí tuệ nhân tạo (AI) trong học tập và nghiên cứu thông qua tư duy toán học và kỹ năng xây dựng câu lệnh. Người tham gia sẽ được thực hành phân tích, kiểm chứng kết quả từ AI và tìm hiểu về các chuẩn mực liêm chính học thuật. Sinh viên tham dự cần mang theo máy tính xách tay cá nhân để thực hành trực tiếp tại sự kiện."
     },
     {
-      "embedding_row": 242,
+      "embedding_row": 241,
       "event_id": "db_391",
       "event_title": "Đoàn Khoa & Liên Chi Hội Khoa Sinh học - Công nghệ Sinh học ĐH KHTN - Tuyển tình nguyện viên Chiến dịch Xuân Tình Nguyện 2027",
       "topic": [
@@ -4356,7 +4344,7 @@
       "embedding_text": "passage: Đoàn Khoa & Liên Chi Hội Khoa Sinh học - Công nghệ Sinh học ĐH KHTN - Tuyển tình nguyện viên Chiến dịch Xuân Tình Nguyện 2027. Chủ đề: cộng đồng, thiện nguyện, công tác đoàn - đảng, sinh học, hướng nghiệp, giải trí và đố vui. Hình thức: chiến dịch, hoạt động tình nguyện, tuyển cộng tác viên, tuyển thành viên. Chiến dịch Xuân Tình Nguyện 2027 của Khoa Sinh học - Công nghệ Sinh học tuyển tình nguyện viên tham gia vào 08 đội hình với các hoạt động ý nghĩa như tổ chức sân chơi cho trẻ em, cải tạo cảnh quan và hỗ trợ cộng đồng tại nhiều địa phương. Sinh viên sẽ tham gia phỏng vấn trực tiếp để trở thành chiến sĩ tình nguyện, góp phần mang đến một mùa xuân ấm áp và trọn vẹn yêu thương."
     },
     {
-      "embedding_row": 243,
+      "embedding_row": 242,
       "event_id": "db_392",
       "event_title": "SEMINAR: NATURAL GRADIENT FOR STATISTICAL OPTIMISATION: THEORY, COMPUTATION AND APPLICATIONS",
       "topic": [
@@ -4374,7 +4362,7 @@
       "embedding_text": "passage: SEMINAR: NATURAL GRADIENT FOR STATISTICAL OPTIMISATION: THEORY, COMPUTATION AND APPLICATIONS. Chủ đề: học thuật, nghiên cứu khoa học, toán học, AI, kinh tế - kinh doanh. Hình thức: seminar, hội nghị, lễ tuyên dương. Khoa Toán - Tin học tổ chức buổi seminar chuyên đề về phương pháp Natural Gradient trong tối ưu hóa thống kê với sự trình bày của GS. Trần Minh Ngọc từ Đại học Sydney. Người tham dự sẽ được tìm hiểu về lý thuyết, tính toán và các ứng dụng thực tiễn của phương pháp này trên các không gian tham số khác nhau, đặc biệt là các mô hình trên đa tạp Riemannian."
     },
     {
-      "embedding_row": 244,
+      "embedding_row": 243,
       "event_id": "db_393",
       "event_title": "HỘI THẢO ĐỊNH HƯỚNG NGHỀ NGHIỆP: TỪ TƯ DUY TOÁN HỌC ĐẾN CƠ HỘI NGHỀ NGHIỆP TẠI PI ASSOCIATES & MOMO",
       "topic": [
@@ -4392,7 +4380,7 @@
       "embedding_text": "passage: HỘI THẢO ĐỊNH HƯỚNG NGHỀ NGHIỆP: TỪ TƯ DUY TOÁN HỌC ĐẾN CƠ HỘI NGHỀ NGHIỆP TẠI PI ASSOCIATES & MOMO. Chủ đề: toán học, hướng nghiệp, việc làm và thực tập, AI, lập trình, điện tử - viễn thông. Hình thức: tọa đàm, seminar. Hội thảo giúp sinh viên khám phá cách vận dụng tư duy toán học và năng lực phân tích trong môi trường doanh nghiệp thông qua các chia sẻ từ Pi Associates và MoMo. Người tham dự sẽ tìm hiểu về lĩnh vực nghiên cứu định lượng, các cơ hội thực tập, việc làm trong ngành công nghệ và dữ liệu, đồng thời có cơ hội giao lưu trực tiếp với đại diện doanh nghiệp."
     },
     {
-      "embedding_row": 245,
+      "embedding_row": 244,
       "event_id": "db_394",
       "event_title": "Đoàn khoa - Liên Chi Hội khoa Hóa học ĐH.KHTN - Sát hạch thể lực Thanh niên khỏe",
       "topic": [
@@ -4409,7 +4397,7 @@
       "embedding_text": "passage: Đoàn khoa - Liên Chi Hội khoa Hóa học ĐH.KHTN - Sát hạch thể lực Thanh niên khỏe. Chủ đề: sức khỏe thể chất, thi đua và danh hiệu, hóa học, công tác đoàn - đảng, sức khỏe tinh thần. Hình thức: thử thách, cá nhân. Hoạt động \"Thanh niên khỏe\" tháng 12 là sân chơi rèn luyện thể lực dành cho sinh viên, giúp nâng cao sức khỏe và giải tỏa căng thẳng sau giờ học. Sinh viên tham gia sẽ thực hiện các bài tập như plank, jumping jack, nhảy dây, squat và hít đất, với cơ hội nhận Giấy chứng nhận \"Thể lực tốt\" để hỗ trợ xét danh hiệu \"Sinh viên 5 tốt\" nếu đạt yêu cầu."
     },
     {
-      "embedding_row": 246,
+      "embedding_row": 245,
       "event_id": "db_395",
       "event_title": "Cuộc thi trực tuyến tìm hiểu Nghị quyết Đại hội XIV và Nghị quyết Hội nghị Trung ương lần thứ 2, 3, 4 khóa XIV của Đảng",
       "topic": [
@@ -4424,7 +4412,7 @@
       "embedding_text": "passage: Cuộc thi trực tuyến tìm hiểu Nghị quyết Đại hội XIV và Nghị quyết Hội nghị Trung ương lần thứ 2, 3, 4 khóa XIV của Đảng. Chủ đề: chính trị - xã hội, công tác đoàn - đảng. Hình thức: cuộc thi, cá nhân, hội nghị. Cuộc thi trực tuyến nhằm giúp sinh viên tìm hiểu về các Nghị quyết quan trọng của Đảng thông qua hình thức trả lời câu hỏi trắc nghiệm trên ứng dụng Tuyên giáo. Người tham gia sẽ thực hiện bài thi trực tuyến gồm 10 câu hỏi và dự đoán tổng số lượt dự thi trong tuần với tối đa 03 lượt thi mỗi tuần."
     },
     {
-      "embedding_row": 247,
+      "embedding_row": 246,
       "event_id": "db_396",
       "event_title": "CLB Sinh viên 5 Tốt HCMUS - Chiến dịch Xuân tình nguyện 2027",
       "topic": [
@@ -4446,7 +4434,7 @@
       "embedding_text": "passage: CLB Sinh viên 5 Tốt HCMUS - Chiến dịch Xuân tình nguyện 2027. Chủ đề: cộng đồng, thiện nguyện, điện tử - viễn thông, công tác đoàn - đảng, hướng nghiệp, nhiếp ảnh và làm phim, văn hóa truyền thống. Hình thức: chiến dịch, hoạt động tình nguyện, tuyển thành viên, quyên góp, tuyển cộng tác viên. Chiến dịch Xuân tình nguyện 2027 là hành trình thiện nguyện ý nghĩa dành cho sinh viên tại TP.HCM với nhiều đội hình hoạt động đa dạng như hỗ trợ nấu ăn, thăm hỏi gia đình chính sách, tổ chức sân chơi thiếu nhi và gây quỹ. Sinh viên tham gia sẽ có cơ hội rèn luyện bản lĩnh, đóng góp sức trẻ cho cộng đồng và lưu giữ những kỷ niệm đẹp trong mùa Tết thông qua các hoạt động thực tế tại địa phương."
     },
     {
-      "embedding_row": 248,
+      "embedding_row": 247,
       "event_id": "db_397",
       "event_title": "CLB Sinh viên 5 Tốt HCMUS - Hoạt động gây quỹ Chiến dịch Xuân Tình Nguyện 2027",
       "topic": [
@@ -4463,7 +4451,7 @@
       "embedding_text": "passage: CLB Sinh viên 5 Tốt HCMUS - Hoạt động gây quỹ Chiến dịch Xuân Tình Nguyện 2027. Chủ đề: thiện nguyện, cộng đồng, kinh tế - kinh doanh, thi đua và danh hiệu. Hình thức: quyên góp, chiến dịch, hoạt động tình nguyện. Câu lạc bộ Sinh viên 5 Tốt tổ chức hoạt động gây quỹ \"Gây Tết yêu thương - Dựng xuân ấm áp\" nhằm hỗ trợ cho Chiến dịch Xuân Tình Nguyện 2027. Sinh viên có thể tham gia ủng hộ bằng cách mua các sản phẩm như bánh kẹo và móc khóa thông qua hình thức đặt hàng trực tuyến hoặc mua trực tiếp tại các gian hàng đặt tại cơ sở 1 và cơ sở 2 của trường."
     },
     {
-      "embedding_row": 249,
+      "embedding_row": 248,
       "event_id": "db_399",
       "event_title": "[HỘI NGHỊ MỞ RỘNG CÂU LẠC BỘ SÁCH NHIỆM KỲ 2025 - 2027] RA MẮT BAN CHỦ NHIỆM CÂU LẠC BỘ SÁCH NHIỆM KỲ 2025 - 2027, GIAI ĐOẠN 2026 - 2027💥💥💥",
       "topic": [],
@@ -4473,7 +4461,7 @@
       "embedding_text": "passage: [HỘI NGHỊ MỞ RỘNG CÂU LẠC BỘ SÁCH NHIỆM KỲ 2025 - 2027] RA MẮT BAN CHỦ NHIỆM CÂU LẠC BỘ SÁCH NHIỆM KỲ 2025 - 2027, GIAI ĐOẠN 2026 - 2027💥💥💥. Hình thức: hội nghị. Vào 14 giờ chiều ngày 22/11/2026, tại Hội trường Viện Tế bào gốc, Cơ sở 2 - Đông Hòa, trường Đại học Khoa học tự nhiên, ĐHQG-HCM, Câu lạc bộ Sách đã tổ chức thành công Hội nghị Mở rộng Câu lạc bộ Sách nhiệm kỳ 2025 - 2027. Hội nghị đã thông qua kết quả kiện toàn và chính thức công bố Ban Chủ nhiệm cho giai đoạn mới. Cụ thể, xin được trân trọng ra mắt Ban Chủ nhiệm Câu lạc bộ Sách nhiệm kỳ 2025 - 2027, giai đoạn 2026 - 2027 gồm 05 đồng chí. Đ/c..."
     },
     {
-      "embedding_row": 250,
+      "embedding_row": 249,
       "event_id": "db_400",
       "event_title": "Đoàn - Hội Khoa Điện tử - Viễn thông - Nộp hồ sơ xét trao danh hiệu “Thanh niên tiên tiến làm theo lời Bác” và “Tập thể tiên tiến làm theo lời Bác”",
       "topic": [
@@ -4482,17 +4470,18 @@
         "nghiên cứu khoa học",
         "điện tử - viễn thông",
         "cộng đồng",
-        "thiện nguyện"
+        "thiện nguyện",
+        "sinh học"
       ],
       "format": [
         "nộp hồ sơ",
         "hoạt động tình nguyện",
         "cá nhân"
       ],
-      "embedding_text": "passage: Đoàn - Hội Khoa Điện tử - Viễn thông - Nộp hồ sơ xét trao danh hiệu “Thanh niên tiên tiến làm theo lời Bác” và “Tập thể tiên tiến làm theo lời Bác”. Chủ đề: công tác đoàn - đảng, thi đua và danh hiệu, nghiên cứu khoa học, điện tử - viễn thông, cộng đồng, thiện nguyện. Hình thức: nộp hồ sơ, hoạt động tình nguyện, cá nhân. Đoàn khoa Điện tử - Viễn thông triển khai hỗ trợ sinh viên và các Chi đoàn hoàn thiện hồ sơ xét trao danh hiệu “Thanh niên tiên tiến làm theo lời Bác” và “Tập thể tiên tiến làm theo lời Bác” năm 2026. Sinh viên và tập thể có thể đăng ký xét trao trên nhiều lĩnh vực như học tập, nghiên cứu khoa học, tình nguyện, hội nhập và cán bộ Đoàn - Hội tiêu biểu."
+      "embedding_text": "passage: Đoàn - Hội Khoa Điện tử - Viễn thông - Nộp hồ sơ xét trao danh hiệu “Thanh niên tiên tiến làm theo lời Bác” và “Tập thể tiên tiến làm theo lời Bác”. Chủ đề: công tác đoàn - đảng, thi đua và danh hiệu, nghiên cứu khoa học, điện tử - viễn thông, cộng đồng, thiện nguyện, sinh học. Hình thức: nộp hồ sơ, hoạt động tình nguyện, cá nhân. Đoàn khoa Điện tử - Viễn thông triển khai hỗ trợ sinh viên và các Chi đoàn hoàn thiện hồ sơ xét trao danh hiệu “Thanh niên tiên tiến làm theo lời Bác” và “Tập thể tiên tiến làm theo lời Bác” năm 2026. Sinh viên và tập thể có thể đăng ký xét trao trên nhiều lĩnh vực như học tập, nghiên cứu khoa học, tình nguyện, hội nhập và cán bộ Đoàn - Hội tiêu biểu."
     },
     {
-      "embedding_row": 251,
+      "embedding_row": 250,
       "event_id": "db_401",
       "event_title": "[HTTT] ĐẤU TRƯỜNG VINH QUANG 2026",
       "topic": [
@@ -4503,12 +4492,13 @@
         "giải đấu",
         "đồng đội",
         "thử thách",
-        "lễ tuyên dương"
+        "lễ tuyên dương",
+        "cuộc thi"
       ],
-      "embedding_text": "passage: [HTTT] ĐẤU TRƯỜNG VINH QUANG 2026. Chủ đề: thể thao điện tử, điện tử - viễn thông. Hình thức: giải đấu, đồng đội, thử thách, lễ tuyên dương. Đấu trường Vinh quang 2026 là giải đấu thể thao điện tử dành cho sinh viên các trường cao đẳng, đại học tại TP.HCM nhằm tạo sân chơi thể hiện bản lĩnh và tinh thần đồng đội. Người tham gia sẽ tranh tài trong các trận đấu Liên Quân Mobile để giành các giải thưởng tiền mặt, thẻ giảm giá và cúp vô địch."
+      "embedding_text": "passage: [HTTT] ĐẤU TRƯỜNG VINH QUANG 2026. Chủ đề: thể thao điện tử, điện tử - viễn thông. Hình thức: giải đấu, đồng đội, thử thách, lễ tuyên dương, cuộc thi. Đấu trường Vinh quang 2026 là giải đấu thể thao điện tử dành cho sinh viên các trường cao đẳng, đại học tại TP.HCM nhằm tạo sân chơi thể hiện bản lĩnh và tinh thần đồng đội. Người tham gia sẽ tranh tài trong các trận đấu Liên Quân Mobile để giành các giải thưởng tiền mặt, thẻ giảm giá và cúp vô địch."
     },
     {
-      "embedding_row": 252,
+      "embedding_row": 251,
       "event_id": "db_402",
       "event_title": "TFT USEC SERIES I x CHONCC",
       "topic": [
@@ -4523,7 +4513,7 @@
       "embedding_text": "passage: TFT USEC SERIES I x CHONCC. Chủ đề: thể thao điện tử, giải trí và đố vui, AI. Hình thức: giải đấu, cá nhân. CLB Thể thao điện tử Trường ĐH Khoa học tự nhiên tổ chức giải đấu TFT USEC Series I với thể thức BO1 chế độ CHONCC dành cho các cờ thủ. Người tham gia sẽ tranh tài qua 2 trận đấu để tìm ra người xuất sắc nhất giành giải thưởng 100.000đ."
     },
     {
-      "embedding_row": 253,
+      "embedding_row": 252,
       "event_id": "db_403",
       "event_title": "Google Developer Groups On Campus - AI Riser Vietnam",
       "topic": [
@@ -4540,7 +4530,7 @@
       "embedding_text": "passage: Google Developer Groups On Campus - AI Riser Vietnam. Chủ đề: AI, lập trình, đổi mới sáng tạo, khởi nghiệp, cộng đồng. Hình thức: workshop, hybrid. Chương trình AI Riser Vietnam mang đến cơ hội cho sinh viên và các nhà phát triển trải nghiệm xây dựng giải pháp AI hoàn chỉnh thông qua phương pháp Vibecoding. Người tham gia sẽ được kết nối với các chuyên gia, thực hành tại chuỗi sự kiện workshop trực tiếp và trực tuyến, đồng thời nhận giấy chứng nhận cùng nhiều quà tặng độc quyền từ chương trình."
     },
     {
-      "embedding_row": 254,
+      "embedding_row": 253,
       "event_id": "db_404",
       "event_title": "CLB Học Thuật Khoa Toán-Tin học - Chiến dịch Hỗ trợ ôn tập cuối kỳ I",
       "topic": [
@@ -4555,7 +4545,7 @@
       "embedding_text": "passage: CLB Học Thuật Khoa Toán-Tin học - Chiến dịch Hỗ trợ ôn tập cuối kỳ I. Chủ đề: học thuật, toán học. Hình thức: lớp học, workshop, chiến dịch. Chương trình hỗ trợ sinh viên ôn tập các môn Toán rời rạc 1A và Giải tích 1A thông qua việc hệ thống hóa kiến thức trọng tâm và luyện đề thực chiến. Người tham gia sẽ được hướng dẫn giải bài tập trực tiếp tại lớp, nhận đề thi tham khảo qua email để tự rèn luyện và được ban chuyên môn chấm bài, góp ý chi tiết sau buổi học."
     },
     {
-      "embedding_row": 255,
+      "embedding_row": 254,
       "event_id": "db_405",
       "event_title": "Đoàn khoa - Liên chi Hội Khoa Môi trường - Chuỗi hoạt động Hành trình Chạm 5 Tốt",
       "topic": [
@@ -4576,7 +4566,7 @@
       "embedding_text": "passage: Đoàn khoa - Liên chi Hội Khoa Môi trường - Chuỗi hoạt động Hành trình Chạm 5 Tốt. Chủ đề: thi đua và danh hiệu, công tác đoàn - đảng, học thuật, nghiên cứu khoa học, môi trường, ngoại ngữ khác, kỹ năng mềm. Hình thức: chiến dịch, thử thách, workshop, hoạt động tình nguyện. Chuỗi hoạt động \"Hành trình Chạm 5 Tốt\" được triển khai nhằm hỗ trợ sinh viên hệ thống hóa thông tin và chủ động lập kế hoạch rèn luyện để đạt danh hiệu \"Sinh viên 5 tốt\". Thông qua lộ trình kéo dài từ tháng 12/2026 đến tháng 05/2027, sinh viên sẽ tham gia các hoạt động được phân bổ theo từng nhóm tiêu chí cụ thể như thể lực, ngoại ngữ, tình nguyện, kỹ năng, đạo đức và học tập. Chương trình giúp sinh viên định hướng mục tiêu rõ ràng, cân đối thời gian hiệu quả và nhận được sự đồng hành xuyên suốt từ Ban Tổ chức."
     },
     {
-      "embedding_row": 256,
+      "embedding_row": 255,
       "event_id": "db_407",
       "event_title": "Cá Voi Vượt Vũ Môn - Luyện đề Offline",
       "topic": [
@@ -4592,7 +4582,7 @@
       "embedding_text": "passage: Cá Voi Vượt Vũ Môn - Luyện đề Offline. Chủ đề: học thuật, lập trình, AI, tiếng anh. Hình thức: lớp học, workshop. Chương trình Cá Voi Vượt Vũ Môn tổ chức các buổi ôn tập trực tiếp tại trường nhằm hỗ trợ sinh viên hệ thống lại kiến thức và làm quen với các dạng đề thi cuối kỳ. Người tham gia sẽ được thực hành giải đề, chữa bài và trao đổi trực tiếp với các diễn giả để giải đáp những thắc mắc chuyên môn cho các môn học như Mạng máy tính, Hệ thống máy tính và Cơ sở lập trình."
     },
     {
-      "embedding_row": 257,
+      "embedding_row": 256,
       "event_id": "db_408",
       "event_title": "THI THỬ TOEIC – VƯƠN TẦM HỘI NHẬP",
       "topic": [
@@ -4608,7 +4598,7 @@
       "embedding_text": "passage: THI THỬ TOEIC – VƯƠN TẦM HỘI NHẬP. Chủ đề: tiếng anh, thi đua và danh hiệu, ngoại ngữ khác, học thuật. Hình thức: cuộc thi, cá nhân. Cuộc thi thi thử TOEIC 2 kỹ năng nghe và đọc giúp sinh viên đánh giá năng lực ngoại ngữ và tích lũy minh chứng cho tiêu chí Hội nhập tốt. Người tham gia sẽ làm bài thi trực tiếp với đề thi sát thực tế, đồng thời có cơ hội nhận giải thưởng tiền mặt và ưu đãi học phí từ Trung tâm Anh ngữ Ehouse."
     },
     {
-      "embedding_row": 258,
+      "embedding_row": 257,
       "event_id": "db_409",
       "event_title": "SAB in HCMUS - Tuyển cộng tác viên tình nguyện Bước Chân Yêu Thương",
       "topic": [
@@ -4627,6 +4617,473 @@
         "đồng đội"
       ],
       "embedding_text": "passage: SAB in HCMUS - Tuyển cộng tác viên tình nguyện Bước Chân Yêu Thương. Chủ đề: cộng đồng, thiện nguyện, AI, an toàn thông tin, môi trường, kỹ năng số. Hình thức: tuyển cộng tác viên, hoạt động tình nguyện, workshop, hội thao, đồng đội. Chương trình tình nguyện Bước Chân Yêu Thương tuyển 30 cộng tác viên tham gia hành trình 2 ngày 1 đêm tại tỉnh Vĩnh Long với nhiều hoạt động ý nghĩa. Các tình nguyện viên sẽ tham gia tổ chức workshop an toàn thông tin, ứng dụng AI trong giảng dạy, gian hàng STEM, xây dựng sân chơi tái chế, hành động xanh, hỗ trợ dịch vụ công và thăm hỏi gia đình chính sách."
+    },
+    {
+      "embedding_row": 258,
+      "event_id": "db_410",
+      "event_title": "Đoàn - Hội Khoa Điện tử - Viễn thông - Tuyển quân Chiến sĩ Xuân tình nguyện 2027",
+      "topic": [
+        "cộng đồng",
+        "thiện nguyện",
+        "điện tử - viễn thông",
+        "công tác đoàn - đảng",
+        "hướng nghiệp",
+        "thi đua và danh hiệu",
+        "văn hóa truyền thống"
+      ],
+      "format": [
+        "chiến dịch",
+        "hoạt động tình nguyện",
+        "tuyển thành viên"
+      ],
+      "embedding_text": "passage: Đoàn - Hội Khoa Điện tử - Viễn thông - Tuyển quân Chiến sĩ Xuân tình nguyện 2027. Chủ đề: cộng đồng, thiện nguyện, điện tử - viễn thông, công tác đoàn - đảng, hướng nghiệp, thi đua và danh hiệu, văn hóa truyền thống. Hình thức: chiến dịch, hoạt động tình nguyện, tuyển thành viên. Liên chi Hội Khoa Điện tử - Viễn thông phối hợp cùng CLB Sinh viên 5 Tốt HCMUS tổ chức tuyển quân cho Đội hình “Xuân sẻ chia” thuộc Chiến dịch Xuân tình nguyện 2027. Các chiến sĩ sẽ tham gia các hoạt động thiết thực tại Chùa Kỳ Quang 2 như trang trí Tết, tổ chức gian hàng trò chơi, hỗ trợ nấu ăn và dọn dẹp để mang đến một mùa Tết ấm áp cho cộng đồng."
+    },
+    {
+      "embedding_row": 259,
+      "event_id": "db_411",
+      "event_title": "Đoàn khoa × Liên chi Hội Khoa Vật lý - Vật lý Kỹ thuật - Lễ Tuyên dương “Sinh viên 5 Tốt” cấp Khoa năm học 2025 - 2026",
+      "topic": [
+        "thi đua và danh hiệu",
+        "vật lý",
+        "công tác đoàn - đảng"
+      ],
+      "format": [
+        "lễ tuyên dương",
+        "cá nhân"
+      ],
+      "embedding_text": "passage: Đoàn khoa × Liên chi Hội Khoa Vật lý - Vật lý Kỹ thuật - Lễ Tuyên dương “Sinh viên 5 Tốt” cấp Khoa năm học 2025 - 2026. Chủ đề: thi đua và danh hiệu, vật lý, công tác đoàn - đảng. Hình thức: lễ tuyên dương, cá nhân. Liên chi Hội khoa Vật lý - Vật lý kỹ thuật tổ chức Lễ Tuyên dương “Sinh viên 5 Tốt” nhằm vinh danh những cá nhân xuất sắc đạt được danh hiệu cao quý này trong năm học 2025 - 2026. Sự kiện là dịp để sinh viên cùng chung vui, học hỏi và truyền lửa đam mê cho các thế hệ sinh viên tiếp theo."
+    },
+    {
+      "embedding_row": 260,
+      "event_id": "db_412",
+      "event_title": "[SINH VIÊN KHỎE ĐỢT 1] - HẸN GẶP BẠN TẠI CƠ SỞ PHƯỜNG CHỢ QUÁN!",
+      "topic": [
+        "sức khỏe thể chất",
+        "thi đua và danh hiệu"
+      ],
+      "format": [
+        "thử thách",
+        "cá nhân",
+        "đồng đội"
+      ],
+      "embedding_text": "passage: [SINH VIÊN KHỎE ĐỢT 1] - HẸN GẶP BẠN TẠI CƠ SỞ PHƯỜNG CHỢ QUÁN!. Chủ đề: sức khỏe thể chất, thi đua và danh hiệu. Hình thức: thử thách, cá nhân, đồng đội. Chương trình Sinh viên khỏe đợt 1 năm học 2026 - 2027 là hoạt động rèn luyện thể chất dành cho sinh viên Trường Đại học Khoa học Tự nhiên. Người tham gia có thể chọn thi đấu theo hình thức cá nhân hoặc đồng đội bằng cách hoàn thành các thử thách vận động như hít đất, tâng cầu, Jumping Jack và squat. Hoạt động giúp sinh viên nâng cao sức khỏe, chinh phục tiêu chí 'Thể lực tốt' cho danh hiệu 'Sinh viên 5 tốt' và nhận nhiều phần quà hấp dẫn."
+    },
+    {
+      "embedding_row": 261,
+      "event_id": "db_413",
+      "event_title": "Đoàn khoa - Liên chi Hội CNTT KHTN - Khảo sát chiến sĩ Xuân Tình Nguyện 2027",
+      "topic": [
+        "cộng đồng",
+        "thiện nguyện"
+      ],
+      "format": [
+        "khảo sát",
+        "chiến dịch",
+        "hoạt động tình nguyện"
+      ],
+      "embedding_text": "passage: Đoàn khoa - Liên chi Hội CNTT KHTN - Khảo sát chiến sĩ Xuân Tình Nguyện 2027. Chủ đề: cộng đồng, thiện nguyện. Hình thức: khảo sát, chiến dịch, hoạt động tình nguyện. Ban Tổ chức chiến dịch Xuân Tình Nguyện 2027 thực hiện khảo sát nhằm nắm bắt số lượng chiến sĩ tham gia, thời gian hoạt động của các đội hình và nguyện vọng đặt áo của sinh viên. Đây là bước chuẩn bị cần thiết để đảm bảo công tác tổ chức cho chiến dịch tình nguyện sắp tới được chu đáo và hiệu quả."
+    },
+    {
+      "embedding_row": 262,
+      "event_id": "db_414",
+      "event_title": "Liên hoan văn nghệ - Ngày hội Tiếp bước truyền thống học sinh, sinh viên TP.HCM năm 2026",
+      "topic": [
+        "văn hóa truyền thống",
+        "vũ đạo và sân khấu",
+        "âm nhạc"
+      ],
+      "format": [
+        "hội diễn",
+        "ngày hội"
+      ],
+      "embedding_text": "passage: Liên hoan văn nghệ - Ngày hội Tiếp bước truyền thống học sinh, sinh viên TP.HCM năm 2026. Chủ đề: văn hóa truyền thống, vũ đạo và sân khấu, âm nhạc. Hình thức: hội diễn, ngày hội. Liên hoan văn nghệ là sân chơi để học sinh, sinh viên thể hiện tài năng nghệ thuật và lan tỏa các giá trị truyền thống tốt đẹp của thế hệ trẻ thành phố. Người tham gia sẽ trình diễn các tiết mục văn nghệ đặc sắc trong khuôn khổ Ngày hội Tiếp bước truyền thống học sinh, sinh viên TP.HCM năm 2026."
+    },
+    {
+      "embedding_row": 263,
+      "event_id": "db_415",
+      "event_title": "Nhà Văn hóa Sinh viên TP. Hồ Chí Minh - Liên hoan Câu lạc bộ – Đội – Nhóm",
+      "topic": [
+        "công tác đoàn - đảng",
+        "kỹ năng mềm",
+        "giải trí và đố vui"
+      ],
+      "format": [
+        "ngày hội"
+      ],
+      "embedding_text": "passage: Nhà Văn hóa Sinh viên TP. Hồ Chí Minh - Liên hoan Câu lạc bộ – Đội – Nhóm. Chủ đề: công tác đoàn - đảng, kỹ năng mềm, giải trí và đố vui. Hình thức: ngày hội. Liên hoan Câu lạc bộ – Đội – Nhóm là sân chơi dành cho học sinh, sinh viên giao lưu, kết nối và khám phá các lĩnh vực hoạt động đa dạng. Người tham gia có cơ hội mở rộng mạng lưới bạn bè, học hỏi kinh nghiệm và tự tin thể hiện cá tính, tài năng cũng như tinh thần sáng tạo của tuổi trẻ."
+    },
+    {
+      "embedding_row": 264,
+      "event_id": "db_416",
+      "event_title": "CHƯƠNG TRÌNH HỌC BỔNG SAU ĐẠI HỌC NĂM 2026 DO TẬP ĐOÀN CT GROUP TÀI TRỢ",
+      "topic": [
+        "nghiên cứu khoa học",
+        "điện tử - viễn thông",
+        "việc làm và thực tập",
+        "học bổng và tài chính"
+      ],
+      "format": [
+        "cá nhân"
+      ],
+      "embedding_text": "passage: CHƯƠNG TRÌNH HỌC BỔNG SAU ĐẠI HỌC NĂM 2026 DO TẬP ĐOÀN CT GROUP TÀI TRỢ. Chủ đề: nghiên cứu khoa học, điện tử - viễn thông, việc làm và thực tập, học bổng và tài chính. Hình thức: cá nhân. 1. Giá trị học bổng. Giá trị học bổng: Hỗ trợ 100% học phí trong thời gian đào tạo tiêu chuẩn (nghiên cứu sinh 03 năm, học viên 02 năm). 2. Đối tượng và điều kiện cấp học"
+    },
+    {
+      "embedding_row": 265,
+      "event_id": "db_417",
+      "event_title": "SEMINAR GIẢI TÍCH: VỀ ĐỐI XỨNG TRONG KHÔNG GIAN THAM SỐ VÀ ĐỊNH LUẬT BẢO TOÀN TRONG DÒNG GRADIENT",
+      "topic": [
+        "toán học",
+        "AI",
+        "nghiên cứu khoa học",
+        "lập trình",
+        "vật lý"
+      ],
+      "format": [
+        "seminar"
+      ],
+      "embedding_text": "passage: SEMINAR GIẢI TÍCH: VỀ ĐỐI XỨNG TRONG KHÔNG GIAN THAM SỐ VÀ ĐỊNH LUẬT BẢO TOÀN TRONG DÒNG GRADIENT. Chủ đề: toán học, AI, nghiên cứu khoa học, lập trình, vật lý. Hình thức: seminar. Seminar Giải tích là buổi báo cáo chuyên sâu về mối liên hệ giữa đối xứng trong không gian tham số và các định luật bảo toàn trong dòng gradient, với ứng dụng cụ thể trong mạng nơ-ron và tối ưu hóa. Người tham dự sẽ có cơ hội lắng nghe chia sẻ từ chuyên gia về khuôn khổ hình học mô tả các khái niệm này và thảo luận về các hướng nghiên cứu liên quan đến Toán học, Vật lý và Trí tuệ nhân tạo."
+    },
+    {
+      "embedding_row": 266,
+      "event_id": "db_418",
+      "event_title": "Tuổi trẻ Trường Đại học Khoa học tự nhiên - Tuyển chiến sĩ Xuân tình nguyện 2027",
+      "topic": [
+        "cộng đồng",
+        "thiện nguyện",
+        "công tác đoàn - đảng",
+        "thi đua và danh hiệu"
+      ],
+      "format": [
+        "chiến dịch",
+        "hoạt động tình nguyện",
+        "tuyển cộng tác viên",
+        "đồng đội"
+      ],
+      "embedding_text": "passage: Tuổi trẻ Trường Đại học Khoa học tự nhiên - Tuyển chiến sĩ Xuân tình nguyện 2027. Chủ đề: cộng đồng, thiện nguyện, công tác đoàn - đảng, thi đua và danh hiệu. Hình thức: chiến dịch, hoạt động tình nguyện, tuyển cộng tác viên, đồng đội. Chiến dịch Xuân tình nguyện 2027 là cơ hội để sinh viên tham gia các hoạt động tình nguyện ý nghĩa, đóng góp giá trị cho cộng đồng và rèn luyện kỹ năng qua nhiều đội hình khác nhau. Sinh viên sẽ tham gia vào các hoạt động như gieo tri thức, hỗ trợ trẻ em, ghi dấu khoảnh khắc và san sẻ yêu thương trong dịp Tết đến xuân về."
+    },
+    {
+      "embedding_row": 267,
+      "event_id": "db_419",
+      "event_title": "Liên hoan Tiểu phẩm tuyên truyền học sinh, sinh viên năm 2026",
+      "topic": [
+        "vũ đạo và sân khấu",
+        "chính trị - xã hội",
+        "đổi mới sáng tạo",
+        "kinh tế - kinh doanh"
+      ],
+      "format": [
+        "cuộc thi",
+        "hội diễn",
+        "đồng đội",
+        "lễ tuyên dương"
+      ],
+      "embedding_text": "passage: Liên hoan Tiểu phẩm tuyên truyền học sinh, sinh viên năm 2026. Chủ đề: vũ đạo và sân khấu, chính trị - xã hội, đổi mới sáng tạo, kinh tế - kinh doanh. Hình thức: cuộc thi, hội diễn, đồng đội, lễ tuyên dương. Liên hoan Tiểu phẩm tuyên truyền học sinh, sinh viên năm 2026 là sân chơi sáng tạo dành cho các đội thi thể hiện tài năng diễn xuất và truyền tải thông điệp ý nghĩa qua các kịch bản tiểu phẩm. Các đội tham gia sẽ trải qua vòng sơ khảo vào ngày 12/12/2026 và vòng chung kết, trao giải vào ngày 20/12/2026 tại Trường Đại học Kinh tế - Luật, ĐHQG-HCM."
+    },
+    {
+      "embedding_row": 268,
+      "event_id": "db_420",
+      "event_title": "FIT HCMUS Kênh Hoạt động - Nộp hồ sơ xét chọn danh hiệu Thanh niên và Tập thể tiên tiến làm theo lời Bác",
+      "topic": [
+        "thi đua và danh hiệu",
+        "công tác đoàn - đảng",
+        "nghiên cứu khoa học",
+        "cộng đồng",
+        "thiện nguyện",
+        "âm nhạc"
+      ],
+      "format": [
+        "nộp hồ sơ",
+        "hoạt động tình nguyện",
+        "cá nhân"
+      ],
+      "embedding_text": "passage: FIT HCMUS Kênh Hoạt động - Nộp hồ sơ xét chọn danh hiệu Thanh niên và Tập thể tiên tiến làm theo lời Bác. Chủ đề: thi đua và danh hiệu, công tác đoàn - đảng, nghiên cứu khoa học, cộng đồng, thiện nguyện, âm nhạc. Hình thức: nộp hồ sơ, hoạt động tình nguyện, cá nhân. Chương trình xét chọn danh hiệu \"Thanh niên tiên tiến làm theo lời Bác\" và \"Tập thể tiên tiến làm theo lời Bác\" nhằm tôn vinh các cá nhân và tập thể có thành tích tiêu biểu trong học tập, nghiên cứu, rèn luyện và hoạt động phong trào. Sinh viên và các đơn vị trực thuộc Đoàn khoa Công nghệ thông tin có thể đăng ký xét chọn thông qua hệ thống trực tuyến để ghi nhận những nỗ lực phấn đấu trong năm 2026."
+    },
+    {
+      "embedding_row": 269,
+      "event_id": "db_421",
+      "event_title": "HCMUS ACTIVE YOUTH 2026 - Giải bóng chuyền sinh viên",
+      "topic": [
+        "thể thao đồng đội",
+        "công tác đoàn - đảng"
+      ],
+      "format": [
+        "giải đấu",
+        "đồng đội"
+      ],
+      "embedding_text": "passage: HCMUS ACTIVE YOUTH 2026 - Giải bóng chuyền sinh viên. Chủ đề: thể thao đồng đội, công tác đoàn - đảng. Hình thức: giải đấu, đồng đội. Giải bóng chuyền sinh viên HCMUS ACTIVE YOUTH 2026 được tổ chức nhằm chào mừng kỷ niệm 30 năm thành lập Hội Sinh viên Việt Nam Trường Đại học Khoa học tự nhiên. Đây là sân chơi thể thao dành cho sinh viên giao lưu, tranh tài và lan tỏa tinh thần nhiệt huyết thông qua các nội dung thi đấu bóng chuyền nam và nữ."
+    },
+    {
+      "embedding_row": 270,
+      "event_id": "db_422",
+      "event_title": "[MUSIC HOUSE #06 – LIFE GOES ON] | CASTING VOCAL",
+      "topic": [
+        "âm nhạc",
+        "vũ đạo và sân khấu",
+        "nhiếp ảnh và làm phim",
+        "học bổng và tài chính"
+      ],
+      "format": [
+        "tuyển thành viên"
+      ],
+      "embedding_text": "passage: [MUSIC HOUSE #06 – LIFE GOES ON] | CASTING VOCAL. Chủ đề: âm nhạc, vũ đạo và sân khấu, nhiếp ảnh và làm phim, học bổng và tài chính. Hình thức: tuyển thành viên. Chương trình Music House #06 – Life Goes On tổ chức tuyển chọn giọng hát (casting) để tìm kiếm các bạn sinh viên yêu thích ca hát tham gia biểu diễn trên sân khấu âm nhạc. Người tham gia cần lựa chọn một ca khúc từ kênh YouTube Senore, thực hiện bản thu âm hoặc video trình bày và gửi về ban tổ chức để có cơ hội biểu diễn, giao lưu và nhận giấy chứng nhận."
+    },
+    {
+      "embedding_row": 271,
+      "event_id": "db_423",
+      "event_title": "Nhà Văn hóa Sinh viên TP. Hồ Chí Minh - Âm nhạc dân tộc học đường",
+      "topic": [
+        "văn hóa truyền thống",
+        "âm nhạc"
+      ],
+      "format": [
+        "ngày hội"
+      ],
+      "embedding_text": "passage: Nhà Văn hóa Sinh viên TP. Hồ Chí Minh - Âm nhạc dân tộc học đường. Chủ đề: văn hóa truyền thống, âm nhạc. Hình thức: ngày hội. Chương trình Âm nhạc dân tộc học đường với chủ đề \"Vui bốn mùa\" là một hành trình nghệ thuật tái hiện vẻ đẹp của bốn mùa qua các giai điệu truyền thống Việt Nam. Sự kiện tạo không gian để học sinh, sinh viên khám phá chiều sâu văn hóa, cảm nhận nét đặc trưng của từng vùng miền và thêm trân trọng các di sản nghệ thuật dân tộc."
+    },
+    {
+      "embedding_row": 272,
+      "event_id": "db_424",
+      "event_title": "Nhà Văn hóa Sinh viên TP. Hồ Chí Minh - Hội thi Kéo co",
+      "topic": [
+        "thể thao đồng đội"
+      ],
+      "format": [
+        "cuộc thi",
+        "hội thao",
+        "giải đấu",
+        "đồng đội",
+        "ngày hội"
+      ],
+      "embedding_text": "passage: Nhà Văn hóa Sinh viên TP. Hồ Chí Minh - Hội thi Kéo co. Chủ đề: thể thao đồng đội. Hình thức: cuộc thi, hội thao, giải đấu, đồng đội, ngày hội. Hội thi Kéo co nằm trong khuôn khổ Ngày hội Tiếp bước truyền thống năm 2026 là sân chơi thể thao đồng đội dành cho sinh viên. Các đội tham gia sẽ tranh tài để giành các giải thưởng tiền mặt giá trị cao bao gồm giải Nhất, Nhì và Ba."
+    },
+    {
+      "embedding_row": 273,
+      "event_id": "db_425",
+      "event_title": "Workshop chuyên đề: “Khởi nghiệp & Đổi mới sáng tạo trong ngành Khoa học Vật liệu: Từ Lab ra Thị trường”",
+      "topic": [
+        "khởi nghiệp",
+        "đổi mới sáng tạo",
+        "vật lý",
+        "hướng nghiệp",
+        "nghiên cứu khoa học",
+        "điện tử - viễn thông"
+      ],
+      "format": [
+        "workshop",
+        "tọa đàm"
+      ],
+      "embedding_text": "passage: Workshop chuyên đề: “Khởi nghiệp & Đổi mới sáng tạo trong ngành Khoa học Vật liệu: Từ Lab ra Thị trường”. Chủ đề: khởi nghiệp, đổi mới sáng tạo, vật lý, hướng nghiệp, nghiên cứu khoa học, điện tử - viễn thông. Hình thức: workshop, tọa đàm. Workshop giúp sinh viên định hình bức tranh công nghiệp thực tế và trang bị tư duy đổi mới sáng tạo để thương mại hóa các đề tài nghiên cứu trong ngành Khoa học Vật liệu. Người tham gia sẽ được lắng nghe các phiên tham luận, tọa đàm chuyên sâu về hành trình khởi nghiệp, quy mô hóa sản phẩm và kết nối trực tiếp với các diễn giả khách mời để mở rộng mạng lưới chuyên môn."
+    },
+    {
+      "embedding_row": 274,
+      "event_id": "db_426",
+      "event_title": "Chương trình sân khấu văn học, lịch sử Việt Nam - Vở \"Thành Thăng Long Thuở Ấy\"",
+      "topic": [
+        "văn hóa truyền thống",
+        "vũ đạo và sân khấu",
+        "chính trị - xã hội",
+        "văn học và viết lách"
+      ],
+      "format": [
+        "đêm nhạc"
+      ],
+      "embedding_text": "passage: Chương trình sân khấu văn học, lịch sử Việt Nam - Vở \"Thành Thăng Long Thuở Ấy\". Chủ đề: văn hóa truyền thống, vũ đạo và sân khấu, chính trị - xã hội, văn học và viết lách. Hình thức: đêm nhạc. Chương trình biểu diễn vở chính kịch lịch sử \"Thành Thăng Long Thuở Ấy\" tái hiện cuộc đời của nữ hoàng đế Lý Chiêu Hoàng trong giai đoạn chuyển giao vương triều Lý - Trần. Sinh viên tham gia sẽ được thưởng thức sự kết hợp giữa nghệ thuật sân khấu truyền thống và hiện đại do các nghệ sĩ, giảng viên và sinh viên Trường Đại học Sân khấu – Điện ảnh TP.HCM thực hiện, đồng thời được ghi nhận hoạt động theo quy định của nhà trường."
+    },
+    {
+      "embedding_row": 275,
+      "event_id": "db_427",
+      "event_title": "Liên chi Hội Khoa Sinh học - Công nghệ Sinh học - Sinh viên khoẻ 2026",
+      "topic": [
+        "sức khỏe thể chất",
+        "sinh học",
+        "môi trường",
+        "công tác đoàn - đảng"
+      ],
+      "format": [
+        "thử thách",
+        "cá nhân"
+      ],
+      "embedding_text": "passage: Liên chi Hội Khoa Sinh học - Công nghệ Sinh học - Sinh viên khoẻ 2026. Chủ đề: sức khỏe thể chất, sinh học, môi trường, công tác đoàn - đảng. Hình thức: thử thách, cá nhân. Hoạt động \"Sinh viên khỏe 2026\" là sân chơi thể thao nhằm khuyến khích sinh viên rèn luyện thể lực, nâng cao sức khỏe và xây dựng lối sống lành mạnh. Sinh viên tham gia sẽ thực hiện các thử thách vận động bao gồm Jump Squat, nhảy dây, bật xa, gập bụng và Plank, với cơ hội nhận giấy chứng nhận \"Sinh viên khỏe\" khi hoàn thành ít nhất 3 trong 5 nội dung."
+    },
+    {
+      "embedding_row": 276,
+      "event_id": "db_428",
+      "event_title": "[HTTCBVI] HÀNH TRÌNH THEO CHÂN BÁC MÙA VI – NĂM 2026: CHÍNH THỨC MỞ ĐƠN ĐĂNG KÝ BẢNG B – BẢNG THI ĐỘI TUYỂN",
+      "topic": [
+        "chính trị - xã hội",
+        "học thuật",
+        "kinh tế - kinh doanh"
+      ],
+      "format": [
+        "cuộc thi",
+        "đồng đội"
+      ],
+      "embedding_text": "passage: [HTTCBVI] HÀNH TRÌNH THEO CHÂN BÁC MÙA VI – NĂM 2026: CHÍNH THỨC MỞ ĐƠN ĐĂNG KÝ BẢNG B – BẢNG THI ĐỘI TUYỂN. Chủ đề: chính trị - xã hội, học thuật, kinh tế - kinh doanh. Hình thức: cuộc thi, đồng đội. Cuộc thi học thuật Hành trình theo chân Bác mùa VI mở đơn đăng ký cho Bảng B dành cho các đội tuyển sinh viên tranh tài. Các đội thi gồm 05 thành viên sẽ tham gia vòng sơ loại bằng hình thức thi trắc nghiệm trực tiếp để thể hiện kiến thức về tư tưởng, đạo đức và phong cách Hồ Chí Minh."
+    },
+    {
+      "embedding_row": 277,
+      "event_id": "db_429",
+      "event_title": "Chi Đoàn - Chi Hội 26HOH_DKD3 - Hoạt động tham quan “Dấu Ấn Thời Gian”",
+      "topic": [
+        "chính trị - xã hội",
+        "văn hóa truyền thống",
+        "công tác đoàn - đảng"
+      ],
+      "format": [
+        "tham quan thực tế",
+        "triển lãm",
+        "cá nhân"
+      ],
+      "embedding_text": "passage: Chi Đoàn - Chi Hội 26HOH_DKD3 - Hoạt động tham quan “Dấu Ấn Thời Gian”. Chủ đề: chính trị - xã hội, văn hóa truyền thống, công tác đoàn - đảng. Hình thức: tham quan thực tế, triển lãm, cá nhân. Hoạt động tham quan Bảo tàng Chứng tích Chiến tranh được tổ chức nhằm giúp sinh viên tìm hiểu về lịch sử dân tộc, những dấu mốc quan trọng và tinh thần đấu tranh của nhân dân Việt Nam qua các tư liệu, hiện vật. Thông qua chuyến đi, sinh viên có cơ hội bồi đắp lòng biết ơn đối với thế hệ đi trước và cảm nhận sâu sắc hơn về giá trị của hòa bình, độc lập."
+    },
+    {
+      "embedding_row": 278,
+      "event_id": "db_430",
+      "event_title": "XTN27 | TUYỂN QUÂN CHIẾN DỊCH XUÂN TÌNH NGUYỆN KHOA HÓA HỌC 2027",
+      "topic": [
+        "cộng đồng",
+        "thiện nguyện",
+        "hóa học",
+        "công tác đoàn - đảng",
+        "hướng nghiệp",
+        "giải trí và đố vui"
+      ],
+      "format": [
+        "chiến dịch",
+        "tuyển thành viên",
+        "hoạt động tình nguyện"
+      ],
+      "embedding_text": "passage: XTN27 | TUYỂN QUÂN CHIẾN DỊCH XUÂN TÌNH NGUYỆN KHOA HÓA HỌC 2027. Chủ đề: cộng đồng, thiện nguyện, hóa học, công tác đoàn - đảng, hướng nghiệp, giải trí và đố vui. Hình thức: chiến dịch, tuyển thành viên, hoạt động tình nguyện. Chiến dịch Xuân tình nguyện 2027 của khoa Hóa học là cơ hội để sinh viên tham gia các hoạt động tình nguyện vì cộng đồng trong dịp Tết Đinh Mùi. Sinh viên có thể đăng ký tham gia vào nhiều đội hình khác nhau như Tết Ươm Mầm, Khởi Sắc Xuân, Xuân Du Ký, Xuân Chiến Sĩ, Tết Gắn Kết, Tết Thành Đồng, Nhiếp Ấn Xuân hoặc Sắc Xuân Ca tùy theo thế mạnh và thời gian cá nhân."
+    },
+    {
+      "embedding_row": 279,
+      "event_id": "db_431",
+      "event_title": "Diễn đàn Khoa học – Doanh nghiệp và Đổi mới Sáng tạo lần III – năm 2026",
+      "topic": [
+        "nghiên cứu khoa học",
+        "đổi mới sáng tạo",
+        "kinh tế - kinh doanh",
+        "môi trường",
+        "toán học",
+        "cộng đồng"
+      ],
+      "format": [
+        "diễn đàn",
+        "triển lãm",
+        "tọa đàm"
+      ],
+      "embedding_text": "passage: Diễn đàn Khoa học – Doanh nghiệp và Đổi mới Sáng tạo lần III – năm 2026. Chủ đề: nghiên cứu khoa học, đổi mới sáng tạo, kinh tế - kinh doanh, môi trường, toán học, cộng đồng. Hình thức: diễn đàn, triển lãm, tọa đàm. Diễn đàn tập trung thảo luận về kinh tế tuần hoàn, kết nối nguồn lực khoa học công nghệ giữa nhà trường và doanh nghiệp để chuyển hóa tri thức thành giá trị kinh tế. Người tham dự sẽ tham gia các hoạt động triển lãm công nghệ, nghe các tham luận chuyên đề và tọa đàm về hợp tác nghiên cứu, chuyển giao công nghệ và tài chính xanh."
+    },
+    {
+      "embedding_row": 280,
+      "event_id": "db_432",
+      "event_title": "Trường Đại học Khoa học Tự nhiên, Đại học Quốc gia TP.HCM - Khóa học Ứng dụng trí tuệ nhân tạo trong nghiên cứu và công bố khoa học",
+      "topic": [
+        "AI",
+        "nghiên cứu khoa học",
+        "kỹ năng số",
+        "lập trình"
+      ],
+      "format": [
+        "lớp học",
+        "workshop"
+      ],
+      "embedding_text": "passage: Trường Đại học Khoa học Tự nhiên, Đại học Quốc gia TP.HCM - Khóa học Ứng dụng trí tuệ nhân tạo trong nghiên cứu và công bố khoa học. Chủ đề: AI, nghiên cứu khoa học, kỹ năng số, lập trình. Hình thức: lớp học, workshop. Khóa học trang bị kiến thức và kỹ năng ứng dụng trí tuệ nhân tạo (AI) vào các hoạt động nghiên cứu khoa học như tìm kiếm tài liệu, phân tích dữ liệu và viết bản thảo. Người tham gia sẽ được thực hành xây dựng dự án nghiên cứu ứng dụng AI và trình bày kết quả dưới sự hướng dẫn chuyên môn."
+    },
+    {
+      "embedding_row": 281,
+      "event_id": "db_433",
+      "event_title": "CLB Sinh viên 5 Tốt HCMUS - Phỏng vấn Chiến dịch Xuân Tình Nguyện 2027",
+      "topic": [
+        "cộng đồng",
+        "thiện nguyện",
+        "hướng nghiệp",
+        "thi đua và danh hiệu"
+      ],
+      "format": [
+        "tuyển thành viên",
+        "chiến dịch",
+        "hoạt động tình nguyện"
+      ],
+      "embedding_text": "passage: CLB Sinh viên 5 Tốt HCMUS - Phỏng vấn Chiến dịch Xuân Tình Nguyện 2027. Chủ đề: cộng đồng, thiện nguyện, hướng nghiệp, thi đua và danh hiệu. Hình thức: tuyển thành viên, chiến dịch, hoạt động tình nguyện. Câu lạc bộ Sinh viên 5 Tốt tổ chức các buổi phỏng vấn dành cho các ứng viên đã đăng ký tham gia Chiến dịch Xuân Tình Nguyện 2027. Đây là cơ hội để các bạn sinh viên gặp gỡ, chia sẻ và thể hiện tinh thần tình nguyện trước khi chính thức tham gia vào các hoạt động của chiến dịch."
+    },
+    {
+      "embedding_row": 282,
+      "event_id": "db_434",
+      "event_title": "Khoa Môi Trường - Tọa đàm “Hiểu mình – Hiểu nghề – Kiến tạo tương lai”",
+      "topic": [
+        "hướng nghiệp",
+        "môi trường",
+        "kỹ năng mềm",
+        "tiếng anh",
+        "cộng đồng"
+      ],
+      "format": [
+        "tọa đàm",
+        "cá nhân"
+      ],
+      "embedding_text": "passage: Khoa Môi Trường - Tọa đàm “Hiểu mình – Hiểu nghề – Kiến tạo tương lai”. Chủ đề: hướng nghiệp, môi trường, kỹ năng mềm, tiếng anh, cộng đồng. Hình thức: tọa đàm, cá nhân. Chương trình tọa đàm giúp sinh viên khóa 2026 khám phá bản thân, nhận diện tiềm năng và định hướng nghề nghiệp trong lĩnh vực môi trường và phát triển bền vững. Sinh viên sẽ được lắng nghe các chuyên gia chia sẻ về nhận thức bản thân và hành trình phát triển bền vững, đồng thời tham gia phiên hỏi đáp trực tiếp để xây dựng lộ trình học tập hiệu quả."
+    },
+    {
+      "embedding_row": 283,
+      "event_id": "db_435",
+      "event_title": "CLB Học Thuật Khoa Toán-Tin học - Workshop Ôn tập cuối kỳ I",
+      "topic": [
+        "học thuật",
+        "toán học"
+      ],
+      "format": [
+        "workshop",
+        "chiến dịch",
+        "lớp học"
+      ],
+      "embedding_text": "passage: CLB Học Thuật Khoa Toán-Tin học - Workshop Ôn tập cuối kỳ I. Chủ đề: học thuật, toán học. Hình thức: workshop, chiến dịch, lớp học. Chương trình hỗ trợ ôn tập cuối kỳ I dành cho sinh viên với các môn Toán rời rạc 1A và Giải tích 1A. Người tham gia sẽ được hệ thống hóa kiến thức trọng tâm, thực hành giải bài tập trực tiếp cùng đội ngũ báo cáo viên và nhận đề thi tham khảo kèm đáp án chi tiết qua email."
+    },
+    {
+      "embedding_row": 284,
+      "event_id": "db_436",
+      "event_title": "CLB Kỹ năng - Tuyển quân Chiến sĩ Xuân Tình Nguyện 2027",
+      "topic": [
+        "cộng đồng",
+        "thiện nguyện"
+      ],
+      "format": [
+        "chiến dịch",
+        "hoạt động tình nguyện",
+        "tuyển thành viên"
+      ],
+      "embedding_text": "passage: CLB Kỹ năng - Tuyển quân Chiến sĩ Xuân Tình Nguyện 2027. Chủ đề: cộng đồng, thiện nguyện. Hình thức: chiến dịch, hoạt động tình nguyện, tuyển thành viên. CLB Kỹ năng tổ chức tuyển quân cho chiến dịch Xuân Tình Nguyện 2027 với 04 đội hình hoạt động tại các địa bàn khác nhau trong TP. Hồ Chí Minh. Sinh viên tham gia sẽ trực tiếp thực hiện các hoạt động tình nguyện, đóng góp sức lực và lan tỏa yêu thương đến cộng đồng trong dịp Tết."
+    },
+    {
+      "embedding_row": 285,
+      "event_id": "db_437",
+      "event_title": "MICUS - Workshop “FOCUS - TẬP TRUNG HAY MÔNG LUNG”",
+      "topic": [
+        "kỹ năng mềm",
+        "hướng nghiệp",
+        "thi đua và danh hiệu"
+      ],
+      "format": [
+        "workshop"
+      ],
+      "embedding_text": "passage: MICUS - Workshop “FOCUS - TẬP TRUNG HAY MÔNG LUNG”. Chủ đề: kỹ năng mềm, hướng nghiệp, thi đua và danh hiệu. Hình thức: workshop. Workshop giúp sinh viên nhận diện tâm lý FOMO và sự mông lung trong học tập, từ đó chia sẻ các phương pháp quản lý thời gian, chống trì hoãn và duy trì kỷ luật cá nhân. Người tham gia sẽ có cơ hội giao lưu trực tiếp cùng khách mời để học cách xác định mục tiêu, sắp xếp thứ tự ưu tiên và nhận Giấy chứng nhận tham gia phục vụ tiêu chí \"Hội nhập tốt\" của danh hiệu Sinh viên 5 tốt."
+    },
+    {
+      "embedding_row": 286,
+      "event_id": "db_438",
+      "event_title": "[TALKSHOW] “MỘT CHÚT CHO MÌNH”",
+      "topic": [
+        "sức khỏe tinh thần",
+        "kỹ năng mềm",
+        "sinh học",
+        "môi trường",
+        "công tác đoàn - đảng",
+        "cộng đồng"
+      ],
+      "format": [
+        "talkshow"
+      ],
+      "embedding_text": "passage: [TALKSHOW] “MỘT CHÚT CHO MÌNH”. Chủ đề: sức khỏe tinh thần, kỹ năng mềm, sinh học, môi trường, công tác đoàn - đảng, cộng đồng. Hình thức: talkshow. Talkshow “Một chút cho mình” là không gian chia sẻ giúp sinh viên nhận diện cảm xúc, trang bị kỹ năng sơ cứu tâm lý và cách quản lý áp lực trong học tập. Tham gia chương trình, sinh viên sẽ được lắng nghe chuyên gia tâm lý chia sẻ về phương pháp cân bằng cuộc sống và nhận Giấy chứng nhận hoạt động kỹ năng để tích lũy tiêu chí \"Hội nhập tốt\" cho danh hiệu \"Sinh viên 5 tốt\"."
     }
   ]
 }

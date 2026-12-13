@@ -16,7 +16,13 @@ from urllib.parse import parse_qs, urlparse
 import uuid
 
 from config import LOCAL_TIMEZONE
-from .drl_db_manager import decode_json_list, parse_event_category
+from .drl_db_manager import (
+    DEFAULT_PROGRAM,
+    decode_json_list,
+    infer_event_semester,
+    normalize_program,
+    parse_event_category,
+)
 
 
 def local_now() -> datetime:
@@ -88,6 +94,7 @@ class User:
     email: Optional[str] = None
     school_id: Optional[int] = 1
     faculty: Optional[str] = None
+    program: str = DEFAULT_PROGRAM
     default_coordinate: Optional[str] = None
     start_year: int = 2025
     weights: List[float] = field(default_factory=lambda: [0.25, 0.25, 0.25, 0.25])
@@ -119,6 +126,7 @@ class User:
             email=row.get("email"),
             school_id=int(row["school_id"]) if row.get("school_id") is not None else None,
             faculty=str(row["faculty"]).strip() if row.get("faculty") is not None and str(row["faculty"]).strip() else None,
+            program=normalize_program(row.get("program")),
             default_coordinate=row.get("default_coordinate"),
             start_year=int(row.get("start_year") or 2025),
             weights=weights,
@@ -137,6 +145,7 @@ class User:
             "email": self.email,
             "school_id": self.school_id,
             "faculty": self.faculty,
+            "program": normalize_program(self.program),
             "default_coordinate": self.default_coordinate,
             "start_year": self.start_year,
             "weights": list(self.weights),
@@ -242,7 +251,11 @@ class EventRecord:
             min_credit=int(row["min_credit"]) if row.get("min_credit") is not None else None,
             is_mandatory=bool(row.get("is_mandatory", False)),
             penalty_credit=min(0, int(row.get("penalty_credit") or 0)),
-            semester=str(row["semester"]).strip() if row.get("semester") is not None and str(row["semester"]).strip() else None,
+            semester=(
+                str(row["semester"]).strip()
+                if row.get("semester") is not None and str(row["semester"]).strip()
+                else infer_event_semester(row)
+            ),
             parent_event_id=int(row["parent_event_id"]) if row.get("parent_event_id") is not None else None,
         )
 
@@ -308,6 +321,7 @@ class EventSubscription:
     credit: Optional[int] = None
     penalty_credit: int = 0
     other_awards: str = ""
+    semester: Optional[str] = None
     event: Optional[EventRecord] = None
 
     @classmethod
@@ -324,6 +338,7 @@ class EventSubscription:
             credit=int(row["credit"]) if row.get("credit") is not None else None,
             penalty_credit=min(0, int(row.get("penalty_credit") or 0)),
             other_awards=str(row.get("other_awards") or ""),
+            semester=str(row["semester"]).strip() if row.get("semester") is not None and str(row["semester"]).strip() else None,
             event=event,
         )
 
@@ -343,6 +358,7 @@ class EventSubscription:
             "credit": self.credit,
             "penalty_credit": min(0, int(self.penalty_credit or 0)),
             "other_awards": self.other_awards,
+            "semester": self.semester,
         }
         if include_event and self.event is not None:
             data["event"] = self.event.to_dict()

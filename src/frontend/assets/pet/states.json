@@ -125,5 +125,23 @@
                        "climb_read_1.png",
                        "climb_read_2.png",
                        "climb_read_3.png"
-                   ]
+                   ],
+    "climb_bin":  [
+                      "climb_bin_0.png",
+                      "climb_bin_1.png",
+                      "climb_bin_2.png",
+                      "climb_bin_3.png",
+                      "climb_bin_4.png",
+                      "climb_bin_5.png"
+                  ],
+    "climb_bin_empty":  [
+                            "climb_bin_empty_0.png",
+                            "climb_bin_empty_1.png",
+                            "climb_bin_empty_2.png"
+                        ],
+    "climb_bin_found":  [
+                            "climb_bin_found_0.png",
+                            "climb_bin_found_1.png",
+                            "climb_bin_found_2.png"
+                        ]
 }

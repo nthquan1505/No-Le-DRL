@@ -15,7 +15,7 @@ import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from database import DRLDatabaseManager, now_iso_utc7
-from database.drl_db_manager import infer_semester_label
+from database.drl_db_manager import infer_event_semester, infer_semester_label
 
 from .contracts import ExtractedEventDraft, PersistenceAction, RawIngestionItem
 from .prefilter import normalize_vi_ascii
@@ -322,7 +322,7 @@ def _dates_compatible_for_series(parent_row: Mapping[str, Any], draft_start_iso:
         if (d_p_start.toordinal() - 7) <= d_draft.toordinal() <= (window_end.toordinal() + 7):
             return True
         return abs((d_draft - d_p_start).days) <= 45
-    row_sem = str(parent_row.get("semester") or "").strip()
+    row_sem = str(parent_row.get("semester") or "").strip() or (infer_event_semester(dict(parent_row)) or "")
     if draft_sem and row_sem and draft_sem != row_sem:
         return False
     return True
@@ -418,12 +418,12 @@ def _relink_orphan_subevents_to_parent(
             event_start_datetime=row.get("event_start_datetime"),
             event_end_datetime=row.get("event_end_datetime"),
             registration_url=row.get("registration_url"),
-            semester=row.get("semester"),
+            semester=infer_event_semester(row),
         )
         is_companion_sub = _is_container_parent_vs_subevent(pseudo_parent_row, row_as_draft)
         if not row_sub and not is_companion_sub:
             continue
-        if not _dates_compatible_for_series(pseudo_parent_row, row.get("event_start_datetime"), row.get("semester")):
+        if not _dates_compatible_for_series(pseudo_parent_row, row.get("event_start_datetime"), infer_event_semester(row)):
             continue
         base_sim, distinct_shared = _compute_base_series_similarity(parent_draft.title, row_title)
         if (base_sim >= 0.68 and distinct_shared >= 1) or is_companion_sub:
@@ -635,22 +635,10 @@ def persist_extracted_draft(
         if "reg_start_datetime" not in changed_fields:
             changed_fields.append("reg_start_datetime")
 
-    # Keep `semester` synchronized whenever schedule dates change or `semester` was missing
-    effective_anchor_dt = (
-        updates.get("event_start_datetime")
-        or existing.get("event_start_datetime")
-        or updates.get("reg_end_datetime")
-        or existing.get("reg_end_datetime")
-        or updates.get("reg_start_datetime")
-        or existing.get("reg_start_datetime")
+    # Recalculate per-user `event_subscription.semester` after schedule updates below
+    schedule_dates_changed = any(
+        k in updates for k in ("event_start_datetime", "reg_end_datetime", "reg_start_datetime", "event_end_datetime")
     )
-    if effective_anchor_dt:
-        inferred_sem = infer_semester_label(str(effective_anchor_dt))
-        if inferred_sem and inferred_sem != (existing.get("semester") or ""):
-            updates["semester"] = inferred_sem
-            if any(k in updates for k in ("event_start_datetime", "reg_end_datetime", "reg_start_datetime")):
-                if "semester" not in changed_fields:
-                    changed_fields.append("semester")
 
     # Reactivate if a previously soft-cancelled event announces a rescheduled date!
     if is_explicit_update and bool(existing.get("is_cancelled", False)) and draft.event_start_datetime:
@@ -700,4 +688,6 @@ def persist_extracted_draft(
 
     updates["updated_at"] = now_iso_utc7()
     db.update_records("events", updates, {"event_id": event_id})
+    if schedule_dates_changed:
+        db.recalculate_event_subscription_semesters_for_event(event_id)
     return "updated", event_id, changed_fields, 0
