@@ -222,6 +222,10 @@ class ScoredCandidate:
         }
         if self.score_trace is not None:
             result["score_trace"] = self.score_trace.to_dict()
+            matched_chips = (self.score_trace.evidence.get("interest") or {}).get("matched_chips") or []
+            result["matched_profile_tags"] = [dict(m) for m in matched_chips]
+        else:
+            result["matched_profile_tags"] = []
         return result
 
 
@@ -456,6 +460,16 @@ def _resolve_event_lookup(
     return resolved
 
 
+_FORMAT_CHIP_KEYWORDS: Dict[str, Tuple[str, ...]] = {
+    "fmt_workshop": ("workshop", "tập huấn", "lớp học", "thực hành"),
+    "fmt_seminar": ("seminar", "tọa đàm", "talkshow", "hội thảo", "diễn đàn", "hội nghị"),
+    "fmt_contest": ("cuộc thi", "hackathon", "giải đấu", "hội thao", "thử thách", "olympic"),
+    "fmt_festival": ("ngày hội", "triển lãm", "tham quan", "cắm trại", "đêm nhạc", "company tour", "festival"),
+    "fmt_volunteer": ("tình nguyện", "hiến máu", "cộng tác viên", "ctv", "chiến dịch", "thiện nguyện", "quyên góp"),
+    "fmt_online": ("online", "trực tuyến", "hybrid", "zoom", "meet"),
+}
+
+
 def build_score_traces(
     scored_candidates: Sequence[ScoredCandidate],
     *,
@@ -466,6 +480,8 @@ def build_score_traces(
     explain_config: Optional[Dict[str, Any]] = None,
     interest_chips_config: Optional[Dict[str, Any]] = None,
     interest_chip_aliases_config: Optional[Dict[str, str]] = None,
+    format_chips_config: Optional[Dict[str, Any]] = None,
+    format_chip_aliases_config: Optional[Dict[str, str]] = None,
     chip_vec_cache: Optional[Dict[str, Sequence[float]]] = None,
     u_learned: Optional[Sequence[float]] = None,
     u_free_text: Optional[Sequence[float]] = None,
@@ -516,6 +532,36 @@ def build_score_traces(
         if str(k).strip() and str(v).strip()
     }
 
+    if format_chips_config is not None:
+        fmt_chips_cfg = dict(format_chips_config)
+    elif config is not None:
+        fmt_chips_cfg = dict(config.get("format_chips") or {})
+    elif interest_chips_config is None:
+        try:
+            fmt_chips_cfg = dict(load_recommendation_config().get("format_chips") or {})
+        except Exception:
+            fmt_chips_cfg = {}
+    else:
+        fmt_chips_cfg = {}
+
+    if format_chip_aliases_config is not None:
+        fmt_aliases_cfg = dict(format_chip_aliases_config)
+    elif config is not None:
+        fmt_aliases_cfg = dict(config.get("format_chip_aliases") or {})
+    elif interest_chips_config is None:
+        try:
+            fmt_aliases_cfg = dict(load_recommendation_config().get("format_chip_aliases") or {})
+        except Exception:
+            fmt_aliases_cfg = {}
+    else:
+        fmt_aliases_cfg = {}
+
+    fmt_alias_map = {
+        str(k).strip().lower(): str(v).strip()
+        for k, v in fmt_aliases_cfg.items()
+        if str(k).strip() and str(v).strip()
+    }
+
     high_prio_min = float(exp_cfg.get("high_priority_min_weight", 0.25))
 
     lvl_cfg = exp_cfg.get("level") or {}
@@ -540,6 +586,11 @@ def build_score_traces(
 
     user_chips: List[str] = (
         [str(c).strip() for c in (profile.interest_chips or []) if str(c).strip()]
+        if profile is not None
+        else []
+    )
+    user_format_chips: List[str] = (
+        [str(f).strip() for f in (getattr(profile, "format_chips", None) or []) if str(f).strip()]
         if profile is not None
         else []
     )
@@ -705,6 +756,8 @@ def build_score_traces(
         similar_title: Optional[str] = None
         similar_action: Optional[str] = None
         similar_event_cos: Optional[float] = None
+        matched_topic_chips: List[Dict[str, Any]] = []
+        matched_topic_seen: Set[str] = set()
 
         if ev_vec is not None:
             if chip_vec_cache and user_chips:
@@ -717,9 +770,26 @@ def build_score_traces(
                     c_cos = _cosine_similarity(ev_vec, c_vec)
                     if c_cos is None:
                         continue
+                    c_scaled = scale_interest_clipped_minmax(c_cos, effective_cal_range)
+                    if c_scaled >= min_source_scaled:
+                        canon_cid = alias_map.get(cid.lower(), cid)
+                        c_entry = chips_cfg.get(cid) or chips_cfg.get(canon_cid)
+                        c_label = str((c_entry or {}).get("label", cid))
+                        if c_label not in matched_topic_seen:
+                            matched_topic_seen.add(c_label)
+                            matched_topic_chips.append(
+                                {
+                                    "id": canon_cid if canon_cid in chips_cfg else cid,
+                                    "label": c_label,
+                                    "kind": "topic",
+                                    "score": round(float(c_scaled), 4),
+                                }
+                            )
                     if best_chip_cos is None or c_cos > best_chip_cos + 1e-12:
                         best_chip_cos = c_cos
                         best_chip_id = cid
+
+            matched_topic_chips.sort(key=lambda m: (-float(m["score"]), str(m["label"])))
 
             if best_chip_cos is not None and best_chip_id is not None:
                 chip_scaled = scale_interest_clipped_minmax(best_chip_cos, effective_cal_range)
@@ -794,6 +864,39 @@ def build_score_traces(
                     similar_event_cos = best_past_cos
                     similar_title = _truncate_title(best_past_title, similar_title_max_chars) or None
 
+        matched_format_chips: List[Dict[str, Any]] = []
+        if user_format_chips:
+            ev_fmt_vals = [str(x).strip().lower() for x in ((ev.metadata or {}).get("format") or []) if str(x).strip()]
+            ev_fmt_blob = " ".join([*ev_fmt_vals, str(ev.title or "").lower()])
+            fmt_seen: Set[str] = set()
+            for raw_fid in user_format_chips:
+                canon_fid = fmt_alias_map.get(raw_fid.lower(), raw_fid)
+                if canon_fid not in fmt_chips_cfg:
+                    continue
+                fmt_entry = fmt_chips_cfg[canon_fid]
+                fmt_label = str((fmt_entry or {}).get("label", canon_fid))
+                if fmt_label in fmt_seen:
+                    continue
+                is_fmt_match = False
+                if canon_fid == "fmt_online" and (ev.online_mode == "online" or ev.is_online is True):
+                    is_fmt_match = True
+                else:
+                    keywords = _FORMAT_CHIP_KEYWORDS.get(canon_fid, ())
+                    if any(kw in ev_fmt_blob for kw in keywords):
+                        is_fmt_match = True
+                if is_fmt_match:
+                    fmt_seen.add(fmt_label)
+                    matched_format_chips.append(
+                        {
+                            "id": canon_fid,
+                            "label": fmt_label,
+                            "kind": "format",
+                            "score": 1.0,
+                        }
+                    )
+
+        matched_chips = matched_topic_chips + matched_format_chips
+
         interest_evidence: Dict[str, Any] = {
             "cos_raw": sc.interest_cos_raw,
             "interest_source": interest_source,
@@ -804,6 +907,7 @@ def build_score_traces(
             },
             "best_chip_id": best_chip_id,
             "best_chip_label": best_chip_label,
+            "matched_chips": matched_chips,
             "similar_event_id": similar_event_id,
             "similar_title": similar_title,
             "similar_action": similar_action,

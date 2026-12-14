@@ -70,7 +70,6 @@ const recState = {
   eligibleCount: 0,
   payload: null,
   eventIndex: new Map(),
-  openExplainIds: new Set(),
   openDismissId: null,
   bannerOpen: false,
   dirty: false,
@@ -5851,6 +5850,38 @@ function openEventDetailModal(eventId) {
   document.getElementById('detailAwardText').textContent =
     ev.award || 'Tham gia đầy đủ thời lượng và điểm danh theo quy định của Ban tổ chức để được ghi nhận điểm rèn luyện.';
 
+  const explainSec = document.getElementById('detailExplainSection');
+  const explainBody = document.getElementById('detailExplainBody');
+  const explainSlotEl = document.getElementById('detailExplainSlotTag');
+  if (explainSec && explainBody) {
+    const recCached = Number.isFinite(numEid) ? recState.eventIndex.get(numEid) : null;
+    const explainObj = ev.explanation || recCached?.explanation || null;
+    const slotType = ev.selection_trace?.slot_type || recCached?.selection_trace?.slot_type || '';
+    const isMandSlot = Boolean(ev.is_mandatory || slotType === 'mandatory' || explainObj?.primary?.code === 'SEL_MANDATORY');
+    const isExploreSlot = slotType === 'exploration' || String(explainObj?.primary?.code || '').startsWith('SEL_EXPLORATION');
+    if (explainObj && (explainObj.primary?.text || explainObj.summary_text)) {
+      explainBody.innerHTML = _buildExplainDetailContentHtml(explainObj);
+      if (explainSlotEl) {
+        if (isMandSlot) {
+          explainSlotEl.textContent = 'Bắt buộc';
+          explainSlotEl.className = 'rec-slot-pill is-mandatory';
+          explainSlotEl.hidden = false;
+        } else if (isExploreSlot) {
+          explainSlotEl.textContent = 'Khám phá mới';
+          explainSlotEl.className = 'rec-slot-pill is-exploration';
+          explainSlotEl.hidden = false;
+        } else {
+          explainSlotEl.hidden = true;
+        }
+      }
+      explainSec.hidden = false;
+    } else {
+      explainBody.innerHTML = '';
+      if (explainSlotEl) explainSlotEl.hidden = true;
+      explainSec.hidden = true;
+    }
+  }
+
   // Role checkboxes & lifecycle quick actions
   const subEntriesAll = (state.dashboard?.subscriptions || []).filter(
     (s) => Number(s.event_id) === Number(ev.event_id)
@@ -7063,6 +7094,11 @@ function _normalizeMmrItemToEvent(item) {
     fit: comps.fit ?? null,
     interested: comps.interest ?? null,
     urgency: comps.urgency ?? null,
+    explanation: item?.explanation || null,
+    selection_trace: item?.selection_trace || null,
+    matched_profile_tags: Array.isArray(item?.matched_profile_tags)
+      ? item.matched_profile_tags
+      : (item?.score_trace?.evidence?.interest?.matched_chips || []),
   };
 }
 
@@ -7124,6 +7160,9 @@ async function openRecommendEventDetail(eventId) {
           fit: res.event.fit ?? prev?.fit ?? null,
           interested: res.event.interested ?? prev?.interested ?? null,
           urgency: res.event.urgency ?? prev?.urgency ?? null,
+          explanation: res.event.explanation ?? prev?.explanation ?? null,
+          selection_trace: res.event.selection_trace ?? prev?.selection_trace ?? null,
+          matched_profile_tags: res.event.matched_profile_tags ?? prev?.matched_profile_tags ?? [],
           _isFullClientEvent: true,
         });
       }
@@ -7249,37 +7288,36 @@ function renderRecommendBanner() {
     drawer.hidden = true;
     return;
   }
-  const bannerText = recState.payload?.explanation?.banner?.text ||
+  const banner = recState.payload?.explanation?.banner || null;
+  const bannerText = banner?.text ||
     'Danh sách được chọn theo hồ sơ sở thích đã lưu và tương tác gần đây của bạn.';
   const calStatus = recState.payload?.demo_module4_state?.calendar_status;
   const calText = calStatus === 'connected' || calStatus === 'google_connected'
     ? 'Đã đồng bộ Google Calendar'
     : 'Chưa nối Google Calendar';
+  const resetBtnHtml = banner?.show_reset_button
+    ? `<button type="button" class="link-btn" onclick="resetRecommendBannerWeights()">Về lại ưu tiên ban đầu</button>`
+    : '';
   drawer.innerHTML = `
     <span>${escapeHtml(bannerText)}</span>
     <span class="rec-banner-meta">
       <span>${escapeHtml(calText)}</span>
+      ${resetBtnHtml}
       <button type="button" class="link-btn" onclick="openSettingsModal('profile')">Hồ sơ</button>
     </span>
   `;
   drawer.hidden = false;
 }
 
-function toggleRecommendExplain(domEvent, eventId) {
-  if (domEvent) domEvent.stopPropagation();
-  const eid = Number(eventId);
-  if (!Number.isFinite(eid)) return;
-  if (recState.openExplainIds.has(eid)) {
-    recState.openExplainIds.delete(eid);
-  } else {
-    recState.openExplainIds.add(eid);
-    if (!state.trackedClickEventIds.has(eid)) {
-      state.trackedClickEventIds.add(eid);
-      const { ev } = findEventAndSubscription(eid);
-      if (ev) trackClientBehavior(eid, 'click', ev);
-    }
+async function resetRecommendBannerWeights() {
+  try {
+    await apiJson('/api/client/profile/reset', { method: 'POST', body: '{}' });
+    invalidateDiscoverCache();
+    showToast('Đã đặt lại mức ưu tiên về thiết lập ban đầu.');
+    await loadRecommendMmr({ force: true });
+  } catch (err) {
+    showToast(err.message || 'Không thể đặt lại ưu tiên.');
   }
-  renderRecommendMmr();
 }
 
 function toggleRecommendDismissBar(domEvent, eventId) {
@@ -7306,7 +7344,6 @@ async function dismissRecommendEvent(domEvent, eventId, reason) {
       }),
     });
     recState.openDismissId = null;
-    recState.openExplainIds.delete(eid);
     state.hiddenLoaded = false;
     if (state.dashboard) {
       const prev = Array.isArray(state.dashboard.hidden_event_ids) ? state.dashboard.hidden_event_ids : [];
@@ -7323,21 +7360,159 @@ async function dismissRecommendEvent(domEvent, eventId, reason) {
   }
 }
 
-function _buildMmrExplainDrawerHtml(item) {
-  const exp = item?.explanation || null;
+function _formatExplainShortTag(code, facts = {}) {
+  const rawCode = String(code || '');
+  const f = facts || {};
+  if (rawCode === 'SEL_MANDATORY') {
+    return `Bắt buộc (-${f.penalty_pts ?? 0}đ nếu vắng)`;
+  }
+  if (rawCode === 'SEL_EXPLORATION.UNSEEN_GROUP') {
+    return `Khám phá · Nhóm ${f.group_id || 'mới'}`;
+  }
+  if (rawCode === 'SEL_EXPLORATION.NOVEL_TOPIC') {
+    return 'Khám phá · Chủ đề mới';
+  }
+
+  // Strip MATCH_PRIORITY. or STRENGTH. prefix for uniform handling
+  const norm = rawCode.replace(/^(?:MATCH_PRIORITY|STRENGTH)\./, '');
+  const map = {
+    'GAIN.FILL_SHORTFALL': `Bù thiếu ${f.group_id || 'ĐRL'} (+${f.points ?? 0}đ)`,
+    'GAIN.POINTS': `+${f.points ?? 0} ĐRL (${f.group_id || 'ĐRL'})`,
+    'INTEREST.MATCH_CHIP': `Hợp gu: ${f.chip_label || 'chủ đề'}`,
+    'INTEREST.MATCH_SIMILAR_EVENT': `Gần HĐ đã ${f.similar_action || 'lưu'}`,
+    'INTEREST.MATCH_LEARNED': 'Hợp thói quen gần đây',
+    'INTEREST.MATCH_TEXT': 'Khớp mô tả sở thích',
+    'INTEREST.MATCH_PROFILE': 'Hợp hồ sơ sở thích',
+    'FIT.ONLINE': 'Trực tuyến',
+    'FIT.NEARBY': `Gần (~${f.travel ?? 0}p)`,
+    'FIT.FREE_TIME': 'Đúng giờ rảnh',
+    'FIT.CONVENIENT': 'Không trùng lịch',
+    'URGENCY.VERY_SOON': `Sắp hết hạn (${f.days ?? 0} ngày)`,
+    'URGENCY.UPCOMING': `Còn ${f.days ?? 0} ngày ĐK`,
+    'TRADEOFF.GAIN.LOW_POINTS': `Đổi lại: +${f.points ?? 0}đ`,
+    'TRADEOFF.INTEREST.OFF_TOPIC': 'Đổi lại: khác gu ưu tiên',
+    'TRADEOFF.FIT.EXAM_WEEK': 'Đổi lại: trúng tuần thi',
+    'TRADEOFF.FIT.LONG_TRAVEL': `Đổi lại: đi xa (~${f.travel ?? 0}p)`,
+    'TRADEOFF.FIT.TIGHT_SLACK': `Đổi lại: sát giờ (${f.slack ?? 0}p)`,
+    'TRADEOFF.FIT.OUTSIDE_PREF': 'Đổi lại: ngoài giờ rảnh',
+    'TRADEOFF.FIT.GENERAL': 'Đổi lại: lịch chưa tối ưu',
+    'TRADEOFF.URGENCY.FAR_DEADLINE': 'Đổi lại: hạn còn xa',
+    WARN_MANDATORY_PENALTY: `Trừ ${f.penalty_pts ?? 0}đ nếu vắng`,
+    WARN_DEADLINE_SOON: `Sát hạn (${f.days ?? 0} ngày)`,
+    WARN_GROUP_CAP_REACHED: `Nhóm ${f.group_id || 'ĐRL'} chạm trần`,
+    WARN_GROUP_CAP_NEAR: `Nhóm ${f.group_id || 'ĐRL'} sắp trần`,
+    WARN_EXAM_WEEK: 'Trong tuần thi',
+    WARN_POINTS_ESTIMATED: 'Điểm ước tính',
+    WARN_TIGHT_SLACK: `Sát giờ học (${f.slack ?? 0}p)`,
+    WARN_LONG_TRAVEL: `Đi xa (~${f.travel ?? 0}p)`,
+    WARN_MISSING_DEADLINE: 'Chưa rõ hạn ĐK',
+  };
+  return map[norm] || '';
+}
+
+function _buildExplainDetailContentHtml(exp) {
   if (!exp) {
     return '<div class="rec-explain-primary">Phù hợp với hồ sơ ĐRL và lịch trình hiện tại của bạn.</div>';
   }
+  const primaryCode = String(exp.primary?.code || '');
   const primaryText = exp.primary?.text || exp.summary_text || '';
   const secondary = Array.isArray(exp.secondary) ? exp.secondary.filter((s) => s?.text) : [];
   const tradeoffText = exp.tradeoff?.text || '';
   const warnings = Array.isArray(exp.warnings) ? exp.warnings.filter((w) => w?.text) : [];
-  const notes = [tradeoffText, ...warnings.map((w) => w.text)].filter(Boolean);
+
+  const primaryCls = primaryCode === 'SEL_MANDATORY'
+    ? 'rec-explain-primary is-mandatory'
+    : primaryCode.startsWith('SEL_EXPLORATION')
+      ? 'rec-explain-primary is-exploration'
+      : 'rec-explain-primary';
+
+  const secondaryHtml = secondary.length
+    ? `
+      <div class="rec-explain-sec-row">
+        <span class="rec-explain-sec-label">Cộng thêm:</span>
+        ${secondary.map((s) => `<span class="rec-explain-sec-chip">${escapeHtml(s.text)}</span>`).join('')}
+      </div>
+    `
+    : '';
+
+  const tradeoffHtml = tradeoffText
+    ? `<div class="rec-explain-tradeoff">${escapeHtml(tradeoffText)}</div>`
+    : '';
+
+  const warningsHtml = warnings.length
+    ? `
+      <div class="rec-explain-warn-row">
+        ${warnings.map((w) => `<span class="rec-explain-warn-chip is-${escapeHtml(w.severity || 'low')}">${escapeHtml(w.text)}</span>`).join('')}
+      </div>
+    `
+    : '';
 
   return `
-    ${primaryText ? `<div class="rec-explain-primary">${escapeHtml(primaryText)}</div>` : ''}
-    ${secondary.length ? `<ul class="rec-explain-secondary">${secondary.map((s) => `<li>${escapeHtml(s.text)}</li>`).join('')}</ul>` : ''}
-    ${notes.length ? `<div class="rec-explain-note">${notes.map((n) => escapeHtml(n)).join(' · ')}</div>` : ''}
+    ${primaryText ? `<div class="${primaryCls}">${escapeHtml(primaryText)}</div>` : ''}
+    ${secondaryHtml}
+    ${tradeoffHtml}
+    ${warningsHtml}
+  `;
+}
+
+function _buildMmrReasonStripHtml(item) {
+  const exp = item?.explanation || null;
+  if (!exp || !exp.primary) {
+    return `
+      <div class="rec-reason-wrap" tabindex="0">
+        <div class="rec-reason-tags">
+          <span class="rec-reason-tag is-primary">✦ Phù hợp hồ sơ</span>
+        </div>
+        <div class="rec-reason-popover" role="tooltip" onclick="event.stopPropagation()">
+          <div class="rec-explain-primary">Phù hợp với hồ sơ ĐRL và lịch trình hiện tại của bạn.</div>
+        </div>
+      </div>
+    `;
+  }
+
+  const pCode = String(exp.primary.code || '');
+  const pLabel = _formatExplainShortTag(pCode, exp.primary.facts) || 'Lý do chính';
+  let primaryCls = 'rec-reason-tag is-primary';
+  if (pCode === 'SEL_MANDATORY') primaryCls += ' is-mandatory';
+  else if (pCode.startsWith('SEL_EXPLORATION')) primaryCls += ' is-exploration';
+
+  const tags = [`<span class="${primaryCls}">✦ ${escapeHtml(pLabel)}</span>`];
+  const seen = new Set([pLabel]);
+
+  const secondary = Array.isArray(exp.secondary) ? exp.secondary : [];
+  for (const s of secondary.slice(0, 2)) {
+    const sLabel = _formatExplainShortTag(s?.code, s?.facts);
+    if (sLabel && !seen.has(sLabel)) {
+      seen.add(sLabel);
+      tags.push(`<span class="rec-reason-tag is-secondary">${escapeHtml(sLabel)}</span>`);
+    }
+  }
+
+  const warnings = Array.isArray(exp.warnings) ? exp.warnings : [];
+  if (warnings.length > 0) {
+    const topWarn = warnings[0];
+    const sev = String(topWarn?.severity || 'low');
+    const wLabel = _formatExplainShortTag(topWarn?.code, topWarn?.facts) || 'Lưu ý';
+    const extraCount = warnings.length > 1 ? ` (+${warnings.length - 1})` : '';
+    tags.push(`<span class="rec-reason-tag is-warn-${escapeHtml(sev)}">⚠ ${escapeHtml(wLabel)}${extraCount}</span>`);
+  } else if (exp.tradeoff?.code) {
+    const tdLabel = _formatExplainShortTag(exp.tradeoff.code, exp.tradeoff.facts);
+    if (tdLabel) {
+      tags.push(`<span class="rec-reason-tag is-tradeoff">${escapeHtml(tdLabel)}</span>`);
+    }
+  }
+
+  return `
+    <div class="rec-reason-wrap" tabindex="0">
+      <div class="rec-reason-tags">
+        ${tags.join('')}
+        <span class="rec-reason-hint" aria-hidden="true" title="Di chuột để xem giải thích, hoặc bấm thẻ để xem chi tiết">ⓘ</span>
+      </div>
+      <div class="rec-reason-popover" role="tooltip" onclick="event.stopPropagation()">
+        ${_buildExplainDetailContentHtml(exp)}
+        <div class="rec-reason-popover-foot">Nhấn vào thẻ để xem chi tiết đầy đủ</div>
+      </div>
+    </div>
   `;
 }
 
@@ -7388,8 +7563,18 @@ function _renderMmrCard(item) {
     subBtnHtml = `<button type="button" class="event-sub-btn" ${isPending ? 'disabled' : ''} onclick="quickSubscribeEvent(event, ${eid})">${actionLabel}</button>`;
   }
 
-  const explainOpen = recState.openExplainIds.has(eid);
   const dismissOpen = recState.openDismissId === eid;
+  const matchedTags = Array.isArray(item?.matched_profile_tags)
+    ? item.matched_profile_tags
+    : (item?.score_trace?.evidence?.interest?.matched_chips || []);
+  const matchedTagsHtml = matchedTags.length
+    ? `
+      <div class="rec-profile-match-tags" title="Tag trong hồ sơ của bạn phù hợp với hoạt động này">
+        ${matchedTags.slice(0, 3).map((t) => `<span class="rec-profile-match-pill ${t.kind === 'format' ? 'is-format' : 'is-topic'}">✓ ${escapeHtml(t.label)}</span>`).join('')}
+        ${matchedTags.length > 3 ? `<span class="rec-profile-match-pill is-more">+${matchedTags.length - 3}</span>` : ''}
+      </div>
+    `
+    : '';
 
   return `
     <article class="rec-card" onclick="openRecommendEventDetail(${eid})">
@@ -7398,28 +7583,25 @@ function _renderMmrCard(item) {
           <span class="rec-card-org">${escapeHtml(ev.organizer)}</span>
           ${slotPill}
         </div>
-        <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
+        <div class="rec-card-top-right">
+          <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
+          ${matchedTagsHtml}
+        </div>
       </div>
 
       <h3 class="rec-card-title">${escapeHtml(ev.title)}</h3>
       <div class="rec-card-meta">${metaParts.map((p) => escapeHtml(p)).join(' · ')}</div>
 
+      ${_buildMmrReasonStripHtml(item)}
+
       <div class="rec-card-footer">
         <div class="rec-card-footer-left">
-          <button type="button" class="rec-explain-toggle" aria-expanded="${explainOpen ? 'true' : 'false'}"
-            onclick="toggleRecommendExplain(event, ${eid})">
-            Tại sao đề xuất? <span class="rec-chevron" aria-hidden="true">${explainOpen ? '▴' : '▾'}</span>
-          </button>
-          ${regHtml}
+          ${regHtml || '<span class="rec-card-detail-hint">Nhấn thẻ để xem chi tiết</span>'}
         </div>
         <div class="rec-card-footer-right">
           <button type="button" class="rec-dismiss-btn" onclick="toggleRecommendDismissBar(event, ${eid})">Ẩn</button>
           ${subBtnHtml}
         </div>
-      </div>
-
-      <div class="rec-explain-drawer" ${explainOpen ? '' : 'hidden'} onclick="event.stopPropagation()">
-        ${explainOpen ? _buildMmrExplainDrawerHtml(item) : ''}
       </div>
 
       <div class="rec-dismiss-bar" ${dismissOpen ? '' : 'hidden'} onclick="event.stopPropagation()">

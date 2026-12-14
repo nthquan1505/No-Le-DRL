@@ -1000,6 +1000,55 @@ function renderExplainBannerHtml(res) {
   `;
 }
 
+function formatExplainShortTag(code, facts = {}) {
+  const rawCode = String(code || "");
+  const f = facts || {};
+  if (rawCode === "SEL_MANDATORY") {
+    return `Bắt buộc (-${f.penalty_pts ?? 0}đ nếu vắng)`;
+  }
+  if (rawCode === "SEL_EXPLORATION.UNSEEN_GROUP") {
+    return `Khám phá · Nhóm ${f.group_id || "mới"}`;
+  }
+  if (rawCode === "SEL_EXPLORATION.NOVEL_TOPIC") {
+    return "Khám phá · Chủ đề mới";
+  }
+
+  const norm = rawCode.replace(/^(?:MATCH_PRIORITY|STRENGTH)\./, "");
+  const map = {
+    "GAIN.FILL_SHORTFALL": `Bù thiếu ${f.group_id || "ĐRL"} (+${f.points ?? 0}đ)`,
+    "GAIN.POINTS": `+${f.points ?? 0} ĐRL (${f.group_id || "ĐRL"})`,
+    "INTEREST.MATCH_CHIP": `Hợp gu: ${f.chip_label || "chủ đề"}`,
+    "INTEREST.MATCH_SIMILAR_EVENT": `Gần HĐ đã ${f.similar_action || "lưu"}`,
+    "INTEREST.MATCH_LEARNED": "Hợp thói quen gần đây",
+    "INTEREST.MATCH_TEXT": "Khớp mô tả sở thích",
+    "INTEREST.MATCH_PROFILE": "Hợp hồ sơ sở thích",
+    "FIT.ONLINE": "Trực tuyến",
+    "FIT.NEARBY": `Gần (~${f.travel ?? 0}p)`,
+    "FIT.FREE_TIME": "Đúng giờ rảnh",
+    "FIT.CONVENIENT": "Không trùng lịch",
+    "URGENCY.VERY_SOON": `Sắp hết hạn (${f.days ?? 0} ngày)`,
+    "URGENCY.UPCOMING": `Còn ${f.days ?? 0} ngày ĐK`,
+    "TRADEOFF.GAIN.LOW_POINTS": `Đổi lại: +${f.points ?? 0}đ`,
+    "TRADEOFF.INTEREST.OFF_TOPIC": "Đổi lại: khác gu ưu tiên",
+    "TRADEOFF.FIT.EXAM_WEEK": "Đổi lại: trúng tuần thi",
+    "TRADEOFF.FIT.LONG_TRAVEL": `Đổi lại: đi xa (~${f.travel ?? 0}p)`,
+    "TRADEOFF.FIT.TIGHT_SLACK": `Đổi lại: sát giờ (${f.slack ?? 0}p)`,
+    "TRADEOFF.FIT.OUTSIDE_PREF": "Đổi lại: ngoài giờ rảnh",
+    "TRADEOFF.FIT.GENERAL": "Đổi lại: lịch chưa tối ưu",
+    "TRADEOFF.URGENCY.FAR_DEADLINE": "Đổi lại: hạn còn xa",
+    WARN_MANDATORY_PENALTY: `Trừ ${f.penalty_pts ?? 0}đ nếu vắng`,
+    WARN_DEADLINE_SOON: `Sát hạn (${f.days ?? 0} ngày)`,
+    WARN_GROUP_CAP_REACHED: `Nhóm ${f.group_id || "ĐRL"} chạm trần`,
+    WARN_GROUP_CAP_NEAR: `Nhóm ${f.group_id || "ĐRL"} sắp trần`,
+    WARN_EXAM_WEEK: "Trong tuần thi",
+    WARN_POINTS_ESTIMATED: "Điểm ước tính",
+    WARN_TIGHT_SLACK: `Sát giờ học (${f.slack ?? 0}p)`,
+    WARN_LONG_TRAVEL: `Đi xa (~${f.travel ?? 0}p)`,
+    WARN_MISSING_DEADLINE: "Chưa rõ hạn ĐK",
+  };
+  return map[norm] || "";
+}
+
 function renderEventExplanationHtml(ev) {
   const expl = ev && ev.explanation;
   if (!expl || !expl.primary) return "";
@@ -1012,17 +1061,33 @@ function renderEventExplanationHtml(ev) {
   const warnings = Array.isArray(expl.warnings) ? expl.warnings : [];
   const reasonCodes = Array.isArray(expl.reason_codes) ? expl.reason_codes : [];
 
-  const summaryBadges = [];
-  if (isMand) {
-    summaryBadges.push(`<span class="badge badge-danger">Bắt buộc</span>`);
-  } else if (isExplore) {
-    summaryBadges.push(`<span class="badge badge-purple">Khám phá</span>`);
+  const pLabel = formatExplainShortTag(primaryCode, expl.primary.facts) || "Lý do chính";
+  let primaryTagCls = "rec-reason-tag is-primary";
+  if (isMand) primaryTagCls += " is-mandatory";
+  else if (isExplore) primaryTagCls += " is-exploration";
+
+  const tags = [`<span class="${primaryTagCls}">✦ ${escapeHtml(pLabel)}</span>`];
+  const seen = new Set([pLabel]);
+
+  for (const s of secondary.slice(0, 2)) {
+    const sLabel = formatExplainShortTag(s?.code, s?.facts);
+    if (sLabel && !seen.has(sLabel)) {
+      seen.add(sLabel);
+      tags.push(`<span class="rec-reason-tag is-secondary">${escapeHtml(sLabel)}</span>`);
+    }
   }
+
   if (warnings.length > 0) {
-    const hasHigh = warnings.some((w) => w.severity === "high");
-    summaryBadges.push(
-      `<span class="badge ${hasHigh ? "badge-danger" : "badge-orange"}">${warnings.length} lưu ý</span>`
-    );
+    const topWarn = warnings[0];
+    const sev = String(topWarn?.severity || "low");
+    const wLabel = formatExplainShortTag(topWarn?.code, topWarn?.facts) || "Lưu ý";
+    const extraCount = warnings.length > 1 ? ` (+${warnings.length - 1})` : "";
+    tags.push(`<span class="rec-reason-tag is-warn-${escapeHtml(sev)}">⚠ ${escapeHtml(wLabel)}${extraCount}</span>`);
+  } else if (tradeoff && tradeoff.code) {
+    const tdLabel = formatExplainShortTag(tradeoff.code, tradeoff.facts);
+    if (tdLabel) {
+      tags.push(`<span class="rec-reason-tag is-tradeoff">${escapeHtml(tdLabel)}</span>`);
+    }
   }
 
   const primaryCls = isMand
@@ -1058,27 +1123,19 @@ function renderEventExplanationHtml(ev) {
     `
     : "";
 
-  const codesHtml = reasonCodes.length
-    ? `<div class="explain-codes mono">${escapeHtml(reasonCodes.join(" · "))}</div>`
-    : "";
-
   return `
-    <details class="explain-disclosure">
-      <summary class="explain-toggle">
-        <span class="explain-toggle-left">
-          <span class="explain-caret" aria-hidden="true">▸</span>
-          <span>Vì sao gợi ý?</span>
-        </span>
-        <span class="badge-row">${summaryBadges.join("")}</span>
-      </summary>
-      <div class="explain-body">
+    <div class="rec-reason-wrap" tabindex="0">
+      <div class="rec-reason-tags">
+        ${tags.join("")}
+        <span class="rec-reason-hint" aria-hidden="true" title="Di chuột hoặc chọn để xem giải thích P8 chi tiết">ⓘ</span>
+      </div>
+      <div class="rec-reason-popover" role="tooltip">
         <div class="${primaryCls}">${escapeHtml(expl.primary.text || "")}</div>
         ${secondaryHtml}
         ${tradeoffHtml}
         ${warningsHtml}
-        ${codesHtml}
       </div>
-    </details>
+    </div>
   `;
 }
 
@@ -1228,6 +1285,18 @@ function renderRecEventCard(ev, { cal, isMmrView }) {
         </div>
       `;
 
+  const matchedTags = Array.isArray(ev.matched_profile_tags)
+    ? ev.matched_profile_tags
+    : (ev.score_trace?.evidence?.interest?.matched_chips || []);
+  const matchedTagsHtml = matchedTags.length
+    ? `
+      <div class="rec-profile-match-tags" title="Tag trong hồ sơ của bạn phù hợp với sự kiện này">
+        ${matchedTags.slice(0, 3).map((t) => `<span class="rec-profile-match-pill ${t.kind === "format" ? "is-format" : "is-topic"}">✓ ${escapeHtml(t.label)}</span>`).join("")}
+        ${matchedTags.length > 3 ? `<span class="rec-profile-match-pill is-more">+${matchedTags.length - 3}</span>` : ""}
+      </div>
+    `
+    : "";
+
   return `
     <div class="${cardClasses}">
       <div class="rec-card-top">
@@ -1248,10 +1317,13 @@ function renderRecEventCard(ev, { cal, isMmrView }) {
           </div>
           ${ev.description ? `<p class="rec-event-desc">${escapeHtml(ev.description)}</p>` : ""}
         </div>
-        <div class="rec-score-box">
-          <div class="kpi-label">P6 Score</div>
-          <div class="rec-score-total mono">${fmtOptNum(ev.score_total, 3)}</div>
-          ${scoreSubLine}
+        <div class="rec-card-top-right">
+          <div class="rec-score-box">
+            <div class="kpi-label">P6 Score</div>
+            <div class="rec-score-total mono">${fmtOptNum(ev.score_total, 3)}</div>
+            ${scoreSubLine}
+          </div>
+          ${matchedTagsHtml}
         </div>
       </div>
 
