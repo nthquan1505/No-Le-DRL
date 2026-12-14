@@ -4211,7 +4211,7 @@ function renderDiscoverEventCard(ev, { sub = null, displayPoints = null } = {}) 
       <div class="event-card-top">
         <span class="event-org">${escapeHtml(ev.organizer || 'Nhà trường / Đoàn - Hội')}</span>
         <div class="event-top-badges">
-          <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
+          <span class="event-points-label">${escapeHtml(ptsBadge)}</span>
         </div>
       </div>
 
@@ -4929,7 +4929,7 @@ function _renderHiddenEventCard(ev) {
           <div class="event-org">${escapeHtml(ev.organizer || 'Đơn vị tổ chức')}</div>
         </div>
         <div class="event-badges">
-          <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
+          <span class="event-points-label">${escapeHtml(ptsBadge)}</span>
           <span class="badge-tag">${escapeHtml(catLabel)}</span>
         </div>
       </div>
@@ -5798,6 +5798,7 @@ function openEventDetailModal(eventId) {
 
   document.getElementById('detailModalTitle').textContent = ev.title || 'Hoạt động';
   document.getElementById('detailModalOrg').textContent = ev.organizer || 'Nhà trường';
+  _syncDetailFollowFanpageBtn(ev);
   const updatedBanner = document.getElementById('detailUpdatedBanner');
   if (updatedBanner) {
     updatedBanner.hidden = !isEventUpdatedWithin72HoursOfFirstSeen(ev);
@@ -5805,7 +5806,7 @@ function openEventDetailModal(eventId) {
 
   const catText = ev.category ? `Mục ${ev.category}` : 'ĐRL';
   const pts = subEntry ? Number(subEntry.display_points || ev.min_credit || 0) : Number(ev.min_credit || 0);
-  document.getElementById('detailModalBadge').textContent = `+${pts} điểm ĐRL · ${catText}`;
+  document.getElementById('detailModalBadge').textContent = `+${pts} ĐRL · ${catText}`;
 
   const timelineEl = document.getElementById('detailMetaTimeline');
   if (timelineEl) timelineEl.innerHTML = buildDetailTimelineHtml(ev);
@@ -5916,7 +5917,8 @@ function openEventDetailModal(eventId) {
 
   const roleRow = document.getElementById('detailRoleRow');
   if (roleRow) {
-    roleRow.style.display = showProgressPanel ? 'none' : 'flex';
+    roleRow.hidden = true;
+    roleRow.style.display = 'none';
   }
 
   const modalLayout = document.getElementById('detailModalLayout');
@@ -6237,6 +6239,53 @@ async function onDetailMarkComplete() {
   const eid = Number(state.activeDetailEventId);
   if (!eid) return;
   await updateSubscriptionLifecycle(eid, 'done');
+}
+
+function _getDetailUnfollowedFanpage(ev) {
+  const evFpIds = Array.isArray(ev?.fanpage_ids)
+    ? ev.fanpage_ids.map(Number).filter((id) => Number.isFinite(id) && id > 0)
+    : [];
+  if (!evFpIds.length || !Array.isArray(state.fanpages) || !state.fanpages.length) return null;
+  const matchingFps = evFpIds
+    .map((fid) => state.fanpages.find((f) => Number(f.fanpage_id) === fid))
+    .filter(Boolean);
+  if (!matchingFps.length) return null;
+  return matchingFps.find((fp) => !fp.is_followed) || null;
+}
+
+function _syncDetailFollowFanpageBtn(ev) {
+  const btn = document.getElementById('detailFollowFanpageBtn');
+  if (!btn) return;
+  const unfollowedFp = _getDetailUnfollowedFanpage(ev);
+  if (!unfollowedFp) {
+    btn.hidden = true;
+    btn.removeAttribute('data-fanpage-id');
+    return;
+  }
+  btn.hidden = false;
+  btn.disabled = false;
+  btn.dataset.fanpageId = String(unfollowedFp.fanpage_id);
+  btn.title = `Theo dõi fanpage ${unfollowedFp.name || ''}`.trim();
+}
+
+async function onDetailFollowFanpage(domEvent) {
+  if (domEvent) domEvent.stopPropagation();
+  const btn = document.getElementById('detailFollowFanpageBtn');
+  const fid = Number(btn?.dataset?.fanpageId || 0);
+  if (!fid) return;
+  if (btn) btn.disabled = true;
+  try {
+    await toggleFollowFanpage(fid, domEvent);
+    const ev = (state.allEvents || []).find((e) => Number(e.event_id) === Number(state.activeDetailEventId))
+      || (state.dashboard?.subscriptions || []).map((s) => s.event).find((e) => Number(e?.event_id) === Number(state.activeDetailEventId));
+    if (ev) {
+      _syncDetailFollowFanpageBtn(ev);
+    } else if (btn) {
+      btn.hidden = true;
+    }
+  } finally {
+    if (btn && !btn.hidden) btn.disabled = false;
+  }
 }
 
 async function onDetailCancelSubscription() {
@@ -7584,7 +7633,7 @@ function _renderMmrCard(item) {
           ${slotPill}
         </div>
         <div class="rec-card-top-right">
-          <span class="badge-mint">${escapeHtml(ptsBadge)}</span>
+          <span class="event-points-label">${escapeHtml(ptsBadge)}</span>
           ${matchedTagsHtml}
         </div>
       </div>

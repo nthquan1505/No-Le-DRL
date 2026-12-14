@@ -556,6 +556,16 @@ button, input, select, textarea {
   white-space: nowrap;
 }
 
+.score-rank-label {
+  display: inline-block;
+  color: var(--success-hover);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  cursor: default;
+}
+
 .badge-amber {
   display: inline-flex;
   align-items: center;
@@ -3309,18 +3319,63 @@ button, input, select, textarea {
   flex-wrap: nowrap;
 }
 
+.modal-org-wrap {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
 .modal-org {
   font-size: 14px;
   color: var(--muted);
-  flex: 1;
   min-width: 0;
   line-height: 1.45;
   white-space: normal;
   word-break: break-word;
 }
 
-.modal-sub-row .badge-mint {
+.detail-follow-fanpage-link {
+  background: none;
+  border: none;
+  padding: 0;
+  margin: 0;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--blue-icon);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+  white-space: nowrap;
   flex-shrink: 0;
+}
+
+.detail-follow-fanpage-link:hover:not(:disabled) {
+  color: var(--brand-hover);
+}
+
+.detail-follow-fanpage-link:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.modal-sub-row .badge-mint,
+.modal-sub-row .detail-points-label {
+  flex-shrink: 0;
+}
+
+.detail-points-label,
+.event-points-label {
+  display: inline-block;
+  color: var(--success-hover);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+  white-space: nowrap;
+  cursor: default;
 }
 
 .modal-body {
@@ -3474,22 +3529,19 @@ button, input, select, textarea {
 }
 
 .detail-tl-tag {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 700;
-  padding: 1px 7px;
-  border-radius: 999px;
-  line-height: 1.5;
+  line-height: 1.4;
   white-space: nowrap;
+  cursor: default;
 }
 
 .detail-tl-tag.passed {
-  background: rgba(107, 114, 128, 0.12);
-  color: var(--muted);
+  color: var(--text-secondary);
 }
 
 .detail-tl-tag.next {
-  background: var(--brand-soft);
-  color: var(--brand);
+  color: #C24124;
 }
 
 .detail-meta-divider {

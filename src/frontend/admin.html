@@ -75,6 +75,24 @@
           Scrape &amp; Extract All
         </button>
       </div>
+
+      <div id="adminScrapeProgressWrap" class="admin-scrape-progress-wrap" hidden aria-live="polite">
+        <div class="admin-progress-header">
+          <span id="adminScrapeProgressText" class="admin-progress-text">Đang chuẩn bị...</span>
+          <div class="admin-progress-meta">
+            <span id="adminScrapeProgressCounts" class="admin-progress-counts"></span>
+            <span id="adminScrapeProgressPct" class="admin-progress-pct">0%</span>
+          </div>
+        </div>
+        <div class="admin-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="adminScrapeProgressFill" class="admin-progress-fill" style="width: 0%;"></div>
+        </div>
+        <div id="adminScrapeSteps" class="admin-scrape-steps" hidden>
+          <span id="adminStepScrape" class="admin-scrape-step">1. Thu thập (Scrape)</span>
+          <span class="admin-scrape-step-sep" aria-hidden="true">→</span>
+          <span id="adminStepExtract" class="admin-scrape-step">2. Trích xuất (Extract)</span>
+        </div>
+      </div>
     </section>
 
     <!-- ====================================================================

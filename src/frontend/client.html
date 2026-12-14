@@ -196,7 +196,7 @@
               <div class="gauge-center">
                 <div id="overviewTotalScore" class="gauge-score">0</div>
                 <div class="gauge-denom">/ 100 điểm</div>
-                <span id="overviewRankBadge" class="badge-mint">Chưa xếp loại</span>
+                <span id="overviewRankBadge" class="score-rank-label">Chưa xếp loại</span>
               </div>
             </div>
           </div>
@@ -644,7 +644,7 @@
               <strong id="historyTotalScore">0</strong>
               <span>/ 100</span>
             </div>
-            <span id="historyRankBadge" class="badge-mint">Chưa xếp loại</span>
+            <span id="historyRankBadge" class="score-rank-label">Chưa xếp loại</span>
           </div>
 
           <div id="missingEvidenceCallout" class="missing-callout" hidden>
@@ -1298,8 +1298,12 @@
             </button>
           </div>
           <div class="modal-sub-row">
-            <span id="detailModalOrg" class="modal-org">Đơn vị tổ chức</span>
-            <span id="detailModalBadge" class="badge-mint">+5 điểm ĐRL · Mục 1</span>
+            <div class="modal-org-wrap">
+              <span id="detailModalOrg" class="modal-org">Đơn vị tổ chức</span>
+              <button type="button" id="detailFollowFanpageBtn" class="detail-follow-fanpage-link" hidden
+                onclick="onDetailFollowFanpage(event)">Theo dõi fanpage</button>
+            </div>
+            <span id="detailModalBadge" class="detail-points-label">+5 ĐRL · Mục 1</span>
           </div>
         </div>
 
@@ -1420,8 +1424,8 @@
           <p id="detailAwardText" class="detail-paragraph"></p>
 
           <!-- Role & Lifecycle Bar (when subscribing or already subscribed) -->
-          <div id="detailRoleRow"
-            style="display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:10px 14px; background:var(--surface-subtle); border-radius:10px;">
+          <div id="detailRoleRow" hidden
+            style="display:none; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:16px; padding:10px 14px; background:var(--surface-subtle); border-radius:10px;">
             <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
               <span style="font-size:12.5px; font-weight:700; color:var(--text);">Vai trò tham gia:</span>
               <div id="detailRoleCheckboxes" class="detail-role-checkboxes" role="group" aria-label="Chọn vai trò tham gia"

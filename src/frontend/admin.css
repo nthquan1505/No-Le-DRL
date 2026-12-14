@@ -373,3 +373,132 @@
 .btn-warn-link:hover {
   background: var(--amber-pill, #fdf2dc);
 }
+
+/* ==========================================================================
+   SCRAPE & CLASSIFY PROGRESS BAR (inside .admin-scrape-banner)
+   ========================================================================== */
+
+.admin-scrape-progress-wrap {
+  flex-basis: 100%;
+  width: 100%;
+  padding-top: 12px;
+  border-top: 1px solid var(--brand-banner-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-scrape-progress-wrap[hidden] {
+  display: none;
+}
+
+.admin-progress-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.admin-progress-text {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  flex: 1;
+}
+
+.admin-progress-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.admin-progress-counts {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.admin-progress-pct {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--brand-hover);
+  min-width: 36px;
+  text-align: right;
+}
+
+.admin-progress-track {
+  position: relative;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 126, 95, 0.18);
+  overflow: hidden;
+}
+
+.admin-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand);
+  transition: width 0.28s ease;
+}
+
+.admin-progress-fill.is-error {
+  background: var(--danger);
+}
+
+.admin-progress-fill.is-indeterminate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 38% !important;
+  transition: none;
+  animation: adminProgressIndeterminate 1.45s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes adminProgressIndeterminate {
+  0% {
+    transform: translateX(-110%) scaleX(0.75);
+  }
+  50% {
+    transform: translateX(95%) scaleX(1.15);
+  }
+  100% {
+    transform: translateX(290%) scaleX(0.75);
+  }
+}
+
+.admin-scrape-steps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.admin-scrape-steps[hidden] {
+  display: none;
+}
+
+.admin-scrape-step {
+  font-weight: 600;
+  color: var(--muted);
+  transition: color 0.2s ease;
+}
+
+.admin-scrape-step.is-active {
+  color: #C24124;
+  font-weight: 700;
+}
+
+.admin-scrape-step.is-done {
+  color: var(--success-hover);
+  font-weight: 700;
+}
+
+.admin-scrape-step-sep {
+  color: var(--muted-light);
+}

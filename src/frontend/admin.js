@@ -1522,6 +1522,7 @@ async function classifyUnclassifiedEvents() {
     btn.textContent = 'Đang chạy CLF...';
   }
   setAdminStatus('Đang truy vấn các sự kiện có category = null và chạy CLF...');
+  renderClassifyProgress({ running: true, message: 'Đang phân loại các sự kiện chưa có mục (CLF)...' });
   try {
     const res = await adminApiJson('/api/admin/classify', {
       method: 'POST',
@@ -1545,12 +1546,21 @@ async function classifyUnclassifiedEvents() {
       msg = `Đã chạy CLF trên ${scanned} sự kiện (category = null): cập nhật ${updated} sự kiện${detailSuffix}.`;
     }
     setAdminStatus(msg);
+    renderClassifyProgress({
+      running: false,
+      error: Boolean(res.note),
+      scanned,
+      updated,
+      message: msg,
+    });
     showAdminToast(msg, res.note ? 'error' : 'success');
     if (updated > 0) {
       await loadAdminEvents();
     }
   } catch (err) {
-    setAdminStatus(`Lỗi chạy CLF: ${err.message}`);
+    const errMsg = `Lỗi chạy CLF: ${err.message}`;
+    setAdminStatus(errMsg);
+    renderClassifyProgress({ running: false, error: true, message: errMsg });
     showAdminToast(err.message || 'Không thể chạy phân loại CLF.', 'error');
   } finally {
     if (btn) {
@@ -1636,27 +1646,119 @@ async function loadRubricCriteria() {
   }
 }
 
+let _progressHideTimer = null;
+
+function _clearProgressHideTimer() {
+  if (_progressHideTimer !== null) {
+    window.clearTimeout(_progressHideTimer);
+    _progressHideTimer = null;
+  }
+}
+
+function _scheduleProgressAutoHide(delayMs = 6000) {
+  _clearProgressHideTimer();
+  _progressHideTimer = window.setTimeout(() => {
+    const wrap = document.getElementById('adminScrapeProgressWrap');
+    if (wrap) wrap.hidden = true;
+    _progressHideTimer = null;
+  }, delayMs);
+}
+
 function renderScrapeProgress(prog) {
   const wrap = document.getElementById('adminScrapeProgressWrap');
   const fill = document.getElementById('adminScrapeProgressFill');
   const txt = document.getElementById('adminScrapeProgressText');
   const pctEl = document.getElementById('adminScrapeProgressPct');
+  const countsEl = document.getElementById('adminScrapeProgressCounts');
+  const stepsEl = document.getElementById('adminScrapeSteps');
+  const stepScrape = document.getElementById('adminStepScrape');
+  const stepExtract = document.getElementById('adminStepExtract');
+  const trackEl = fill?.parentElement;
   if (!wrap || !fill || !txt || !pctEl) return;
+
   if (!prog || (!prog.running && prog.stage === 'idle')) {
+    _clearProgressHideTimer();
     wrap.hidden = true;
     return;
   }
+
+  _clearProgressHideTimer();
   const pct = Math.max(0, Math.min(100, Number(prog.percent || 0)));
+  const stage = String(prog.stage || 'starting').toLowerCase();
   wrap.hidden = false;
+  fill.classList.remove('is-indeterminate', 'is-error');
   fill.style.width = `${pct}%`;
+  if (trackEl) trackEl.setAttribute('aria-valuenow', String(pct));
+
+  pctEl.hidden = false;
   pctEl.textContent = `${pct}%`;
-  const counts = `(${prog.completed || 0}/${prog.total || 0} fanpages · ${prog.events_found || 0} sự kiện)`;
-  txt.textContent = prog.message ? `${prog.message} ${counts}` : counts;
-  if (!prog.running && prog.stage === 'done') {
-    window.setTimeout(() => {
-      if (wrap) wrap.hidden = true;
-    }, 6000);
+
+  const countParts = [
+    `${Number(prog.completed || 0)}/${Number(prog.total || 0)} fanpage`,
+    `${Number(prog.posts_fetched || 0)} bài`,
+    `${Number(prog.events_found || 0)} sự kiện`,
+  ];
+  const errCount = Number(prog.errors || 0);
+  if (errCount > 0) countParts.push(`${errCount} lỗi`);
+  if (countsEl) countsEl.textContent = countParts.join(' · ');
+
+  txt.textContent = prog.message || 'Đang thu thập & trích xuất...';
+
+  if (stepsEl && stepScrape && stepExtract) {
+    stepsEl.hidden = false;
+    stepScrape.classList.remove('is-active', 'is-done');
+    stepExtract.classList.remove('is-active', 'is-done');
+    if (stage === 'done') {
+      stepScrape.classList.add('is-done');
+      stepExtract.classList.add('is-done');
+    } else if (stage === 'extracting' || stage === 'syncing') {
+      stepScrape.classList.add('is-done');
+      stepExtract.classList.add('is-active');
+    } else {
+      stepScrape.classList.add('is-active');
+    }
   }
+
+  if (!prog.running && stage === 'done') {
+    _scheduleProgressAutoHide(6000);
+  }
+}
+
+function renderClassifyProgress({ running = false, error = false, scanned = 0, updated = 0, message = '' } = {}) {
+  const wrap = document.getElementById('adminScrapeProgressWrap');
+  const fill = document.getElementById('adminScrapeProgressFill');
+  const txt = document.getElementById('adminScrapeProgressText');
+  const pctEl = document.getElementById('adminScrapeProgressPct');
+  const countsEl = document.getElementById('adminScrapeProgressCounts');
+  const stepsEl = document.getElementById('adminScrapeSteps');
+  const trackEl = fill?.parentElement;
+  if (!wrap || !fill || !txt || !pctEl) return;
+
+  _clearProgressHideTimer();
+  wrap.hidden = false;
+  if (stepsEl) stepsEl.hidden = true;
+  txt.textContent = message || 'Đang phân loại sự kiện (CLF)...';
+
+  if (running) {
+    fill.classList.remove('is-error');
+    fill.classList.add('is-indeterminate');
+    fill.style.width = '';
+    if (trackEl) trackEl.removeAttribute('aria-valuenow');
+    pctEl.hidden = true;
+    if (countsEl) countsEl.textContent = '1 bước · CLF';
+    return;
+  }
+
+  fill.classList.remove('is-indeterminate');
+  fill.classList.toggle('is-error', Boolean(error));
+  fill.style.width = '100%';
+  if (trackEl) trackEl.setAttribute('aria-valuenow', '100');
+  pctEl.hidden = false;
+  pctEl.textContent = error ? 'Lỗi' : '100%';
+  if (countsEl) {
+    countsEl.textContent = error ? '' : `Quét ${scanned} · Cập nhật ${updated} sự kiện`;
+  }
+  _scheduleProgressAutoHide(6000);
 }
 
 async function loadInitialScrapeStatus() {
