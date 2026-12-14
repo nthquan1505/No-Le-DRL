@@ -13,11 +13,14 @@ Implements the `NTF` database contract from `docs/SYSTEM_ARCHITECTURE.md`:
 from __future__ import annotations
 
 from datetime import datetime
+import threading
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
 
 from database import DRLDatabaseManager, get_drl_db, now_iso_utc7
 from database.drl_db_manager import UTC7_TIMEZONE
 from src.notification.dispatcher import dispatch_notification_async
+
+_NOTIFICATION_CREATE_LOCK = threading.Lock()
 
 
 class NotificationType:
@@ -311,17 +314,8 @@ def notify_milestone_reminder(
 
     database = db if db is not None else get_drl_db()
 
-    if existing_keys is not None:
-        if (eid, ntype) in existing_keys:
-            return None
-    else:
-        existing = database.fetch_one(
-            "SELECT notification_id FROM notifications WHERE user_id = ? AND event_id = ? AND type = ? LIMIT 1;",
-            (uid, eid, ntype),
-            table="notifications",
-        )
-        if existing is not None:
-            return None
+    if existing_keys is not None and (eid, ntype) in existing_keys:
+        return None
 
     ev = event_row
     if ev is None:
@@ -344,20 +338,34 @@ def notify_milestone_reminder(
         penalty_credit=penalty_credit,
     )
 
-    nid = database.insert_record(
-        "notifications",
-        {
-            "user_id": uid,
-            "type": ntype,
-            "content": message,
-            "event_id": eid,
-            "is_read": False,
-            "created_at": _format_now_iso(now_dt),
-        },
-    )
-    if nid is not None:
-        if existing_keys is not None:
+    with _NOTIFICATION_CREATE_LOCK:
+        if existing_keys is not None and (eid, ntype) in existing_keys:
+            return None
+        existing = database.fetch_one(
+            "SELECT notification_id FROM notifications WHERE user_id = ? AND event_id = ? AND type = ? LIMIT 1;",
+            (uid, eid, ntype),
+            table="notifications",
+        )
+        if existing is not None:
+            if existing_keys is not None:
+                existing_keys.add((eid, ntype))
+            return None
+
+        nid = database.insert_record(
+            "notifications",
+            {
+                "user_id": uid,
+                "type": ntype,
+                "content": message,
+                "event_id": eid,
+                "is_read": False,
+                "created_at": _format_now_iso(now_dt),
+            },
+        )
+        if nid is not None and existing_keys is not None:
             existing_keys.add((eid, ntype))
+
+    if nid is not None:
         dispatch_notification_async(
             int(nid),
             uid,
@@ -390,28 +398,30 @@ def notify_semester_milestone(
 
     database = db if db is not None else get_drl_db()
     sem_start_iso = _format_now_iso(semester_start_dt)
-
-    existing = database.fetch_one(
-        "SELECT notification_id FROM notifications "
-        "WHERE user_id = ? AND type = ? AND created_at >= ? LIMIT 1;",
-        (uid, ntype, sem_start_iso),
-        table="notifications",
-    )
-    if existing is not None:
-        return None
-
     message = content if content is not None else format_semester_notification_content(ntype)
-    nid = database.insert_record(
-        "notifications",
-        {
-            "user_id": uid,
-            "type": ntype,
-            "content": message,
-            "event_id": None,
-            "is_read": False,
-            "created_at": _format_now_iso(now_dt),
-        },
-    )
+
+    with _NOTIFICATION_CREATE_LOCK:
+        existing = database.fetch_one(
+            "SELECT notification_id FROM notifications "
+            "WHERE user_id = ? AND type = ? AND created_at >= ? LIMIT 1;",
+            (uid, ntype, sem_start_iso),
+            table="notifications",
+        )
+        if existing is not None:
+            return None
+
+        nid = database.insert_record(
+            "notifications",
+            {
+                "user_id": uid,
+                "type": ntype,
+                "content": message,
+                "event_id": None,
+                "is_read": False,
+                "created_at": _format_now_iso(now_dt),
+            },
+        )
+
     if nid is not None:
         dispatch_notification_async(
             int(nid),

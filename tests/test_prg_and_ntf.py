@@ -716,6 +716,141 @@ class TestPRGAndNTFModules(unittest.TestCase):
         self.assertIn('href="https://noledrl.example.com/client/summary"', html)
         self.assertIn(">đây</a>", html)
 
+    def test_email_dedup_across_duplicate_user_emails_and_concurrent_dispatch(self) -> None:
+        import threading
+        import time
+        from src.notification.dispatcher import dispatch_notification_email_sync
+        from src.notification.service import notify_semester_milestone
+
+        # Two separate accounts sharing the exact same email address (case-insensitive)
+        self.db.insert_record(
+            "users",
+            {
+                "user_id": "u_dup_a",
+                "username": "dup_a",
+                "password": "pw",
+                "email": "SameUser@gmail.com",
+                "school_id": self.school_id,
+                "program": "de_an",
+                "start_year": 2025,
+                "credits": [0, 0, 0, 0, 0],
+                "email_notifications_enabled": True,
+            },
+            raise_on_error=True,
+        )
+        self.db.insert_record(
+            "users",
+            {
+                "user_id": "u_dup_b",
+                "username": "dup_b",
+                "password": "pw",
+                "email": "sameuser@gmail.com",
+                "school_id": self.school_id,
+                "program": "de_an",
+                "start_year": 2025,
+                "credits": [0, 0, 0, 0, 0],
+                "email_notifications_enabled": True,
+            },
+            raise_on_error=True,
+        )
+
+        content = "Sắp hết học kì, hãy điền phiếu khảo sát tổng kết tại đây."
+        nid_a = int(
+            self.db.insert_record(
+                "notifications",
+                {
+                    "user_id": "u_dup_a",
+                    "type": "semester_summary_reminder",
+                    "content": content,
+                    "event_id": None,
+                    "is_read": False,
+                    "created_at": self._now,
+                },
+                raise_on_error=True,
+            )
+        )
+        nid_b = int(
+            self.db.insert_record(
+                "notifications",
+                {
+                    "user_id": "u_dup_b",
+                    "type": "semester_summary_reminder",
+                    "content": content,
+                    "event_id": None,
+                    "is_read": False,
+                    "created_at": self._now,
+                },
+                raise_on_error=True,
+            )
+        )
+
+        def _slow_send(*args, **kwargs):
+            time.sleep(0.05)
+            return True, None
+
+        # Race 4 concurrent threads: 2 for nid_a and 2 for nid_b (same email inbox)
+        results: list[bool] = []
+        res_lock = threading.Lock()
+        barrier = threading.Barrier(4)
+
+        with patch("src.notification.dispatcher.is_smtp_configured", return_value=True), patch(
+            "src.notification.dispatcher.send_notification_email", side_effect=_slow_send
+        ) as mock_send:
+            def _worker(nid: int, uid: str) -> None:
+                try:
+                    barrier.wait()
+                    ok = dispatch_notification_email_sync(
+                        nid, uid, "semester_summary_reminder", content, db=self.db
+                    )
+                    with res_lock:
+                        results.append(ok)
+                finally:
+                    self.db.close_connection()
+
+            threads = [
+                threading.Thread(target=_worker, args=(nid_a, "u_dup_a")),
+                threading.Thread(target=_worker, args=(nid_a, "u_dup_a")),
+                threading.Thread(target=_worker, args=(nid_b, "u_dup_b")),
+                threading.Thread(target=_worker, args=(nid_b, "u_dup_b")),
+            ]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+
+            self.assertEqual(mock_send.call_count, 1)
+            self.assertEqual(results.count(True), 1)
+
+        # Also verify concurrent notify_semester_milestone creates only 1 notification row
+        sem_start = _dt(2026, 9, 16, 0, 0)
+        dec14 = _dt(2026, 12, 14, 20, 0)
+        created_nids: list[int] = []
+        barrier2 = threading.Barrier(4)
+
+        def _create_worker() -> None:
+            try:
+                barrier2.wait()
+                nid = notify_semester_milestone(
+                    "u1",
+                    NotificationType.SEMESTER_LOW_SCORE_WARNING,
+                    sem_start,
+                    db=self.db,
+                    now_dt=dec14,
+                )
+                if nid is not None:
+                    with res_lock:
+                        created_nids.append(nid)
+            finally:
+                self.db.close_connection()
+
+        t_create = [threading.Thread(target=_create_worker) for _ in range(4)]
+        for t in t_create:
+            t.start()
+        for t in t_create:
+            t.join()
+
+        self.assertEqual(len(created_nids), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

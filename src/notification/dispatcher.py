@@ -9,6 +9,7 @@ Sends email notifications for newly created `notifications` rows when:
 
 from __future__ import annotations
 
+from datetime import datetime, timedelta
 from email.header import Header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -21,8 +22,14 @@ import threading
 from typing import Any, Dict, Optional, Tuple
 
 from database import DRLDatabaseManager, get_drl_db, now_iso_utc7
+from database.drl_db_manager import UTC7_TIMEZONE
 
 logger = logging.getLogger(__name__)
+
+_EMAIL_DISPATCH_LOCK = threading.Lock()
+
+SEMESTER_EMAIL_DEDUP_DAYS = 30
+EVENT_UPDATE_EMAIL_DEDUP_HOURS = 24
 
 EMAIL_ALLOWED_NOTIFICATION_TYPES = frozenset(
     {
@@ -141,6 +148,101 @@ def send_notification_email(
         return False, str(exc)
 
 
+def _has_duplicate_recipient_delivery(
+    database: DRLDatabaseManager,
+    *,
+    notification_id: int,
+    to_email: str,
+    notif_type: str,
+    event_id: Optional[int],
+    content: str,
+) -> bool:
+    """Return True if an identical email was already sent/claimed for `to_email`.
+
+    Guards against both duplicate `users` accounts sharing the same email address
+    and race conditions that create two `notifications` rows for the same event/semester.
+    """
+    norm_email = to_email.strip().lower()
+    ntype = str(notif_type or "").strip()
+    now_dt = datetime.now(UTC7_TIMEZONE)
+
+    if ntype in ("semester_summary_reminder", "semester_low_score_warning"):
+        cutoff_iso = (now_dt - timedelta(days=SEMESTER_EMAIL_DEDUP_DAYS)).isoformat()
+        dup = database.fetch_one(
+            "SELECT d.notification_id "
+            "FROM notification_deliveries d "
+            "JOIN notifications n ON n.notification_id = d.notification_id "
+            "JOIN users u ON u.user_id = n.user_id "
+            "WHERE d.channel = ? "
+            "  AND d.status IN ('sent', 'sending') "
+            "  AND d.notification_id != ? "
+            "  AND LOWER(TRIM(COALESCE(u.email, ''))) = ? "
+            "  AND n.type = ? "
+            "  AND d.sent_at >= ? "
+            "LIMIT 1;",
+            ("email", int(notification_id), norm_email, ntype, cutoff_iso),
+            table="notification_deliveries",
+        )
+        return dup is not None
+
+    if ntype == "mandatory_deadline_warning" and event_id is not None:
+        dup = database.fetch_one(
+            "SELECT d.notification_id "
+            "FROM notification_deliveries d "
+            "JOIN notifications n ON n.notification_id = d.notification_id "
+            "JOIN users u ON u.user_id = n.user_id "
+            "WHERE d.channel = ? "
+            "  AND d.status IN ('sent', 'sending') "
+            "  AND d.notification_id != ? "
+            "  AND LOWER(TRIM(COALESCE(u.email, ''))) = ? "
+            "  AND n.type = ? "
+            "  AND n.event_id = ? "
+            "LIMIT 1;",
+            ("email", int(notification_id), norm_email, ntype, int(event_id)),
+            table="notification_deliveries",
+        )
+        return dup is not None
+
+    cutoff_iso = (now_dt - timedelta(hours=EVENT_UPDATE_EMAIL_DEDUP_HOURS)).isoformat()
+    if event_id is not None:
+        dup = database.fetch_one(
+            "SELECT d.notification_id "
+            "FROM notification_deliveries d "
+            "JOIN notifications n ON n.notification_id = d.notification_id "
+            "JOIN users u ON u.user_id = n.user_id "
+            "WHERE d.channel = ? "
+            "  AND d.status IN ('sent', 'sending') "
+            "  AND d.notification_id != ? "
+            "  AND LOWER(TRIM(COALESCE(u.email, ''))) = ? "
+            "  AND n.type = ? "
+            "  AND n.event_id = ? "
+            "  AND n.content = ? "
+            "  AND d.sent_at >= ? "
+            "LIMIT 1;",
+            ("email", int(notification_id), norm_email, ntype, int(event_id), str(content), cutoff_iso),
+            table="notification_deliveries",
+        )
+    else:
+        dup = database.fetch_one(
+            "SELECT d.notification_id "
+            "FROM notification_deliveries d "
+            "JOIN notifications n ON n.notification_id = d.notification_id "
+            "JOIN users u ON u.user_id = n.user_id "
+            "WHERE d.channel = ? "
+            "  AND d.status IN ('sent', 'sending') "
+            "  AND d.notification_id != ? "
+            "  AND LOWER(TRIM(COALESCE(u.email, ''))) = ? "
+            "  AND n.type = ? "
+            "  AND n.event_id IS NULL "
+            "  AND n.content = ? "
+            "  AND d.sent_at >= ? "
+            "LIMIT 1;",
+            ("email", int(notification_id), norm_email, ntype, str(content), cutoff_iso),
+            table="notification_deliveries",
+        )
+    return dup is not None
+
+
 def dispatch_notification_email_sync(
     notification_id: int,
     user_id: str,
@@ -156,33 +258,100 @@ def dispatch_notification_email_sync(
         return False
 
     database = db if db is not None else get_drl_db()
-    existing = database.fetch_one(
-        "SELECT status FROM notification_deliveries WHERE notification_id = ? AND channel = ?;",
-        (int(notification_id), "email"),
-        table="notification_deliveries",
-    )
-    if existing and str(existing.get("status") or "") == "sent":
-        return False
+    nid = int(notification_id)
 
-    u_row = database.fetch_one(
-        "SELECT email, email_notifications_enabled FROM users WHERE user_id = ?;",
-        (str(user_id),),
-        table="users",
-    )
-    if not u_row:
-        return False
-    if u_row.get("email_notifications_enabled") is False:
-        return False
-    to_email = str(u_row.get("email") or "").strip()
-    if not to_email or "@" not in to_email:
-        return False
+    with _EMAIL_DISPATCH_LOCK:
+        existing = database.fetch_one(
+            "SELECT status FROM notification_deliveries WHERE notification_id = ? AND channel = ?;",
+            (nid, "email"),
+            table="notification_deliveries",
+        )
+        existing_status = str((existing or {}).get("status") or "").strip().lower()
+        if existing_status in ("sent", "sending", "deduped"):
+            return False
+
+        u_row = database.fetch_one(
+            "SELECT email, email_notifications_enabled FROM users WHERE user_id = ?;",
+            (str(user_id),),
+            table="users",
+        )
+        if not u_row:
+            return False
+        if u_row.get("email_notifications_enabled") is False:
+            return False
+        to_email = str(u_row.get("email") or "").strip()
+        if not to_email or "@" not in to_email:
+            return False
+
+        n_row = database.fetch_one(
+            "SELECT event_id FROM notifications WHERE notification_id = ?;",
+            (nid,),
+            table="notifications",
+        )
+        raw_eid = (n_row or {}).get("event_id")
+        event_id = int(raw_eid) if raw_eid is not None else None
+
+        if _has_duplicate_recipient_delivery(
+            database,
+            notification_id=nid,
+            to_email=to_email,
+            notif_type=notif_type,
+            event_id=event_id,
+            content=content,
+        ):
+            database.insert_record(
+                "notification_deliveries",
+                {
+                    "notification_id": nid,
+                    "channel": "email",
+                    "status": "deduped",
+                    "error_message": "Deduplicated: identical email already delivered to recipient",
+                    "sent_at": now_iso_utc7(),
+                },
+                or_replace=True,
+                raise_on_error=False,
+            )
+            return False
+
+        claim_ts = now_iso_utc7()
+        if existing is None:
+            claimed = database.insert_record(
+                "notification_deliveries",
+                {
+                    "notification_id": nid,
+                    "channel": "email",
+                    "status": "sending",
+                    "error_message": None,
+                    "sent_at": claim_ts,
+                },
+                or_replace=False,
+                fallback=None,
+                raise_on_error=False,
+            )
+            if claimed is None:
+                return False
+        else:
+            database.update_records(
+                "notification_deliveries",
+                {
+                    "status": "sending",
+                    "error_message": None,
+                    "sent_at": claim_ts,
+                },
+                {"notification_id": nid, "channel": "email"},
+            )
 
     subject = NOTIF_SUBJECT_PREFIX_VI.get(notif_type, "Thông báo mới")
-    ok, err = send_notification_email(to_email, subject, content, notif_type=notif_type)
+    try:
+        ok, err = send_notification_email(to_email, subject, content, notif_type=notif_type)
+    except Exception as exc:
+        logger.warning("SMTP email delivery raised for %s (nid=%s): %s", to_email, nid, exc)
+        ok, err = False, str(exc)
+
     database.insert_record(
         "notification_deliveries",
         {
-            "notification_id": int(notification_id),
+            "notification_id": nid,
             "channel": "email",
             "status": "sent" if ok else "failed",
             "error_message": err,
