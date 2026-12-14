@@ -1029,6 +1029,7 @@ function applyDashboardPayload(payload, fromCache = false) {
   updatePetCompanion(summary, notifications, prgPrompts || []);
   updateFollowingNavBadge();
   updateHiddenNavBadge();
+  updateDiscoverSubscriptionBadges();
   renderFollowingTab();
   if (state.hiddenLoaded) {
     renderHiddenTab();
@@ -3983,6 +3984,7 @@ function applyDiscoverFiltersAndRender(resetPage = false) {
     allBadge.textContent = String(activeTotal);
     allBadge.hidden = activeTotal === 0;
   }
+  updateDiscoverSubscriptionBadges();
   _syncFanpageQuickBtnUi();
 
   // Build candidate source:
@@ -4765,6 +4767,30 @@ const DISMISS_REASON_LABELS = {
   deadline_too_close: 'Sát hạn',
 };
 
+function updateDiscoverSubscriptionBadges() {
+  const dashSubs = Array.isArray(state.dashboard?.subscriptions) ? state.dashboard.subscriptions : [];
+  const interestedIds = new Set();
+  const registeredIds = new Set();
+  dashSubs.forEach((s) => {
+    const st = _normalizeSubStatus(s.status);
+    const eid = Number(s.event_id || s.event?.event_id);
+    if (!eid) return;
+    if (st === 'interested') interestedIds.add(eid);
+    else if (st === 'registered' || st === 'in_progress') registeredIds.add(eid);
+  });
+
+  const intBadge = document.getElementById('navInterestedBadge');
+  if (intBadge) {
+    intBadge.textContent = String(interestedIds.size);
+    intBadge.hidden = interestedIds.size === 0;
+  }
+  const regBadge = document.getElementById('navRegisteredBadge');
+  if (regBadge) {
+    regBadge.textContent = String(registeredIds.size);
+    regBadge.hidden = registeredIds.size === 0;
+  }
+}
+
 function updateHiddenNavBadge() {
   const badge = document.getElementById('navHiddenBadge');
   if (!badge) return;
@@ -5367,6 +5393,7 @@ function applyOptimisticSubscription(eventId, nextSub) {
   applyDiscoverFiltersAndRender(false);
   updateFollowingNavBadge();
   updateHiddenNavBadge();
+  updateDiscoverSubscriptionBadges();
   renderFollowingTab();
   if (state.hiddenLoaded) {
     renderHiddenTab();
@@ -11802,26 +11829,18 @@ function renderSummaryLiveView() {
   }
 
   const nextText = document.getElementById('sumNextTierText');
-  const nextPct = document.getElementById('sumNextTierPct');
-  const progFill = document.getElementById('sumProgressFill');
   const discoverBtn = document.getElementById('sumGoDiscoverBtn');
   if (res.nextRank) {
-    const pct = Math.max(0, Math.min(100, Math.round((res.totalScore / res.nextRank.min) * 100)));
     if (nextText) {
       nextText.textContent = `Còn thiếu ${res.nextRank.pointsNeeded} điểm để đạt ${res.nextRank.label} (${res.nextRank.min}đ)`;
     }
-    if (nextPct) nextPct.textContent = `${pct}%`;
-    if (progFill) progFill.style.width = `${pct}%`;
     if (discoverBtn) discoverBtn.hidden = false;
   } else {
-    const pct = Math.min(100, res.totalScore);
     if (nextText) {
       nextText.textContent = res.article8CapScore !== null
         ? `Đã chạm trần xếp loại tối đa theo Điều 8 (${res.rankBand.label})`
         : 'Chúc mừng! Bạn đã đạt mốc xếp loại Xuất sắc (≥ 90đ)';
     }
-    if (nextPct) nextPct.textContent = `${pct}%`;
-    if (progFill) progFill.style.width = `${pct}%`;
     if (discoverBtn) discoverBtn.hidden = true;
   }
 
