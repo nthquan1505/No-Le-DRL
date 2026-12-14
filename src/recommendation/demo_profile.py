@@ -33,6 +33,7 @@ class DemoUserProfile:
 
     # Simple interest declaration (static e5-small vector, no online Rocchio)
     interest_chips: List[str] = field(default_factory=lambda: ["ai_tech", "academic_nckh"])
+    format_chips: List[str] = field(default_factory=list)
     free_text: Optional[str] = None
     user_vec: Optional[List[float]] = None
 
@@ -91,6 +92,7 @@ class DemoUserProfile:
             "faculty": self.faculty,
             "class_id": self.class_id,
             "interest_chips": list(self.interest_chips),
+            "format_chips": list(self.format_chips),
             "free_text": self.free_text,
             "has_user_vec": self.user_vec is not None,
             "home_campus": self.home_campus,

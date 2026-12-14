@@ -749,3 +749,41 @@ class TestEvidenceFieldsAndScorerIntegration:
         assert fit_ev["f_pref"] == pytest.approx(1.0)
         assert fit_ev["nearest_slack_min"] == 45
         assert fit_ev["estimated_travel_min"] == 15
+
+    def test_build_score_traces_collects_all_matched_profile_tags(self) -> None:
+        ev_vec = [1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+        sc = _make_scored_candidate(
+            "e_tags",
+            gain=0.60,
+            interest=0.80,
+            fit=0.85,
+            urgency=0.40,
+            event_vec=ev_vec,
+        )
+        sc.candidate.event.metadata["format"] = ["workshop", "offline"]
+        profile = DemoUserProfile(
+            interest_chips=["it_ai", "academic_nckh", "sports_games"],
+            format_chips=["fmt_workshop", "fmt_online"],
+            user_vec=ev_vec,
+        )
+        chip_cache = {
+            "it_ai": _unit_vec_with_cos(0.88, axis=1),         # scaled = 0.889 >= 0.35
+            "academic_nckh": _unit_vec_with_cos(0.82, axis=2), # scaled = 0.556 >= 0.35
+            "sports_games": _unit_vec_with_cos(0.74, axis=3),  # scaled = 0.111 < 0.35
+        }
+        tr = build_score_traces(
+            [sc],
+            profile=profile,
+            cal_range=InterestCalibrationRange(c_min=0.72, c_max=0.90, mode="fixed_fallback", sample_count=0),
+            chip_vec_cache=chip_cache,
+        )[0]
+        matched = tr.evidence["interest"]["matched_chips"]
+        labels = [m["label"] for m in matched]
+        assert labels == [
+            "CNTT, AI & Công nghệ số",
+            "Học thuật, NCKH & Học bổng",
+            "Workshop / Tập huấn",
+        ]
+        assert [m["kind"] for m in matched] == ["topic", "topic", "format"]
+        serialized = sc.to_dict()
+        assert [m["label"] for m in serialized["matched_profile_tags"]] == labels

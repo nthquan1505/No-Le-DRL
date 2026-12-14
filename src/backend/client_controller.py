@@ -486,6 +486,7 @@ def _format_event_for_client(
         "urgency": comps.get("urgency"),
         "reasoning_headline": ((rec_info or {}).get("reasoning") or {}).get("headline"),
         "explanation": rec_info.get("explanation") if rec_info else None,
+        "matched_profile_tags": (rec_info or {}).get("matched_profile_tags") or [],
         "subscription": (
             {
                 "status": sub_row.get("status"),
