@@ -210,7 +210,12 @@ FUNCTION check_user_progress(user_id, db, now_dt, finalize_credits=True):
   - All reached milestones for `user_id` have a corresponding row in `notifications` (idempotent on `(user_id, event_id, type)`).
   - Status transitions (`registered -> in_progress`, `interested/registered -> missed`) are persisted atomically per row.
   - Row count in `event_subscription` for `user_id` is **invariant** (never decreases).
-- **Constants**: `VALID_SUBSCRIPTION_STATUSES = ("interested", "registered", "in_progress", "done", "missed")`, `DEFAULT_EVENT_DURATION_HOURS = 3`, `UPCOMING_ATTEND_WINDOW_HOURS = 24`.
+- **Constants**: `VALID_SUBSCRIPTION_STATUSES = ("interested", "registered", "in_progress", "done", "missed")`, `DEFAULT_EVENT_DURATION_HOURS = 3`, `UPCOMING_ATTEND_WINDOW_HOURS = 24`, `SEMESTER_END_THRESHOLD_PCT = 80`.
+
+#### End-of-Semester Trigger (`>= 80%`, Program-Aware & Non-Graduated Only)
+- `compute_user_semester_score_projection(user_row, semester_label, program, db)` computes `current_score = max(0, min(100, raw_sum) + penalty_points)` and Option A `expected_score` (estimated credits of `registered` + `in_progress` non-cancelled events in the current semester, respecting remaining rubric category caps).
+- `check_user_semester_end_notifications(user_id, ...)` skips users with `users.graduated == True` or when their program's semester (`'de_an'` vs `'dai_tra'`) is `< 80%`; otherwise emits `semester_summary_reminder` unconditionally and `semester_low_score_warning` when `current_score + expected_score < target_score` (each idempotent once per semester).
+- `run_semester_end_notification_check()` runs via a dedicated daily `08:00` UTC+7 cron (+ server startup) in `server.py` and `scheduler.py`, keeping `run_periodic_notification_sweep()` unchanged.
 
 ---
 

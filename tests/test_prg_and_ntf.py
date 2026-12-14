@@ -449,6 +449,273 @@ class TestPRGAndNTFModules(unittest.TestCase):
         self.assertEqual(notifs["unread_count"], 1)
         self.assertEqual(notifs["items"][0]["type"], NotificationType.MISSED_EVENT)
 
+    def test_semester_progress_for_de_an_and_dai_tra(self) -> None:
+        from database import get_semester_progress
+
+        # de_an HK1 (Sep 16 - Dec 31): Dec 15 is >= 80%, Nov 01 is < 80%
+        p_de_an_early = get_semester_progress(_dt(2026, 11, 1, 9, 0), program="de_an")
+        self.assertIsNotNone(p_de_an_early)
+        self.assertFalse(p_de_an_early["is_past_threshold"])
+        self.assertEqual(p_de_an_early["semester"], "HK1, 26-27")
+
+        p_de_an_late = get_semester_progress(_dt(2026, 12, 15, 9, 0), program="de_an")
+        self.assertIsNotNone(p_de_an_late)
+        self.assertTrue(p_de_an_late["is_past_threshold"])
+        self.assertGreaterEqual(p_de_an_late["pct"], 80)
+
+        # dai_tra HK1 (Sep 15 - Jan 31): Dec 15 is still < 80%, Jan 15 is >= 80%
+        p_dai_tra_dec = get_semester_progress(_dt(2026, 12, 15, 9, 0), program="dai_tra")
+        self.assertIsNotNone(p_dai_tra_dec)
+        self.assertFalse(p_dai_tra_dec["is_past_threshold"])
+
+        p_dai_tra_jan = get_semester_progress(_dt(2027, 1, 15, 9, 0), program="dai_tra")
+        self.assertIsNotNone(p_dai_tra_jan)
+        self.assertTrue(p_dai_tra_jan["is_past_threshold"])
+        self.assertEqual(p_dai_tra_jan["semester"], "HK1, 26-27")
+
+    def test_score_cap_before_penalty_and_option_a_with_graduated(self) -> None:
+        from src.progress_tracking import (
+            check_user_semester_end_notifications,
+            compute_user_semester_score_projection,
+        )
+
+        # Cap raw_sum to 100 BEFORE adding negative penalty:
+        # credits=[30, 20, 25, 25, 10] -> raw_sum=110 -> min(100, 110) + (-10) = 90
+        self.db.update_records(
+            "users",
+            {
+                "credits": [30, 20, 25, 25, 10],
+                "manual_penalty": -10,
+                "target_score": 95,
+                "program": "de_an",
+                "graduated": False,
+            },
+            {"user_id": "u1"},
+        )
+        u1 = self.db.fetch_one("SELECT * FROM users WHERE user_id = ?;", ("u1",), table="users")
+        assert u1 is not None
+        proj_u1 = compute_user_semester_score_projection(
+            u1, semester_label="HK1, 26-27", program="de_an", db=self.db
+        )
+        self.assertEqual(proj_u1["current_score"], 90)
+        self.assertEqual(proj_u1["expected_score"], 0)
+        self.assertEqual(proj_u1["target_score"], 95)
+
+        # Floor at 0 when penalty exceeds raw_sum
+        self.db.update_records(
+            "users",
+            {"credits": [5, 0, 0, 0, 0], "manual_penalty": -20, "target_score": 80, "graduated": False},
+            {"user_id": "u2"},
+        )
+        u2 = self.db.fetch_one("SELECT * FROM users WHERE user_id = ?;", ("u2",), table="users")
+        assert u2 is not None
+        proj_u2 = compute_user_semester_score_projection(
+            u2, semester_label="HK1, 26-27", program="de_an", db=self.db
+        )
+        self.assertEqual(proj_u2["current_score"], 0)
+
+        # Option A: registered + in_progress count toward expected_score; interested is ignored
+        ev_reg = self._insert_event(
+            "Hội thảo Học thuật",
+            ev_start="2026-12-20T08:00:00+07:00",
+            ev_end="2026-12-20T11:00:00+07:00",
+        )
+        ev_int = self._insert_event(
+            "Sự kiện chỉ quan tâm",
+            ev_start="2026-12-21T08:00:00+07:00",
+            ev_end="2026-12-21T11:00:00+07:00",
+        )
+        self.db.update_records("events", {"category": 5, "min_credit": 8}, {"event_id": ev_reg})
+        self.db.update_records("events", {"category": 5, "min_credit": 10}, {"event_id": ev_int})
+        self._subscribe("u1", ev_reg, "registered")
+        self._subscribe("u1", ev_int, "interested")
+
+        # u1: current=90, expected=+8 (ev_reg only; ev_int ignored) -> projected=98 >= target(95)
+        # => receives ONLY semester_summary_reminder (no low_score_warning)
+        dec15 = _dt(2026, 12, 15, 9, 0)
+        created_u1 = check_user_semester_end_notifications("u1", db=self.db, now_dt=dec15)
+        self.assertEqual(len(created_u1), 1)
+        u1_notifs = get_user_notifications("u1", db=self.db)["items"]
+        self.assertEqual([n["type"] for n in u1_notifs], [NotificationType.SEMESTER_SUMMARY_REMINDER])
+        self.assertEqual(
+            u1_notifs[0]["content"],
+            "Sắp hết học kì, hãy điền phiếu khảo sát tổng kết tại đây.",
+        )
+
+        # u2: current=0, expected=0 < target(80) => receives BOTH notifications separately
+        created_u2 = check_user_semester_end_notifications("u2", db=self.db, now_dt=dec15)
+        self.assertEqual(len(created_u2), 2)
+        u2_types = {n["type"]: n["content"] for n in get_user_notifications("u2", db=self.db)["items"]}
+        self.assertIn(NotificationType.SEMESTER_SUMMARY_REMINDER, u2_types)
+        self.assertIn(NotificationType.SEMESTER_LOW_SCORE_WARNING, u2_types)
+        self.assertEqual(
+            u2_types[NotificationType.SEMESTER_LOW_SCORE_WARNING],
+            "Sắp hết học kì, bạn cần tham gia thêm hoạt động để đạt mục tiêu điểm rèn luyện.",
+        )
+
+        # Graduated user receives NEITHER notification even with low score
+        self.db.insert_record(
+            "users",
+            {
+                "user_id": "u_grad",
+                "username": "grad_sv",
+                "password": "pw",
+                "email": "grad@hcmus.edu.vn",
+                "school_id": self.school_id,
+                "program": "de_an",
+                "start_year": 2021,
+                "credits": [0, 0, 0, 0, 0],
+                "target_score": 90,
+                "graduated": True,
+            },
+            raise_on_error=True,
+        )
+        created_grad = check_user_semester_end_notifications("u_grad", db=self.db, now_dt=dec15)
+        self.assertEqual(created_grad, [])
+        self.assertEqual(get_user_notifications("u_grad", db=self.db)["items"], [])
+
+    def test_semester_end_trigger_once_and_late_registered_user_after_80_pct(self) -> None:
+        from src.progress_tracking import run_semester_end_notification_check
+
+        # u1 & u2 are de_an (graduated=False), zero subscriptions
+        dec15 = _dt(2026, 12, 15, 8, 0)
+        stats1 = run_semester_end_notification_check(db=self.db, now_dt=dec15)
+        self.assertEqual(stats1["users_checked"], 2)
+        self.assertEqual(stats1["notifications_created"], 4)  # 2 users x (summary + low_score)
+
+        # Re-running in the same semester -> 0 users checked, 0 duplicates
+        stats2 = run_semester_end_notification_check(db=self.db, now_dt=_dt(2026, 12, 16, 8, 0))
+        self.assertEqual(stats2["users_checked"], 0)
+        self.assertEqual(stats2["notifications_created"], 0)
+
+        # New non-graduated user registers AFTER the 80% threshold already fired
+        self.db.insert_record(
+            "users",
+            {
+                "user_id": "u_late",
+                "username": "late_sv",
+                "password": "pw",
+                "email": "late@hcmus.edu.vn",
+                "school_id": self.school_id,
+                "program": "de_an",
+                "start_year": 2026,
+                "credits": [0, 0, 0, 0, 0],
+                "target_score": 85,
+                "graduated": False,
+            },
+            raise_on_error=True,
+        )
+        # Next daily run (or login check_user_progress) notifies ONLY u_late, 0 duplicates for u1/u2
+        stats3 = run_semester_end_notification_check(db=self.db, now_dt=_dt(2026, 12, 17, 8, 0))
+        self.assertEqual(stats3["users_checked"], 1)
+        self.assertEqual(stats3["notifications_created"], 2)
+        late_types = {n["type"] for n in get_user_notifications("u_late", db=self.db)["items"]}
+        self.assertEqual(
+            late_types,
+            {NotificationType.SEMESTER_SUMMARY_REMINDER, NotificationType.SEMESTER_LOW_SCORE_WARNING},
+        )
+        # Existing users still have only 2 notifications each (no duplicates)
+        self.assertEqual(len(get_user_notifications("u1", db=self.db)["items"]), 2)
+        self.assertEqual(len(get_user_notifications("u2", db=self.db)["items"]), 2)
+
+        # Another late user logging in via check_user_progress also gets notified immediately
+        self.db.insert_record(
+            "users",
+            {
+                "user_id": "u_late_login",
+                "username": "late_login_sv",
+                "password": "pw",
+                "email": "latelogin@hcmus.edu.vn",
+                "school_id": self.school_id,
+                "program": "de_an",
+                "start_year": 2026,
+                "credits": [0, 0, 0, 0, 0],
+                "target_score": 85,
+                "graduated": False,
+            },
+            raise_on_error=True,
+        )
+        res_login = check_user_progress("u_late_login", db=self.db, now_dt=_dt(2026, 12, 18, 10, 0))
+        self.assertEqual(len(res_login.notifications_created), 2)
+
+        # Next semester (HK2, 26-27 >= 80% on Apr 25, 2027) fires cleanly again
+        stats_next_sem = run_semester_end_notification_check(db=self.db, now_dt=_dt(2027, 4, 25, 8, 0))
+        self.assertEqual(stats_next_sem["users_checked"], 4)
+
+    def test_email_whitelist_and_summary_hyperlink(self) -> None:
+        from src.notification.dispatcher import (
+            EMAIL_ALLOWED_NOTIFICATION_TYPES,
+            build_email_html,
+            dispatch_notification_email_sync,
+            is_email_allowed_type,
+        )
+
+        allowed = {
+            "update",
+            "cancellation",
+            "mandatory_deadline_warning",
+            "semester_summary_reminder",
+            "semester_low_score_warning",
+        }
+        blocked = {
+            "reminder_reg",
+            "missed_registration",
+            "reminder_attend",
+            "reminder_event_start",
+            "reminder_evidence",
+            "missed_event",
+        }
+        self.assertEqual(EMAIL_ALLOWED_NOTIFICATION_TYPES, allowed)
+        for t in allowed:
+            self.assertTrue(is_email_allowed_type(t))
+        for t in blocked:
+            self.assertFalse(is_email_allowed_type(t))
+
+        real_nid = int(
+            self.db.insert_record(
+                "notifications",
+                {
+                    "user_id": "u1",
+                    "type": "semester_summary_reminder",
+                    "content": "Sắp hết học kì, hãy điền phiếu khảo sát tổng kết tại đây.",
+                    "event_id": None,
+                    "is_read": False,
+                    "created_at": self._now,
+                },
+                raise_on_error=True,
+            )
+        )
+        with patch("src.notification.dispatcher.is_smtp_configured", return_value=True), patch(
+            "src.notification.dispatcher.send_notification_email", return_value=(True, None)
+        ) as mock_send:
+            # Blocked type never sends email
+            ok_blocked = dispatch_notification_email_sync(
+                real_nid, "u1", "reminder_reg", "Test blocked", db=self.db
+            )
+            self.assertFalse(ok_blocked)
+            mock_send.assert_not_called()
+
+            # Allowed type sends email
+            ok_allowed = dispatch_notification_email_sync(
+                real_nid,
+                "u1",
+                "semester_summary_reminder",
+                "Sắp hết học kì, hãy điền phiếu khảo sát tổng kết tại đây.",
+                db=self.db,
+            )
+            self.assertTrue(ok_allowed)
+            self.assertEqual(mock_send.call_count, 1)
+
+        # Summary email HTML hyperlinks 'đây' -> /client/summary
+        html = build_email_html(
+            "Nhắc nhở tổng kết",
+            "Sắp hết học kì, hãy điền phiếu khảo sát tổng kết tại đây.",
+            "https://noledrl.example.com",
+            notif_type="semester_summary_reminder",
+        )
+        self.assertIn('href="https://noledrl.example.com/client/summary"', html)
+        self.assertIn(">đây</a>", html)
+
 
 if __name__ == "__main__":
     unittest.main()

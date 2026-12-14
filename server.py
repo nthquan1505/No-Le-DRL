@@ -104,6 +104,26 @@ async def lifespan(app: FastAPI):
             coalesce=True,
             replace_existing=True,
         )
+
+        async def _server_semester_end_check() -> None:
+            from src.progress_tracking import run_semester_end_notification_check
+            try:
+                await asyncio.to_thread(run_semester_end_notification_check)
+            except Exception as exc:
+                print(f"[server] Warning: semester-end notification check failed: {exc}")
+
+        from apscheduler.triggers.cron import CronTrigger
+        from database.drl_db_manager import UTC7_TIMEZONE
+
+        scheduler.add_job(
+            _server_semester_end_check,
+            trigger=CronTrigger(hour=8, minute=0, timezone=UTC7_TIMEZONE),
+            id="server_semester_end_check",
+            max_instances=1,
+            coalesce=True,
+            replace_existing=True,
+        )
+        asyncio.create_task(_server_semester_end_check())
         yield
     finally:
         if prewarm_task is not None and not prewarm_task.done():

@@ -745,7 +745,7 @@ def _build_dashboard_payload(
     penalty_points = max(-100, min(0, event_penalty + manual_penalty))
     if not semester and int(u_row.get("penalty_points") or 0) != penalty_points:
         db.update_records("users", {"penalty_points": penalty_points}, {"user_id": user_id})
-    total_score = min(100, max(0, raw_sum + penalty_points))
+    total_score = max(0, min(100, raw_sum) + penalty_points)
     raw_user_target = u_row.get("target_score")
     user_target_score = max(0, min(100, int(raw_user_target))) if raw_user_target is not None else None
     target_score = user_target_score if user_target_score is not None else (90 if total_score < 90 else 100)
@@ -1064,7 +1064,7 @@ async def api_query_client_subscriptions(
             else 0
         )
         penalty_points = max(-100, min(0, event_penalty + manual_penalty))
-        total_score = min(100, max(0, raw_sum + penalty_points))
+        total_score = max(0, min(100, raw_sum) + penalty_points)
         return {
             "ok": True,
             "selected_semester": sem_clean if (sem_clean and sem_clean.lower() != "all") else "all",

@@ -288,6 +288,28 @@ async def start_scheduler_async(
         coalesce=True,
     )
 
+    async def _semester_end_check_job() -> None:
+        from src.progress_tracking import run_semester_end_notification_check
+        try:
+            stats = await asyncio.to_thread(run_semester_end_notification_check)
+            if stats.get("notifications_created"):
+                console.print(
+                    f"[cyan]Semester-end check: checked {stats['users_checked']} user(s), "
+                    f"created {stats['notifications_created']} notification(s).[/cyan]"
+                )
+        except Exception as exc:
+            console.print(f"[red]Semester-end notification check error:[/red] {exc}")
+
+    from database.drl_db_manager import UTC7_TIMEZONE
+
+    scheduler.add_job(
+        _semester_end_check_job,
+        trigger=CronTrigger(hour=8, minute=0, timezone=UTC7_TIMEZONE),
+        id="drl_semester_end_check_job",
+        max_instances=1,
+        coalesce=True,
+    )
+
     scheduler.start()
 
     stop_event = asyncio.Event()

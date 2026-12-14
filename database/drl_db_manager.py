@@ -76,6 +76,7 @@ BOOLEAN_FIELDS = frozenset(
         "focus_mode",
         "has_completed_tour",
         "email_notifications_enabled",
+        "graduated",
     }
 )
 
@@ -144,6 +145,7 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("manual_penalty", "INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0)"),
         ("has_completed_tour", "BOOLEAN NOT NULL DEFAULT 0"),
         ("email_notifications_enabled", "BOOLEAN NOT NULL DEFAULT 1"),
+        ("graduated", "BOOLEAN NOT NULL DEFAULT 0"),
     ),
     "event_subscription": (
         ("gain", "REAL CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0))"),
@@ -192,6 +194,7 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("manual_penalty", "INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0)"),
         ("has_completed_tour", "BOOLEAN NOT NULL DEFAULT FALSE"),
         ("email_notifications_enabled", "BOOLEAN NOT NULL DEFAULT TRUE"),
+        ("graduated", "BOOLEAN NOT NULL DEFAULT FALSE"),
     ),
     "event_subscription": (
         ("gain", "DOUBLE PRECISION CHECK (gain IS NULL OR (gain >= 0.0 AND gain <= 1.0))"),
@@ -277,6 +280,7 @@ CREATE TABLE IF NOT EXISTS users (
     manual_penalty INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0),
     has_completed_tour BOOLEAN NOT NULL DEFAULT 0,
     email_notifications_enabled BOOLEAN NOT NULL DEFAULT 1,
+    graduated BOOLEAN NOT NULL DEFAULT 0,
     FOREIGN KEY (school_id) REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE
 );
 
@@ -469,7 +473,8 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         penalty_points INTEGER NOT NULL DEFAULT 0 CHECK (penalty_points <= 0),
         manual_penalty INTEGER NOT NULL DEFAULT 0 CHECK (manual_penalty <= 0),
         has_completed_tour BOOLEAN NOT NULL DEFAULT FALSE,
-        email_notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE
+        email_notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+        graduated BOOLEAN NOT NULL DEFAULT FALSE
     )
     """,
     """
@@ -786,6 +791,97 @@ def infer_semester_end_datetime(
     if term == "HK2":
         return f"{start_year + 1:04d}-05-14T23:59:00+07:00"
     return f"{start_year + 1:04d}-09-14T23:59:00+07:00"
+
+
+def get_semester_date_bounds(
+    semester_label: Optional[str],
+    program: Optional[str] = None,
+) -> Optional[Tuple[datetime, datetime]]:
+    """Return `(start_dt, end_dt)` in UTC+7 for a semester label & training program.
+
+    - `'de_an'` (3 học kỳ/năm):
+      - `HK1, YY-(YY+1)`: `YYYY-09-16 00:00:00` .. `YYYY-12-31 23:59:59`
+      - `HK2, YY-(YY+1)`: `(YYYY+1)-01-01 00:00:00` .. `(YYYY+1)-05-15 23:59:59`
+      - `HK3, YY-(YY+1)`: `(YYYY+1)-05-16 00:00:00` .. `(YYYY+1)-09-15 23:59:59`
+    - `'dai_tra'` (2 học kỳ/năm):
+      - `HK1, YY-(YY+1)`: `YYYY-09-15 00:00:00` .. `(YYYY+1)-01-31 23:59:59`
+      - `HK2, YY-(YY+1)`: `(YYYY+1)-02-01 00:00:00` .. `(YYYY+1)-09-14 23:59:59`
+    """
+    text = str(semester_label or "").strip()
+    if not text:
+        return None
+    m = re.match(r"^(HK[123])\s*,\s*(\d{2})-(\d{2})$", text, re.IGNORECASE)
+    if not m:
+        return None
+    term = m.group(1).upper()
+    y1 = int(m.group(2))
+    start_year = (1900 + y1) if y1 >= 90 else (2000 + y1)
+    prog = normalize_program(program)
+
+    if prog == PROGRAM_DAI_TRA:
+        if term == "HK1":
+            return (
+                datetime(start_year, 9, 15, 0, 0, 0, tzinfo=UTC7_TIMEZONE),
+                datetime(start_year + 1, 1, 31, 23, 59, 59, tzinfo=UTC7_TIMEZONE),
+            )
+        return (
+            datetime(start_year + 1, 2, 1, 0, 0, 0, tzinfo=UTC7_TIMEZONE),
+            datetime(start_year + 1, 9, 14, 23, 59, 59, tzinfo=UTC7_TIMEZONE),
+        )
+
+    if term == "HK1":
+        return (
+            datetime(start_year, 9, 16, 0, 0, 0, tzinfo=UTC7_TIMEZONE),
+            datetime(start_year, 12, 31, 23, 59, 59, tzinfo=UTC7_TIMEZONE),
+        )
+    if term == "HK2":
+        return (
+            datetime(start_year + 1, 1, 1, 0, 0, 0, tzinfo=UTC7_TIMEZONE),
+            datetime(start_year + 1, 5, 15, 23, 59, 59, tzinfo=UTC7_TIMEZONE),
+        )
+    return (
+        datetime(start_year + 1, 5, 16, 0, 0, 0, tzinfo=UTC7_TIMEZONE),
+        datetime(start_year + 1, 9, 15, 23, 59, 59, tzinfo=UTC7_TIMEZONE),
+    )
+
+
+def get_semester_progress(
+    now_dt: Optional[datetime] = None,
+    *,
+    program: Optional[str] = None,
+    threshold_pct: int = 80,
+) -> Optional[Dict[str, Any]]:
+    """Compute semester timeline progress (`0..100`) and whether `pct >= threshold_pct`."""
+    if now_dt is None:
+        now = datetime.now(UTC7_TIMEZONE)
+    elif now_dt.tzinfo is None:
+        now = now_dt.replace(tzinfo=UTC7_TIMEZONE)
+    else:
+        now = now_dt.astimezone(UTC7_TIMEZONE)
+
+    prog = normalize_program(program)
+    sem_label = infer_semester_label(now, program=prog)
+    if not sem_label:
+        return None
+    bounds = get_semester_date_bounds(sem_label, program=prog)
+    if not bounds:
+        return None
+    start_dt, end_dt = bounds
+    total_sec = max(1.0, (end_dt - start_dt).total_seconds())
+    elapsed_sec = (now - start_dt).total_seconds()
+    raw_ratio = elapsed_sec / total_sec
+    pct = int(round(min(100.0, max(0.0, raw_ratio * 100.0))))
+    remaining_sec = max(0.0, (end_dt - now).total_seconds())
+    days_left = int((remaining_sec + 86399.0) // 86400.0) if remaining_sec > 0 else 0
+    return {
+        "semester": sem_label,
+        "program": prog,
+        "start_dt": start_dt,
+        "end_dt": end_dt,
+        "pct": pct,
+        "days_left": days_left,
+        "is_past_threshold": pct >= int(threshold_pct),
+    }
 
 
 def to_iso_utc7(value: Union[datetime, str, None]) -> Optional[str]:

@@ -3099,14 +3099,44 @@ function renderNotifications(notifObj) {
       const isUnread = !n.is_read;
       const nid = Number(n.notification_id);
       const eid = n.event_id != null ? Number(n.event_id) : null;
+      const ntype = String(n.type || '');
+      let contentHtml = escapeHtml(n.content);
+      if (ntype === 'semester_summary_reminder') {
+        contentHtml = contentHtml.replace(
+          'tại đây',
+          `tại <a href="/client/summary" class="notif-inline-link" style="color:var(--primary,#146C54);text-decoration:underline;font-weight:700;" onclick="event.stopPropagation(); onClickSummaryNotification(${nid}); return false;">đây</a>`
+        );
+      }
+      const clickHandler =
+        ntype === 'semester_summary_reminder'
+          ? `onClickSummaryNotification(${nid})`
+          : `onClickNotification(${nid}, ${eid})`;
       return `
-        <div class="notif-item ${isUnread ? 'unread' : ''}" style="cursor:pointer;" onclick="onClickNotification(${nid}, ${eid})">
-          <div style="font-weight:${isUnread ? '700' : '500'}; color:var(--text);">${escapeHtml(n.content)}</div>
+        <div class="notif-item ${isUnread ? 'unread' : ''}" style="cursor:pointer;" onclick="${clickHandler}">
+          <div style="font-weight:${isUnread ? '700' : '500'}; color:var(--text);">${contentHtml}</div>
           <div class="notif-time">${escapeHtml(formatDateVN(n.created_at) || 'Gần đây')}</div>
         </div>
       `;
     })
     .join('');
+}
+
+async function onClickSummaryNotification(notificationId) {
+  try {
+    const res = await apiJson('/api/client/notifications/read', {
+      method: 'POST',
+      body: JSON.stringify({ notification_id: notificationId }),
+    });
+    renderNotifications(res);
+    const dash = state.dashboard || {};
+    updatePetCompanion(dash.summary, res, dash.prg_prompts || []);
+  } catch (_) { }
+  closePopovers();
+  if (typeof openOverviewSemesterSummary === 'function') {
+    openOverviewSemesterSummary();
+  } else {
+    window.location.href = '/client/summary';
+  }
 }
 
 async function onClickNotification(notificationId, eventId) {

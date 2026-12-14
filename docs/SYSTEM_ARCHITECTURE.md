@@ -46,6 +46,7 @@
    - `credits` (TEXT, JSON list of 5 INT): current total credit for each of the 5 categories in the school's rubric (supports manual baseline credits + finalized `done` event credits).
    - `preferred_topics` (TEXT, JSON list of TEXT): list of ideal topics to prioritize (used in calculation for `interested` parameter in the personal recommendation function).
    - `preferred_formats` (TEXT, JSON list of TEXT): list of ideal formats to prioritize (used in calculation for `interested` parameter in the personal recommendation function).
+   - `graduated` (BOOL): whether the student has graduated (`0`/`False` by default; graduated users are excluded from end-of-semester DRL reminders).
    - `email_notifications_enabled` (BOOL, default `1`): opt-in toggle controlling whether external Gmail SMTP notification emails are dispatched for this user.
    - `has_completed_tour` (BOOL, default `0`): persists whether the user has completed the first-time interactive onboarding tour.
 

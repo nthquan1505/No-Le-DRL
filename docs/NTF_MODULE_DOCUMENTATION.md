@@ -105,6 +105,14 @@ sequenceDiagram
 | `REMINDER_EVENT_START` | `"reminder_event_start"` | `PRG` | Idempotent per `(user_id, event_id, type)` | `Sự kiện '{title}' đã bắt đầu ({location}). Đừng quên tham dự và điểm danh!` |
 | `REMINDER_EVIDENCE` | `"reminder_evidence"` | `PRG` | Idempotent per `(user_id, event_id, type)` | `Sự kiện '{title}' đã kết thúc. Hãy xác nhận hoàn thành và cập nhật minh chứng để được tính điểm rèn luyện!` |
 | `MISSED_EVENT` | `"missed_event"` | `PRG` | Idempotent per `(user_id, event_id, type)` | `Sự kiện '{title}' đã kết thúc nhưng trạng thái của bạn chưa được cập nhật tham dự. Nếu bạn đã tham gia, hãy cập nhật trạng thái và minh chứng.` |
+| `MANDATORY_DEADLINE_WARNING` | `"mandatory_deadline_warning"` | `PRG` | Idempotent per `(user_id, event_id, type)` | `Cảnh báo bắt buộc: '{title}' sắp hết hạn...` *(emailed)* |
+| `SEMESTER_SUMMARY_REMINDER` | `"semester_summary_reminder"` | `PRG` | Idempotent per `(user_id, semester)` (`event_id = NULL`) | `Sắp hết học kì, hãy điền phiếu khảo sát tổng kết tại đây.` (`đây` linked to `/client/summary` in UI & HTML email; *emailed*) |
+| `SEMESTER_LOW_SCORE_WARNING` | `"semester_low_score_warning"` | `PRG` | Idempotent per `(user_id, semester)` (`event_id = NULL`) | `Sắp hết học kì, bạn cần tham gia thêm hoạt động để đạt mục tiêu điểm rèn luyện.` *(emailed)* |
+
+#### Email Dispatch Whitelist (`src/notification/dispatcher.py`)
+Only **5 notification types** are dispatched via Gmail SMTP (`EMAIL_ALLOWED_NOTIFICATION_TYPES`):
+- `"update"`, `"cancellation"`, `"mandatory_deadline_warning"`, `"semester_summary_reminder"`, and `"semester_low_score_warning"`.
+- All other types remain in-app (`notifications` table & dashboard bell only).
 
 ### 2.5. Core Algorithm Pseudocode
 

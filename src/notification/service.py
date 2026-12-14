@@ -35,6 +35,8 @@ class NotificationType:
     REMINDER_EVIDENCE: str = "reminder_evidence"
     MISSED_EVENT: str = "missed_event"
     MANDATORY_DEADLINE_WARNING: str = "mandatory_deadline_warning"
+    SEMESTER_SUMMARY_REMINDER: str = "semester_summary_reminder"
+    SEMESTER_LOW_SCORE_WARNING: str = "semester_low_score_warning"
 
     ALL_PRG_TYPES: Tuple[str, ...] = (
         REMINDER_REG,
@@ -44,6 +46,8 @@ class NotificationType:
         REMINDER_EVIDENCE,
         MISSED_EVENT,
         MANDATORY_DEADLINE_WARNING,
+        SEMESTER_SUMMARY_REMINDER,
+        SEMESTER_LOW_SCORE_WARNING,
     )
 
 
@@ -175,6 +179,15 @@ def format_milestone_content(
             + pen_note
         )
     return f"Nhắc nhở về sự kiện '{clean_title}'."
+
+
+def format_semester_notification_content(notif_type: str) -> str:
+    """Build canonical Vietnamese notification content for end-of-semester milestones."""
+    if notif_type == NotificationType.SEMESTER_SUMMARY_REMINDER:
+        return "Sắp hết học kì, hãy điền phiếu khảo sát tổng kết tại đây."
+    if notif_type == NotificationType.SEMESTER_LOW_SCORE_WARNING:
+        return "Sắp hết học kì, bạn cần tham gia thêm hoạt động để đạt mục tiêu điểm rèn luyện."
+    return "Sắp hết học kì, hãy kiểm tra tiến độ điểm rèn luyện của bạn."
 
 
 def notify_events_changed(
@@ -345,6 +358,61 @@ def notify_milestone_reminder(
     if nid is not None:
         if existing_keys is not None:
             existing_keys.add((eid, ntype))
+        dispatch_notification_async(
+            int(nid),
+            uid,
+            ntype,
+            message,
+            db=database,
+        )
+    return int(nid) if nid is not None else None
+
+
+def notify_semester_milestone(
+    user_id: str,
+    notif_type: str,
+    semester_start_dt: datetime,
+    *,
+    db: Optional[DRLDatabaseManager] = None,
+    content: Optional[str] = None,
+    now_dt: Optional[datetime] = None,
+) -> Optional[int]:
+    """Single-user semester-level notification entrypoint (idempotent per semester).
+
+    Inserts into `notifications` with `event_id = None` at most once per
+    `(user_id, notif_type)` since `semester_start_dt`, and dispatches email
+    asynchronously if `notif_type` is in the email whitelist.
+    """
+    uid = str(user_id or "").strip()
+    ntype = str(notif_type or "").strip()
+    if not uid or not ntype:
+        return None
+
+    database = db if db is not None else get_drl_db()
+    sem_start_iso = _format_now_iso(semester_start_dt)
+
+    existing = database.fetch_one(
+        "SELECT notification_id FROM notifications "
+        "WHERE user_id = ? AND type = ? AND created_at >= ? LIMIT 1;",
+        (uid, ntype, sem_start_iso),
+        table="notifications",
+    )
+    if existing is not None:
+        return None
+
+    message = content if content is not None else format_semester_notification_content(ntype)
+    nid = database.insert_record(
+        "notifications",
+        {
+            "user_id": uid,
+            "type": ntype,
+            "content": message,
+            "event_id": None,
+            "is_read": False,
+            "created_at": _format_now_iso(now_dt),
+        },
+    )
+    if nid is not None:
         dispatch_notification_async(
             int(nid),
             uid,
