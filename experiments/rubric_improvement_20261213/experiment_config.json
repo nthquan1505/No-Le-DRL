@@ -1,0 +1,19 @@
+{
+  "schema_version": "frozen-experiment-config-v1",
+  "experiment_id": "rubric_improvement_20261213",
+  "random_seed": 42,
+  "embedding_model": "intfloat/multilingual-e5-small",
+  "embedding_revision": "614241f622f53c4eeff9890bdc4f31cfecc418b3",
+  "embedding_dimension": 384,
+  "primary_feature_config": "F3_Sanitized (explicit DRL codes & point promises stripped)",
+  "preserved_3x3_matrix": [
+    "V1: title",
+    "V2: title_description",
+    "V3: title_description_format"
+  ],
+  "preserved_models": [
+    "flat-kNN (A0/A1)",
+    "2-branch-kNN Hierarchical (E0)",
+    "2-branch-kNN Flat Late Fusion (E3A/B4)"
+  ]
+}

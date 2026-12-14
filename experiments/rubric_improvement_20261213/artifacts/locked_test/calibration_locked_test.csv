@@ -1,0 +1,5 @@
+﻿brier,logloss,ece_10bin,n,dataset,model_id
+0.261988,0.713578,0.307332,19,C1_LockedTest_E13,C1_LockedTest_F3_E13__E13_B4_FlatZF_V3_a65
+0.239582,0.667223,0.195369,19,C1_LockedTest_E13,C1_LockedTest_F3_E13__E13_A0_flat_knn_V1
+0.17277,0.509593,0.082754,134,C2_HistoricalHoldout,C2_HistHoldout__B4_flatZF_V3_a65
+0.175732,0.517927,0.078538,134,C2_HistoricalHoldout,C2_HistHoldout__A0_flat_knn

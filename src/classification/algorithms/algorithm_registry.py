@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Type
+from typing import Any, Dict, List, Optional, Type
 
 from src.classification.algorithms.base_algorithm import BaseClassificationAlgorithm
 from src.classification.algorithms.hierarchical_two_stage_knn import HierarchicalTwoStageKNN
+from src.classification.only_rubric.classifier import OnlyRubricAlgorithmAdapter
 from src.classification.retrieval.rubric_retriever import RubricRetriever
 from src.classification.retrieval.sample_retriever import SampleRetriever
 
@@ -39,15 +40,15 @@ class AlgorithmRegistry:
         self,
         name: str,
         *,
-        sample_retriever: SampleRetriever,
-        rubric_retriever: RubricRetriever,
+        sample_retriever: Optional[SampleRetriever] = None,
+        rubric_retriever: Optional[RubricRetriever] = None,
         rubric_data: Dict[str, Any],
         params: Dict[str, Any],
     ) -> BaseClassificationAlgorithm:
         cls = self.get(name)
         return cls(
-            sample_retriever=sample_retriever,
-            rubric_retriever=rubric_retriever,
+            sample_retriever=sample_retriever,  # type: ignore[arg-type]
+            rubric_retriever=rubric_retriever,  # type: ignore[arg-type]
             rubric_data=rubric_data,
             params=params,
         )
@@ -60,4 +61,5 @@ def build_default_registry() -> AlgorithmRegistry:
     """Create the default algorithm registry containing initial registered algorithms."""
     registry = AlgorithmRegistry()
     registry.register(HierarchicalTwoStageKNN.name, HierarchicalTwoStageKNN)
+    registry.register(OnlyRubricAlgorithmAdapter.name, OnlyRubricAlgorithmAdapter)
     return registry

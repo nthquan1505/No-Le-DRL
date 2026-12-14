@@ -1,0 +1,12 @@
+﻿comparison,n_records,n_families,top1_a,top1_b,delta_top1_pp,boot_ci95_low_pp,boot_ci95_high_pp,a_rescued_vs_b,a_broken_vs_b,net_wins,mcnemar_exact_p,family_perm_p,dataset
+B3_rubric_only_V3 vs B3_rubric_only_V2,19,19,0.263158,0.0,26.316,10.526,47.368,5,0,5,0.0625,0.064468,C1_LockedTest_F3_E33
+B1_2branch_hierZF_V3 vs B0_2branch_hier_V2,19,19,0.473684,0.526316,-5.263,-15.789,0.0,0,1,-1,1.0,1.0,C1_LockedTest_F3_E33
+B1_2branch_flatZF_V3 vs B0_2branch_flatZF_V2,19,19,0.473684,0.526316,-5.263,-15.789,0.0,0,1,-1,1.0,1.0,C1_LockedTest_F3_E33
+E13_B1_HierZF_V3 vs E13_B0_Hier_V2,19,19,0.526316,0.578947,-5.263,-21.053,10.526,1,2,-1,1.0,1.0,C1_LockedTest_F3_E13
+E13_B1_FlatZF_V3 vs E13_B0_FlatZF_V2,19,19,0.315789,0.526316,-21.053,-42.105,-5.263,0,4,-4,0.125,0.116442,C1_LockedTest_F3_E13
+E13_B4_FlatZF_V3_a65 vs E13_A0_flat_knn_V1,19,19,0.421053,0.578947,-15.789,-31.579,0.0,0,3,-3,0.25,0.268366,C1_LockedTest_F3_E13
+B3_rubric_only_V3 vs B3_rubric_only_V2,134,126,0.276119,0.141791,13.433,4.412,22.629,30,12,18,0.007916,0.011494,C2_HistHoldout_NOT_INDEPENDENT
+B1_2branch_hierZF_V3 vs B0_2branch_hier_V2,134,126,0.656716,0.529851,12.687,3.731,21.325,28,11,17,0.009475,0.010995,C2_HistHoldout_NOT_INDEPENDENT
+B1_2branch_flatZF_V3 vs B0_2branch_flatZF_V2,134,126,0.619403,0.559701,5.97,-2.239,14.179,19,11,8,0.200488,0.210895,C2_HistHoldout_NOT_INDEPENDENT
+B4_flatZF_V3_a65 vs A0_flat_knn,134,126,0.679104,0.701493,-2.239,-9.559,5.147,9,12,-3,0.663624,0.696152,C2_HistHoldout_NOT_INDEPENDENT
+B4_flatZF_V3_a65 vs B0_2branch_hier_V2,134,126,0.679104,0.529851,14.925,5.303,24.269,31,11,20,0.002887,0.002499,C2_HistHoldout_NOT_INDEPENDENT

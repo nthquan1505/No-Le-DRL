@@ -1,0 +1,3890 @@
+meta:
+  version: khtn-drl-rubric-v3.2-owner-refined
+  school: Trường Đại học Khoa học Tự nhiên, ĐHQG-HCM
+  source_document:
+    filename: drl2025.pdf
+    official_title: QUY CHẾ ĐÁNH GIÁ KẾT QUẢ RÈN LUYỆN SINH VIÊN HỆ CHÍNH QUY TRƯỜNG ĐẠI HỌC KHOA HỌC TỰ NHIÊN, ĐHQG-HCM
+    issuing_authority: Hiệu trưởng Trường Đại học Khoa học tự nhiên, ĐHQG-HCM
+    decision_number: 1028/QĐ-KHTN-CTSV
+    issue_date: '2020-09-04'
+    effective_date: null
+    official_legal_status: expired
+    official_legal_status_note: Văn bản QĐ 1028/QĐ-KHTN-CTSV ngày 04/9/2020 đã hết hiệu lực theo hồ sơ kiểm toán đã xác minh;
+      bản trích lục 20 trang trong PDF (tr. 116–135) không ghi điều khoản hết hiệu lực.
+    mvp_project_approval: approved_by_project_team
+    mvp_source_status: accepted_for_mvp
+    sha256: 88eede78085663fc5bd3348ecdd8bcd7b05d0bf1df55680c004bda4f9afa412f
+    pdf_pages: 1-20
+    printed_pages: 116-135
+    appendix_pdf_pages: 11-20
+    appendix_printed_pages: 126-135
+  build_method: source_first
+  generated_utc: '2026-11-29T06:53:46+00:00'
+  label_source: data/raw/activities_sample.csv
+  label_field: Ma_Muc
+  label_source_sha256: 1c4f55bcbc70b6f1cb0002e28e2b90014fc6955ebb9e45bdf2f8d86ab7f6f04c
+  open_questions_file: outputs/rubric_rebuild_v2/rubric_open_questions_v2.md
+  extracted_source_file: outputs/rubric_rebuild_v2/drl2025_extracted_source_v2.md
+  based_on_version: khtn-drl-rubric-v3.1-improved-leakage-safe
+  generated_at_utc: '2026-12-13T15:07:56.408460+00:00'
+  official_legal_status: expired
+  mvp_source_status: accepted_for_mvp
+  normative_note: QĐ 1028/QĐ-KHTN-CTSV (04/09/2020) has expired and serves only as MVP normative baseline; current regulation
+    is absent from the workspace and requires CTSV confirmation. Empirical archetypes and anchors are derived strictly from
+    Dev Pool training partitions and never alter official scoring points or rules.
+  project_owner_refinement_date: '2026-12-13'
+  active_event_matchable_count: 12
+  unresolved_event_matchable_count: 0
+  owner_refinement_note: 'Updated per Project Owner domain decisions on Q-001, Q-002, Q-003, Q-004, Q-006, Q-007, Q-008, Q-010,
+    Q-011, Q-012, Q-013, Q-014. Five questions (Q-005, Q-009, Q-015, Q-016, Q-017) remain open. Statutory note preserved:
+    QĐ 1028/QĐ-KHTN-CTSV (04/09/2020) is expired and serves as MVP reference only.'
+groups:
+- group_ref: C1
+  official_group_code: '1'
+  official_name: Tham gia học tập và nghiên cứu khoa học
+  official_appendix_header: 1. Tham gia học tập và nghiên cứu khoa học (cộng tối đa 30 điểm)
+  sign: positive
+  max_points: 30
+  tieu_chi:
+  - tieu_chi_ref: TC1
+    official_code: Tiêu chí 1
+    official_name: Chấp hành các Quy chế, Quy định liên quan học vụ và khảo thí.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 3, 11
+      printed_page: 118, 126
+      article_or_appendix: Điều 5 Khoản 1a; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 1: Chấp hành các Quy chế, Quy định liên quan học vụ và khảo thí'
+      support_type: direct_source
+  - tieu_chi_ref: TC2
+    official_code: Tiêu chí 2
+    official_name: Có kết quả học tập tốt và sự tiến bộ của mỗi học kỳ.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 3, 11
+      printed_page: 118, 126
+      article_or_appendix: Điều 5 Khoản 1b; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 2: Có kết quả học tập tốt và sự tiến bộ của mỗi học kỳ'
+      support_type: direct_source
+  - tieu_chi_ref: TC3
+    official_code: Tiêu chí 3
+    official_name: Sự chủ động tham gia nghiên cứu khoa học và các hoạt động học thuật ngoại khóa.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 3, 11
+      printed_page: 118, 126
+      article_or_appendix: Điều 5 Khoản 1c; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 3: Sự chủ động tham gia nghiên cứu khoa học và các hoạt động học thuật ngoại khóa'
+      support_type: direct_source
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 2, 3, 11
+    printed_page: 117, 118, 126
+    article_or_appendix: Điều 4 Khoản 2a; Điều 5 Khoản 1; Phụ lục
+    item_code: '1'
+    quote: 1. Tham gia học tập và nghiên cứu khoa học (cộng tối đa 30 điểm)
+    support_type: direct_source
+  group_semantic_summary: 'Nhóm 1 — Học tập và NCKH (sự kiện phổ biến): cuộc thi học thuật lớn cấp Khoa/Trường hằng năm (Olympic,
+    ICPC, Hackathon, CTF, thi thử TOEIC/VSTEP — 1.6); hội thảo chuyên đề, seminar khoa học, lớp ôn thi, talkshow hướng nghiệp,
+    viết CV và tham quan doanh nghiệp (1.9).'
+- group_ref: C2
+  official_group_code: '2'
+  official_name: Chấp hành nội quy, quy chế và các quy định được áp dụng trong Nhà trường
+  official_appendix_header: 2. Chấp hành các nội quy, quy chế và các quy định được áp dụng trong Nhà trường (cộng tối đa 20
+    điểm)
+  sign: positive
+  max_points: 20
+  tieu_chi:
+  - tieu_chi_ref: TC4
+    official_code: Tiêu chí 4
+    official_name: Chấp hành nội quy, quy chế và các quy định được áp dụng trong Nhà trường.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 3, 12
+      printed_page: 118, 127
+      article_or_appendix: Điều 5 Khoản 2; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 4: Chấp hành nội quy, quy chế và các quy định được áp dụng trong Nhà trường'
+      support_type: direct_source
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 2, 3, 12
+    printed_page: 117, 118, 127
+    article_or_appendix: Điều 4 Khoản 2b; Điều 5 Khoản 2; Phụ lục
+    item_code: '2'
+    quote: 2. Chấp hành các nội quy, quy chế và các quy định được áp dụng trong Nhà trường (cộng tối đa 20 điểm)
+    support_type: direct_source
+  group_semantic_summary: 'Nhóm 2 — Nội quy và khảo sát sinh viên: tham gia các đợt khảo sát, điều tra xã hội chính thức về
+    nhu cầu ký túc xá, sức khỏe tinh thần, trải nghiệm sinh viên do Nhà trường hoặc ĐHQG-HCM phát động (2.3; không gồm đánh
+    giá môn học bắt buộc 2.2).'
+- group_ref: C3
+  official_group_code: '3'
+  official_name: Tham gia các hoạt động chính trị - xã hội, văn hóa - văn nghệ, thể dục - thể thao; phòng chống tội phạm và
+    các tệ nạn xã hội
+  official_appendix_header: 3. Tham gia các hoạt động chính trị - xã hội, văn hóa - văn nghệ, thể dục - thể thao; phòng chống
+    tội phạm và các tệ nạn xã hội (cộng tối đa 25 điểm)
+  sign: positive
+  max_points: 25
+  tieu_chi:
+  - tieu_chi_ref: TC5
+    official_code: Tiêu chí 5
+    official_name: Sự chủ động tham gia các hoạt động chính trị - xã hội, văn hóa - văn nghệ, thể dục - thể thao.
+    appendix_note: Trong Phụ lục trang 13 (tr. 128), Tiêu chí 5 và Tiêu chí 6 được gộp chung trong một hàng tiêu đề phía trên
+      các mục 3.1 đến 3.7.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 3, 13
+      printed_page: 118, 128
+      article_or_appendix: Điều 5 Khoản 3a; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 5: Chủ động tham gia các hoạt động chính trị - xã hội, văn hóa - văn nghệ, thể dục - thể thao'
+      support_type: direct_source
+  - tieu_chi_ref: TC6
+    official_code: Tiêu chí 6
+    official_name: Tham gia phòng chống tội phạm và các tệ nạn xã hội trong nhà trường và nơi lưu trú.
+    appendix_note: Trong Phụ lục trang 13 (tr. 128), Tiêu chí 5 và Tiêu chí 6 được gộp chung trong một hàng tiêu đề phía trên
+      các mục 3.1 đến 3.7.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 3, 13
+      printed_page: 118, 128
+      article_or_appendix: Điều 5 Khoản 3b; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 6: Tham gia phòng chống tội phạm và các tệ nạn xã hội trong nhà trường và nơi lưu trú'
+      support_type: direct_source
+  - tieu_chi_ref: TC7
+    official_code: Tiêu chí 7
+    official_name: Sự chủ động tham gia xây dựng, đóng góp, quảng bá hình ảnh của Nhà trường và Đại học Quốc gia TP. Hồ Chí
+      Minh.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 3, 14
+      printed_page: 118, 129
+      article_or_appendix: Điều 5 Khoản 3c; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 7: Chủ động tham gia xây dựng, đóng góp, quảng bá hình ảnh của Nhà trường và Đại học Quốc gia TP. Hồ
+        Chí Minh'
+      support_type: direct_source
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 2, 3, 13
+    printed_page: 117, 118, 128
+    article_or_appendix: Điều 4 Khoản 2c; Điều 5 Khoản 3; Phụ lục
+    item_code: '3'
+    quote: 3. Tham gia các hoạt động chính trị - xã hội, văn hóa - văn nghệ, thể dục - thể thao; phòng chống tội phạm và các
+      tệ nạn xã hội (cộng tối đa 25 điểm)
+    support_type: direct_source
+  group_semantic_summary: 'Nhóm 3 — Hoạt động chính trị, văn hóa, thể thao và phong trào: cuộc thi chính trị/lịch sử/văn nghệ/thể
+    thao (3.1), thử thách thể chất Thanh niên khỏe/giải chạy (3.2), huy động lực lượng/cổ vũ (3.3), hoạt động ngắn gọn cấp
+    lớp/CLB như minigame/workshop/talkshow (3.5), và tư vấn tuyển sinh/Ngày hội việc làm Job Fair (3.8).'
+- group_ref: C4
+  official_group_code: '4'
+  official_name: Hành động hướng đến xây dựng và phát triển cộng đồng
+  official_appendix_header: 4. Hành động hướng đến xây dựng và phát triển cộng đồng (cộng tối đa 25 điểm)
+  sign: positive
+  max_points: 25
+  tieu_chi:
+  - tieu_chi_ref: TC8
+    official_code: Tiêu chí 8
+    official_name: Chấp hành pháp luật và các văn bản quy phạm pháp luật.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 4, 16
+      printed_page: 119, 131
+      article_or_appendix: Điều 5 Khoản 4a; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 8: Chấp hành pháp luật và các văn bản quy phạm pháp luật'
+      support_type: direct_source
+  - tieu_chi_ref: TC9
+    official_code: Tiêu chí 9
+    official_name: Sự chủ động tham gia các hoạt động tình nguyện, hành động giải quyết vấn đề xã hội, các hoạt động chung
+      của lớp, khoa và Nhà trường.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 4, 16
+      printed_page: 119, 131
+      article_or_appendix: Điều 5 Khoản 4b; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 9: Sự chủ động tham gia các hoạt động tình nguyện, hành động giải quyết vấn đề xã hội, các hoạt động
+        chung của lớp, khoa và Nhà trường.'
+      support_type: direct_source
+  - tieu_chi_ref: TC10
+    official_code: Tiêu chí 10
+    official_name: Tham gia tuyên truyền các chủ trương của Đảng, chính sách, pháp luật của Nhà nước trong cộng đồng.
+    appendix_note: Điều 5 Khoản 4 (PDF p. 4) in trùng ký hiệu 'b)' cho Tiêu chí 10; Phụ lục trang 17 (tr. 132) đặt cả 4.6,
+      4.7 và 4.8 bên dưới tiêu đề Tiêu chí 10.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 4, 17
+      printed_page: 119, 132
+      article_or_appendix: Điều 5 Khoản 4b (lặp ký hiệu); Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 10: Tham gia tuyên truyền các chủ trương của Đảng, chính sách, pháp luật của Nhà nước trong cộng đồng'
+      support_type: direct_source
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 2, 3, 16
+    printed_page: 117, 118, 131
+    article_or_appendix: Điều 4 Khoản 2d; Điều 5 Khoản 4; Phụ lục
+    item_code: '4'
+    quote: 4. Hành động hướng đến xây dựng và phát triển cộng đồng (cộng tối đa 25 điểm)
+    support_type: direct_source
+  group_semantic_summary: 'Nhóm 4 — Phục vụ cộng đồng và thiện nguyện: hiến máu tình nguyện (4.2), hoạt động tình nguyện trực
+    tiếp và chiến dịch tình nguyện nhiều ngày (Mùa hè xanh, Chủ nhật xanh — 4.3), quyên góp/gây quỹ đóng góp hiện vật hoặc
+    tài chính (4.5), và tuyên truyền pháp luật/phòng chống tệ nạn (4.6 — edge case).'
+- group_ref: C5
+  official_group_code: '5'
+  official_name: Các nội dung khuyến khích
+  official_appendix_header: 5. Các nội dung khuyến khích cộng thêm (cộng tối đa 30 điểm)
+  sign: positive
+  max_points: 30
+  tieu_chi:
+  - tieu_chi_ref: TC11
+    official_code: Tiêu chí 11
+    official_name: Thành tích xuất sắc trong các kỳ thi, cuộc thi, học tập và rèn luyện.
+    appendix_note: Điều 5 Khoản 5a ghi 'trong các kỳ thi, cuộc thi và rèn luyện'; Phụ lục trang 17 bổ sung 'học tập'.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 4, 17
+      printed_page: 119, 132
+      article_or_appendix: Điều 5 Khoản 5a; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 11: Thành tích xuất sắc trong các kỳ thi, cuộc thi, học tập và rèn luyện.'
+      support_type: direct_source
+  - tieu_chi_ref: TC12
+    official_code: Tiêu chí 12
+    official_name: Có tinh thần vượt khó, phấn đấu vươn lên trong học tập và cuộc sống.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 4, 19
+      printed_page: 119, 134
+      article_or_appendix: Điều 5 Khoản 5b; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 12: Có tinh thần vượt khó, phấn đấu vươn lên trong học tập và cuộc sống'
+      support_type: direct_source
+  - tieu_chi_ref: TC13
+    official_code: Tiêu chí 13
+    official_name: Các trường hợp có hoàn cảnh đặc biệt.
+    source_refs:
+    - source_filename: res/drl2025.pdf
+      pdf_page: 4, 19
+      printed_page: 119, 134
+      article_or_appendix: Điều 5 Khoản 5c; Phụ lục
+      item_code: null
+      quote: 'Tiêu chí 13: Các trường hợp có hoàn cảnh đặc biệt'
+      support_type: direct_source
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 2, 4, 17
+    printed_page: 117, 119, 132
+    article_or_appendix: Điều 4 Khoản 2e; Điều 5 Khoản 5; Phụ lục
+    item_code: '5'
+    quote: 5. Các nội dung khuyến khích cộng thêm (cộng tối đa 30 điểm)
+    support_type: direct_source
+- group_ref: P
+  official_group_code: '6'
+  official_name: Điểm trừ (không giới hạn)
+  official_appendix_header: 6. Điểm trừ (không giới hạn)
+  sign: negative
+  max_points: null
+  tieu_chi: []
+  appendix_note: Điều 5 không liệt kê tiêu chí riêng cho nhóm Điểm trừ; Phụ lục (tr. 134–135) không có hàng Tiêu chí được
+    đánh số dưới mục 6.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 2, 19
+    printed_page: 117, 134
+    article_or_appendix: Điều 4 Khoản 2f; Phụ lục
+    item_code: '6'
+    quote: 6. Điểm trừ (không giới hạn)
+    support_type: direct_source
+criteria:
+- ref: '1.1'
+  group_ref: C1
+  tieu_chi_ref: TC1
+  official_name: Không vi phạm Quy chế đào tạo, Quy định về trách nhiệm của cán bộ và người học trong các kỳ thi của Trường
+  official_text: Không vi phạm Quy chế đào tạo, Quy định về trách nhiệm của cán bộ và người học trong các kỳ thi của Trường
+  plain_language_summary: Trạng thái tuân thủ quy chế đào tạo và quy định thi cử của Nhà trường trong học kỳ.
+  event_matchable: false
+  matchability_rationale: Điều kiện tuân thủ quy chế học vụ và khảo thí của cá nhân sinh viên, không phải sự kiện hay hoạt
+    động để phân loại thông báo sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 15 điểm/học kỳ
+    base_points: 15
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Không vi phạm Quy chế đào tạo, Quy định về trách nhiệm của cán bộ và người học trong các kỳ thi của Trường.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '11'
+    printed_page: '126'
+    article_or_appendix: Phụ lục
+    item_code: '1.1'
+    quote: Không vi phạm Quy chế đào tạo, Quy định về trách nhiệm của cán bộ và người học trong các kỳ thi của Trường
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '1.2'
+  group_ref: C1
+  tieu_chi_ref: TC2
+  official_name: Điểm trung bình tích lũy trong học kỳ
+  official_text: 'Điểm trung bình tích lũy trong học kỳ: - Từ 5,0 đến dưới 6,5 (+ 5 điểm); - Từ 6,5 đến dưới 8,0 (+7 điểm);
+    - Từ 8,0 đến dưới 9,0 (+ 10 điểm); - Từ 9,0 đến 10 điểm (+ 15 điểm)'
+  plain_language_summary: Mức điểm theo kết quả điểm trung bình tích lũy học kỳ của sinh viên.
+  event_matchable: false
+  matchability_rationale: Chỉ số kết quả học tập cá nhân (hồ sơ học vụ), không phải đối tượng sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 5 / +7 / + 10 / + 15 điểm theo 4 bậc điểm trung bình tích lũy
+    tiers:
+    - condition: Từ 5,0 đến dưới 6,5
+      points: 5
+    - condition: Từ 6,5 đến dưới 8,0
+      points: 7
+    - condition: Từ 8,0 đến dưới 9,0
+      points: 10
+    - condition: Từ 9,0 đến 10 điểm
+      points: 15
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Đạt mức điểm trung bình tích lũy trong học kỳ theo các ngưỡng quy định.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '11'
+    printed_page: '126'
+    article_or_appendix: Phụ lục
+    item_code: '1.2'
+    quote: 'Điểm trung bình tích lũy trong học kỳ: - Từ 5,0 đến dưới 6,5 (+ 5 điểm); - Từ 6,5 đến dưới 8,0 (+7 điểm); - Từ
+      8,0 đến dưới 9,0 (+ 10 điểm); - Từ 9,0 đến 10 điểm (+ 15 điểm)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '1.3'
+  group_ref: C1
+  tieu_chi_ref: TC2
+  official_name: Giữ xếp loại Xuất sắc so với học kỳ trước đó
+  official_text: Giữ xếp loại Xuất sắc so với học kỳ trước đó
+  plain_language_summary: Thành tích duy trì xếp loại học tập Xuất sắc liên tiếp so với học kỳ trước.
+  event_matchable: false
+  matchability_rationale: Trạng thái kết quả học tập cá nhân qua hai học kỳ, không phải thông báo sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 5 điểm
+    base_points: 5
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Giữ xếp loại Xuất sắc so với học kỳ trước đó.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '11'
+    printed_page: '126'
+    article_or_appendix: Phụ lục
+    item_code: '1.3'
+    quote: Giữ xếp loại Xuất sắc so với học kỳ trước đó
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '1.4'
+  group_ref: C1
+  tieu_chi_ref: TC2
+  official_name: Tăng điểm trung bình tích lũy so với học kỳ trước đó
+  official_text: 'Tăng điểm trung bình tích lũy so với học kỳ trước đó: - Từ 0,1 đến dưới 0,2 (+ 2 điểm); - Từ 0,2 đến dưới
+    0,4 (+ 4 điểm); - Từ 0,4 đến dưới 0,6 (+ 6 điểm); - Từ 0,6 đến dưới 0,8 (+ 8 điểm); - Từ 0,8 trở lên (+ 10 điểm)'
+  plain_language_summary: Mức điểm thưởng theo mức tăng điểm trung bình tích lũy so với học kỳ trước.
+  event_matchable: false
+  matchability_rationale: Chỉ số tiến bộ học tập cá nhân qua hai học kỳ, không phải đối tượng sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 2 / + 4 / + 6 / + 8 / + 10 điểm theo mức tăng điểm trung bình tích lũy
+    tiers:
+    - condition: Từ 0,1 đến dưới 0,2
+      points: 2
+    - condition: Từ 0,2 đến dưới 0,4
+      points: 4
+    - condition: Từ 0,4 đến dưới 0,6
+      points: 6
+    - condition: Từ 0,6 đến dưới 0,8
+      points: 8
+    - condition: Từ 0,8 trở lên
+      points: 10
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Có mức tăng điểm trung bình tích lũy so với học kỳ trước đó.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '11'
+    printed_page: '126'
+    article_or_appendix: Phụ lục
+    item_code: '1.4'
+    quote: 'Tăng điểm trung bình tích lũy so với học kỳ trước đó: - Từ 0,1 đến dưới 0,2 (+ 2 điểm); - Từ 0,2 đến dưới 0,4
+      (+ 4 điểm); - Từ 0,4 đến dưới 0,6 (+ 6 điểm); - Từ 0,6 đến dưới 0,8 (+ 8 điểm); - Từ 0,8 trở lên (+ 10 điểm)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '1.5'
+  group_ref: C1
+  tieu_chi_ref: TC3
+  official_name: Là tác giả của đề tài nghiên cứu khoa học (khóa luận, tiểu luận tốt nghiệp, tham gia Chương trình, Cuộc thi
+    nghiên cứu khoa học từ cấp Khoa trở lên)
+  official_text: Là tác giả của đề tài nghiên cứu khoa học (khóa luận, tiểu luận tốt nghiệp, tham gia Chương trình, Cuộc thi
+    nghiên cứu khoa học từ cấp Khoa trở lên)
+  plain_language_summary: 'Hoạt động hoặc đề tài nghiên cứu khoa học sinh viên (NCKH) từ cấp Khoa trở lên: đăng ký, thực hiện
+    đề tài NCKH sinh viên, hội nghị khoa học trẻ, giải thưởng Euréka, sinh viên nghiên cứu khoa học (bảo lưu điểm thực tế
+    chỉ tính khi là tác giả đề tài theo quy chế).'
+  event_matchable: false
+  matchability_rationale: 1.5 là tư cách tác giả đề tài NCKH / khóa luận tốt nghiệp (non-event); các cuộc thi học thuật thường
+    niên theo khoa thuộc 1.6 (Project Owner Q-006).
+  matchability_support_type: operational_interpretation
+  positive_scope:
+  - Chương trình nghiên cứu khoa học từ cấp Khoa trở lên
+  - Cuộc thi nghiên cứu khoa học từ cấp Khoa trở lên
+  inclusion_rules:
+  - Chương trình phát động hoặc xét chọn đề tài nghiên cứu khoa học sinh viên (NCKH), hội nghị khoa học trẻ, giải thưởng NCKH
+    sinh viên từ cấp Khoa trở lên.
+  exclusion_rules:
+  - Không bao gồm hội thảo/seminar chia sẻ kỹ năng viết NCKH thông thường (thuộc 1.9) nếu không phải phát động/thi tuyển đề
+    tài NCKH.
+  - Không bao gồm cuộc thi học thuật giải bài tập/hackathon lập trình thuần túy (thuộc 1.6).
+  required_conditions:
+  - Từ cấp Khoa trở lên (đối với Chương trình, Cuộc thi nghiên cứu khoa học).
+  role_conditions:
+  - Là tác giả của đề tài nghiên cứu khoa học.
+  organization_level_conditions:
+  - Từ cấp Khoa trở lên (đối với Chương trình, Cuộc thi nghiên cứu khoa học).
+  scoring_information:
+    points_text: + 15 điểm/đề tài
+    base_points: 15
+    unit: đề tài
+  personal_eligibility_conditions:
+  - Là tác giả của đề tài nghiên cứu khoa học.
+  - Bao gồm trường hợp khóa luận, tiểu luận tốt nghiệp (hồ sơ học vụ, không phải thông báo sự kiện).
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '12'
+    printed_page: '127'
+    article_or_appendix: Phụ lục
+    item_code: '1.5'
+    quote: Là tác giả của đề tài nghiên cứu khoa học (khóa luận, tiểu luận tốt nghiệp, tham gia Chương trình, Cuộc thi nghiên
+      cứu khoa học từ cấp Khoa trở lên)
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 3
+    support_level: sparse
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-005
+    - Q-006
+    notes:
+    - Mục 1.5 gộp chung hoạt động học vụ (khóa luận, tiểu luận tốt nghiệp) với Chương trình/Cuộc thi nghiên cứu khoa học từ
+      cấp Khoa trở lên.
+    - Ranh giới giữa Cuộc thi nghiên cứu khoa học (1.5) và Cuộc thi học thuật (1.6) chưa được quy chế định nghĩa chi tiết.
+    - '[Q-006] Reclassified to event_matchable=false: 1.5 là tư cách tác giả đề tài NCKH / khóa luận tốt nghiệp (non-event);
+      các cuộc thi học thuật thường niên theo khoa thuộc 1.6 (Project Owner Q-006).'
+  semantic_description: 'Hoạt động hoặc đề tài nghiên cứu khoa học sinh viên (NCKH) từ cấp Khoa trở lên: đăng ký, thực hiện
+    đề tài NCKH sinh viên, hội nghị khoa học trẻ, giải thưởng Euréka, sinh viên nghiên cứu khoa học (bảo lưu điểm thực tế
+    chỉ tính khi là tác giả đề tài theo quy chế).'
+  boundary_rules:
+  - '1.5 vs 1.6: 1.5 dành riêng cho chương trình/cuộc thi/hội nghị thực hiện đề tài nghiên cứu khoa học (NCKH, Hội nghị khoa
+    học trẻ, Euréka), còn 1.6 là cuộc thi học thuật/Olympic/Hackathon chuyên ngành.'
+  - '1.5 vs 1.9: Hội thảo hướng dẫn kỹ năng NCKH thuộc 1.9; lời kêu gọi nộp/tham gia đề tài hoặc Hội nghị NCKH thuộc 1.5.'
+  insufficient_evidence_guidance: Nếu bài đăng chỉ là thông báo bảo vệ khóa luận nội bộ học vụ hoặc thiếu thông tin tổ chức/mục
+    đích nghiên cứu, chuyển xem xét thủ công (NEEDS_REVIEW).
+  archetypes:
+  - name: Academic Thesis & Undergraduate Research Track
+    core_purpose: Thực hiện công trình, đề tài nghiên cứu khoa học sinh viên hoặc hội nghị NCKH trẻ
+    typical_organizer: Nhà trường, Đoàn-Hội, Khoa chuyên môn
+    target_participants: Sinh viên có đề tài NCKH
+    main_activity: Đăng ký, bảo vệ hoặc trình bày đề tài nghiên cứu khoa học
+    expected_outcome: Được công nhận tác giả/đồng tác giả đề tài NCKH
+    distinguishing_evidence: Từ khóa NCKH, đề tài nghiên cứu khoa học, Hội nghị khoa học trẻ, Euréka
+    confusing_neighbors:
+    - '1.6'
+    - '1.9'
+  positive_anchors:
+  - Chương trình, cuộc thi, hội nghị nghiên cứu khoa học sinh viên từ cấp Khoa trở lên, xét chọn đề tài NCKH, Euréka, Hội
+    nghị khoa học trẻ
+  - Khóa luận tốt nghiệp, Tiểu luận tốt nghiệp
+  - Khoá luận tốt nghiệp/Thực tập tốt nghiệp Học kỳ 2 năm học 2025-2026
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_1_5_0001
+  - ANC_1_5_0067
+  - ANC_1_5_0068
+  kind: authorship_output
+  owner_decision_ref: Q-006
+- ref: '1.6'
+  group_ref: C1
+  tieu_chi_ref: TC3
+  official_name: Tham gia cuộc thi học thuật từ cấp khoa trở lên (hoàn tất vòng đầu tiên của cuộc thi)
+  official_text: Tham gia cuộc thi học thuật từ cấp khoa trở lên (hoàn tất vòng đầu tiên của cuộc thi)
+  plain_language_summary: Cuộc thi học thuật, thi chuyên môn, thi ngoại ngữ/tin học học thuật từ cấp Khoa trở lên (bao gồm
+    cuộc thi học thuật chuyên ngành, Hackathon, CTF an toàn thông tin, Olympic chuyên môn, AI/Data Challenge, và trong dữ
+    liệu trường gồm cả thi thử TOEIC/VSTEP, cuộc thi khởi nghiệp sáng tạo).
+  event_matchable: true
+  matchability_rationale: Quy chế mô tả trực tiếp đối tượng sự kiện là 'cuộc thi học thuật từ cấp khoa trở lên'; yêu cầu 'hoàn
+    tất vòng đầu tiên' là điều kiện xét điểm cá nhân ở khâu sau.
+  matchability_support_type: direct_source
+  positive_scope:
+  - Cuộc thi học thuật từ cấp khoa trở lên
+  inclusion_rules:
+  - Kỳ thi học thuật lớn theo từng khoa hoặc quy mô toàn trường (Olympic, ICPC, Hackathon, CTF, thi chuyên môn ngành) thường
+    tổ chức định kỳ hằng năm.
+  - Đợt thi thử TOEIC/VSTEP và cuộc thi khởi nghiệp/đổi mới sáng tạo học thuật (đang chờ xác nhận bổ sung Q-005).
+  exclusion_rules:
+  - Không bao gồm tư cách tác giả đề tài NCKH/khóa luận tốt nghiệp (1.5 — non-event, Q-006).
+  - Không bao gồm kết quả thành viên đội tuyển thi đấu (3.6 — non-event, Q-003).
+  - Không bao gồm minigame, thử thách ngắn hạn hay sự kiện thường niên của CLB không mang tính kỳ thi học thuật cấp khoa/trường
+    (thuộc 3.5, Q-001).
+  required_conditions:
+  - Từ cấp khoa trở lên.
+  role_conditions: []
+  organization_level_conditions:
+  - Từ cấp khoa trở lên.
+  scoring_information:
+    points_text: + 5 điểm/cuộc thi
+    base_points: 5
+    unit: cuộc thi
+  personal_eligibility_conditions:
+  - Tham gia và hoàn tất vòng đầu tiên của cuộc thi.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '12'
+    printed_page: '127'
+    article_or_appendix: Phụ lục
+    item_code: '1.6'
+    quote: Tham gia cuộc thi học thuật từ cấp khoa trở lên (hoàn tất vòng đầu tiên của cuộc thi)
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 45
+    support_level: moderate
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-005
+    - Q-006
+    notes:
+    - Tập Sample hiện tại xếp các kỳ thi thử TOEIC/VSTEP và một số cuộc thi khởi nghiệp/đổi mới sáng tạo vào 1.6, nhưng quy
+      chế không nêu rõ quy tắc bao gồm đối với thi thử ngoại ngữ và khởi nghiệp.
+  semantic_description: Cuộc thi học thuật lớn quy mô từ cấp Khoa hoặc cấp Trường trở lên (Olympic, ICPC, Hackathon, CTF an
+    toàn thông tin, AI/Data Challenge, thi chuyên ngành khoa học) thường mang tính định kỳ/lặp lại theo từng năm gắn với các
+    khoa chuyên môn; ngoài ra trong dữ liệu trường có các đợt thi thử TOEIC/VSTEP và cuộc thi khởi nghiệp sáng tạo (Q-005).
+  boundary_rules:
+  - '1.6 vs 3.1: 1.6 kiểm tra tri thức khoa học/chuyên ngành/ngoại ngữ/công nghệ từ cấp Khoa trở lên; 3.1 thi chính trị, lịch
+    sử, văn hóa-văn nghệ, thể dục thể thao.'
+  - '1.6 vs 3.5: Các cuộc thi học thuật chuyên môn (Khoa/CLB học thuật) vào 1.6; cuộc thi kỹ năng mềm tổng quát, e-sports,
+    minigame CLB phong trào vào 3.5 (cần xác nhận Q-005 với cuộc thi kinh doanh/đầu tư).'
+  - '1.6 vs 1.9: Cuộc thi tranh tài theo vòng thi (vòng loại, chung kết, giải thưởng thi đấu) vào 1.6; hội thảo/workshop ôn
+    luyện không thi đấu vào 1.9.'
+  insufficient_evidence_guidance: Nếu bài đăng chỉ là thông báo cổ vũ vòng chung kết (có thể là 3.3) hoặc tuyển CTV/BTC (1.7)
+    hoặc không rõ nội dung học thuật hay phong trào (1.6 vs 3.5), chuyển NEEDS_REVIEW.
+  archetypes:
+  - name: Science & Tech Academic Competition / Hackathon / CTF
+    core_purpose: Tranh tài kiến thức khoa học tự nhiên, CNTT, thuật toán, dữ liệu, chuyên môn ngành
+    typical_organizer: Đoàn-Hội Khoa, CLB Học thuật, Trường, ĐHQG
+    target_participants: Sinh viên dự thi cá nhân hoặc đội thi
+    main_activity: Thi trắc nghiệm chuyên môn, giải bài toán, Hackathon, phân tích dữ liệu
+    expected_outcome: Hoàn tất vòng đầu tiên của cuộc thi học thuật
+    distinguishing_evidence: Có cấu trúc vòng thi học thuật/hackathon/olympic và đề tài khoa học/kỹ thuật
+    confusing_neighbors:
+    - '3.1'
+    - '3.5'
+    - '1.5'
+  - name: Language Proficiency Mock Test / Foreign Language Contest
+    core_purpose: Đánh giá hoặc thi tài năng lực ngoại ngữ học thuật (TOEIC, VSTEP, tiếng Anh)
+    typical_organizer: Đoàn-Hội Khoa, CLB Ngoại ngữ, đơn vị phối hợp
+    target_participants: Sinh viên chuẩn bị chứng chỉ ngoại ngữ
+    main_activity: Làm bài thi thử TOEIC/VSTEP hoặc thi đấu tiếng Anh
+    expected_outcome: Hoàn thành kỳ thi/đợt thi thử
+    distinguishing_evidence: Thi thử TOEIC, VSTEP, chứng chỉ ngoại ngữ (theo thực tế mẫu CTSV)
+    confusing_neighbors:
+    - '3.5'
+    - '1.9'
+  policy_confirmation_required:
+  - 'Q-005: Xác nhận chính thức từ CTSV về thi thử TOEIC/VSTEP và cuộc thi khởi nghiệp thuộc 1.6 hay 3.5.'
+  positive_anchors:
+  - Cuộc thi học thuật, hội thi chuyên ngành từ cấp Khoa trở lên, Hackathon, AI Data Challenge, CTF, Olympic học thuật
+  - Cuộc thi ngoại ngữ học thuật, thi thử chứng chỉ tiếng Anh TOEIC VSTEP, cuộc thi ý tưởng sáng tạo khoa học kỹ thuật
+  - THI THỬ TOEIC “TO TOEIC AND BEYOND” Chương trình thi thử do Đoàn Khoa Địa lý kết hợp Ehouse tổ chức với mục đích cho các
+    bạn thí kiểm tra trình độ và đóng góp một phần cho chiến dịch Mùa hè xanh 2022. Với số ca thi rải nhiều khung giờ và đặc
+    biệt có cả phần thi thử Toeic Speaking+Writing hứa hẹn sẽ
+  - '[THI THỬ VSTEP – CƠ HỘI VÀNG CHINH PHỤC CHỨNG CHỈ NGOẠI NGỮ!] Bạn đang lo lắng về kỳ thi VSTEP? Bạn không biết năng lực
+    tiếng Anh của mình đang ở đâu? Đây chính là cơ hội dành cho bạn! QUYỀN LỢI KHI THAM GIA Xác định đúng trình độ tiếng Anh
+    thực tế Làm quen cấu trúc đề thi VSTEP chuẩn xác Rèn luyện'
+  - Asian Hackathon for Green Future 2026 is attracting young innovators across Asia The competition is gaining strong traction
+    across the region, bringing together young innovators from diverse backgrounds and geographies. So far, we are excited
+    to see participation from 9 countries and territories acr
+  - HÀNH TRÌNH TRI THỨC ĐỊA LÝ 2026. [CHÍNH THỨC PHÁT ĐỘNG] CUỘC THI “HÀNH TRÌNH TRI THỨC ĐỊA LÝ 2026” 30 năm - Một hành trình
+    bền bỉ kiến tạo môi trường học thuật Trải qua 30 năm hình thành và phát triển, Đoàn khoa Địa lý không chỉ là nơi gắn kết
+    các thế hệ sinh viên, mà còn là không gian nuôi dưỡng ti
+  - DATA ANALYSIS BREAKTHROUGH SCHOLARSHIP 2026. [DAZONE 2026][HTTT] DATA ANALYSIS BREAKTHROUGH SCHOLARSHIP 2026 DATA ANALYSIS
+    BREAKTHROUGH SCHOLARSHIP 2026 ĐÃ CHÍNH THỨC MỞ ĐƠN ĐĂNG KÝ!!! Sau nhiều tháng chờ đợi, chương trình học bổng thường niên
+    dành cho thế hệ Data Analyst tương lai đã chính thức qua
+  - CUỘC THI HỌC THUẬT LỐC XANH LẦN XVII - NĂM 2025. [HỖ TRỢ TRUYỀN THÔNG] ️ CUỘC THI HỌC THUẬT LỐC XANH LẦN XVII - NĂM 2025
+    ️ ⏰ Nhằm tạo điều kiện thuận lợi cho tất cả các bạn sinh viên, BTC quyết định gia hạn thời gian đăng ký cuộc thi học thuật
+    Lốc Xanh lần thứ XVII– Năm 2025 ĐẾN HẾT NGÀY 09/5/2025 N
+  - 'CHINH PHỤC ĐỊA CẦU 2025 – ĐỢT 1 - ĐỊA CẦU CHUYỂN ĐỘNG. [CHINH PHỤC ĐỊA CẦU 2025 – ĐỢT 1 - ĐỊA CẦU CHUYỂN ĐỘNG ] ⏳ ĐÃ
+    CHÍNH THỨC BẮT ĐẦU ⏳ Sau thời gian dài ấp ủ và chuẩn bị kỹ lưỡng, hành trình "Chinh phục Địa Cầu 2025" đã chính thức khởi
+    động với đợt thi đầu tiên: ĐỊA CẦU CHUYỂN ĐỘNG! Bạn là người'
+  - HỘI THI HỌC THUẬT “THẾ MẠNH VẬT LIỆU” LẦN THỨ XX - NĂM 2026 CHÍNH THỨC MỞ ĐƠN ĐĂNG KÝ Sau 3 năm ẩn mình, khiến bao thế
+    hệ sinh viên mong ngóng, “Thế mạnh Vật liệu” - sân chơi học thuật biểu tượng của Khoa Khoa học và Công nghệ Vật liệu -
+    đã chính thức phá bỏ lớp vỏ bọc để quay trở lại đường đua lần
+  - Hội thi học thuật chuyên ngành hóa học địa chất vật lý sinh học toán tin, hackathon lập trình, phân tích dữ liệu, thi
+    thử chứng chỉ ngoại ngữ TOEIC VSTEP
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_1_6_0002
+  - ANC_1_6_0003
+  - ANC_1_6_0024
+  - ANC_1_6_0025
+  - ANC_1_6_0026
+  - ANC_1_6_0027
+  - ANC_1_6_0028
+  - ANC_1_6_0029
+  - ANC_1_6_0030
+  - ANC_1_6_0031
+  - ANC_1_6_0125
+- ref: '1.7'
+  group_ref: C1
+  tieu_chi_ref: TC3
+  official_name: Là thành viên trong Ban tổ chức (có xác nhận của Thường trực Ban tổ chức) của một cuộc thi học thuật từ cấp
+    khoa trở lên
+  official_text: 'Là thành viên trong Ban tổ chức (có xác nhận của Thường trực Ban tổ chức) của một cuộc thi học thuật từ
+    cấp khoa trở lên: - Ban tổ chức (+ 10 điểm/hoạt động); - Cộng tác viên (+ 5 điểm/hoạt động)'
+  plain_language_summary: Vai trò Ban tổ chức hoặc Cộng tác viên trong một cuộc thi học thuật từ cấp khoa trở lên.
+  event_matchable: false
+  matchability_rationale: Mục này quy định vai trò cá nhân (Ban tổ chức / Cộng tác viên, có xác nhận của Thường trực Ban tổ
+    chức) trên cuộc thi học thuật thuộc mục 1.6, không phải loại sự kiện độc lập.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions:
+  - Ban tổ chức
+  - Cộng tác viên
+  organization_level_conditions:
+  - Từ cấp khoa trở lên.
+  scoring_information:
+    points_text: 'Ban tổ chức: + 10 điểm/hoạt động; Cộng tác viên: + 5 điểm/hoạt động'
+    tiers:
+    - role: Ban tổ chức
+      points: 10
+    - role: Cộng tác viên
+      points: 5
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Là thành viên trong Ban tổ chức hoặc Cộng tác viên của một cuộc thi học thuật từ cấp khoa trở lên.
+  - Có xác nhận của Thường trực Ban tổ chức.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '12'
+    printed_page: '127'
+    article_or_appendix: Phụ lục
+    item_code: '1.7'
+    quote: 'Là thành viên trong Ban tổ chức (có xác nhận của Thường trực Ban tổ chức) của một cuộc thi học thuật từ cấp khoa
+      trở lên: - Ban tổ chức (+ 10 điểm/hoạt động); - Cộng tác viên (+ 5 điểm/hoạt động)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 31
+    support_level: moderate
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-010
+    notes:
+    - Chưa rõ bài đăng tuyển riêng BTC/CTV cho cuộc thi học thuật nên định tuyến về 1.7 hay về 1.6 kèm xét vai trò ở bước
+      sau.
+    - Dòng 58 trong activities_sample.csv gắn nhãn Ma_Muc='1.7' nhưng Vai_Tro='Tham gia' cho 'Tình nguyện viên hỗ trợ Vòng
+      Chung kết Hội thi Tin học trẻ cấp Thành phố năm 2026'.
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+  requires_user_input: true
+  requires_role_context: true
+  owner_decision_ref: Q-010
+- ref: '1.8'
+  group_ref: C1
+  tieu_chi_ref: TC3
+  official_name: Sinh viên tham gia sinh hoạt thường xuyên tại các câu lạc bộ học thuật, các phòng thí nghiệm, thư viện (ít
+    nhất sinh hoạt 3 lần/tháng, có xác nhận của các đơn vị)
+  official_text: Sinh viên tham gia sinh hoạt thường xuyên tại các câu lạc bộ học thuật, các phòng thí nghiệm, thư viện (ít
+    nhất sinh hoạt 3 lần/tháng, có xác nhận của các đơn vị)
+  plain_language_summary: Trạng thái thành viên và sinh hoạt định kỳ thường xuyên trong học kỳ tại câu lạc bộ học thuật, phòng
+    thí nghiệm hoặc thư viện.
+  event_matchable: false
+  matchability_rationale: Điều kiện sinh hoạt thường xuyên dài hạn trong học kỳ (tối thiểu 3 lần/tháng và có xác nhận của
+    đơn vị), không thể xác định từ một thông báo sự kiện đơn lẻ.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 5 điểm/học kỳ
+    base_points: 5
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Tham gia sinh hoạt thường xuyên tại các câu lạc bộ học thuật, các phòng thí nghiệm, thư viện.
+  - Ít nhất sinh hoạt 3 lần/tháng.
+  - Có xác nhận của các đơn vị.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '12'
+    printed_page: '127'
+    article_or_appendix: Phụ lục
+    item_code: '1.8'
+    quote: Sinh viên tham gia sinh hoạt thường xuyên tại các câu lạc bộ học thuật, các phòng thí nghiệm, thư viện (ít nhất
+      sinh hoạt 3 lần/tháng, có xác nhận của các đơn vị)
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 14
+    support_level: moderate
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-017
+    notes:
+    - Chưa rõ các thông báo tuyển thành viên CLB học thuật có cần nhận diện riêng hay vẫn giữ event_matchable=false.
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '1.9'
+  group_ref: C1
+  tieu_chi_ref: TC3
+  official_name: Tham gia hoặc tổ chức các buổi sinh hoạt, hội thảo chuyên đề học thuật, kỹ năng, nghiên cứu khoa học, tư
+    vấn hướng nghiệp
+  official_text: Tham gia hoặc tổ chức các buổi sinh hoạt, hội thảo chuyên đề học thuật, kỹ năng, nghiên cứu khoa học, tư
+    vấn hướng nghiệp
+  plain_language_summary: Hoạt động sinh hoạt chuyên đề, hội thảo (seminar, workshop), tọa đàm (talkshow, tech talk), trường
+    hè chuyên môn, lớp tập huấn kỹ năng học tập/nghiên cứu, tư vấn hướng nghiệp chuyên ngành hoặc tham quan doanh nghiệp/nhà
+    máy nhằm định hướng nghề nghiệp.
+  event_matchable: true
+  matchability_rationale: Quy chế mô tả trực tiếp các buổi sinh hoạt, hội thảo chuyên đề thuộc bốn nhóm chủ đề rõ ràng (học
+    thuật, kỹ năng, nghiên cứu khoa học, tư vấn hướng nghiệp).
+  matchability_support_type: direct_source
+  positive_scope:
+  - Buổi sinh hoạt chuyên đề học thuật, kỹ năng, nghiên cứu khoa học, tư vấn hướng nghiệp
+  - Hội thảo chuyên đề học thuật, kỹ năng, nghiên cứu khoa học, tư vấn hướng nghiệp
+  inclusion_rules:
+  - Seminar học thuật bộ môn, hội thảo khoa học, lớp ôn thi, tập huấn kỹ năng nghiên cứu/học thuật (vai trò tham gia thông
+    thường — Q-007).
+  - Tọa đàm tư vấn hướng nghiệp, chia sẻ viết CV/phỏng vấn, giao lưu doanh nghiệp, tham quan công ty/nhà máy (phân biệt với
+    3.8 bằng tiêu đề/keyword — Q-014).
+  exclusion_rules:
+  - Không bao gồm Tư vấn tuyển sinh THPT và Ngày hội việc làm (Job Fair / My Jobs) — phân biệt bằng từ khóa tiêu đề thuộc
+    3.8 (Q-014).
+  - Không bao gồm workshop kỹ năng sống đại chúng, thủ công, giải trí, minigame ngắn gọn của CLB/lớp (thuộc 3.5 — Q-001).
+  - Không bao gồm vai trò đại biểu hội nghị quốc tế (3.12/3.13 — non-event, cần xác nhận từ người dùng, Q-007/Q-008).
+  required_conditions: []
+  role_conditions:
+  - Tham gia hoặc tổ chức (cùng một mục 1.9 trong quy chế).
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 5 điểm/hoạt động
+    base_points: 5
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Tham gia hoặc tổ chức hoạt động nêu tại mục 1.9.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '12'
+    printed_page: '127'
+    article_or_appendix: Phụ lục
+    item_code: '1.9'
+    quote: Tham gia hoặc tổ chức các buổi sinh hoạt, hội thảo chuyên đề học thuật, kỹ năng, nghiên cứu khoa học, tư vấn hướng
+      nghiệp
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 242
+    support_level: high
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-007
+    - Q-014
+    notes:
+    - Tập Sample xếp các chuyến tham quan công ty/nhà máy vào 1.9 dù văn bản quy chế không nêu 'tham quan doanh nghiệp'.
+    - Có sự chồng lấn thực nghiệm với 3.5 (talkshow/workshop kỹ năng, thậm chí cùng tiêu đề xuất hiện ở cả 1.9 và 3.5), 3.8
+      (tư vấn tuyển sinh/hướng nghiệp) và 3.12/3.13 (hội thảo khoa học quốc tế).
+  semantic_description: Sinh hoạt chuyên đề, hội thảo (seminar, workshop), tọa đàm (talkshow, tech talk), lớp ôn tập học thuật,
+    tư vấn hướng nghiệp chuyên ngành và tham quan công ty/nhà máy (vai trò sinh viên tham gia thông thường). Phân biệt với
+    3.8 dựa vào từ khóa và tiêu đề (hướng nghiệp, CV, phỏng vấn, seminar chuyên môn thuộc 1.9; tư vấn tuyển sinh, ngày hội
+    việc làm Job Fair thuộc 3.8).
+  boundary_rules:
+  - '1.9 vs 3.5: 1.9 tập trung vào chuyên đề học thuật, nghiên cứu, kỹ năng học tập/nghề nghiệp chuyên ngành, hướng nghiệp,
+    tham quan doanh nghiệp; 3.5 là sinh hoạt phong trào, tâm lý, sức khỏe đời sống, giải trí, kỹ năng mềm đại chúng.'
+  - '1.9 vs 3.8: 1.9 là hội thảo hướng nghiệp/chia sẻ từ doanh nghiệp/tham quan công ty; 3.8 là Ngày hội việc làm (Job Fair)
+    và tư vấn tuyển sinh cho học sinh THPT.'
+  - '1.9 vs 3.13: Seminar/hội thảo học thuật trong trường vào 1.9; hội thảo/trao đổi học thuật quốc tế cá nhân tự ứng tuyển
+    làm đại biểu vào 3.13.'
+  insufficient_evidence_guidance: Nếu bài đăng chỉ là Workshop chung chung không nêu rõ chủ đề học thuật/hướng nghiệp hay
+    sinh hoạt phong trào/giải trí, chuyển NEEDS_REVIEW giữa 1.9 và 3.5.
+  archetypes:
+  - name: Departmental Academic Seminar & Lecture
+    core_purpose: Trao đổi tri thức chuyên sâu về toán học, vật lý, hóa học, sinh học, CNTT
+    typical_organizer: Bộ môn, Khoa chuyên môn, Viện nghiên cứu
+    target_participants: Sinh viên, học viên, giảng viên
+    main_activity: Nghe báo cáo viên trình bày đề tài khoa học và thảo luận
+    expected_outcome: Tham dự đầy đủ buổi seminar
+    distinguishing_evidence: Seminar bộ môn, báo cáo viên học thuật, chủ đề khoa học chuyên sâu
+    confusing_neighbors:
+    - '3.5'
+    - '3.13'
+  - name: Career Orientation Talkshow & Company Tour
+    core_purpose: Định hướng nghề nghiệp chuyên ngành, kỹ năng phỏng vấn, thực tế doanh nghiệp
+    typical_organizer: Khoa, CLB học thuật, Doanh nghiệp đối tác
+    target_participants: Sinh viên các ngành
+    main_activity: Nghe chuyên gia chia sẻ nghề nghiệp, tham quan công ty/nhà máy
+    expected_outcome: Hoàn thành buổi hội thảo/tham quan
+    distinguishing_evidence: Tư vấn hướng nghiệp, phỏng vấn kỹ thuật, CV ngành, tham quan công ty/nhà máy
+    confusing_neighbors:
+    - '3.8'
+    - '3.5'
+  - name: Academic & Research Skill Workshop / Exam Review
+    core_purpose: Bồi dưỡng kỹ năng NCKH, ngoại ngữ học thuật, công cụ học tập, ôn thi học kỳ
+    typical_organizer: Đoàn-Hội Khoa, CLB Học thuật, Ban cán sự
+    target_participants: Sinh viên cần củng cố kỹ năng học tập
+    main_activity: Thực hành kỹ năng nghiên cứu, ôn tập môn học
+    expected_outcome: Tham dự workshop/buổi ôn tập
+    distinguishing_evidence: Kỹ năng NCKH, viết báo cáo khoa học, ôn tập kiểm tra, tin học chuyên ngành
+    confusing_neighbors:
+    - '3.5'
+  policy_confirmation_required:
+  - 'Q-007: Xác nhận ranh giới tham quan doanh nghiệp và ranh giới workshop kỹ năng mềm giữa 1.9 và 3.5.'
+  positive_anchors:
+  - Hội thảo chuyên đề, seminar khoa học bộ môn, workshop kỹ năng học thuật và nghiên cứu khoa học, lớp ôn thi, trường hè
+    chuyên ngành
+  - Tọa đàm tech talk tư vấn hướng nghiệp chuyên ngành, giao lưu doanh nghiệp, tham quan công ty và nhà máy định hướng nghề
+    nghiệp
+  - '[ - ] HOẠT ĐỘNG ÔN THI HỌC KỲ “CÙNG LIÊN NGÀNH VƯỢT LIÊN HOÀN KIỂM TRA" ̛ ̂́ ́ ̂́ ̛̃ ̀ ̛ , ̛ đ ̣ ̂́ ̂́ ̀ đ ̃ đ ̂́ ! Bạn
+    vẫn chưa hoàn hồn sau bài thi giữa kỳ? Vẫn còn mắc kẹt trong mê cung kiến thức VI TÍCH PHÂN 1 chưa tìm được lối ra? ⌛️Nhưng
+    kì thi thì sát gần rồi... Đừng lo các FIS-ER ơi! Phao cứ'
+  - '[WESET x HCMUS] SINH VIÊN ỨNG DỤNG TIẾNG ANH TRONG HỌC TẬP - TỪ CÔNG CỤ NGÔN NGỮ ĐẾN LỢI THẾ HỌC THUẬT Trong môi trường
+    đại học hiện nay, tiếng Anh không còn đơn thuần là một môn học bắt buộc mà đã trở thành chìa khóa để sinh viên tiếp cận
+    kho tàng tri thức toàn cầu. Từ việc đọc hiểu tài liệu chuyên'
+  - 'Seminar Bộ môn Công nghệ Tri thức lần 1 năm 2026. Đăng kí tham gia Seminar Bộ môn Công nghệ Tri thức lần 1 năm 2026 Bộ
+    môn Công nghệ Tri thức FIT.HCMUS thân mời các bạn Sinh viên, Học viên Cao học và Nghiên cứu sinh tham dự Seminar Bộ môn
+    lần 1 năm 2026 với thông tin như sau: Chủ đề: Các Phương pháp'
+  - Đoàn khoa - Liên Chi Hội khoa Hóa học ĐH.KHTN - Lễ kết nạp Đảng viên mới & Sinh hoạt chuyên đề Nâng cao năng lực nghiên
+    cứu khoa học của sinh viên. LỄ KẾT NẠP ĐẢNG VIÊN MỚI & SINH HOẠT CHUYÊN ĐỀ “NÂNG CAO NĂNG LỰC NGHIÊN CỨU KHOA HỌC CỦA
+    SINH VIÊN TRONG KỶ NGUYÊN VƯƠN MÌNH” Trong hành trình trưởng t
+  - 'WORKSHOP ỨNG DỤNG TRÍ TUỆ NHÂN TẠO (AI), KHOA HỌC DỮ LIỆU (DATA SCIENCE) VÀ HỌC MÁY (MACHINE LEARNING) TRONG LĨNH VỰC
+    KHOA HỌC TỰ NHIÊN Nhằm cập nhật xu hướng và thảo luận các định hướng ứng dụng AI, Khoa học dữ liệu và Học máy trong nghiên
+    cứu khoa học và đào tạo đại học. Nội dung chính: • Ứng dụng'
+  - '[WORKSHOP ORIGIN]- PHÂN TÍCH QUANG PHỔ IR Đừng để kỹ năng ngủ quên. Hãy cùng bước tiếp Chuỗi Workshop Origin, nơi trang
+    bị cho sinh viên kiến thức và kỹ năng, trao đổi và thảo luận cùng nhau. Lần này Workshop sẽ mang đến kiến thức thú vị
+    về phổ IR. ️Quang phổ hồng ngoại biến đổi FTIR (Fourier Transf'
+  - WORKSHOP KỸ NĂNG TRÌNH BÀY THỂ THỨC VĂN BẢN Bạn vẫn còn loay hoay với cách trình bày văn bản sao cho chuyên nghiệp? Bạn
+    muốn nâng cao kỹ năng để học tập và làm việc hiệu quả hơn? ️ Ai cũng ít nhất một lần cảm thấy “bí” khi phải trình bày
+    một văn bản sao cho đúng chuẩn và chuyên nghiệp. Có thể nội du
+  - Hội thảo Cách xây dựng hồ sơ cá nhân nổi bật trong lĩnh vực IT. Đăng ký tham gia Hội thảo Cách xây dựng hồ sơ cá nhân
+    nổi bật trong lĩnh vực IT Nhằm hỗ trợ sinh viên chuẩn bị hành trang cho kỳ thực tập và nâng cao kỹ năng cần thiết trong
+    môi trường doanh nghiệp, Khoa Công nghệ thông tin phối hợp cùn
+  - Hội thảo chuyên đề kỹ năng nghiên cứu khoa học, viết bài báo khoa học, phỏng vấn kỹ thuật IT, seminar học thuật bộ môn
+    hoặc tham quan nhà máy định hướng nghề nghiệp chuyên ngành
+  contrastive_examples:
+  - Workshop tâm lý giao tiếp đại chúng, trà chiều đọc sách giải trí, đêm nhạc phong trào, minigame giải đấu thể thao điện
+    tử e-sports, cuộc thi phong trào chi hội
+  provenance_refs:
+  - ANC_1_9_0004
+  - ANC_1_9_0005
+  - ANC_1_9_0032
+  - ANC_1_9_0033
+  - ANC_1_9_0034
+  - ANC_1_9_0035
+  - ANC_1_9_0036
+  - ANC_1_9_0037
+  - ANC_1_9_0038
+  - ANC_1_9_0039
+  - ANC_1_9_0117
+  - ANC_1_9_0118
+- ref: '2.1'
+  group_ref: C2
+  tieu_chi_ref: TC4
+  official_name: Không vi phạm nội quy, quy chế, quy định của Nhà trường (không bao gồm các nội dung tại mục 1.1)
+  official_text: Không vi phạm nội quy, quy chế, quy định của Nhà trường (không bao gồm các nội dung tại mục 1.1)
+  plain_language_summary: Trạng thái không vi phạm nội quy, quy chế, quy định chung của Nhà trường ngoài phạm vi mục 1.1.
+  event_matchable: false
+  matchability_rationale: Điều kiện tuân thủ kỷ luật và nội quy chung của cá nhân sinh viên, không phải đối tượng sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules:
+  - Không bao gồm các nội dung vi phạm quy chế đào tạo và kỳ thi đã nêu tại mục 1.1.
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 15 điểm
+    base_points: 15
+    unit: học kỳ (ngầm hiểu theo đợt đánh giá)
+  personal_eligibility_conditions:
+  - Không vi phạm nội quy, quy chế, quy định của Nhà trường (ngoài mục 1.1).
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '12'
+    printed_page: '127'
+    article_or_appendix: Phụ lục
+    item_code: '2.1'
+    quote: Không vi phạm nội quy, quy chế, quy định của Nhà trường (không bao gồm các nội dung tại mục 1.1)
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '2.2'
+  group_ref: C2
+  tieu_chi_ref: TC4
+  official_name: Tham gia đánh giá trên 50% số môn đã đăng ký trong học kỳ được đánh giá (đối với tất cả các sinh viên) và
+    đánh giá khóa học (đối với sinh viên năm cuối)
+  official_text: Tham gia đánh giá trên 50% số môn đã đăng ký trong học kỳ được đánh giá (đối với tất cả các sinh viên) và
+    đánh giá khóa học (đối với sinh viên năm cuối)
+  plain_language_summary: Hoạt động chính thức của Nhà trường kêu gọi sinh viên thực hiện đánh giá môn học trong học kỳ (trên
+    50% số môn đã đăng ký) và đánh giá khóa học đối với sinh viên năm cuối.
+  event_matchable: false
+  matchability_rationale: Đánh giá môn học là hoạt động bắt buộc của sinh viên nhưng là non-event, không phân loại từ tin
+    sự kiện (Project Owner Q-013).
+  matchability_support_type: operational_interpretation
+  positive_scope:
+  - Đánh giá môn học trong học kỳ được đánh giá
+  - Đánh giá khóa học
+  inclusion_rules:
+  - Thông báo chính thức nhắc nhở/mở cổng đánh giá hoạt động giảng dạy môn học (đánh giá giảng viên/môn học) trong học kỳ
+    hoặc khảo sát sinh viên tốt nghiệp/khóa học.
+  exclusion_rules:
+  - Không bao gồm các khảo sát điều tra xã hội khác không phải đánh giá môn học/khóa học (thuộc 2.3).
+  - Không bao gồm biên bản xử phạt không tham gia đánh giá môn học (6.1 — Q-013).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 5 điểm
+    base_points: 5
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Tham gia đánh giá trên 50% số môn đã đăng ký trong học kỳ được đánh giá (đối với tất cả các sinh viên).
+  - Tham gia đánh giá khóa học (đối với sinh viên năm cuối).
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '13'
+    printed_page: '128'
+    article_or_appendix: Phụ lục
+    item_code: '2.2'
+    quote: Tham gia đánh giá trên 50% số môn đã đăng ký trong học kỳ được đánh giá (đối với tất cả các sinh viên) và đánh
+      giá khóa học (đối với sinh viên năm cuối)
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-012
+    - Q-013
+    notes:
+    - Chỉ có 1 mẫu trong activities_sample.csv; cần xác nhận thêm thông báo thực tế và mối liên hệ với mục trừ 6.1.
+    - '[Q-013] Reclassified to event_matchable=false: Đánh giá môn học là hoạt động bắt buộc của sinh viên nhưng là non-event,
+      không phân loại từ tin sự kiện (Project Owner Q-013).'
+  semantic_description: Hoạt động chính thức của Nhà trường kêu gọi sinh viên thực hiện đánh giá môn học trong học kỳ (trên
+    50% số môn đã đăng ký) và đánh giá khóa học đối với sinh viên năm cuối.
+  boundary_rules:
+  - '2.2 vs 2.3: 2.2 chỉ dành riêng cho đánh giá môn học trong học kỳ và đánh giá khóa học; mọi khảo sát/điều tra xã hội khác
+    thuộc 2.3.'
+  insufficient_evidence_guidance: Nếu khảo sát hỏi chung về trải nghiệm học tập/tiện ích ký túc xá mà không phải đánh giá
+    từng môn học đã đăng ký, ưu tiên 2.3.
+  archetypes: []
+  positive_anchors:
+  - Thông báo tham gia khảo sát đánh giá môn học cuối học kỳ và đánh giá khóa học dành cho sinh viên năm cuối do Nhà trường
+    phát động
+  - Tham gia đánh giá môn học
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_2_2_0006
+  - ANC_2_2_0069
+  kind: mandatory_compliance
+  owner_decision_ref: Q-013
+- ref: '2.3'
+  group_ref: C2
+  tieu_chi_ref: TC4
+  official_name: Tham gia các đợt khảo sát, điều tra xã hội (trừ nội dung 2.2)
+  official_text: Tham gia các đợt khảo sát, điều tra xã hội (trừ nội dung 2.2)
+  plain_language_summary: Tham gia các đợt khảo sát, điều tra xã hội chính thức (về nhu cầu ký túc xá, sức khỏe tinh thần,
+    khởi nghiệp, chất lượng dịch vụ, đề án ĐHQG-HCM/Nhà trường), trừ nội dung đánh giá môn học 2.2.
+  event_matchable: true
+  matchability_rationale: Quy chế nêu trực tiếp đối tượng là 'các đợt khảo sát, điều tra xã hội' kèm quy tắc loại trừ tường
+    minh đối với mục 2.2.
+  matchability_support_type: direct_source
+  positive_scope:
+  - Các đợt khảo sát
+  - Các đợt điều tra xã hội
+  inclusion_rules:
+  - Bài đăng kêu gọi sinh viên điền phiếu khảo sát, điều tra xã hội do Nhà trường, ĐHQG-HCM hoặc đơn vị chức năng thực hiện.
+  exclusion_rules:
+  - Loại trừ hoàn toàn đánh giá môn học và đánh giá khóa học (thuộc 2.2).
+  - Không bao gồm bài đăng góp ý sửa đổi văn bản quy phạm pháp luật hay quy chế (thuộc 3.10).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 5 điểm/đợt
+    base_points: 5
+    unit: đợt
+  personal_eligibility_conditions:
+  - Tham gia đợt khảo sát, điều tra xã hội.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '13'
+    printed_page: '128'
+    article_or_appendix: Phụ lục
+    item_code: '2.3'
+    quote: Tham gia các đợt khảo sát, điều tra xã hội (trừ nội dung 2.2)
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 7
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs:
+    - Q-013
+    notes: []
+  semantic_description: Tham gia các đợt khảo sát, điều tra xã hội chính thức (về nhu cầu ký túc xá, sức khỏe tinh thần, khởi
+    nghiệp, chất lượng dịch vụ, đề án ĐHQG-HCM/Nhà trường), trừ nội dung đánh giá môn học 2.2.
+  boundary_rules:
+  - '2.3 vs 2.2: 2.3 bao gồm khảo sát đời sống, ký túc xá, sức khỏe tinh thần, khởi nghiệp, đổi mới chương trình; 2.2 chỉ
+    là đánh giá môn học/khóa học.'
+  - '2.3 vs 3.10: Khảo sát hiện trạng/nhu cầu xã hội vào 2.3; lấy ý kiến góp ý văn bản luật/quy chế/đối thoại lãnh đạo vào
+    3.10.'
+  insufficient_evidence_guidance: Nếu bài đăng vừa có khảo sát vừa tuyển CTV hoặc là khảo sát nội bộ đăng ký câu lạc bộ, kiểm
+    tra đơn vị phát động chính thức.
+  archetypes:
+  - name: Institutional Student Survey & Social Inquiry
+    core_purpose: Thu thập dữ liệu thực trạng, nhu cầu, hài lòng hoặc sức khỏe của sinh viên
+    typical_organizer: Nhà trường, ĐHQG-HCM, Phòng CTSV, Đơn vị nghiên cứu
+    target_participants: Toàn thể sinh viên hoặc nhóm đối tượng khảo sát
+    main_activity: Điền biểu mẫu khảo sát trực tuyến
+    expected_outcome: Hoàn tất phiếu khảo sát hợp lệ
+    distinguishing_evidence: Từ khóa Khảo sát thực trạng/nhu cầu/sức khỏe tinh thần/điều tra xã hội
+    confusing_neighbors:
+    - '2.2'
+    - '3.10'
+  positive_anchors:
+  - Khảo sát sinh viên, điều tra xã hội học về nhu cầu ký túc xá, sức khỏe tinh thần, tiềm năng khởi nghiệp, trải nghiệm người
+    học ngoài đánh giá môn học
+  - Hỗ trợ, chăm sóc người học - Khảo sát sức khỏe dinh dưỡng và tinh thần. KHẢO SÁT SỨC KHỎE DINH DƯỠNG VÀ TINH THẦN Áp lực
+    học tập, deadline dồn dập khiến bạn căng thẳng, mất ngủ? Việc sống xa nhà khiến bạn gặp khó khăn trong việc ăn uống đầy
+    đủ, lành mạnh? Bạn có thường xuyên cảm thấy stress nhưng kh
+  - Khảo sát nhu cầu ở Ký túc xá ĐHQG-HCM. MỜI SINH VIÊN THỰC HIỆN KHẢO SÁT NHU CẦU Ở KÝ TÚC XÁ ĐHQG-HCM Nhằm đánh giá thực
+    trạng, nhu cầu, mức độ hài lòng và kỳ vọng của sinh viên đối với Ký túc xá Đại học Quốc gia Thành phố Hồ Chí Minh (ĐHQG-HCM),
+    đồng thời ghi nhận ý kiến từ các cơ sở đào tạo về nhu
+  - Khảo sát thực trạng và tiềm năng KN&ĐMST của người học tại ĐHQG-HCM
+  - Khảo sát sở thích chơi nhạc cụ của sinh viên
+  - Khảo sát phục vụ đề án đổi mới, chuẩn hóa chương trình môn học Giáo dục thể chất tại ĐHQG-HCM
+  - Khảo sát sự hài lòng của người học với trải nghiệm học tập tại Đại học Quốc gia Thành phố Hồ Chí Minh năm 2026
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_2_3_0007
+  - ANC_2_3_0040
+  - ANC_2_3_0041
+  - ANC_2_3_0070
+  - ANC_2_3_0071
+  - ANC_2_3_0072
+  - ANC_2_3_0073
+- ref: '3.1'
+  group_ref: C3
+  tieu_chi_ref: TC5_TC6
+  official_name: Tham gia cuộc thi về khoa học chính trị, khoa học Mác-Lênin, tư tưởng Hồ Chí Minh, lịch sử, văn hóa - văn
+    nghệ, thể dục – thể thao (hoàn tất vòng đầu tiên của cuộc thi)
+  official_text: 'Tham gia cuộc thi về khoa học chính trị, khoa học Mác-Lênin, tư tưởng Hồ Chí Minh, lịch sử, văn hóa - văn
+    nghệ, thể dục – thể thao (hoàn tất vòng đầu tiên của cuộc thi): - Cấp trường trở lên (+ 10 điểm/cuộc thi); - Cấp khoa
+    (+ 5 điểm/cuộc thi)'
+  plain_language_summary: 'Cuộc thi thuộc 5 mảng chủ đề quy định: khoa học chính trị, khoa học Mác-Lênin, tư tưởng Hồ Chí
+    Minh, lịch sử dân tộc/Đảng, văn hóa - văn nghệ, và thể dục - thể thao (hoàn tất ít nhất vòng đầu tiên). Trong dữ liệu
+    CTSV cũng xuất hiện các cuộc thi tìm hiểu pháp luật cấp Trường (Q-005).'
+  event_matchable: true
+  matchability_rationale: Quy chế mô tả trực tiếp đối tượng cuộc thi theo các lĩnh vực chính trị, Mác-Lênin, tư tưởng Hồ Chí
+    Minh, lịch sử, văn hóa - văn nghệ, thể dục - thể thao.
+  matchability_support_type: direct_source
+  positive_scope:
+  - Cuộc thi về khoa học chính trị, khoa học Mác-Lênin, tư tưởng Hồ Chí Minh
+  - Cuộc thi về lịch sử
+  - Cuộc thi về văn hóa - văn nghệ
+  - Cuộc thi về thể dục - thể thao
+  inclusion_rules:
+  - Cuộc thi trực tuyến hoặc trực tiếp về chủ nghĩa Mác-Lênin, tư tưởng Hồ Chí Minh, nhân vật lịch sử, lịch sử Đảng/Đoàn,
+    pháp luật Việt Nam (theo CTSV Q-005).
+  - Cuộc thi văn nghệ (hát, nhảy, nhạc cụ), nhiếp ảnh/mỹ thuật nghệ thuật, và giải thể dục thể thao truyền thống từ cấp Khoa
+    trở lên.
+  exclusion_rules:
+  - Không bao gồm cuộc thi học thuật khoa học chuyên ngành/ngoại ngữ/công nghệ (thuộc 1.6).
+  - Không bao gồm giải thể thao điện tử (e-sports) hoặc minigame giải trí của CLB (thuộc 3.5 theo thực tế mẫu CTSV).
+  - Không bao gồm hoạt động chạy bộ nhận danh hiệu Thanh niên khỏe/Sinh viên khỏe (thuộc 3.2) hoặc bài cổ vũ giải đấu (thuộc
+    3.3).
+  - Không bao gồm cuộc thi chuyên về lịch sử phát triển Trường ĐH KHTN / ĐHQG-HCM (thuộc 3.9).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions:
+  - Cấp trường trở lên (+ 10 điểm/cuộc thi)
+  - Cấp khoa (+ 5 điểm/cuộc thi)
+  scoring_information:
+    points_text: 'Cấp trường trở lên: + 10 điểm/cuộc thi; Cấp khoa: + 5 điểm/cuộc thi'
+    tiers:
+    - level: Cấp trường trở lên
+      points: 10
+    - level: Cấp khoa
+      points: 5
+    unit: cuộc thi
+  personal_eligibility_conditions:
+  - Hoàn tất vòng đầu tiên của cuộc thi.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '13'
+    printed_page: '128'
+    article_or_appendix: Phụ lục
+    item_code: '3.1'
+    quote: 'Tham gia cuộc thi về khoa học chính trị, khoa học Mác-Lênin, tư tưởng Hồ Chí Minh, lịch sử, văn hóa - văn nghệ,
+      thể dục – thể thao (hoàn tất vòng đầu tiên của cuộc thi): - Cấp trường trở lên (+ 10 điểm/cuộc thi); - Cấp khoa (+ 5
+      điểm/cuộc thi)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 30
+    support_level: moderate
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-005
+    - Q-015
+    notes:
+    - 'Ranh giới với 3.9 (tìm hiểu lịch sử phát triển Nhà trường, đoàn thể) và 4.6 (tuyên truyền Hiến pháp, pháp luật, đẩy
+      lùi tệ nạn) cần làm rõ: tập Sample hiện tại xếp một số cuộc thi pháp luật và Ngày truyền thống HSSV vào 3.1.'
+    - Bảng Phụ lục gộp Tiêu chí 5 và Tiêu chí 6 trên cùng một hàng tiêu đề phía trên 3.1–3.7.
+  semantic_description: 'Cuộc thi thuộc 5 mảng chủ đề quy định: khoa học chính trị, khoa học Mác-Lênin, tư tưởng Hồ Chí Minh,
+    lịch sử dân tộc/Đảng, văn hóa - văn nghệ, và thể dục - thể thao (hoàn tất ít nhất vòng đầu tiên). Trong dữ liệu CTSV cũng
+    xuất hiện các cuộc thi tìm hiểu pháp luật cấp Trường (Q-005).'
+  boundary_rules:
+  - '3.1 vs 1.6: 3.1 thi chính trị-tư tưởng-lịch sử-văn nghệ-thể thao; 1.6 thi học thuật khoa học-chuyên môn-ngoại ngữ.'
+  - '3.1 vs 3.5: Các cuộc thi chính trị, lịch sử cách mạng, văn hóa nghệ thuật truyền thống và thể thao vào 3.1; minigame,
+    thử thách kỹ năng mềm, e-sports vào 3.5.'
+  - '3.1 vs 4.6: Cuộc thi kiến thức pháp luật ở trường gây tranh chấp ranh giới giữa 3.1 (mẫu CTSV Unlock the Rules) và 4.6
+    (văn bản quy phạm: tuyên truyền Hiến pháp, pháp luật, phòng chống tệ nạn/dịch bệnh) — cần gắn cờ xem xét khi thiếu tín
+    hiệu tuyên truyền cộng đồng.'
+  insufficient_evidence_guidance: Nếu cuộc thi kết hợp chủ đề lịch sử Trường vs lịch sử dân tộc (3.1 vs 3.9) hoặc cuộc thi
+    pháp luật (3.1 vs 4.6), giữ đa ứng viên hoặc chuyển NEEDS_REVIEW.
+  archetypes:
+  - name: Political, Ideological & Historical Online Quiz
+    core_purpose: Tìm hiểu Mác-Lênin, tư tưởng Hồ Chí Minh, lịch sử cách mạng, nhân vật lịch sử, pháp luật
+    typical_organizer: Đoàn Trường, Khoa, Thành Đoàn
+    target_participants: Đoàn viên, sinh viên
+    main_activity: Tham gia thi trắc nghiệm trực tuyến theo đợt
+    expected_outcome: Hoàn tất vòng thi đầu tiên / đạt điểm qua vòng
+    distinguishing_evidence: Tìm hiểu cuộc đời/sự nghiệp lãnh tụ, Mác-Lênin, Ngày Pháp luật
+    confusing_neighbors:
+    - '3.5'
+    - '3.9'
+    - '4.6'
+  - name: Arts, Photography & Traditional Sports Competition
+    core_purpose: Thi sáng tác nghệ thuật, âm nhạc, nhiếp ảnh hoặc giải thể thao truyền thống
+    typical_organizer: CLB Văn nghệ/Nhiếp ảnh, Hội Sinh viên, Khoa
+    target_participants: Sinh viên dự thi tài năng nghệ thuật hoặc thể thao
+    main_activity: Nộp tác phẩm nghệ thuật/ảnh hoặc thi đấu thể thao
+    expected_outcome: Hoàn tất vòng dự thi
+    distinguishing_evidence: Cuộc thi nghệ thuật, nhiếp ảnh, âm nhạc, giải bóng đá/cầu lông
+    confusing_neighbors:
+    - '3.5'
+    - '3.2'
+  positive_anchors:
+  - Cuộc thi tìm hiểu khoa học chính trị, chủ nghĩa Mác-Lênin, tư tưởng Hồ Chí Minh, lịch sử cách mạng, văn hóa văn nghệ,
+    hội thao thể dục thể thao
+  - Hội thi âm nhạc nghệ thuật nhiếp ảnh sinh viên, giải đấu thể thao bóng đá cầu lông cấp Khoa cấp Trường
+  - Cuộc thi trực tuyến Tìm hiểu về cuộc đời và sự nghiệp cách mạng của đồng chí Hồ Tùng Mậu. [CUỘC THI TRỰC TUYẾN TÌM HIỂU
+    VỀ CUỘC ĐỜI VÀ SỰ NGHIỆP CÁCH MẠNG CỦA ĐỒNG CHÍ HỒ TÙNG MẬU] Hướng tới kỷ niệm 130 năm ngày sinh đồng chí Hồ Tùng Mậu
+    (15/6/1896 – 15/6/2026), Cuộc thi trực tuyến “Tìm hiểu về cuộc
+  - 'Outr Space X: EPHEMERAL. [HTTT] CHÍNH THỨC PHÁT ĐỘNG CUỘC THI NGHỆ THUẬT OUTR SPACE X: EPHEMERAL Trong lòng đại dương
+    nơi bóng tối phủ lấy vạn vật, có một nguồn sáng rực rỡ đang dần lan tỏa, xua tan đi sự lạnh lẽo bao trùm. Đó chính là
+    sự trở lại bùng nổ của Outr Space, cuộc thi nghệ thuật thường ni'
+  - 'CUỘC THI TRỰC TUYẾN “HCMUS: UNLOCK THE RULES” 2026 ⭐ Chào mừng kỷ niệm 85 năm truyền thống – 30 năm Trường Đại học Khoa
+    học tự nhiên, Đại học Quốc gia Thành phố Hồ Chí Minh và thực hiện theo kế hoạch Tổ chức Cuộc thi trực tuyến “HCMUS: Unlock
+    the Rules” 2026. thông tin cụ thể về cuộc thi như sau: I.'
+  - STORY IN PIXELS 2026 - THE LENS IS OPEN Và sau hơn một năm vắng bóng, bảo tàng của những câu chuyện, Story in Pixels (SIP)
+    đã quay trở lại rồi đây. SIP là cuộc thi chụp ảnh nghệ thuật được tổ chức dành cho những bạn sinh viên trường Đại học
+    Khoa học tự nhiên, ĐHQG HCM yêu thích nhiếp ảnh và mong muố
+  - Cuộc thi Festival Piano Talent Toàn quốc 2026
+  - Tuổi trẻ Việt Nam tự hào, Vững tin theo Đảng
+  - Giải Bóng đá sinh viên HCMUS Cup – năm 2026
+  - Cuộc thi Vietnam Maritime Pride
+  - Cuộc thi tìm hiểu cuộc đời sự nghiệp cách mạng lãnh tụ, tư tưởng Hồ Chí Minh, khoa học Mác-Lênin, lịch sử Đảng, Ngày Pháp
+    luật Việt Nam, cuộc thi nhiếp ảnh nghệ thuật văn nghệ thể thao
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_3_1_0008
+  - ANC_3_1_0009
+  - ANC_3_1_0042
+  - ANC_3_1_0043
+  - ANC_3_1_0044
+  - ANC_3_1_0045
+  - ANC_3_1_0074
+  - ANC_3_1_0075
+  - ANC_3_1_0076
+  - ANC_3_1_0077
+  - ANC_3_1_0124
+- ref: '3.2'
+  group_ref: C3
+  tieu_chi_ref: TC5_TC6
+  official_name: Nhận được giấy chứng nhận danh hiệu về sức khỏe thể chất trong các ngày hội thể dục thể thao (các giải chạy
+    bộ, thử thách sức khỏe, danh hiệu Thanh niên khỏe,…)
+  official_text: Nhận được giấy chứng nhận danh hiệu về sức khỏe thể chất trong các ngày hội thể dục thể thao (các giải chạy
+    bộ, thử thách sức khỏe, danh hiệu Thanh niên khỏe,…)
+  plain_language_summary: Hoạt động ngày hội thể dục thể thao, giải chạy bộ, thử thách rèn luyện sức khỏe thể chất gắn với
+    việc xét cấp giấy chứng nhận danh hiệu thể chất như Thanh niên khỏe, Sinh viên khỏe.
+  event_matchable: true
+  matchability_rationale: Quy chế liệt kê trực tiếp các loại hình sự kiện cụ thể ('ngày hội thể dục thể thao', 'các giải chạy
+    bộ', 'thử thách sức khỏe', 'danh hiệu Thanh niên khỏe,…'); việc nhận giấy chứng nhận là bước xác minh kết quả cá nhân
+    sau sự kiện.
+  matchability_support_type: direct_source
+  positive_scope:
+  - Ngày hội thể dục thể thao
+  - Giải chạy bộ
+  - Thử thách sức khỏe
+  - Hoạt động đạt danh hiệu Thanh niên khỏe
+  inclusion_rules:
+  - Hoạt động thử thách thể lực, chạy bộ tích lũy cự ly, kiểm tra tiêu chuẩn Thanh niên khỏe / Sinh viên khỏe, ngày hội thể
+    thao rèn luyện sức khỏe.
+  exclusion_rules:
+  - Không bao gồm giải thi đấu thể thao đối kháng mang tính giải/cúp chuyên môn (thuộc 3.1) hoặc bài tuyển đội tuyển trường
+    (thuộc 3.6).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 5 điểm
+    base_points: 5
+    unit: lần/danh hiệu (quy chế chỉ ghi '+ 5 điểm')
+  personal_eligibility_conditions:
+  - Nhận được giấy chứng nhận danh hiệu về sức khỏe thể chất trong các hoạt động nêu trên.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '13'
+    printed_page: '128'
+    article_or_appendix: Phụ lục
+    item_code: '3.2'
+    quote: Nhận được giấy chứng nhận danh hiệu về sức khỏe thể chất trong các ngày hội thể dục thể thao (các giải chạy bộ,
+      thử thách sức khỏe, danh hiệu Thanh niên khỏe,…)
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 11
+    support_level: moderate
+  uncertainty:
+    status: resolved
+    open_question_refs:
+    - Q-015
+    notes: []
+  semantic_description: Hoạt động ngày hội thể dục thể thao, giải chạy bộ, thử thách rèn luyện sức khỏe thể chất gắn với việc
+    xét cấp giấy chứng nhận danh hiệu thể chất như Thanh niên khỏe, Sinh viên khỏe.
+  boundary_rules:
+  - '3.2 vs 3.1: 3.2 nhấn mạnh thử thách rèn luyện thể chất cá nhân, giải chạy bộ, chứng nhận danh hiệu Thanh niên khỏe /
+    Sinh viên khỏe; 3.1 là cuộc thi/hội thao tranh giải theo vòng đấu.'
+  insufficient_evidence_guidance: Nếu sự kiện chạy bộ gắn trực tiếp với gây quỹ từ thiện (chạy bộ gây quỹ), cần cân nhắc đồng
+    thời 4.3/4.5.
+  archetypes:
+  - name: Physical Fitness Challenge & Campus Run
+    core_purpose: Rèn luyện thể lực, chạy bộ và nhận chứng nhận Thanh niên khỏe / Sinh viên khỏe
+    typical_organizer: Hội Sinh viên, Đoàn-Hội Khoa
+    target_participants: Sinh viên tham gia thử thách sức khỏe
+    main_activity: Chạy bộ tích lũy km hoặc kiểm tra các bài thể lực
+    expected_outcome: Đạt chứng nhận danh hiệu sức khỏe thể chất
+    distinguishing_evidence: Thanh niên khỏe, Sinh viên khỏe, giải chạy, thử thách sức khỏe thể chất
+    confusing_neighbors:
+    - '3.1'
+    - '3.5'
+  positive_anchors:
+  - Ngày hội thể dục thể thao, giải chạy bộ sinh viên, thử thách rèn luyện sức khỏe, xét danh hiệu Thanh niên khỏe Sinh viên
+    khỏe
+  - Đoàn khoa - Liên chi Hội CNTT KHTN - [THANH NIÊN KHỎE ĐỢT 2] - BỨT PHÁ GIỚI HẠN, KHÔNG NGẠI GIAN NAN. ️ [THANH NIÊN KHỎE
+    ĐỢT 2] - BỨT PHÁ GIỚI HẠN, KHÔNG NGẠI GIAN NAN ️ Là sinh viên, chúng mình hiểu rõ cảm giác bài vở dồn dập, deadline nối
+    tiếp và nhiều giờ liền ngồi trước màn hình khiến cơ thể dễ
+  - BEE Strong
+  - Sinh viên khỏe 2026
+  - Thử thách bứt phá
+  - Giải chạy Night run Eximbank 2026
+  - Ngày hội Sinh viên khoẻ 2026
+  - Đường chạy fitus
+  - Sinh viên khỏe
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_3_2_0010
+  - ANC_3_2_0046
+  - ANC_3_2_0087
+  - ANC_3_2_0088
+  - ANC_3_2_0089
+  - ANC_3_2_0090
+  - ANC_3_2_0091
+  - ANC_3_2_0092
+  - ANC_3_2_0093
+- ref: '3.3'
+  group_ref: C3
+  tieu_chi_ref: TC5_TC6
+  official_name: Tham gia các đợt huy động lực lượng cấp Trường, cấp Khoa
+  official_text: Tham gia các đợt huy động lực lượng cấp Trường, cấp Khoa
+  plain_language_summary: Đợt huy động lực lượng sinh viên cấp Trường, cấp Khoa theo yêu cầu tham dự lễ phát động, lễ kỷ niệm,
+    cổ động hội thao hoặc đại biểu tham dự sự kiện chính thức.
+  event_matchable: true
+  matchability_rationale: Quy chế nêu trực tiếp đối tượng là 'các đợt huy động lực lượng cấp Trường, cấp Khoa'.
+  matchability_support_type: direct_source
+  positive_scope:
+  - Các đợt huy động lực lượng cấp Trường
+  - Các đợt huy động lực lượng cấp Khoa
+  inclusion_rules:
+  - Thông báo triệu tập/huy động sinh viên tham gia cổ vũ hội thao, tham dự lễ phát động, đồng diễn, lễ kỷ niệm theo phân
+    bổ cấp Trường hoặc cấp Khoa.
+  exclusion_rules:
+  - Không tự động gán các cuộc thi, hội thảo thông thường vào 3.3 nếu bài đăng không thể hiện tính chất huy động lực lượng,
+    cổ động hay tham dự lễ theo chỉ tiêu.
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions:
+  - Cấp Trường
+  - Cấp Khoa
+  scoring_information:
+    points_text: + 5 điểm/hoạt động
+    base_points: 5
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Tham gia đợt huy động lực lượng.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '13'
+    printed_page: '128'
+    article_or_appendix: Phụ lục
+    item_code: '3.3'
+    quote: Tham gia các đợt huy động lực lượng cấp Trường, cấp Khoa
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 47
+    support_level: moderate
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-009
+    - Q-015
+    notes:
+    - Quy chế không định nghĩa dấu hiệu phân biệt một đợt 'huy động lực lượng' với tham gia hoạt động thông thường khi thông
+      báo sự kiện không ghi rõ cụm từ huy động lực lượng.
+  semantic_description: Đợt huy động lực lượng sinh viên cấp Trường, cấp Khoa theo yêu cầu tham dự lễ phát động, lễ kỷ niệm,
+    cổ động hội thao hoặc đại biểu tham dự sự kiện chính thức.
+  boundary_rules:
+  - '3.3 vs 1.6/3.1/3.5/4.3 (Q-009): Cùng một sự kiện (như hội thao hay cuộc thi), người dự thi thuộc 1.6/3.1 còn sinh viên
+    được điều động đi cổ vũ/làm lực lượng tham dự thuộc 3.3. Khi thông báo chỉ đăng tin sự kiện mà thiếu tín hiệu ''huy động
+    lực lượng / cổ động / tham dự lễ'', mô hình cần thận trọng.'
+  insufficient_evidence_guidance: Mục 3.3 thường phụ thuộc vai trò 'Huy động lực lượng' (Q-009). Nếu bài đăng là cuộc thi/lễ
+    hội thông thường không có từ ngữ huy động hay cổ động, giảm tự tin / chuyển NEEDS_REVIEW.
+  archetypes:
+  - name: Mobilized Attendance, Cheering & Launching Ceremony
+    core_purpose: Tập hợp lực lượng sinh viên tham dự lễ phát động, kỷ niệm hoặc cổ vũ đội thi
+    typical_organizer: Trường, Khoa, Đoàn Thanh niên, Hội Sinh viên
+    target_participants: Sinh viên tham dự theo lời mời/huy động cấp Khoa/Trường
+    main_activity: Tham dự trực tiếp lễ phát động, buổi đồng diễn hoặc cổ động
+    expected_outcome: Điểm danh lực lượng tham dự
+    distinguishing_evidence: Lễ phát động, huy động lực lượng, cổ động, cổ vũ, lễ kỷ niệm chào mừng
+    confusing_neighbors:
+    - '3.5'
+    - '3.1'
+    - '4.3'
+  policy_confirmation_required:
+  - 'Q-009: Xác nhận từ CTSV xem bài đăng thông báo công khai có thể phân biệt được 3.3 mà không có trường Vai_Tro hay không.'
+  positive_anchors:
+  - Huy động lực lượng sinh viên cấp Trường cấp Khoa tham dự lễ phát động, lễ kỷ niệm, cổ vũ cổ động hội thao, sự kiện văn
+    nghệ chào mừng
+  - Lễ phát động giới thiệu chính sách sử dụng giao thông công cộng. MỜI SINH VIÊN THAM DỰ LỄ PHÁT ĐỘNG GIỚI THIỆU CHÍNH SÁCH
+    SỬ DỤNG GIAO THÔNG CÔNG CỘNG Nhằm lan tỏa thói quen di chuyển bằng phương tiện công cộng, góp phần xây dựng môi trường
+    đô thị bền vững và giảm thiểu ô nhiễm giao thông, Trường Đạ
+  - Cổ động Hội thao Sinh viên ĐHQG-HCM năm 2026 - Môn bóng chuyền
+  - Hỗ trợ chuẩn bị lễ phục tốt nghiệp cao học
+  - Tham gia Lễ Khai mạc Hội thao Sinh viên ĐHQG-HCM năm 2026
+  - Danh sách tham dự lễ phát động cuộc thi sáng tạo video "Tổ quốc bình yên"
+  - Cổ vũ Giải Bóng đá sinh viên HCMUS Cup – năm 2026
+  - Huy động lực lượng tham gia Lễ ra quân Chiến dịch tình nguyện hè ĐHQG-HCM 2026
+  - Chương trình đồng diễn tuổi trẻ TP. Hồ Chí Minh - triệu khát vọng - một niềm tin
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_3_3_0011
+  - ANC_3_3_0047
+  - ANC_3_3_0094
+  - ANC_3_3_0095
+  - ANC_3_3_0096
+  - ANC_3_3_0097
+  - ANC_3_3_0098
+  - ANC_3_3_0099
+  - ANC_3_3_0100
+- ref: '3.4'
+  group_ref: C3
+  tieu_chi_ref: TC5_TC6
+  official_name: Là thành viên tích cực và sinh hoạt thường xuyên của một Câu lạc bộ sở thích cấp khoa trở lên; thành viên
+    đội, nhóm được phân công chức năng tham gia giữ gìn an ninh, trật tự, nâng cao ý thức chấp hành các nội quy, quy chế trong
+    nhà trường (có xác nhận của cấp quản lý Câu lạc bộ, đội, nhóm)
+  official_text: Là thành viên tích cực và sinh hoạt thường xuyên của một Câu lạc bộ sở thích cấp khoa trở lên; thành viên
+    đội, nhóm được phân công chức năng tham gia giữ gìn an ninh, trật tự, nâng cao ý thức chấp hành các nội quy, quy chế trong
+    nhà trường (có xác nhận của cấp quản lý Câu lạc bộ, đội, nhóm)
+  plain_language_summary: Tư cách thành viên tích cực, sinh hoạt thường xuyên tại câu lạc bộ sở thích cấp khoa trở lên hoặc
+    đội/nhóm giữ gìn an ninh, trật tự, nâng cao ý thức chấp hành nội quy.
+  event_matchable: false
+  matchability_rationale: Tư cách thành viên sinh hoạt thường xuyên hoặc đội/nhóm được phân công chức năng thường trực có
+    xác nhận của cấp quản lý, không phải sự kiện đơn lẻ.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions:
+  - Cấp khoa trở lên (đối với Câu lạc bộ sở thích).
+  scoring_information:
+    points_text: + 5 điểm
+    base_points: 5
+    unit: học kỳ (ngầm hiểu theo đợt đánh giá)
+  personal_eligibility_conditions:
+  - Là thành viên tích cực và sinh hoạt thường xuyên của một Câu lạc bộ sở thích cấp khoa trở lên, hoặc thành viên đội/nhóm
+    được phân công chức năng tham gia giữ gìn an ninh, trật tự, nâng cao ý thức chấp hành nội quy, quy chế trong nhà trường.
+  - Có xác nhận của cấp quản lý Câu lạc bộ, đội, nhóm.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '14'
+    printed_page: '129'
+    article_or_appendix: Phụ lục
+    item_code: '3.4'
+    quote: Là thành viên tích cực và sinh hoạt thường xuyên của một Câu lạc bộ sở thích cấp khoa trở lên; thành viên đội,
+      nhóm được phân công chức năng tham gia giữ gìn an ninh, trật tự, nâng cao ý thức chấp hành các nội quy, quy chế trong
+      nhà trường (có xác nhận của cấp quản lý Câu lạc bộ, đội, nhóm)
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 34
+    support_level: moderate
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-005
+    - Q-015
+    - Q-017
+    notes:
+    - Tập Sample hiện tại xếp các đội tình nguyện/công tác xã hội, CLB An toàn thông tin và 1 dòng cuộc thi (dòng 437) vào
+      mục 3.4.
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '3.5'
+  group_ref: C3
+  tieu_chi_ref: TC5_TC6
+  official_name: Tham gia các hoạt động cấp lớp (có xác nhận của Ban cán sự lớp hoặc Ban chấp hành Chi đoàn, Chi hội)
+  official_text: Tham gia các hoạt động cấp lớp (có xác nhận của Ban cán sự lớp hoặc Ban chấp hành Chi đoàn, Chi hội)
+  plain_language_summary: 'Theo văn bản QĐ 1028/2020: ''Tham gia các hoạt động cấp lớp (có xác nhận của Ban cán sự lớp hoặc
+    BCH Chi đoàn, Chi hội)''. GHI CHÚ THỰC TẾ (Q-001, chưa hợp thức hóa văn bản): Dữ liệu mẫu CTSV xếp rộng rãi các hoạt động
+    phong trào, workshop kỹ năng mềm đại chúng, chăm sóc sức khỏe tinh thần, minigame, e-sports, cuộc thi văn hóa/hội nhập
+    vào 3.5.'
+  event_matchable: true
+  matchability_rationale: Quy chế mô tả trực tiếp đối tượng là 'các hoạt động cấp lớp'; việc xác nhận của Ban cán sự lớp hoặc
+    BCH Chi đoàn, Chi hội là minh chứng tham gia ở khâu sau.
+  matchability_support_type: direct_source
+  positive_scope:
+  - Các hoạt động cấp lớp
+  inclusion_rules:
+  - Hoạt động diễn ra ngắn gọn như minigame, đi dự workshop kỹ năng mềm/đời sống, talkshow văn hóa-xã hội, giao lưu CLB/lớp
+    (vai trò tham gia thông thường — Q-001, Q-007).
+  - Sự kiện thường niên lặp lại hằng năm do Câu lạc bộ tổ chức vẫn thuộc phạm vi 3.5 (không tính là kỳ thi/sự kiện cấp khoa/trường
+    — Q-001).
+  - Đơn vị tổ chức (CLB/Lớp vs Đoàn khoa/LCH vs Trường) chỉ là tín hiệu cân nhắc phụ, cần xét bản chất hoạt động.
+  exclusion_rules:
+  - Không bao gồm các kỳ thi học thuật lớn quy mô cấp Khoa/Trường lặp lại hằng năm như Olympic, ICPC, Hackathon chuyên ngành
+    (thuộc 1.6 — Q-001, Q-006).
+  - Không bao gồm seminar khoa học chuyên ngành, lớp ôn thi, hướng nghiệp/CV/tham quan doanh nghiệp (thuộc 1.9).
+  - Không bao gồm tình nguyện trực tiếp/chiến dịch nhiều ngày (4.3) hoặc quyên góp/gây quỹ (4.5).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions:
+  - Cấp lớp (theo nguyên văn quy chế).
+  scoring_information:
+    points_text: + 5 điểm/hoạt động
+    base_points: 5
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Tham gia hoạt động cấp lớp và có xác nhận của Ban cán sự lớp hoặc Ban chấp hành Chi đoàn, Chi hội.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '14'
+    printed_page: '129'
+    article_or_appendix: Phụ lục
+    item_code: '3.5'
+    quote: Tham gia các hoạt động cấp lớp (có xác nhận của Ban cán sự lớp hoặc Ban chấp hành Chi đoàn, Chi hội)
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 298
+    support_level: high
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-001
+    - Q-005
+    - Q-007
+    - Q-011
+    - Q-015
+    notes:
+    - 'KHÁC BIỆT LỚN VỚI SAMPLE HIỆN HÀNH: Nguyên văn PDF chỉ ghi ''các hoạt động cấp lớp'', trong khi activities_sample.csv
+      có 298 dòng mang nhãn ''3.5'' bao gồm nhiều hoạt động cấp Khoa, cấp Trường, cuộc thi, workshop và talkshow.'
+  semantic_description: 'Hoạt động phong trào và sinh hoạt cấp lớp/CLB diễn ra ngắn gọn (tham gia minigame, đi dự workshop
+    kỹ năng mềm/đời sống, talkshow văn hóa-xã hội, hoạt động CLB/chi đoàn/chi hội, e-sports, không mang tính kỳ thi học thuật
+    lớn cấp khoa/trường). Đơn vị tổ chức (CLB/Lớp) là yếu tố cân nhắc phụ: một sự kiện thường niên lặp lại hằng năm của CLB
+    vẫn thuộc 3.5, không tính là cấp khoa/trường.'
+  boundary_rules:
+  - '3.5 vs 1.9: Workshop về học thuật, NCKH, lập trình, nghề nghiệp IT/hóa/toán thuộc 1.9; workshop kỹ năng mềm phổ thông,
+    tâm lý, sức khỏe tinh thần, giao tiếp đời sống, trà chiều/giao lưu thuộc 3.5.'
+  - '3.5 vs 4.5: Sự kiện giao lưu/workshop/đêm nhạc phong trào thuần túy thuộc 3.5; hoạt động kêu gọi quyên góp hiện kim/hiện
+    vật/chiến dịch gây quỹ vì cộng đồng thuộc 4.5 (hoặc 4.3 nếu có lao động tình nguyện trực tiếp).'
+  - '3.5 vs 4.3: Hoạt động văn hóa, giải trí, giao lưu nội bộ trường/CLB thuộc 3.5; hoạt động lao động tình nguyện phục vụ
+    cộng đồng/đối tượng thụ hưởng bên ngoài thuộc 4.3.'
+  - '3.5 vs 3.1: Minigame trực tuyến CLB, giải e-sports, thi tìm hiểu văn hóa đại chúng (nằm trong 3.5 theo mẫu CTSV); thi
+    chính trị, lịch sử Đảng/cách mạng, văn nghệ, thể thao truyền thống vào 3.1.'
+  insufficient_evidence_guidance: Do chênh lệch giữa văn bản 3.5 ('cấp lớp') và thực tế CTSV (Q-001), mọi ca ranh giới với
+    1.9, 3.1, 4.3, 4.5 cần margin rõ ràng; nếu không, chuyển NEEDS_REVIEW.
+  archetypes:
+  - name: Soft-Skill, Mental Health & Campus Life Workshop
+    core_purpose: Phát triển kỹ năng giao tiếp, kỹ năng số đời sống, sức khỏe tinh thần, sinh hoạt Chi đoàn/CLB
+    typical_organizer: CLB Sở thích, Hội Sinh viên, Chi đoàn/Chi hội, Đoàn-Hội Khoa
+    target_participants: Sinh viên toàn trường hoặc cấp lớp/chi hội
+    main_activity: Tham dự workshop tương tác, tọa đàm tâm lý-xã hội, trà chiều giao lưu
+    expected_outcome: Hoàn thành tham gia buổi sinh hoạt
+    distinguishing_evidence: Tâm lý, giao tiếp, kỹ năng sống, sinh hoạt chủ điểm, trà chiều CLB
+    confusing_neighbors:
+    - '1.9'
+    - '4.5'
+  - name: Movement Quiz, E-sports & Integration Contest
+    core_purpose: 'Hoạt động phong trào sinh viên: minigame, e-sports, tìm hiểu văn hóa hội nhập, an toàn mạng'
+    typical_organizer: CLB E-sports, Hội Sinh viên, Chi đoàn, Khoa
+    target_participants: Sinh viên tham gia phong trào
+    main_activity: Thi đấu e-sports, trả lời quiz trực tuyến về văn hóa/an ninh mạng
+    expected_outcome: Hoàn thành lượt thi/trận đấu phong trào
+    distinguishing_evidence: E-sports (Valorant, TFT, Liên Quân), quiz văn hóa ASEAN, minigame ô chữ
+    confusing_neighbors:
+    - '3.1'
+    - '1.6'
+    - '4.6'
+  policy_confirmation_required:
+  - 'Q-001: Xác nhận từ CTSV về phạm vi mở rộng thực tế của mục 3.5 ngoài phạm vi ''cấp lớp''.'
+  positive_anchors:
+  - Hoạt động sinh hoạt cấp lớp, Chi đoàn, Chi hội do Ban cán sự lớp hoặc BCH Chi đoàn Chi hội tổ chức
+  - Hoạt động phong trào sinh viên, sinh hoạt chủ điểm, workshop kỹ năng giao tiếp tâm lý đời sống, trò chơi ô chữ minigame,
+    giải thể thao điện tử e-sports, cuộc thi tìm hiểu văn hóa hội nhập
+  - '[HOẠT ĐỘNG] - KHỞI ĐỘNG "ĐƯỜNG ĐUA TRI THỨC: HCMUS TRONG TÔI" Bạn đã sẵn sàng chinh phục những cột mốc lịch sử hào hùng?
+    Hướng tới kỷ niệm 95 năm Ngày thành lập Đoàn TNCS Hồ Chí Minh (26/03/1931 – 26/03/2026) và đặc biệt là cột mốc 30 năm
+    thành lập Trường Đại học Khoa học Tự nhiên, ĐHQG-HCM (30/03/1'
+  - Investment Research Challenge 2026. [IRC 2026] CÔNG BỐ CƠ CẤU GIẢI THƯỞNG CUỘC THI THỬ THÁCH PHÂN TÍCH ĐẦU TƯ - INVESTMENT
+    RESEARCH CHALLENGE 2026 Bước sang mùa giải thứ XIII, IRC 2026 tiếp tục khẳng định vị thế là một trong những sân chơi học
+    thuật Tài chính - Đầu tư uy tín dành cho sinh viên tại k
+  - Workshop “Decode the Silence - Giải mã thế giới không lời”. CHÍNH THỨC CÔNG BỐ DIỄN GIẢ VÀ MC WORKSHOP “DECODE THE SILENCE
+    - GIẢI MÃ THẾ GIỚI KHÔNG LỜI” Trong kỷ nguyên hội nhập toàn cầu, sự giao thoa văn hóa và ngôn ngữ đang mở rộng cánh cửa
+    kết nối, tri thức và cơ hội chưa từng có. Vì vậy, việc nắ
+  - ONLINE QUIZ “SOUTHEAST ASIAN CULTURE”. [SINH VIÊN TỰ NHIÊN HƯỞNG ỨNG TUẦN LỄ SINH VIÊN THÀNH PHỐ TỰ TIN HỘI NHẬP NĂM HỌC
+    2025 - 2026] ️ ONLINE QUIZ “SOUTHEAST ASIAN CULTURE” ️ [Phiên bản Tiếng Việt ở dưới] Southeast Asia is a culturally diverse
+    region shaped by a long history of civilization, cultur
+  - WORKSHOP JEWELS OF JOY Chúng mình hãy cùng nhau làm ra những chiếc vòng tay thật xinh xắn nhé
+  - '[WORKSHOP “KỸ NĂNG SỐ – HÀNH TRANG TRONG KỶ NGUYÊN VƯƠN MÌNH”] Trong bối cảnh chuyển đổi số đang diễn ra mạnh mẽ, việc
+    làm chủ công nghệ không chỉ là lợi thế mà đã trở thành yêu cầu thiết yếu đối với mỗi sinh viên. Không chỉ dừng lại ở việc
+    sử dụng công cụ số, người học còn cần biết cách bảo vệ bản'
+  - 'WORKSHOP 3T: THẤU HIỂU – TÔN TRỌNG – TƯƠNG TRỢ. [WORKSHOP 3T: THẤU HIỂU – TÔN TRỌNG – TƯƠNG TRỢ] Bạn nghĩ mình thật sự
+    hiểu người khác… hay chỉ đang nhìn họ qua góc nhìn của chính mình? Bạn từng cảm thấy lạc lõng giữa tập thể, khó hòa nhập
+    hay ngại kết nối? Và liệu “khác biệt” là khoảng cách… hay ch'
+  - MICUS - Workshop “Tự Tin Nói Không” Giữa Đám Đông. [MICUS | TỰ TIN NÓI 2026] | WORKSHOP “TỰ TIN NÓI KHÔNG” GIỮA ĐÁM ĐÔNG
+    Trong một thế giới mà “SAY YES” luôn dễ dàng được nói ra, hãy học cách “SAY NO” một cách đầy bản lĩnh và khéo léo. Yarshhh!
+    Để nói “không” đúng lúc, không chỉ cần dũng khí mà còn
+  - Sinh hoạt lớp, sinh hoạt chủ điểm chi đoàn, workshop thấu hiểu tâm lý giao tiếp đời sống, kỹ năng số an toàn mạng phổ
+    thông, giải đấu e-sports sinh viên, quiz văn hóa hội nhập
+  contrastive_examples:
+  - Seminar bộ môn khoa học tự nhiên, hội thảo định hướng nghề nghiệp doanh nghiệp IT, quyên góp hiện kim sách cũ gây quỹ
+    từ thiện, hoạt động tình nguyện cộng đồng ngoài xã hội
+  provenance_refs:
+  - ANC_3_5_0012
+  - ANC_3_5_0013
+  - ANC_3_5_0048
+  - ANC_3_5_0049
+  - ANC_3_5_0050
+  - ANC_3_5_0051
+  - ANC_3_5_0052
+  - ANC_3_5_0053
+  - ANC_3_5_0054
+  - ANC_3_5_0055
+  - ANC_3_5_0119
+  - ANC_3_5_0120
+- ref: '3.6'
+  group_ref: C3
+  tieu_chi_ref: TC5_TC6
+  official_name: Là thành viên đội tuyển cấp trường hoặc cấp cao hơn của một cuộc thi/chương trình bất kỳ có quy mô tham dự
+    từ 4 đội tuyển trở lên
+  official_text: Là thành viên đội tuyển cấp trường hoặc cấp cao hơn của một cuộc thi/chương trình bất kỳ có quy mô tham dự
+    từ 4 đội tuyển trở lên
+  plain_language_summary: Tư cách thành viên đội tuyển cấp trường trở lên tham dự cuộc thi/chương trình có quy mô từ 4 đội
+    tuyển trở lên.
+  event_matchable: false
+  matchability_rationale: Thành viên đội tuyển là kết quả đạt được sau khi tham gia/tuyển chọn cuộc thi, nằm ngoài phạm vi
+    theo dõi của đồ án nên tính là non-event (Project Owner Q-003).
+  matchability_support_type: unresolved
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions:
+  - Quy mô cuộc thi/chương trình có từ 4 đội tuyển trở lên.
+  role_conditions:
+  - Là thành viên đội tuyển cấp trường hoặc cấp cao hơn.
+  organization_level_conditions:
+  - Cấp trường hoặc cấp cao hơn.
+  scoring_information:
+    points_text: + 15 điểm
+    base_points: 15
+    unit: lần/đội tuyển (quy chế chỉ ghi '+ 15 điểm')
+  personal_eligibility_conditions:
+  - Là thành viên đội tuyển cấp trường hoặc cấp cao hơn.
+  - Cuộc thi/chương trình có quy mô tham dự từ 4 đội tuyển trở lên.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '14'
+    printed_page: '129'
+    article_or_appendix: Phụ lục
+    item_code: '3.6'
+    quote: Là thành viên đội tuyển cấp trường hoặc cấp cao hơn của một cuộc thi/chương trình bất kỳ có quy mô tham dự từ 4
+      đội tuyển trở lên
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 8
+    support_level: sparse
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-003
+    - Q-015
+    notes:
+    - Cần Trường/Chủ dự án xác nhận mục 3.6 dùng để phân loại thông báo tuyển chọn/tham dự của đội tuyển (event_matchable=true)
+      hay là bản ghi thành tích/tư cách đội tuyển sau tuyển chọn (event_matchable=false), và cách phân biệt với 5.3.
+    - '[Q-003] Reclassified to event_matchable=false: Thành viên đội tuyển là kết quả đạt được sau khi tham gia/tuyển chọn
+      cuộc thi, nằm ngoài phạm vi theo dõi của đồ án nên tính là non-event (Project Owner Q-003).'
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+  policy_confirmation_required:
+  - Criterion 3.6 has event_matchable=null in Rubric V2 (Q-002/Q-003/Q-004); kept null pending CTSV policy decision.
+  kind: status_achievement
+  owner_decision_ref: Q-003
+- ref: '3.7'
+  group_ref: C3
+  tieu_chi_ref: TC5_TC6
+  official_name: Không có hành vi vi phạm hoặc che giấu các tệ nạn xã hội
+  official_text: Không có hành vi vi phạm hoặc che giấu các tệ nạn xã hội
+  plain_language_summary: Trạng thái chấp hành quy định phòng chống tệ nạn xã hội (không vi phạm, không che giấu).
+  event_matchable: false
+  matchability_rationale: Điều kiện tuân thủ chuẩn mực đạo đức/pháp luật của cá nhân sinh viên, không phải sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm
+    base_points: 10
+    unit: học kỳ (ngầm hiểu theo đợt đánh giá)
+  personal_eligibility_conditions:
+  - Không có hành vi vi phạm hoặc che giấu các tệ nạn xã hội.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '14'
+    printed_page: '129'
+    article_or_appendix: Phụ lục
+    item_code: '3.7'
+    quote: Không có hành vi vi phạm hoặc che giấu các tệ nạn xã hội
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs:
+    - Q-015
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '3.8'
+  group_ref: C3
+  tieu_chi_ref: TC7
+  official_name: Tham gia các đợt hoạt động tư vấn tuyển sinh, Ngày hội việc làm từ cấp Khoa trở lên
+  official_text: Tham gia các đợt hoạt động tư vấn tuyển sinh, Ngày hội việc làm từ cấp Khoa trở lên
+  plain_language_summary: Tham gia các đợt hoạt động tư vấn tuyển sinh (hỗ trợ đón học sinh THPT, tư vấn ngành học) và Ngày
+    hội việc làm (Job Fair) từ cấp Khoa trở lên.
+  event_matchable: true
+  matchability_rationale: 'Quy chế nêu trực tiếp hai nhóm sự kiện: các đợt hoạt động tư vấn tuyển sinh và Ngày hội việc làm
+    từ cấp Khoa trở lên.'
+  matchability_support_type: direct_source
+  positive_scope:
+  - Các đợt hoạt động tư vấn tuyển sinh từ cấp Khoa trở lên
+  - Ngày hội việc làm từ cấp Khoa trở lên
+  inclusion_rules:
+  - Bài đăng có từ khóa/tiêu đề rõ ràng về Tư vấn tuyển sinh, đón học sinh THPT, Open Day tuyển sinh, hoặc Ngày hội việc làm
+    / Job Fair / My Jobs (Q-014).
+  exclusion_rules:
+  - Không bao gồm talkshow/workshop hướng nghiệp, kỹ năng viết CV, phỏng vấn thực tập hay tham quan doanh nghiệp đơn lẻ (thuộc
+    1.9 — Q-014).
+  - Không áp dụng để tự động xác nhận vai trò BTC/CTV hỗ trợ (cần xác nhận người dùng — Q-010).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions:
+  - Từ cấp Khoa trở lên.
+  scoring_information:
+    points_text: + 5 điểm/ đợt hoạt động
+    base_points: 5
+    unit: đợt hoạt động
+  personal_eligibility_conditions:
+  - Tham gia đợt hoạt động tư vấn tuyển sinh hoặc Ngày hội việc làm.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '14'
+    printed_page: '129'
+    article_or_appendix: Phụ lục
+    item_code: '3.8'
+    quote: Tham gia các đợt hoạt động tư vấn tuyển sinh, Ngày hội việc làm từ cấp Khoa trở lên
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 8
+    support_level: sparse
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-014
+    notes:
+    - Cần làm rõ ranh giới giữa tư vấn tuyển sinh/Ngày hội việc làm (3.8) và tư vấn hướng nghiệp/tuyển sinh sau đại học/hội
+      thảo doanh nghiệp (1.9), cũng như vai trò hỗ trợ đón tiếp so với người tham dự.
+  semantic_description: Hoạt động tư vấn tuyển sinh (đón đoàn học sinh THPT, Open Day, tư vấn chọn ngành tại trường THPT)
+    và Ngày hội việc làm (Job Fair, My Jobs) từ cấp Khoa trở lên — nhận diện trực tiếp dựa trên từ khóa và tiêu đề sự kiện
+    (Q-014).
+  boundary_rules:
+  - '3.8 vs 1.9: Ngày hội việc làm quy mô Khoa/Trường và tư vấn tuyển sinh học sinh THPT vào 3.8; hội thảo chuyên đề định
+    hướng nghề nghiệp / tech talk / tham quan doanh nghiệp vào 1.9.'
+  insufficient_evidence_guidance: Nếu bài đăng vừa là ngày hội việc làm vừa có phiên hội thảo kỹ năng phỏng vấn, ưu tiên mục
+    tiêu chính (Ngày hội việc làm -> 3.8).
+  archetypes: []
+  policy_confirmation_required:
+  - 'Q-014: Xác nhận cách phân biệt Ngày hội việc làm với hội thảo tuyển dụng doanh nghiệp ở 1.9.'
+  positive_anchors:
+  - Ngày hội việc làm cấp Khoa cấp Trường Job Fair và các đợt tư vấn tuyển sinh hướng nghiệp cho học sinh THPT, đón đoàn tham
+    quan trường
+  - Tư vấn tuyển sinh
+  - Đón đoàn các bạn học sinh THPT tham quan trường
+  - Ngày hội việc làm My Jobs năm 2026
+  - Tư vấn hướng nghiệp tại các trường THPT
+  - Hỗ trợ tư vấn tuyển sinh
+  - Tham gia hoạt động tư vấn hướng nghiệp tại các trường THPT
+  - Hỗ trợ đón học sinh các trường THPT tham quan trường tại 2 cơ sở
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_3_8_0014
+  - ANC_3_8_0101
+  - ANC_3_8_0102
+  - ANC_3_8_0103
+  - ANC_3_8_0104
+  - ANC_3_8_0105
+  - ANC_3_8_0106
+  - ANC_3_8_0107
+- ref: '3.9'
+  group_ref: C3
+  tieu_chi_ref: TC7
+  official_name: Tham gia các cuộc thi, chương trình tìm hiểu về lịch sử phát triển Nhà trường, các tổ chức đoàn thể trong
+    Nhà trường và Đại học Quốc gia TP. Hồ Chí Minh
+  official_text: Tham gia các cuộc thi, chương trình tìm hiểu về lịch sử phát triển Nhà trường, các tổ chức đoàn thể trong
+    Nhà trường và Đại học Quốc gia TP. Hồ Chí Minh
+  plain_language_summary: Cuộc thi, chương trình chuyên đề tìm hiểu về lịch sử truyền thống hình thành và phát triển của Trường
+    ĐH Khoa học Tự nhiên, các tổ chức Đoàn Thanh niên - Hội Sinh viên trong Nhà trường và ĐHQG-HCM.
+  event_matchable: false
+  matchability_rationale: 3.9 là hạng mục ngách không có mẫu thực tế và thuộc non-event trong phạm vi truyền thông fanpage/email
+    của hệ thống (Project Owner Q-012).
+  matchability_support_type: direct_source
+  positive_scope:
+  - Cuộc thi, chương trình tìm hiểu về lịch sử phát triển Nhà trường (Trường ĐH KHTN, ĐHQG-HCM)
+  - Cuộc thi, chương trình tìm hiểu về các tổ chức đoàn thể trong Nhà trường và ĐHQG-HCM
+  inclusion_rules:
+  - Chỉ áp dụng khi trọng tâm hoạt động là tìm hiểu lịch sử phát triển Nhà trường, truyền thống ĐHQG-HCM, hoặc truyền thống
+    Đoàn-Hội trong trường.
+  exclusion_rules:
+  - KHÔNG khớp mọi thông báo thông thường chỉ vì văn bản có nhắc tên 'Trường ĐH Khoa học Tự nhiên' hay 'ĐHQG-HCM' trong phần
+    chữ ký/đơn vị tổ chức.
+  - Không bao gồm cuộc thi lịch sử dân tộc Việt Nam, tiểu sử lãnh tụ hay Ngày Pháp luật (thuộc 3.1).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 5 điểm/hoạt động
+    base_points: 5
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Tham gia cuộc thi, chương trình nêu trên.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '14'
+    printed_page: '129'
+    article_or_appendix: Phụ lục
+    item_code: '3.9'
+    quote: Tham gia các cuộc thi, chương trình tìm hiểu về lịch sử phát triển Nhà trường, các tổ chức đoàn thể trong Nhà trường
+      và Đại học Quốc gia TP. Hồ Chí Minh
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 0
+    support_level: zero
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-005
+    - Q-012
+    notes:
+    - Có 0 mẫu trong activities_sample.csv; cần làm rõ ranh giới với các cuộc thi tìm hiểu lịch sử/truyền thống chung tại
+      mục 3.1.
+    - '[Q-012] Reclassified to event_matchable=false: 3.9 là hạng mục ngách không có mẫu thực tế và thuộc non-event trong
+      phạm vi truyền thông fanpage/email của hệ thống (Project Owner Q-012).'
+  semantic_description: Cuộc thi, chương trình chuyên đề tìm hiểu về lịch sử truyền thống hình thành và phát triển của Trường
+    ĐH Khoa học Tự nhiên, các tổ chức Đoàn Thanh niên - Hội Sinh viên trong Nhà trường và ĐHQG-HCM.
+  boundary_rules:
+  - '3.9 vs 3.1/3.5: Chỉ phân loại 3.9 khi nội dung thi/tìm hiểu trực tiếp nói về lịch sử hình thành/truyền thống của Trường
+    KHTN, ĐHQG-HCM hoặc tổ chức Đoàn-Hội trường.'
+  insufficient_evidence_guidance: Vì dữ liệu huấn luyện có 0 mẫu chính xác trong Sample hiện tại (Q-012), nếu không có bằng
+    chứng trực tiếp 'tìm hiểu lịch sử truyền thống Trường/Đoàn-Hội/ĐHQG', KHÔNG gán tự động 3.9.
+  archetypes: []
+  positive_anchors:
+  - Cuộc thi tìm hiểu lịch sử truyền thống phát triển Trường Đại học Khoa học Tự nhiên và tổ chức Đoàn Thanh niên Hội Sinh
+    viên ĐHQG
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_3_9_0015
+  kind: edge_case_non_event
+  owner_decision_ref: Q-012
+- ref: '3.10'
+  group_ref: C3
+  tieu_chi_ref: TC7
+  official_name: Tham gia đóng góp cho các đợt lấy ý kiến về văn bản quy phạm pháp luật các cấp, các văn bản nội bộ, các chương
+    trình đối thoại với lãnh đạo nhằm xây dựng, phát triển Nhà trường và Đại học Quốc gia TP. Hồ Chí Minh
+  official_text: Tham gia đóng góp cho các đợt lấy ý kiến về văn bản quy phạm pháp luật các cấp, các văn bản nội bộ, các chương
+    trình đối thoại với lãnh đạo nhằm xây dựng, phát triển Nhà trường và Đại học Quốc gia TP. Hồ Chí Minh
+  plain_language_summary: Đợt lấy ý kiến sinh viên đóng góp cho văn bản quy phạm pháp luật, văn bản/quy chế nội bộ của Nhà
+    trường, hoặc chương trình đối thoại trực tiếp giữa sinh viên với Ban Giám hiệu/lãnh đạo Nhà trường và ĐHQG-HCM.
+  event_matchable: false
+  matchability_rationale: 3.10 là hạng mục ngách không có mẫu thực tế và thuộc non-event trong phạm vi truyền thông fanpage/email
+    của hệ thống (Project Owner Q-012).
+  matchability_support_type: direct_source
+  positive_scope:
+  - Đợt lấy ý kiến về văn bản quy phạm pháp luật các cấp nhằm xây dựng, phát triển Nhà trường và ĐHQG-HCM
+  - Đợt lấy ý kiến về các văn bản nội bộ
+  - Các chương trình đối thoại với lãnh đạo nhằm xây dựng, phát triển Nhà trường và ĐHQG-HCM
+  inclusion_rules:
+  - Diễn đàn đối thoại sinh viên với lãnh đạo Trường/Khoa/ĐHQG-HCM; đợt góp ý dự thảo Hiến pháp, luật, quy chế đào tạo/công
+    tác sinh viên.
+  exclusion_rules:
+  - KHÔNG khớp mọi sự kiện thông thường chỉ vì bài đăng có tên Nhà trường hoặc ĐHQG-HCM.
+  - Không bao gồm các khảo sát điều tra xã hội/hài lòng chung (thuộc 2.3).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 5 điểm/đợt
+    base_points: 5
+    unit: đợt
+  personal_eligibility_conditions:
+  - Tham gia đóng góp trong đợt lấy ý kiến hoặc chương trình đối thoại.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 14-15
+    printed_page: 129-130
+    article_or_appendix: Phụ lục
+    item_code: '3.10'
+    quote: Tham gia đóng góp cho các đợt lấy ý kiến về văn bản quy phạm pháp luật các cấp, các văn bản nội bộ, các chương
+      trình đối thoại với lãnh đạo nhằm xây dựng, phát triển Nhà trường và Đại học Quốc gia TP. Hồ Chí Minh
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 0
+    support_level: zero
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-012
+    notes:
+    - Có 0 mẫu trong activities_sample.csv; nội dung mục 3.10 nằm vắt qua trang 14–15 trong PDF (đã đối chiếu trực tiếp cả
+      hai trang).
+    - '[Q-012] Reclassified to event_matchable=false: 3.10 là hạng mục ngách không có mẫu thực tế và thuộc non-event trong
+      phạm vi truyền thông fanpage/email của hệ thống (Project Owner Q-012).'
+  semantic_description: Đợt lấy ý kiến sinh viên đóng góp cho văn bản quy phạm pháp luật, văn bản/quy chế nội bộ của Nhà trường,
+    hoặc chương trình đối thoại trực tiếp giữa sinh viên với Ban Giám hiệu/lãnh đạo Nhà trường và ĐHQG-HCM.
+  boundary_rules:
+  - '3.10 vs 2.3: 3.10 là lấy ý kiến góp ý văn bản pháp luật/quy chế hoặc đối thoại trực tiếp với lãnh đạo; 2.3 là điều tra
+    xã hội/khảo sát thực trạng sinh viên.'
+  insufficient_evidence_guidance: Do có 0 mẫu Sample (Q-012), yêu cầu bằng chứng tường minh về 'đối thoại lãnh đạo' hoặc 'góp
+    ý dự thảo văn bản/quy chế'.
+  archetypes: []
+  positive_anchors:
+  - Đợt lấy ý kiến đóng góp dự thảo văn bản quy phạm pháp luật quy chế nội bộ và chương trình đối thoại giữa sinh viên với
+    lãnh đạo Nhà trường
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_3_10_0016
+  kind: edge_case_non_event
+  owner_decision_ref: Q-012
+- ref: '3.11'
+  group_ref: C3
+  tieu_chi_ref: TC7
+  official_name: Là tác giả, đồng tác giả của sản phẩm/dự án truyền thông nhằm giới thiệu, quảng bá hình ảnh về Trường Đại
+    học Khoa học Tự nhiên hay Đại học Quốc gia TP. Hồ Chí Minh, được đăng tải, chia sẻ trên các kênh thông tin chính thống
+    của Nhà trường
+  official_text: Là tác giả, đồng tác giả của sản phẩm/dự án truyền thông nhằm giới thiệu, quảng bá hình ảnh về Trường Đại
+    học Khoa học Tự nhiên hay Đại học Quốc gia TP. Hồ Chí Minh, được đăng tải, chia sẻ trên các kênh thông tin chính thống
+    của Nhà trường
+  plain_language_summary: Tác giả/đồng tác giả sản phẩm hoặc dự án truyền thông quảng bá hình ảnh Nhà trường/ĐHQG-HCM được
+    đăng tải trên kênh thông tin chính thống.
+  event_matchable: false
+  matchability_rationale: Tác giả/đồng tác giả sản phẩm truyền thông được xác định là non-event, không phân loại từ bài đăng
+    sự kiện (Project Owner Q-004).
+  matchability_support_type: unresolved
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions:
+  - Là tác giả, đồng tác giả của sản phẩm/dự án truyền thông.
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 15 điểm/dự án
+    base_points: 15
+    unit: dự án
+  personal_eligibility_conditions:
+  - Là tác giả, đồng tác giả của sản phẩm/dự án truyền thông quảng bá hình ảnh về Trường ĐH KHTN hoặc ĐHQG-HCM.
+  - Sản phẩm/dự án được đăng tải, chia sẻ trên các kênh thông tin chính thống của Nhà trường.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '15'
+    printed_page: '130'
+    article_or_appendix: Phụ lục
+    item_code: '3.11'
+    quote: Là tác giả, đồng tác giả của sản phẩm/dự án truyền thông nhằm giới thiệu, quảng bá hình ảnh về Trường Đại học Khoa
+      học Tự nhiên hay Đại học Quốc gia TP. Hồ Chí Minh, được đăng tải, chia sẻ trên các kênh thông tin chính thống của Nhà
+      trường
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 0
+    support_level: zero
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-004
+    notes:
+    - Cần xác nhận 3.11 là hồ sơ tác phẩm truyền thông (event_matchable=false) hay có áp dụng cho các đợt phát động sáng tác/chiến
+      dịch truyền thông (event_matchable=true).
+    - '[Q-004] Reclassified to event_matchable=false: Tác giả/đồng tác giả sản phẩm truyền thông được xác định là non-event,
+      không phân loại từ bài đăng sự kiện (Project Owner Q-004).'
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+  policy_confirmation_required:
+  - Criterion 3.11 has event_matchable=null in Rubric V2 (Q-002/Q-003/Q-004); kept null pending CTSV policy decision.
+  kind: authorship_output
+  owner_decision_ref: Q-004
+- ref: '3.12'
+  group_ref: C3
+  tieu_chi_ref: TC7
+  official_name: Được Nhà trường hoặc Đại học Quốc gia TP. Hồ Chí Minh tuyển chọn là đại biểu chính thức tham gia các chương
+    trình giao lưu, trao đổi văn hóa, học thuật trong khu vực và quốc tế
+  official_text: Được Nhà trường hoặc Đại học Quốc gia TP. Hồ Chí Minh tuyển chọn là đại biểu chính thức tham gia các chương
+    trình giao lưu, trao đổi văn hóa, học thuật trong khu vực và quốc tế
+  plain_language_summary: Chương trình giao lưu, trao đổi văn hóa, học thuật khu vực và quốc tế (học kỳ trao đổi, AUN Summer
+    Camp, Diễn đàn thanh niên ASEAN, chương trình tuyển chọn đại biểu chính thức) do Nhà trường hoặc ĐHQG-HCM tuyển chọn cử
+    đi.
+  event_matchable: false
+  matchability_rationale: 3.12 áp dụng khi sinh viên được tuyển chọn làm đại biểu (khác vai trò tham gia thông thường ở 1.9/3.5/3.8)
+    và cần input xác nhận từ người dùng, không có trong bài đăng sự kiện (Project Owner Q-007, Q-008).
+  matchability_support_type: operational_interpretation
+  positive_scope:
+  - Chương trình giao lưu, trao đổi văn hóa trong khu vực và quốc tế
+  - Chương trình giao lưu, trao đổi học thuật trong khu vực và quốc tế
+  inclusion_rules:
+  - Thông báo tuyển chọn sinh viên/đại biểu chính thức đại diện Trường ĐH KHTN hoặc ĐHQG-HCM tham gia trao đổi học kỳ ở nước
+    ngoài, AUN Summer Camp, diễn đàn ASEAN.
+  exclusion_rules:
+  - Không bao gồm chương trình quốc tế hoàn toàn do cá nhân tự ứng tuyển không qua Nhà trường/ĐHQG tuyển chọn (thuộc 3.13).
+  - Không bao gồm hội thảo/seminar học thuật tổ chức nội bộ trong trường có diễn giả nước ngoài (thuộc 1.9).
+  required_conditions: []
+  role_conditions:
+  - Được Nhà trường hoặc ĐHQG-HCM tuyển chọn là đại biểu chính thức.
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 15 điểm/hoạt động
+    base_points: 15
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Được Nhà trường hoặc Đại học Quốc gia TP. Hồ Chí Minh tuyển chọn là đại biểu chính thức.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '15'
+    printed_page: '130'
+    article_or_appendix: Phụ lục
+    item_code: '3.12'
+    quote: Được Nhà trường hoặc Đại học Quốc gia TP. Hồ Chí Minh tuyển chọn là đại biểu chính thức tham gia các chương trình
+      giao lưu, trao đổi văn hóa, học thuật trong khu vực và quốc tế
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 16
+    support_level: moderate
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-007
+    - Q-008
+    notes:
+    - Từ một thông báo chương trình quốc tế đơn thuần khó phân biệt ngay giữa 3.12 (Nhà trường/ĐHQG-HCM tuyển chọn) và 3.13
+      (cá nhân tự ứng tuyển) nếu không nêu rõ kênh đề cử.
+    - '[Q-007/Q-008] Reclassified to event_matchable=false: 3.12 áp dụng khi sinh viên được tuyển chọn làm đại biểu (khác
+      vai trò tham gia thông thường ở 1.9/3.5/3.8) và cần input xác nhận từ người dùng, không có trong bài đăng sự kiện (Project
+      Owner Q-007, Q-008).'
+  semantic_description: Chương trình giao lưu, trao đổi văn hóa, học thuật khu vực và quốc tế (học kỳ trao đổi, AUN Summer
+    Camp, Diễn đàn thanh niên ASEAN, chương trình tuyển chọn đại biểu chính thức) do Nhà trường hoặc ĐHQG-HCM tuyển chọn cử
+    đi.
+  boundary_rules:
+  - '3.12 vs 3.13 (Q-008): 3.12 đòi hỏi quy trình Nhà trường/ĐHQG-HCM tuyển chọn đại biểu chính thức; 3.13 dành cho đại biểu
+    cá nhân tự ứng tuyển.'
+  insufficient_evidence_guidance: Nếu bài đăng trao đổi quốc tế không ghi rõ cơ chế do Trường/ĐHQG tuyển chọn hay cá nhân
+    tự ứng tuyển, chuyển NEEDS_REVIEW (3.12 vs 3.13).
+  archetypes: []
+  positive_anchors:
+  - Chương trình giao lưu trao đổi sinh viên quốc tế học kỳ trao đổi Summer Camp ASEAN do Nhà trường hoặc ĐHQG tuyển chọn
+    đại biểu chính thức
+  - Sinh viên tham gia Summer Camp 2026
+  - Diễn đàn Văn hóa Thanh niên ASEAN lần 21
+  - Chương trình DiscoverNUS trong thời gian 01 học kì của Đại học Quốc gia Singapore
+  - AUN Summer Camp 2026
+  - Chương trình trao đổi sinh viên
+  - Tham gia Chương trình trại hè quốc tế
+  - Sinh viên tham gia Hội nghị quốc tế
+  - Chương trình trao đổi kỳ học mùa xuân năm 2026 tại Nhật Bản
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_3_12_0017
+  - ANC_3_12_0078
+  - ANC_3_12_0079
+  - ANC_3_12_0080
+  - ANC_3_12_0081
+  - ANC_3_12_0082
+  - ANC_3_12_0083
+  - ANC_3_12_0084
+  - ANC_3_12_0085
+  kind: role_delegate_user_input
+  owner_decision_ref: Q-007/Q-008
+  requires_user_input: true
+  requires_role_context: true
+- ref: '3.13'
+  group_ref: C3
+  tieu_chi_ref: TC7
+  official_name: Là đại biểu tham gia các chương trình giao lưu, trao đổi văn hóa, học thuật, hội thảo khoa học mang tính
+    quốc tế do cá nhân tự ứng tuyển
+  official_text: Là đại biểu tham gia các chương trình giao lưu, trao đổi văn hóa, học thuật, hội thảo khoa học mang tính
+    quốc tế do cá nhân tự ứng tuyển
+  plain_language_summary: Chương trình giao lưu, trao đổi văn hóa, học thuật, hoặc hội thảo khoa học mang tính quốc tế mà
+    sinh viên tham gia với tư cách đại biểu do cá nhân tự ứng tuyển.
+  event_matchable: false
+  matchability_rationale: 3.13 (cá nhân tự ứng tuyển làm đại biểu quốc tế) phụ thuộc vai trò và cần input xác nhận từ người
+    dùng, không thể phân loại chỉ từ thông tin bài đăng sự kiện (Project Owner Q-007, Q-008).
+  matchability_support_type: operational_interpretation
+  positive_scope:
+  - Chương trình giao lưu, trao đổi văn hóa mang tính quốc tế
+  - Chương trình giao lưu, trao đổi học thuật mang tính quốc tế
+  - Hội thảo khoa học mang tính quốc tế
+  inclusion_rules:
+  - Trường xuân/hè quốc tế, hội thảo khoa học quốc tế, giao lưu văn hóa quốc tế mở đăng ký cho cá nhân sinh viên tự ứng tuyển
+    làm đại biểu.
+  exclusion_rules:
+  - Không bao gồm chương trình do Nhà trường/ĐHQG-HCM tuyển chọn đại biểu chính thức (3.12).
+  - Không bao gồm seminar định kỳ của Khoa hoặc talkshow ngoại ngữ/hướng nghiệp thông thường (1.9).
+  required_conditions: []
+  role_conditions:
+  - Đại biểu tham gia do cá nhân tự ứng tuyển.
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm/hoạt động
+    base_points: 10
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Là đại biểu tham gia do cá nhân tự ứng tuyển.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '15'
+    printed_page: '130'
+    article_or_appendix: Phụ lục
+    item_code: '3.13'
+    quote: Là đại biểu tham gia các chương trình giao lưu, trao đổi văn hóa, học thuật, hội thảo khoa học mang tính quốc tế
+      do cá nhân tự ứng tuyển
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-007
+    - Q-008
+    - Q-012
+    notes:
+    - Chồng lấn với 3.12 (khó phân biệt kênh tự ứng tuyển với kênh tuyển chọn từ thông báo chương trình) và với 1.9 đối với
+      hội thảo khoa học quốc tế; chỉ có 1 mẫu trong activities_sample.csv.
+    - '[Q-007/Q-008] Reclassified to event_matchable=false: 3.13 (cá nhân tự ứng tuyển làm đại biểu quốc tế) phụ thuộc vai
+      trò và cần input xác nhận từ người dùng, không thể phân loại chỉ từ thông tin bài đăng sự kiện (Project Owner Q-007,
+      Q-008).'
+  semantic_description: Chương trình giao lưu, trao đổi văn hóa, học thuật, hoặc hội thảo khoa học mang tính quốc tế mà sinh
+    viên tham gia với tư cách đại biểu do cá nhân tự ứng tuyển.
+  boundary_rules:
+  - '3.13 vs 3.12 & 1.9: Chỉ chọn 3.13 khi vừa mang tính đại biểu quốc tế vừa thể hiện hình thức cá nhân tự ứng tuyển.'
+  insufficient_evidence_guidance: Sample chỉ có 1 mẫu ('Spring school 2026'); cần xác minh cơ chế tự ứng tuyển vs trường cử
+    đi.
+  archetypes: []
+  positive_anchors:
+  - Chương trình giao lưu trao đổi văn hóa học thuật hoặc hội thảo khoa học quốc tế dành cho đại biểu sinh viên cá nhân tự
+    ứng tuyển Spring School
+  - Spring school 2026
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_3_13_0018
+  - ANC_3_13_0086
+  kind: role_delegate_user_input
+  owner_decision_ref: Q-007/Q-008
+  requires_user_input: true
+  requires_role_context: true
+- ref: '3.14'
+  group_ref: C3
+  tieu_chi_ref: TC7
+  official_name: Là thành viên trong Ban tổ chức (có xác nhận của Thường trực Ban tổ chức) của các hoạt động nêu ở toàn bộ
+    các mục từ 3.1 đến 3.13
+  official_text: 'Là thành viên trong Ban tổ chức (có xác nhận của Thường trực Ban tổ chức) của các hoạt động nêu ở toàn bộ
+    các mục từ 3.1 đến 3.13: + Ban tổ chức hoạt động cấp trường trở lên (+ 10 điểm/hoạt động); + Cộng tác viên hoạt động cấp
+    trường trở lên (+ 5 điểm/hoạt động); + Ban tổ chức hoạt động cấp lớp, khoa (+ 5 điểm/hoạt động); + Cộng tác viên hoạt
+    động cấp khoa (+ 3 điểm/hoạt động)'
+  plain_language_summary: Vai trò Ban tổ chức hoặc Cộng tác viên của các hoạt động thuộc các mục từ 3.1 đến 3.13.
+  event_matchable: false
+  matchability_rationale: Mục này quy định vai trò cá nhân (Ban tổ chức / Cộng tác viên có xác nhận của Thường trực Ban tổ
+    chức) gắn với các hoạt động từ 3.1 đến 3.13, không phải loại sự kiện riêng.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions:
+  - Ban tổ chức
+  - Cộng tác viên
+  organization_level_conditions:
+  - Cấp trường trở lên
+  - Cấp lớp, khoa (đối với Ban tổ chức)
+  - Cấp khoa (đối với Cộng tác viên; quy chế không ghi cấp lớp ở dòng này)
+  scoring_information:
+    points_text: BTC cấp trường trở lên +10; CTV cấp trường trở lên +5; BTC cấp lớp/khoa +5; CTV cấp khoa +3 điểm/hoạt động
+    tiers:
+    - role: Ban tổ chức
+      level: cấp trường trở lên
+      points: 10
+    - role: Cộng tác viên
+      level: cấp trường trở lên
+      points: 5
+    - role: Ban tổ chức
+      level: cấp lớp, khoa
+      points: 5
+    - role: Cộng tác viên
+      level: cấp khoa
+      points: 3
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Là thành viên trong Ban tổ chức hoặc Cộng tác viên của hoạt động thuộc mục 3.1 đến 3.13.
+  - Có xác nhận của Thường trực Ban tổ chức.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '15'
+    printed_page: '130'
+    article_or_appendix: Phụ lục
+    item_code: '3.14'
+    quote: 'Là thành viên trong Ban tổ chức (có xác nhận của Thường trực Ban tổ chức) của các hoạt động nêu ở toàn bộ các
+      mục từ 3.1 đến 3.13: + Ban tổ chức hoạt động cấp trường trở lên (+ 10 điểm/hoạt động); + Cộng tác viên hoạt động cấp
+      trường trở lên (+ 5 điểm/hoạt động); + Ban tổ chức hoạt động cấp lớp, khoa (+ 5 điểm/hoạt động); + Cộng tác viên hoạt
+      động cấp khoa (+ 3 điểm/hoạt động)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 203
+    support_level: high
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-010
+    - Q-015
+    notes:
+    - Phụ lục đặt mục 3.14 bên dưới tiêu đề Tiêu chí 7 dù phạm vi áp dụng là toàn bộ các mục 3.1–3.13.
+    - Dòng Cộng tác viên ghi 'cấp khoa' mà không ghi 'cấp lớp' như dòng Ban tổ chức.
+    - Chưa rõ bài đăng tuyển riêng BTC/CTV nên phân loại theo hoạt động gốc hay 3.14.
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+  requires_user_input: true
+  requires_role_context: true
+  owner_decision_ref: Q-010
+- ref: '4.1'
+  group_ref: C4
+  tieu_chi_ref: TC8
+  official_name: Không vi phạm pháp luật
+  official_text: Không vi phạm pháp luật
+  plain_language_summary: Trạng thái không vi phạm pháp luật của sinh viên.
+  event_matchable: false
+  matchability_rationale: Điều kiện tuân thủ pháp luật cá nhân, không phải đối tượng sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm
+    base_points: 10
+    unit: học kỳ (ngầm hiểu theo đợt đánh giá)
+  personal_eligibility_conditions:
+  - Không vi phạm pháp luật.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '16'
+    printed_page: '131'
+    article_or_appendix: Phụ lục
+    item_code: '4.1'
+    quote: Không vi phạm pháp luật
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '4.2'
+  group_ref: C4
+  tieu_chi_ref: TC9
+  official_name: Tham gia hiến máu tình nguyện (có giấy chứng nhận)
+  official_text: Tham gia hiến máu tình nguyện (có giấy chứng nhận)
+  plain_language_summary: Hoạt động hiến máu tình nguyện (hiến máu nhân đạo, Chủ nhật đỏ, ngày hội hiến máu có giấy chứng
+    nhận hiến máu).
+  event_matchable: true
+  matchability_rationale: Quy chế nêu trực tiếp hoạt động 'hiến máu tình nguyện'; việc 'có giấy chứng nhận' là minh chứng
+    cá nhân ở khâu xác minh điểm.
+  matchability_support_type: direct_source
+  positive_scope:
+  - Hiến máu tình nguyện
+  inclusion_rules:
+  - Mọi chương trình, ngày hội tiếp nhận hiến máu tình nguyện trong trường hoặc liên kết tổ chức.
+  exclusion_rules:
+  - Không bao gồm ngày hội sức khỏe chỉ khám bệnh/workshop không có hiến máu, hay cuộc thi tìm hiểu về máu (1.6), hay chiến
+    dịch quyên góp tiền/vật phẩm (4.5).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm
+    base_points: 10
+    unit: lần/học kỳ (quy chế chỉ ghi '+ 10 điểm')
+  personal_eligibility_conditions:
+  - Tham gia hiến máu tình nguyện và có giấy chứng nhận.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '16'
+    printed_page: '131'
+    article_or_appendix: Phụ lục
+    item_code: '4.2'
+    quote: Tham gia hiến máu tình nguyện (có giấy chứng nhận)
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 9
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  semantic_description: Hoạt động hiến máu tình nguyện (hiến máu nhân đạo, Chủ nhật đỏ, ngày hội hiến máu có giấy chứng nhận
+    hiến máu).
+  boundary_rules:
+  - '4.2 vs 4.3/4.5: Hoạt động hiến máu trực tiếp vào 4.2; tình nguyện cộng đồng khác vào 4.3; quyên góp tiền/vật phẩm vào
+    4.5.'
+  insufficient_evidence_guidance: Nếu một ngày hội tổng hợp có cả hiến máu lẫn BTC/tình nguyện hỗ trợ (4.2 vs 4.4 vs 3.5),
+    kiểm tra hành động chính được kêu gọi.
+  archetypes: []
+  positive_anchors:
+  - Ngày hội hiến máu tình nguyện hiến máu nhân đạo Chủ nhật đỏ cấp giấy chứng nhận hiến máu
+  - Hiến máu tình nguyện - Ngày hội trạm sống khỏe 360° - Cùng Khoa học tự nhiên
+  - Chủ nhật đỏ
+  - Hiến máu tình nguyện
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_4_2_0019
+  - ANC_4_2_0108
+  - ANC_4_2_0109
+  - ANC_4_2_0110
+- ref: '4.3'
+  group_ref: C4
+  tieu_chi_ref: TC9
+  official_name: Là tình nguyện viên của các hoạt động, chương trình tình nguyện vì cộng đồng từ cấp lớp trở lên (đối với
+    trong Nhà trường) hoặc tổ chức bởi đơn vị có tư cách pháp nhân và hoạt động trong khuôn khổ pháp luật, có thời gian lao
+    động (là thời gian thực tế làm việc với cộng đồng thụ hưởng)
+  official_text: 'Là tình nguyện viên của các hoạt động, chương trình tình nguyện vì cộng đồng từ cấp lớp trở lên (đối với
+    trong Nhà trường) hoặc tổ chức bởi đơn vị có tư cách pháp nhân và hoạt động trong khuôn khổ pháp luật, có thời gian lao
+    động (là thời gian thực tế làm việc với cộng đồng thụ hưởng): + Dưới 24 giờ (ngắn hạn) (+ 5 điểm/hoạt động); + Từ 24 giờ
+    đến dưới 01 tuần (trung hạn) (+ 10 điểm/hoạt động); + Từ 01 tuần trở lên (dài hạn) (+ 15 điểm/hoạt động)'
+  plain_language_summary: 'Hoạt động tình nguyện vì cộng đồng do đơn vị từ cấp lớp trở lên trong Trường hoặc tổ chức có tư
+    cách pháp nhân tổ chức, trong đó tình nguyện viên bỏ công sức thực tế phục vụ cộng đồng thụ hưởng (ví dụ: Mùa hè xanh,
+    Xuân tình nguyện, dọn dẹp môi trường, Bữa cơm yêu thương, chăm sóc người yếu thế, hành trình tình nguyện địa phương).'
+  event_matchable: true
+  matchability_rationale: Quy chế mô tả trực tiếp đối tượng là 'các hoạt động, chương trình tình nguyện vì cộng đồng'; mức
+    thời gian lao động thực tế và điều kiện tư cách pháp nhân của đơn vị ngoài trường là kiểm tra điều kiện/tính điểm ở khâu
+    sau.
+  matchability_support_type: direct_source
+  positive_scope:
+  - Hoạt động, chương trình tình nguyện vì cộng đồng từ cấp lớp trở lên (trong Nhà trường)
+  - Hoạt động, chương trình tình nguyện vì cộng đồng do đơn vị có tư cách pháp nhân tổ chức hợp pháp (ngoài Nhà trường)
+  inclusion_rules:
+  - Tình nguyện trực tiếp có sinh viên tham gia thực tế theo khung thời gian của sự kiện (thăm hỏi, dọn vệ sinh, Chủ nhật
+    xanh, nấu/phát cơm) — Q-011.
+  - Chiến dịch tình nguyện kéo dài nhiều ngày (Mùa hè xanh, Xuân tình nguyện, Tiếp sức mùa thi, các chiến dịch thiện nguyện
+    nhiều ngày) — Q-011.
+  exclusion_rules:
+  - Không bao gồm hoạt động chỉ quyên góp tiền, sách, quần áo, hiện vật hoặc bán hàng/workshop gây quỹ mà người tham gia không
+    trực tiếp lao động tình nguyện (thuộc 4.5 — Q-011).
+  - Không bao gồm hiến máu tình nguyện (thuộc 4.2).
+  required_conditions: []
+  role_conditions:
+  - Là tình nguyện viên.
+  organization_level_conditions:
+  - Từ cấp lớp trở lên (đối với trong Nhà trường).
+  - Đơn vị có tư cách pháp nhân và hoạt động trong khuôn khổ pháp luật (đối với ngoài Nhà trường).
+  scoring_information:
+    points_text: 'Dưới 24 giờ (ngắn hạn): +5; Từ 24 giờ đến dưới 01 tuần (trung hạn): +10; Từ 01 tuần trở lên (dài hạn): +15
+      điểm/hoạt động'
+    tiers:
+    - duration: Dưới 24 giờ (ngắn hạn)
+      points: 5
+    - duration: Từ 24 giờ đến dưới 01 tuần (trung hạn)
+      points: 10
+    - duration: Từ 01 tuần trở lên (dài hạn)
+      points: 15
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Là tình nguyện viên tham gia hoạt động/chương trình tình nguyện vì cộng đồng.
+  - Có thời gian lao động (là thời gian thực tế làm việc với cộng đồng thụ hưởng).
+  - 'Nếu tổ chức ngoài trường: đơn vị tổ chức phải có tư cách pháp nhân và hoạt động trong khuôn khổ pháp luật.'
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '16'
+    printed_page: '131'
+    article_or_appendix: Phụ lục
+    item_code: '4.3'
+    quote: 'Là tình nguyện viên của các hoạt động, chương trình tình nguyện vì cộng đồng từ cấp lớp trở lên (đối với trong
+      Nhà trường) hoặc tổ chức bởi đơn vị có tư cách pháp nhân và hoạt động trong khuôn khổ pháp luật, có thời gian lao động
+      (là thời gian thực tế làm việc với cộng đồng thụ hưởng): + Dưới 24 giờ (ngắn hạn) (+ 5 điểm/hoạt động); + Từ 24 giờ
+      đến dưới 01 tuần (trung hạn) (+ 10 điểm/hoạt động); + Từ 01 tuần trở lên (dài hạn) (+ 15 điểm/hoạt động)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 103
+    support_level: high
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-011
+    notes:
+    - Chồng lấn trong tập Sample với mục 4.5 (các workshop/hoạt động gây quỹ từ thiện) và 3.3/3.5 (Ngày chủ nhật xanh).
+  semantic_description: Hoạt động tình nguyện trực tiếp vì cộng đồng trong đó sinh viên tham gia thực hiện công việc thực
+    tế theo khoảng thời gian của sự kiện (thăm hỏi, nấu ăn, phát quà, vệ sinh môi trường, Chủ nhật xanh) và các chiến dịch
+    tình nguyện diễn ra nhiều ngày (Mùa hè xanh, Xuân tình nguyện, Tiếp sức mùa thi) — phân biệt với 4.5 bằng keyword và hình
+    thức tham gia trực tiếp (Q-011).
+  boundary_rules:
+  - '4.3 vs 4.5 (Q-011): 4.3 yêu cầu hoạt động tình nguyện có sự tham gia/lao động vì cộng đồng thụ hưởng (hoặc chuỗi chiến
+    dịch tình nguyện thực địa); 4.5 chỉ kêu gọi sinh viên quyên góp/ủng hộ hiện kim, sách vở, nhu yếu phẩm.'
+  - '4.3 vs 3.5: Sinh hoạt giao lưu nội bộ trường/CLB thuộc 3.5; hoạt động hướng tới đối tượng thụ hưởng bên ngoài/cộng đồng
+    xã hội thuộc 4.3.'
+  insufficient_evidence_guidance: Với bài đăng 'kêu gọi tài trợ / gây quỹ' nằm trong một chiến dịch tình nguyện cộng đồng
+    (như Gửi nắng về non), làm rõ ranh giới 4.3 (tổ chức chiến dịch tình nguyện) vs 4.5 (người tham gia quyên góp).
+  archetypes:
+  - name: Direct Community Volunteering & Environmental Action
+    core_purpose: Đóng góp sức lao động trực tiếp cải thiện môi trường hoặc hỗ trợ nhóm cộng đồng yếu thế
+    typical_organizer: Đội Công tác Xã hội, Đội Sinh viên Tình nguyện, Đoàn-Hội Khoa/Lớp
+    target_participants: Sinh viên đăng ký làm tình nguyện viên
+    main_activity: Dọn rác, trồng cây, phát suất ăn, sửa sang, hành trình tình nguyện địa chỉ đỏ/vùng sâu
+    expected_outcome: Hoàn thành thời gian lao động tình nguyện thực tế
+    distinguishing_evidence: Tình nguyện viên, phục vụ cộng đồng, lao động thực tế, Mùa hè xanh, dọn dẹp, bữa cơm
+    confusing_neighbors:
+    - '4.5'
+    - '3.5'
+    - '3.3'
+  policy_confirmation_required:
+  - 'Q-011: Xác nhận ranh giới các bài gây quỹ/tài trợ thuộc chiến dịch tình nguyện (4.3 vs 4.5) và Chủ nhật xanh.'
+  positive_anchors:
+  - Hoạt động tình nguyện vì cộng đồng tình nguyện viên phục vụ xã hội Mùa hè xanh Xuân tình nguyện Chủ nhật xanh dọn vệ sinh
+    môi trường Bữa cơm yêu thương
+  - Tuyển tình nguyện viên công tác xã hội đi thực tế giúp đỡ trẻ em vùng cao người khó khăn nghĩa trang liệt sĩ
+  - HOẠT ĐỘNG TÌNH NGUYỆN “VƯỢT NẮNG” - HĂNG HÁI SỨC TRẺ, TRAO TẶNG YÊU THƯƠNG Bạn đang tìm kiếm một kế hoạch cho những ngày
+    hè? Bạn đang muốn tham gia vào những hoạt động tình nguyện để cùng chung tay tạo ra những giá trị ý nghĩa vì cộng đồng?
+    Vậy thì “Vượt nắng” chính là điểm đến hoàn hảo cho bạn. Với
+  - '[BỮA CƠM YÊU THƯƠNG][GIỚI THIỆU ĐỊA ĐIỂM] Qua lăng kính cuộc sống, Sài Gòn phồn hoa trong ánh nhìn bạn mang dáng dấp
+    gì? Một nơi với buổi sớm tinh mơ ấm áp, hay là trưa nắng nhộn nhịp, hối hả người đi? Ấy vậy mà đâu đó trong khung ảnh
+    này lại tồn đọng những đêm tĩnh mịch, yên ắng đến lạnh lùng. Lần'
+  - BƯỚC CHÂN YÊU THƯƠNG - TUYỂN CỘNG TÁC VIÊN TÌNH NGUYỆN Tháng 5 này, Bước Chân Yêu Thương chính thức quay trở lại mang
+    đến chuyến xe đầy ắp tiếng cười, những hoạt động ý nghĩa và cả một mùa hè được viết nên từ những điều tử tế. Nếu bạn đang
+    tìm kiếm một mùa hè đáng nhớ, một hành trình được góp sức mì
+  - Đoàn khoa - Liên Chi Hội khoa Hóa học ĐH.KHTN - Hành trình Hồn thiêng dân tộc. [HỒN THIÊNG DÂN TỘC] – NƠI THỜI GIAN NGƯNG
+    LẠI, NƠI LÒNG BIẾT ƠN LÊN TIẾNG “Có một độ tuổi mà người ta gọi là thanh xuân, Và cũng có những thanh xuân đã gửi lại
+    mãi mãi nơi lòng đất mẹ…” Bạn thân mến, Tháng 7 về mang theo
+  - '[HTTT][GỬI NẮNG VỀ NON] - Kêu gọi tài trợ Gửi Nắng Về Non. [HTTT][GỬI NẮNG VỀ NON][KÊU GỌI TÀI TRỢ] Xã Phước Hữu, Khánh
+    Hòa là nơi đồng bào dân tộc thiểu số đang sinh sống giữa muôn vàn khó khăn, với tỷ lệ hộ nghèo còn ở mức cao. Thiên tai
+    ập đến, nước sạch thiếu thốn, bữa cơm chưa đủ no, những điều'
+  - '[36H KHÁC BIỆT MÙA 5 - NĂM 2026 ĐÃ CHÍNH THỨC QUAY TRỞ LẠI!] “Biển to quá bé chẳng dám tắm đâu Biển xanh quá bên bờ cát
+    trắng phau…” Nếu những ngày qua deadline dí làm bạn mệt mỏi, sách vở làm bạn quay cuồng, thì hãy cùng chúng mình "Gần
+    mực thì đen, gần thiên nhiên thì thư giãn!" Mùa hè này, thay v'
+  - Hoạt động tình nguyện tại địa phương
+  - 'Chiến dịch Mầm mơ mùa 3 - 2026: "Mầm tô nắng hạ"'
+  - Tuyển tình nguyện viên lao động thực tế vì cộng đồng, dọn vệ sinh đường phố, phát cơm yêu thương cho người khó khăn, hành
+    trình tình nguyện đến địa chỉ đỏ hoặc vùng sâu vùng xa
+  contrastive_examples:
+  - Chiến dịch chỉ kêu gọi đóng góp tiền mặt, chuyển khoản hiện kim hoặc thu gom sách cũ không yêu cầu lao động tình nguyện
+    cộng đồng
+  provenance_refs:
+  - ANC_4_3_0020
+  - ANC_4_3_0021
+  - ANC_4_3_0056
+  - ANC_4_3_0057
+  - ANC_4_3_0058
+  - ANC_4_3_0059
+  - ANC_4_3_0060
+  - ANC_4_3_0061
+  - ANC_4_3_0111
+  - ANC_4_3_0112
+  - ANC_4_3_0121
+  - ANC_4_3_0122
+- ref: '4.4'
+  group_ref: C4
+  tieu_chi_ref: TC9
+  official_name: Là thành viên Ban tổ chức của các hoạt động tình nguyện
+  official_text: 'Là thành viên Ban tổ chức của các hoạt động tình nguyện: + Ban tổ chức hoạt động cấp trường trở lên (+ 10
+    điểm/hoạt động); + Cộng tác viên hoạt động cấp trường trở lên (+ 5 điểm/hoạt động); + Ban tổ chức hoạt động cấp lớp, khoa
+    (+ 5 điểm/hoạt động); + Cộng tác viên hoạt động cấp khoa (+ 3 điểm/hoạt động)'
+  plain_language_summary: Vai trò Ban tổ chức hoặc Cộng tác viên của các hoạt động tình nguyện.
+  event_matchable: false
+  matchability_rationale: Mục này quy định vai trò cá nhân (Ban tổ chức / Cộng tác viên) của các hoạt động tình nguyện, không
+    phải loại sự kiện riêng.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions:
+  - Ban tổ chức
+  - Cộng tác viên
+  organization_level_conditions:
+  - Cấp trường trở lên
+  - Cấp lớp, khoa (đối với Ban tổ chức)
+  - Cấp khoa (đối với Cộng tác viên; quy chế không ghi cấp lớp ở dòng này)
+  scoring_information:
+    points_text: BTC cấp trường trở lên +10; CTV cấp trường trở lên +5; BTC cấp lớp/khoa +5; CTV cấp khoa +3 điểm/hoạt động
+    tiers:
+    - role: Ban tổ chức
+      level: cấp trường trở lên
+      points: 10
+    - role: Cộng tác viên
+      level: cấp trường trở lên
+      points: 5
+    - role: Ban tổ chức
+      level: cấp lớp, khoa
+      points: 5
+    - role: Cộng tác viên
+      level: cấp khoa
+      points: 3
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Là thành viên Ban tổ chức hoặc Cộng tác viên của hoạt động tình nguyện.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 16-17
+    printed_page: 131-132
+    article_or_appendix: Phụ lục
+    item_code: '4.4'
+    quote: 'Là thành viên Ban tổ chức của các hoạt động tình nguyện: + Ban tổ chức hoạt động cấp trường trở lên (+ 10 điểm/hoạt
+      động); + Cộng tác viên hoạt động cấp trường trở lên (+ 5 điểm/hoạt động); + Ban tổ chức hoạt động cấp lớp, khoa (+ 5
+      điểm/hoạt động); + Cộng tác viên hoạt động cấp khoa (+ 3 điểm/hoạt động)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 67
+    support_level: high
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-010
+    notes:
+    - Nội dung mục 4.4 nằm vắt qua trang 16–17 trong PDF; dòng Cộng tác viên chỉ ghi 'cấp khoa', không ghi 'cấp lớp'.
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+  requires_user_input: true
+  requires_role_context: true
+  owner_decision_ref: Q-010
+- ref: '4.5'
+  group_ref: C4
+  tieu_chi_ref: TC9
+  official_name: Tham gia các hoạt động quyên góp do các tổ chức, đơn vị trong trường hoặc ngoài trường phát động
+  official_text: Tham gia các hoạt động quyên góp do các tổ chức, đơn vị trong trường hoặc ngoài trường phát động
+  plain_language_summary: Hoạt động quyên góp, gây quỹ cộng đồng do các tổ chức, đơn vị trong hoặc ngoài trường phát động
+    (đóng góp hiện kim, mua sản phẩm gây quỹ, quyên góp sách cũ, quần áo, nhu yếu phẩm vì mục đích từ thiện/xã hội).
+  event_matchable: true
+  matchability_rationale: Quy chế nêu trực tiếp đối tượng là 'các hoạt động quyên góp do các tổ chức, đơn vị trong trường
+    hoặc ngoài trường phát động'.
+  matchability_support_type: direct_source
+  positive_scope:
+  - Hoạt động quyên góp do các tổ chức, đơn vị trong trường hoặc ngoài trường phát động
+  inclusion_rules:
+  - Bài đăng có từ khóa quyên góp, gây quỹ, ủng hộ (tiền, sách, đồ dùng, bán sản phẩm gây quỹ, workshop gây quỹ) mà sinh viên
+    chỉ đóng góp chứ không đi tình nguyện trực tiếp (Q-011).
+  exclusion_rules:
+  - Không bao gồm hoạt động tình nguyện trực tiếp có lịch tham gia công việc thực tế hoặc chiến dịch tình nguyện nhiều ngày
+    (thuộc 4.3 — Q-011).
+  - Không bao gồm hiến máu tình nguyện (thuộc 4.2).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions:
+  - Các tổ chức, đơn vị trong trường hoặc ngoài trường.
+  scoring_information:
+    points_text: + 3 điểm/đợt
+    base_points: 3
+    unit: đợt
+  personal_eligibility_conditions:
+  - Tham gia đợt quyên góp.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '17'
+    printed_page: '132'
+    article_or_appendix: Phụ lục
+    item_code: '4.5'
+    quote: Tham gia các hoạt động quyên góp do các tổ chức, đơn vị trong trường hoặc ngoài trường phát động
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 78
+    support_level: high
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-011
+    notes:
+    - Cần phân rõ với mục 4.3 đối với các chiến dịch/workshop/sự kiện bán hàng hoặc đêm nhạc gây quỹ.
+  semantic_description: Hoạt động quyên góp, gây quỹ, ủng hộ tiền hoặc hiện vật (sách cũ, quần áo, nhu yếu phẩm, mua sản phẩm/tham
+    gia workshop gây quỹ) trong đó sinh viên chỉ đóng góp vật chất/tài chính chứ không tham gia lao động tình nguyện trực
+    tiếp tại địa bàn — nhận diện dựa trên các từ khóa quyên góp, gây quỹ, ủng hộ (Q-011).
+  boundary_rules:
+  - '4.5 vs 4.3: 4.5 tập trung vào hành động đóng góp tài chính/vật phẩm (quyên góp, mua đồ gây quỹ, ủng hộ); 4.3 là tham
+    gia trực tiếp với tư cách tình nguyện viên lao động cộng đồng.'
+  - '4.5 vs 3.5: Nếu có chữ ''Workshop'' hoặc ''Đêm nhạc'' kết hợp ''Gây quỹ / Quyên góp'' vì cộng đồng/từ thiện, mục đích
+    cộng đồng quyên góp phân biệt nó với sinh hoạt phong trào 3.5.'
+  insufficient_evidence_guidance: Khi workshop vừa bán vé giải trí vừa trích phần trăm gây quỹ hoặc bài tuyển TNV gây quỹ
+    (4.3 vs 4.5), chuyển NEEDS_REVIEW nếu thiếu mục tiêu đóng góp rõ ràng.
+  archetypes:
+  - name: Monetary, Book or Charity Workshop Fundraising Drive
+    core_purpose: Huy động tiền mặt hoặc hiện vật (sách, quần áo, nhu yếu phẩm) hỗ trợ đối tượng cộng đồng
+    typical_organizer: CLB Tình nguyện, Thư viện Trẻ, Đoàn-Hội, Tổ chức xã hội
+    target_participants: Sinh viên đóng góp tiền hoặc hiện vật
+    main_activity: Chuyển khoản đóng góp định mức, nộp sách/quần áo, tham gia workshop gây quỹ
+    expected_outcome: Ghi nhận đóng góp / cấp giấy chứng nhận quyên góp
+    distinguishing_evidence: Quyên góp, gây quỹ, hiện kim, đóng góp sách cũ, ủng hộ từ thiện
+    confusing_neighbors:
+    - '4.3'
+    - '3.5'
+  positive_anchors:
+  - Hoạt động quyên góp gây quỹ từ thiện đóng góp hiện kim sách vở quần áo nhu yếu phẩm ủng hộ đồng bào trẻ em trạm cứu hộ
+    động vật
+  - Đội Sinh Viên Tình Nguyện Khoa Hóa - Workshop Gây Quỹ - Clay Your Dreams. [WORKSHOP GÂY QUỸ - CLAY YOUR DREAMS] ”Clay
+    Your Dreams” - Workshop đặc biệt nơi những đôi tay khéo léo không chỉ để nhào nặn, mà còn để hiện thực hóa ước mơ và lan
+    tỏa yêu thương. ️ Bạn biết đấy, đất sét mềm mại vì nó sẵn sàn
+  - Open Heart Club - Chương trình Gây quỹ Trạm cứu hộ Động vật. || English caption below || “ Hành động nhỏ, ý nghĩa lớn”
+    Mỗi bàn chân đều mang một câu chuyện riêng. Thế nhưng nhiều trong số đó lại là những mảnh đời kém may mắn – bị bỏ rơi,
+    lãng quên và phải tự mình đối mặt với cuộc sống khắc nghiệt. Đ
+  - CLB Thư viện Trẻ - Chiến dịch gây quỹ “26K – Một ánh đèn nhỏ, ngàn nguyện ước xa”. [HTTT] [PHÁT ĐỘNG] CHIẾN DỊCH GÂY QUỸ
+    “26K – MỘT ÁNH ĐÈN NHỎ, NGÀN NGUYỆN ƯỚC XA” – CÓ GIẤY CHỨNG NHẬN Hành trình “Mùa Đông Ấm 2025 - Thắp sáng trời mơ” đang
+    dần được khởi động, mang theo mong muốn lan tỏa yêu thương
+  - Câu lạc bộ Sách - Chương trình quyên góp Tủ sách yêu thương. CHO ĐI LÀ KHỞI ĐẦU - GÓP SÁCH CŨ, MỞ HÀNH TRÌNH MỚI Hé lô
+    các "mọt sách" chính hiệu! Sách cũ đọc xong cứ để nằm im trên kệ thì phí quá, sao chúng mình không cùng nhau "làm phép"
+    để biến chúng thành những khởi đầu mới toanh nhỉ? ️ Tháng 6 r
+  - Doanh nghiệp Xã hội Ước Mơ Vùng Biên - Chiến dịch Dệt sắc Vùng biên 2026. 10.000 ĐỒNG Ở PHỐ MUA ĐƯỢC GÌ, VÀ 10.000 ĐỒNG
+    TẠO RA SINH KẾ GÌ CHO PHỤ NỮ VÙNG BIÊN? Ở phố thị, 10.000 đồng đôi khi chỉ vừa đủ cho một ly trà đá vỉa hè, một lần gửi
+    xe hay một món ăn vặt buổi chiều. Người ta tiêu đi trong vài
+  - Đêm nhạc gây quỹ KHẢM
+  - Hiến tóc tình nguyện - Ngày hội trạm sống khỏe 360° - Cùng Khoa học tự nhiên
+  - Hành trình hạt gạo
+  - Chiến dịch quyên góp tiền mặt, đóng góp sách cũ, quần áo, hiện vật hoặc workshop làm sản phẩm thủ công bán gây quỹ ủng
+    hộ trẻ em khó khăn và trạm cứu hộ
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_4_5_0022
+  - ANC_4_5_0062
+  - ANC_4_5_0063
+  - ANC_4_5_0064
+  - ANC_4_5_0065
+  - ANC_4_5_0066
+  - ANC_4_5_0113
+  - ANC_4_5_0114
+  - ANC_4_5_0115
+  - ANC_4_5_0123
+- ref: '4.6'
+  group_ref: C4
+  tieu_chi_ref: TC10
+  official_name: Tham gia các cuộc thi, chương trình tuyên truyền về Hiến pháp và các văn bản luật, đẩy lùi tệ nạn, phòng
+    chống dịch bệnh các cấp hoặc do chính quyền, đoàn thể nơi cư trú phát động và tổ chức
+  official_text: Tham gia các cuộc thi, chương trình tuyên truyền về Hiến pháp và các văn bản luật, đẩy lùi tệ nạn, phòng
+    chống dịch bệnh các cấp hoặc do chính quyền, đoàn thể nơi cư trú phát động và tổ chức
+  plain_language_summary: Cuộc thi, chương trình tuyên truyền về Hiến pháp và các văn bản quy phạm pháp luật, phòng chống
+    tệ nạn xã hội, phòng chống dịch bệnh các cấp hoặc do chính quyền, đoàn thể nơi cư trú tổ chức.
+  event_matchable: true
+  matchability_rationale: Quy chế nêu trực tiếp các cuộc thi, chương trình tuyên truyền theo chủ đề Hiến pháp, pháp luật,
+    đẩy lùi tệ nạn và phòng chống dịch bệnh.
+  matchability_support_type: direct_source
+  positive_scope:
+  - Cuộc thi, chương trình tuyên truyền về Hiến pháp và các văn bản luật
+  - Cuộc thi, chương trình tuyên truyền đẩy lùi tệ nạn
+  - Cuộc thi, chương trình tuyên truyền phòng chống dịch bệnh
+  inclusion_rules:
+  - Chương trình hoặc cuộc thi tuyên truyền Hiến pháp, luật, chính sách BHXH/BHYT, phòng chống ma túy/tệ nạn xã hội, phòng
+    chống dịch bệnh.
+  exclusion_rules:
+  - Không bao gồm tuyên truyền lừa đảo an ninh mạng thông thường nếu được CTSV xếp vào phong trào 3.5 (cần xác nhận Q-005),
+    hoặc cuộc thi Mác-Lênin/lịch sử/văn nghệ thuộc 3.1.
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions:
+  - Các cấp hoặc do chính quyền, đoàn thể nơi cư trú phát động và tổ chức.
+  scoring_information:
+    points_text: + 10 điểm/hoạt động
+    base_points: 10
+    unit: hoạt động
+  personal_eligibility_conditions:
+  - Tham gia cuộc thi, chương trình nêu tại mục 4.6.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '17'
+    printed_page: '132'
+    article_or_appendix: Phụ lục
+    item_code: '4.6'
+    quote: Tham gia các cuộc thi, chương trình tuyên truyền về Hiến pháp và các văn bản luật, đẩy lùi tệ nạn, phòng chống
+      dịch bệnh các cấp hoặc do chính quyền, đoàn thể nơi cư trú phát động và tổ chức
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-005
+    - Q-012
+    notes:
+    - Chỉ có 1 mẫu trong activities_sample.csv; một số cuộc thi kiến thức pháp luật hoặc tuyên truyền phòng chống tệ nạn trong
+      Sample đang nằm ở mục 3.1 hoặc 3.5.
+  semantic_description: Cuộc thi, chương trình tuyên truyền về Hiến pháp và các văn bản quy phạm pháp luật, phòng chống tệ
+    nạn xã hội, phòng chống dịch bệnh các cấp hoặc do chính quyền, đoàn thể nơi cư trú tổ chức.
+  boundary_rules:
+  - '4.6 vs 3.1/3.5 (Q-005): Phân biệt theo mục đích tuyên truyền Hiến pháp/văn bản luật/tệ nạn/dịch bệnh trong cộng đồng
+    (4.6) với thi kiến thức chính trị-lịch sử (3.1) hoặc kỹ năng công dân số phong trào (3.5).'
+  insufficient_evidence_guidance: Sample hiện chỉ có 1 mẫu (VssID/BHXH/BHYT); các cuộc thi pháp luật tại trường (Unlock the
+    Rules ở 3.1, Sinh viên hiểu luật ở 3.5) cần CTSV chốt ranh giới Q-005.
+  archetypes: []
+  positive_anchors:
+  - Cuộc thi chương trình tuyên truyền Hiến pháp văn bản pháp luật bảo hiểm y tế BHXH đẩy lùi tệ nạn xã hội phòng chống dịch
+    bệnh tại trường hoặc nơi cư trú
+  - Hội thi tuyên truyền chính sách BHXH tự nguyện, BHYT hộ gia đình và ứng dụng VssID
+  contrastive_examples: []
+  provenance_refs:
+  - ANC_4_6_0023
+  - ANC_4_6_0116
+  operational_priority: low_frequency_edge_case
+  edge_case: true
+  routing_note: Hạng mục ngách ít mẫu thực tế (Project Owner Q-012); không ưu tiên quá cao so với hoạt động fanpage phổ biến
+    và cần ưu tiên rà soát thủ công.
+- ref: '4.7'
+  group_ref: C4
+  tieu_chi_ref: TC10
+  official_name: Được đánh giá hoàn thành tốt nhiệm vụ trở lên đối với vai trò là thành viên Ban cán sự lớp trong năm học
+  official_text: Được đánh giá hoàn thành tốt nhiệm vụ trở lên đối với vai trò là thành viên Ban cán sự lớp trong năm học
+  plain_language_summary: Kết quả đánh giá hoàn thành tốt nhiệm vụ trở lên của thành viên Ban cán sự lớp trong năm học.
+  event_matchable: false
+  matchability_rationale: Kết quả đánh giá xếp loại hoàn thành nhiệm vụ năm học theo chức vụ Ban cán sự lớp, không phải sự
+    kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions:
+  - Thành viên Ban cán sự lớp.
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm tại học kỳ đánh giá
+    base_points: 10
+    unit: học kỳ đánh giá
+  personal_eligibility_conditions:
+  - Được đánh giá hoàn thành tốt nhiệm vụ trở lên đối với vai trò thành viên Ban cán sự lớp trong năm học.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '17'
+    printed_page: '132'
+    article_or_appendix: Phụ lục
+    item_code: '4.7'
+    quote: Được đánh giá hoàn thành tốt nhiệm vụ trở lên đối với vai trò là thành viên Ban cán sự lớp trong năm học
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 6
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs:
+    - Q-015
+    notes:
+    - Trong PDF mục 4.7 nằm dưới tiêu đề Tiêu chí 10.
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '4.8'
+  group_ref: C4
+  tieu_chi_ref: TC10
+  official_name: 'Được đánh giá phân loại một trong 2 danh hiệu sau: Đoàn viên hoàn thành xuất sắc nhiệm vụ; Đảng viên hoàn
+    thành tốt nhiệm vụ'
+  official_text: 'Được đánh giá phân loại một trong 2 danh hiệu sau: Đoàn viên hoàn thành xuất sắc nhiệm vụ; Đảng viên hoàn
+    thành tốt nhiệm vụ'
+  plain_language_summary: Kết quả phân loại danh hiệu Đoàn viên hoàn thành xuất sắc nhiệm vụ hoặc Đảng viên hoàn thành tốt
+    nhiệm vụ.
+  event_matchable: false
+  matchability_rationale: Kết quả đánh giá phân loại đoàn viên/đảng viên cuối kỳ/năm, không phải thông báo sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm tại học kỳ đánh giá
+    base_points: 10
+    unit: học kỳ đánh giá
+  personal_eligibility_conditions:
+  - 'Được đánh giá phân loại: Đoàn viên hoàn thành xuất sắc nhiệm vụ hoặc Đảng viên hoàn thành tốt nhiệm vụ.'
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '17'
+    printed_page: '132'
+    article_or_appendix: Phụ lục
+    item_code: '4.8'
+    quote: 'Được đánh giá phân loại một trong 2 danh hiệu sau: Đoàn viên hoàn thành xuất sắc nhiệm vụ; Đảng viên hoàn thành
+      tốt nhiệm vụ'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 0
+    support_level: zero
+  uncertainty:
+    status: resolved
+    open_question_refs:
+    - Q-015
+    notes:
+    - Trong PDF mục 4.8 nằm dưới tiêu đề Tiêu chí 10; có 0 mẫu trong activities_sample.csv.
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.1'
+  group_ref: C5
+  tieu_chi_ref: TC11
+  official_name: Có thành tích đặc biệt trong học tập, rèn luyện và nhận được các hình thức khen thưởng
+  official_text: 'Có thành tích đặc biệt trong học tập, rèn luyện và nhận được các hình thức khen thưởng: (chỉ tính một hình
+    thức khen thưởng cao nhất với một nội dung khen thưởng) - Huy chương vàng, bạc, đồng các kỳ thi Olympic, kỳ thi học thuật,
+    nghiên cứu cấp quốc tế (+ 20 điểm/lần); - Huy chương vàng, bạc, đồng các kỳ thi Olympic, kỳ thi học thuật, nghiên cứu
+    cấp quốc gia (+ 15 điểm/lần); - Bằng khen của Giám đốc Đại học Quốc gia, Chủ tịch Ủy ban Nhân dân cấp tỉnh/thành phố trực
+    thuộc Trung ương (+ 15 điểm/lần); - Bằng khen của các tổ chức đoàn thể (+ 10 điểm/lần); - Giấy khen của Hiệu trưởng Nhà
+    trường (+ 10 điểm/lần); - Giấy khen của các tổ chức đoàn thể, chính quyền địa phương từ cấp xã trở lên (+ 5 điểm/lần)'
+  plain_language_summary: Hình thức khen thưởng (huy chương, bằng khen, giấy khen) ghi nhận thành tích đặc biệt trong học
+    tập, rèn luyện.
+  event_matchable: false
+  matchability_rationale: Thành tích và hình thức khen thưởng hậu kiểm sau khi đạt kết quả, không phải thông báo sự kiện sắp
+    diễn ra.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 20 / + 15 / + 10 / + 5 điểm/lần (chỉ tính một hình thức khen thưởng cao nhất với một nội dung khen thưởng)
+    tiers:
+    - award: Huy chương vàng, bạc, đồng các kỳ thi Olympic, kỳ thi học thuật, nghiên cứu cấp quốc tế
+      points: 20
+    - award: Huy chương vàng, bạc, đồng các kỳ thi Olympic, kỳ thi học thuật, nghiên cứu cấp quốc gia
+      points: 15
+    - award: Bằng khen của Giám đốc Đại học Quốc gia, Chủ tịch UBND cấp tỉnh/thành phố trực thuộc Trung ương
+      points: 15
+    - award: Bằng khen của các tổ chức đoàn thể
+      points: 10
+    - award: Giấy khen của Hiệu trưởng Nhà trường
+      points: 10
+    - award: Giấy khen của các tổ chức đoàn thể, chính quyền địa phương từ cấp xã trở lên
+      points: 5
+    deduplication_rule: Chỉ tính một hình thức khen thưởng cao nhất với một nội dung khen thưởng.
+    unit: lần
+  personal_eligibility_conditions:
+  - Có thành tích đặc biệt và nhận được hình thức khen thưởng tương ứng.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 17-18
+    printed_page: 132-133
+    article_or_appendix: Phụ lục
+    item_code: '5.1'
+    quote: 'Có thành tích đặc biệt trong học tập, rèn luyện và nhận được các hình thức khen thưởng: (chỉ tính một hình thức
+      khen thưởng cao nhất với một nội dung khen thưởng) - Huy chương vàng, bạc, đồng các kỳ thi Olympic, kỳ thi học thuật,
+      nghiên cứu cấp quốc tế (+ 20 điểm/lần); - Huy chương vàng, bạc, đồng các kỳ thi Olympic, kỳ thi học thuật, nghiên cứu
+      cấp quốc gia (+ 15 điểm/lần); - Bằng khen của Giám đốc Đại học Quốc gia, Chủ tịch Ủy ban Nhân dân cấp tỉnh/thành phố
+      trực thuộc Trung ương (+ 15 điểm/lần); - Bằng khen của các tổ chức đoàn thể (+ 10 điểm/lần); - Giấy khen của Hiệu trưởng
+      Nhà trường (+ 10 điểm/lần); - Giấy khen của các tổ chức đoàn thể, chính quyền địa phương từ cấp xã trở lên (+ 5 điểm/lần)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 24
+    support_level: moderate
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.2'
+  group_ref: C5
+  tieu_chi_ref: TC11
+  official_name: Đạt một trong các giải thưởng trong các cuộc thi, sân chơi từ cấp khoa trở lên
+  official_text: 'Đạt một trong các giải thưởng trong các cuộc thi, sân chơi từ cấp khoa trở lên: (chỉ tính giải thưởng cao
+    nhất và không áp dụng các trường hợp tại mục 5.1) - Giải Vô địch, Giải Đặc biệt và Giải Nhất (+ 5 điểm/lần); - Giải Nhì,
+    Ba, Khuyến khích và các Giải phụ (nếu có) (+ 3 điểm/lần)'
+  plain_language_summary: Thành tích đạt giải thưởng trong các cuộc thi, sân chơi từ cấp khoa trở lên.
+  event_matchable: false
+  matchability_rationale: Kết quả đạt giải thưởng cá nhân/nhóm sau cuộc thi, không phải thông báo sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules:
+  - Không áp dụng các trường hợp tại mục 5.1.
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions:
+  - Từ cấp khoa trở lên.
+  scoring_information:
+    points_text: 'Giải Vô địch/Đặc biệt/Nhất: +5 điểm/lần; Giải Nhì/Ba/Khuyến khích/Giải phụ: +3 điểm/lần'
+    tiers:
+    - award: Giải Vô địch, Giải Đặc biệt và Giải Nhất
+      points: 5
+    - award: Giải Nhì, Ba, Khuyến khích và các Giải phụ (nếu có)
+      points: 3
+    deduplication_rule: Chỉ tính giải thưởng cao nhất và không áp dụng các trường hợp tại mục 5.1.
+    unit: lần
+  personal_eligibility_conditions:
+  - Đạt giải thưởng trong cuộc thi, sân chơi từ cấp khoa trở lên.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '18'
+    printed_page: '133'
+    article_or_appendix: Phụ lục
+    item_code: '5.2'
+    quote: 'Đạt một trong các giải thưởng trong các cuộc thi, sân chơi từ cấp khoa trở lên: (chỉ tính giải thưởng cao nhất
+      và không áp dụng các trường hợp tại mục 5.1) - Giải Vô địch, Giải Đặc biệt và Giải Nhất (+ 5 điểm/lần); - Giải Nhì,
+      Ba, Khuyến khích và các Giải phụ (nếu có) (+ 3 điểm/lần)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 16
+    support_level: moderate
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.3'
+  group_ref: C5
+  tieu_chi_ref: TC11
+  official_name: Là thành viên đội tuyển tham dự kỳ thi Olympic / kỳ thi học thuật cấp thành trở lên; Là thành viên của nhóm
+    hoặc cá nhân đạt giải thưởng học thuật, sản phẩm nghiên cứu, sáng tạo, ứng dụng, khởi nghiệp từ cấp thành trở lên.
+  official_text: Là thành viên đội tuyển tham dự kỳ thi Olympic / kỳ thi học thuật cấp thành trở lên; Là thành viên của nhóm
+    hoặc cá nhân đạt giải thưởng học thuật, sản phẩm nghiên cứu, sáng tạo, ứng dụng, khởi nghiệp từ cấp thành trở lên.
+  plain_language_summary: Thành tích thành viên đội tuyển Olympic/học thuật cấp thành trở lên hoặc đạt giải thưởng học thuật,
+    nghiên cứu, sáng tạo, ứng dụng, khởi nghiệp từ cấp thành trở lên.
+  event_matchable: false
+  matchability_rationale: Ghi nhận tư cách thành viên đội tuyển được tuyển chọn hoặc thành tích đạt giải thưởng cấp thành
+    trở lên.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions:
+  - Từ cấp thành trở lên.
+  scoring_information:
+    points_text: + 15 điểm
+    base_points: 15
+    unit: lần/đội tuyển (quy chế chỉ ghi '+ 15 điểm')
+  personal_eligibility_conditions:
+  - Là thành viên đội tuyển tham dự kỳ thi Olympic / kỳ thi học thuật cấp thành trở lên, hoặc
+  - Là thành viên nhóm hoặc cá nhân đạt giải thưởng học thuật, sản phẩm nghiên cứu, sáng tạo, ứng dụng, khởi nghiệp từ cấp
+    thành trở lên.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '18'
+    printed_page: '133'
+    article_or_appendix: Phụ lục
+    item_code: '5.3'
+    quote: Là thành viên đội tuyển tham dự kỳ thi Olympic / kỳ thi học thuật cấp thành trở lên; Là thành viên của nhóm hoặc
+      cá nhân đạt giải thưởng học thuật, sản phẩm nghiên cứu, sáng tạo, ứng dụng, khởi nghiệp từ cấp thành trở lên.
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 6
+    support_level: sparse
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-003
+    notes:
+    - Cần làm rõ ranh giới đội tuyển cấp trường trở lên giữa 3.6 và 5.3.
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.4'
+  group_ref: C5
+  tieu_chi_ref: TC11
+  official_name: Là tác giả/đồng tác giả của bài báo khoa học được đăng trên tạp chí quốc tế uy tín hoặc hội thảo khoa học
+    cấp quốc tế
+  official_text: Là tác giả/đồng tác giả của bài báo khoa học được đăng trên tạp chí quốc tế uy tín hoặc hội thảo khoa học
+    cấp quốc tế
+  plain_language_summary: Công bố bài báo khoa học trên tạp chí quốc tế uy tín hoặc hội thảo khoa học cấp quốc tế.
+  event_matchable: false
+  matchability_rationale: Thành tích công bố bài báo khoa học đã được đăng bài, không phải thông báo sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 25 điểm/bài tại học kỳ được đăng bài
+    base_points: 25
+    unit: bài
+  personal_eligibility_conditions:
+  - Là tác giả/đồng tác giả bài báo được đăng trên tạp chí quốc tế uy tín hoặc hội thảo khoa học cấp quốc tế.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '18'
+    printed_page: '133'
+    article_or_appendix: Phụ lục
+    item_code: '5.4'
+    quote: Là tác giả/đồng tác giả của bài báo khoa học được đăng trên tạp chí quốc tế uy tín hoặc hội thảo khoa học cấp quốc
+      tế
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 2
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.5'
+  group_ref: C5
+  tieu_chi_ref: TC11
+  official_name: Là tác giả/đồng tác giả của bài báo được đăng trên các tạp chí khoa học trong nước có uy tín hoặc hội thảo
+    khoa học cấp quốc gia
+  official_text: Là tác giả/đồng tác giả của bài báo được đăng trên các tạp chí khoa học trong nước có uy tín hoặc hội thảo
+    khoa học cấp quốc gia
+  plain_language_summary: Công bố bài báo trên tạp chí khoa học trong nước có uy tín hoặc hội thảo khoa học cấp quốc gia.
+  event_matchable: false
+  matchability_rationale: Thành tích công bố bài báo khoa học đã được đăng bài, không phải thông báo sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 15 điểm/bài tại học kỳ được đăng bài
+    base_points: 15
+    unit: bài
+  personal_eligibility_conditions:
+  - Là tác giả/đồng tác giả bài báo được đăng trên tạp chí khoa học trong nước có uy tín hoặc hội thảo khoa học cấp quốc gia.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '19'
+    printed_page: '134'
+    article_or_appendix: Phụ lục
+    item_code: '5.5'
+    quote: Là tác giả/đồng tác giả của bài báo được đăng trên các tạp chí khoa học trong nước có uy tín hoặc hội thảo khoa
+      học cấp quốc gia
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 2
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.6'
+  group_ref: C5
+  tieu_chi_ref: TC11
+  official_name: Đạt được các giải thưởng do các tổ chức chính phủ, phi chính phủ, tổ chức đa quốc gia (được cấp phép hoạt
+    động tại Việt Nam) trao tặng
+  official_text: Đạt được các giải thưởng do các tổ chức chính phủ, phi chính phủ, tổ chức đa quốc gia (được cấp phép hoạt
+    động tại Việt Nam) trao tặng
+  plain_language_summary: Thành tích đạt giải thưởng do tổ chức chính phủ, phi chính phủ hoặc tổ chức đa quốc gia được cấp
+    phép tại Việt Nam trao tặng.
+  event_matchable: false
+  matchability_rationale: Thành tích giải thưởng cá nhân được trao tặng, không phải thông báo sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm/giải thưởng
+    base_points: 10
+    unit: giải thưởng
+  personal_eligibility_conditions:
+  - Đạt giải thưởng do tổ chức chính phủ, phi chính phủ hoặc tổ chức đa quốc gia được cấp phép hoạt động tại Việt Nam trao
+    tặng.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '19'
+    printed_page: '134'
+    article_or_appendix: Phụ lục
+    item_code: '5.6'
+    quote: Đạt được các giải thưởng do các tổ chức chính phủ, phi chính phủ, tổ chức đa quốc gia (được cấp phép hoạt động
+      tại Việt Nam) trao tặng
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 0
+    support_level: zero
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.7'
+  group_ref: C5
+  tieu_chi_ref: TC12
+  official_name: Nhận được học bổng do các tổ chức có tư cách pháp nhân trao tặng vì tinh thần vượt khó, phấn đấu vươn lên
+    trong học tập và cuộc sống hoặc các trường hợp không được học bổng nhưng được Hội đồng cấp Khoa thống nhất đề xuất
+  official_text: Nhận được học bổng do các tổ chức có tư cách pháp nhân trao tặng vì tinh thần vượt khó, phấn đấu vươn lên
+    trong học tập và cuộc sống hoặc các trường hợp không được học bổng nhưng được Hội đồng cấp Khoa thống nhất đề xuất
+  plain_language_summary: Học bổng vượt khó từ tổ chức có tư cách pháp nhân hoặc trường hợp được Hội đồng cấp Khoa đề xuất
+    do tinh thần vượt khó.
+  event_matchable: false
+  matchability_rationale: Hoàn cảnh vượt khó / việc nhận học bổng cá nhân hoặc đề xuất của Hội đồng cấp Khoa, không phải thông
+    báo sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm/học kỳ được trao tặng học bổng
+    base_points: 10
+    unit: học kỳ được trao tặng học bổng
+  personal_eligibility_conditions:
+  - Nhận học bổng vượt khó do tổ chức có tư cách pháp nhân trao tặng hoặc được Hội đồng cấp Khoa thống nhất đề xuất.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '19'
+    printed_page: '134'
+    article_or_appendix: Phụ lục
+    item_code: '5.7'
+    quote: Nhận được học bổng do các tổ chức có tư cách pháp nhân trao tặng vì tinh thần vượt khó, phấn đấu vươn lên trong
+      học tập và cuộc sống hoặc các trường hợp không được học bổng nhưng được Hội đồng cấp Khoa thống nhất đề xuất
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 2
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.8'
+  group_ref: C5
+  tieu_chi_ref: TC13
+  official_name: Mồ côi cả cha lẫn mẹ
+  official_text: '- Mồ côi cả cha lẫn mẹ'
+  plain_language_summary: 'Hoàn cảnh đặc biệt: sinh viên mồ côi cả cha lẫn mẹ.'
+  event_matchable: false
+  matchability_rationale: Hoàn cảnh nhân thân đặc biệt của cá nhân sinh viên, không phải sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 20 điểm/học kỳ
+    base_points: 20
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Sinh viên mồ côi cả cha lẫn mẹ.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '19'
+    printed_page: '134'
+    article_or_appendix: Phụ lục
+    item_code: '5.8'
+    quote: '- Mồ côi cả cha lẫn mẹ'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.9'
+  group_ref: C5
+  tieu_chi_ref: TC13
+  official_name: Sinh viên khuyết tật, khó khăn trong đi lại và sinh hoạt
+  official_text: '- Sinh viên khuyết tật, khó khăn trong đi lại và sinh hoạt'
+  plain_language_summary: 'Hoàn cảnh đặc biệt: sinh viên khuyết tật, khó khăn trong đi lại và sinh hoạt.'
+  event_matchable: false
+  matchability_rationale: Tình trạng sức khỏe/hoàn cảnh cá nhân của sinh viên, không phải sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm/học kỳ
+    base_points: 10
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Sinh viên khuyết tật, khó khăn trong đi lại và sinh hoạt.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '19'
+    printed_page: '134'
+    article_or_appendix: Phụ lục
+    item_code: '5.9'
+    quote: '- Sinh viên khuyết tật, khó khăn trong đi lại và sinh hoạt'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.10'
+  group_ref: C5
+  tieu_chi_ref: TC13
+  official_name: Hộ nghèo, Hộ cận nghèo được hưởng chính sách theo quy định của Bộ Giáo dục & Đào tạo
+  official_text: '- Hộ nghèo, Hộ cận nghèo được hưởng chính sách theo quy định của Bộ Giáo dục & Đào tạo'
+  plain_language_summary: 'Hoàn cảnh đặc biệt: hộ nghèo, hộ cận nghèo theo chính sách của Bộ GD&ĐT.'
+  event_matchable: false
+  matchability_rationale: Tình trạng hồ sơ chính sách gia đình của sinh viên, không phải sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm/học kỳ
+    base_points: 10
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Thuộc hộ nghèo, hộ cận nghèo được hưởng chính sách theo quy định của Bộ Giáo dục & Đào tạo.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '19'
+    printed_page: '134'
+    article_or_appendix: Phụ lục
+    item_code: '5.10'
+    quote: '- Hộ nghèo, Hộ cận nghèo được hưởng chính sách theo quy định của Bộ Giáo dục & Đào tạo'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '5.11'
+  group_ref: C5
+  tieu_chi_ref: TC13
+  official_name: Được miễn giảm học phí (không bao gồm trường hợp tại 03 nội dung trên)
+  official_text: '- Được miễn giảm học phí (không bao gồm trường hợp tại 03 nội dung trên)'
+  plain_language_summary: 'Hoàn cảnh đặc biệt: được miễn giảm học phí (ngoài các mục 5.8–5.10).'
+  event_matchable: false
+  matchability_rationale: Trạng thái hồ sơ miễn giảm học phí cá nhân, không phải sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules:
+  - Không bao gồm trường hợp tại 03 nội dung trên (5.8, 5.9, 5.10).
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: + 10 điểm/học kỳ
+    base_points: 10
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Được miễn giảm học phí (ngoài 5.8, 5.9, 5.10).
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '19'
+    printed_page: '134'
+    article_or_appendix: Phụ lục
+    item_code: '5.11'
+    quote: '- Được miễn giảm học phí (không bao gồm trường hợp tại 03 nội dung trên)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '6.1'
+  group_ref: P
+  tieu_chi_ref: null
+  official_name: Không tham gia hoặc cung cấp thông tin không chính xác các khai báo, điều tra xã hội do Nhà trường yêu cầu
+  official_text: Không tham gia hoặc cung cấp thông tin không chính xác các khai báo, điều tra xã hội do Nhà trường yêu cầu
+  plain_language_summary: Mục trừ điểm khi không tham gia hoặc khai báo sai thông tin trong các đợt khai báo, điều tra xã
+    hội của Nhà trường.
+  event_matchable: false
+  matchability_rationale: Mục điểm trừ hậu kiểm do không thực hiện hoặc khai báo sai yêu cầu, không phải sự kiện dương tính
+    để ghép thông báo sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: '- 5 điểm/đợt'
+    base_points: -5
+    unit: đợt
+  personal_eligibility_conditions:
+  - Không tham gia hoặc cung cấp thông tin không chính xác các khai báo, điều tra xã hội do Nhà trường yêu cầu.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '19'
+    printed_page: '134'
+    article_or_appendix: Phụ lục
+    item_code: '6.1'
+    quote: Không tham gia hoặc cung cấp thông tin không chính xác các khai báo, điều tra xã hội do Nhà trường yêu cầu
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: partially_resolved
+    open_question_refs:
+    - Q-013
+    notes:
+    - Dòng 1327 trong activities_sample.csv gắn nhãn '6.1' cho 'Không tham gia đánh giá môn học', dù văn bản PDF mục 6.1 ghi
+      'các khai báo, điều tra xã hội' và mục 2.3 tách biệt điều tra xã hội với đánh giá môn học (2.2).
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '6.2'
+  group_ref: P
+  tieu_chi_ref: null
+  official_name: Không thực hiện khai báo, xác nhận ngoại trú theo quy định
+  official_text: Không thực hiện khai báo, xác nhận ngoại trú theo quy định
+  plain_language_summary: Mục trừ điểm do không khai báo, xác nhận ngoại trú theo quy định.
+  event_matchable: false
+  matchability_rationale: Vi phạm nghĩa vụ khai báo hành chính cá nhân, không phải thông báo sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: '- 15 điểm/học kỳ'
+    base_points: -15
+    unit: học kỳ
+  personal_eligibility_conditions:
+  - Không thực hiện khai báo, xác nhận ngoại trú theo quy định.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '20'
+    printed_page: '135'
+    article_or_appendix: Phụ lục
+    item_code: '6.2'
+    quote: Không thực hiện khai báo, xác nhận ngoại trú theo quy định
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 0
+    support_level: zero
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '6.3'
+  group_ref: P
+  tieu_chi_ref: null
+  official_name: Không hoàn thành nhiệm vụ trong vai trò là Ban cán sự lớp, cán bộ Đoàn thanh niên – Hội Sinh viên các cấp
+  official_text: Không hoàn thành nhiệm vụ trong vai trò là Ban cán sự lớp, cán bộ Đoàn thanh niên – Hội Sinh viên các cấp
+  plain_language_summary: Mục trừ điểm do không hoàn thành nhiệm vụ cán bộ lớp hoặc cán bộ Đoàn – Hội.
+  event_matchable: false
+  matchability_rationale: Kết quả đánh giá kỷ luật/trách nhiệm cá nhân theo chức vụ, không phải sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions:
+  - Ban cán sự lớp
+  - Cán bộ Đoàn thanh niên – Hội Sinh viên các cấp
+  organization_level_conditions: []
+  scoring_information:
+    points_text: '- 5 điểm/lần'
+    base_points: -5
+    unit: lần
+  personal_eligibility_conditions:
+  - Không hoàn thành nhiệm vụ trong vai trò Ban cán sự lớp hoặc cán bộ Đoàn thanh niên – Hội Sinh viên các cấp.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '20'
+    printed_page: '135'
+    article_or_appendix: Phụ lục
+    item_code: '6.3'
+    quote: Không hoàn thành nhiệm vụ trong vai trò là Ban cán sự lớp, cán bộ Đoàn thanh niên – Hội Sinh viên các cấp
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '6.4'
+  group_ref: P
+  tieu_chi_ref: null
+  official_name: Không tham gia đầy đủ tuần sinh hoạt công dân đầu khóa, đầu năm học và cuối khóa
+  official_text: 'Không tham gia đầy đủ tuần sinh hoạt công dân đầu khóa, đầu năm học và cuối khóa: - Không tham gia đủ nội
+    dung theo yêu cầu (- 20 điểm/đợt); - Tham gia đầy đủ nhưng không làm bài thu hoạch / làm bài thu hoạch không đạt (- 10
+    điểm/đợt)'
+  plain_language_summary: Mục trừ điểm liên quan đến việc không tham gia đầy đủ hoặc không đạt bài thu hoạch Tuần sinh hoạt
+    công dân đầu khóa, đầu năm học và cuối khóa.
+  event_matchable: false
+  matchability_rationale: Tuần sinh hoạt công dân là hoạt động bắt buộc định kỳ của Nhà trường, không thuộc phân loại sự kiện
+    tự chọn/truyền thông fanpage (Project Owner Q-002).
+  matchability_support_type: unresolved
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: 'Không tham gia đủ nội dung: - 20 điểm/đợt; Tham gia đủ nhưng không làm/không đạt bài thu hoạch: - 10 điểm/đợt'
+    tiers:
+    - condition: Không tham gia đủ nội dung theo yêu cầu
+      points: -20
+    - condition: Tham gia đầy đủ nhưng không làm bài thu hoạch / làm bài thu hoạch không đạt
+      points: -10
+    unit: đợt
+  personal_eligibility_conditions:
+  - Tham gia đủ nội dung tuần sinh hoạt công dân đầu khóa, đầu năm học và cuối khóa.
+  - Làm bài thu hoạch đạt yêu cầu.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '20'
+    printed_page: '135'
+    article_or_appendix: Phụ lục
+    item_code: '6.4'
+    quote: 'Không tham gia đầy đủ tuần sinh hoạt công dân đầu khóa, đầu năm học và cuối khóa: - Không tham gia đủ nội dung
+      theo yêu cầu (- 20 điểm/đợt); - Tham gia đầy đủ nhưng không làm bài thu hoạch / làm bài thu hoạch không đạt (- 10 điểm/đợt)'
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved_by_project_owner
+    open_question_refs:
+    - Q-002
+    notes:
+    - Cần xác nhận thông báo Tuần sinh hoạt công dân có được định tuyến làm nhắc việc tới 6.4 (event_matchable=true theo vai
+      trò nhắc nhở) hay giữ 6.4 thuần túy là mục điểm trừ (event_matchable=false).
+    - '[Q-002] Reclassified to event_matchable=false: Tuần sinh hoạt công dân là hoạt động bắt buộc định kỳ của Nhà trường,
+      không thuộc phân loại sự kiện tự chọn/truyền thông fanpage (Project Owner Q-002).'
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+  policy_confirmation_required:
+  - Criterion 6.4 has event_matchable=null in Rubric V2 (Q-002/Q-003/Q-004); kept null pending CTSV policy decision.
+  kind: mandatory_event
+  owner_decision_ref: Q-002
+- ref: '6.5'
+  group_ref: P
+  tieu_chi_ref: null
+  official_name: Bị kỷ luật ở mức Khiển trách
+  official_text: Bị kỷ luật ở mức Khiển trách
+  plain_language_summary: Mục trừ điểm khi sinh viên nhận Quyết định kỷ luật mức Khiển trách.
+  event_matchable: false
+  matchability_rationale: Quyết định kỷ luật hành chính cá nhân, không phải sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: '- 10 điểm trong học kỳ nhận Quyết định kỷ luật'
+    base_points: -10
+    unit: học kỳ nhận Quyết định kỷ luật
+  personal_eligibility_conditions:
+  - Bị kỷ luật ở mức Khiển trách (đồng thời áp dụng trần xếp loại không quá Khá theo Điều 8 Khoản 1).
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '20'
+    printed_page: '135'
+    article_or_appendix: Phụ lục
+    item_code: '6.5'
+    quote: Bị kỷ luật ở mức Khiển trách
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 0
+    support_level: zero
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+- ref: '6.6'
+  group_ref: P
+  tieu_chi_ref: null
+  official_name: Bị kỷ luật ở mức Cảnh cáo
+  official_text: Bị kỷ luật ở mức Cảnh cáo
+  plain_language_summary: Mục trừ điểm khi sinh viên nhận Quyết định kỷ luật mức Cảnh cáo.
+  event_matchable: false
+  matchability_rationale: Quyết định kỷ luật hành chính cá nhân, không phải sự kiện.
+  matchability_support_type: operational_interpretation
+  positive_scope: []
+  inclusion_rules: []
+  exclusion_rules: []
+  required_conditions: []
+  role_conditions: []
+  organization_level_conditions: []
+  scoring_information:
+    points_text: '- 20 điểm trong học kỳ nhận Quyết định kỷ luật'
+    base_points: -20
+    unit: học kỳ nhận Quyết định kỷ luật
+  personal_eligibility_conditions:
+  - Bị kỷ luật ở mức Cảnh cáo (đồng thời áp dụng trần xếp loại không quá Trung bình theo Điều 8 Khoản 2).
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '20'
+    printed_page: '135'
+    article_or_appendix: Phụ lục
+    item_code: '6.6'
+    quote: Bị kỷ luật ở mức Cảnh cáo
+    support_type: direct_source
+  evidence_summary:
+    current_sample_count: 1
+    support_level: sparse
+  uncertainty:
+    status: resolved
+    open_question_refs: []
+    notes: []
+  boundary_rules: []
+  archetypes: []
+  positive_anchors: []
+  contrastive_examples: []
+  provenance_refs: []
+special_rules:
+- rule_id: SR-01
+  title: Thang điểm tối đa theo nhóm và giới hạn 100 điểm/học kỳ
+  rule_text: 'Điểm rèn luyện tối đa trong một đợt đánh giá là 100 điểm (nếu tổng điểm các nội dung lớn hơn 100 thì quy về
+    100). Trần nhóm: Nhóm 1 tối đa 30; Nhóm 2 tối đa 20; Nhóm 3 tối đa 25; Nhóm 4 tối đa 25; Nhóm 5 tối đa 30; Điểm trừ không
+    giới hạn.'
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '2'
+    printed_page: '117'
+    article_or_appendix: Điều 4 Khoản 2, 3, 4
+    item_code: null
+    quote: Điểm rèn luyện tối đa trong một đợt đánh giá là 100 điểm... Trong trường hợp tổng điểm các nội dung đánh giá lớn
+      hơn 100 điểm thì Điểm rèn luyện quy về điểm 100.
+    support_type: direct_source
+- rule_id: SR-02
+  title: Xác định học kỳ chính thức theo chương trình đào tạo
+  rule_text: Mỗi đợt đánh giá tương ứng 01 học kỳ chính thức. Chương trình đại trà không tính thời gian của học kỳ hè; chương
+    trình đào tạo theo đề án gồm 03 học kỳ/năm học.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 2-3
+    printed_page: 117-118
+    article_or_appendix: Điều 4 Khoản 5
+    item_code: null
+    quote: 'Đối với sinh viên chương trình đại trà: học kỳ chính thức... không tính thời gian của học kỳ hè. Đối với sinh
+      viên chương trình đào tạo theo đề án: ... (gồm 03 học kỳ/năm học).'
+    support_type: direct_source
+- rule_id: SR-03
+  title: Cách tính điểm năm học, toàn khóa và phân loại kết quả
+  rule_text: 'ĐRL năm học và toàn khóa là trung bình cộng ĐRL các học kỳ chính có đánh giá. Phân loại: 90–100 Xuất sắc; 80–89
+    Tốt; 65–79 Khá; 50–64 Trung bình; 35–49 Yếu; dưới 35 Kém.'
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 5-6
+    printed_page: 120-121
+    article_or_appendix: Điều 6; Điều 7
+    item_code: null
+    quote: 'Từ 90 đến 100 điểm: loại Xuất sắc... Dưới 35 điểm: loại Kém.'
+    support_type: direct_source
+- rule_id: SR-04
+  title: Giới hạn xếp loại và các trường hợp phân loại sinh viên đặc thù
+  rule_text: 'Khiển trách: không vượt quá loại Khá; Cảnh cáo: không vượt quá loại Trung bình; Đình chỉ học tập/Buộc thôi học/Hoàn
+    tất CTĐT nhưng chưa đủ điều kiện tốt nghiệp: không đánh giá ĐRL; Nghỉ học tạm thời hoặc không đăng ký học phần: xếp loại
+    Trung bình (50 điểm); Tốt nghiệp trễ tiến độ (không vi phạm pháp luật/kỷ luật): không áp dụng Điểm trừ trong học kỳ trễ
+    tiến độ.'
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '6'
+    printed_page: '121'
+    article_or_appendix: Điều 8 Khoản 1–8
+    item_code: null
+    quote: Trong thời gian sinh viên bị kỷ luật mức khiển trách, kết quả rèn luyện không được vượt quá loại Khá...
+    support_type: direct_source
+- rule_id: SR-05
+  title: Cộng điểm toàn khóa cho thủ khoa và giải cấp Quốc gia trở lên
+  rule_text: Thủ khoa đầu ra toàn khóa các ngành được cộng 10 điểm vào ĐRL toàn khóa; đạt giải kỳ thi cấp Quốc gia trở lên
+    được cộng 5 điểm vào ĐRL toàn khóa (nếu không vi phạm nội quy/quy chế/kỷ luật trong toàn bộ quá trình học).
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: '7'
+    printed_page: '122'
+    article_or_appendix: Điều 8 Khoản 9–12
+    item_code: null
+    quote: Sinh viên đạt thủ khoa đầu ra toàn khóa của các ngành sẽ được cộng 10 điểm vào điểm rèn luyện toàn khóa học...
+    support_type: direct_source
+- rule_id: SR-06
+  title: Nguyên tắc chỉ tính mức cao nhất trong 5.1 và 5.2
+  rule_text: Mục 5.1 chỉ tính một hình thức khen thưởng cao nhất với một nội dung khen thưởng; mục 5.2 chỉ tính giải thưởng
+    cao nhất và không áp dụng các trường hợp tại mục 5.1.
+  source_refs:
+  - source_filename: res/drl2025.pdf
+    pdf_page: 17-18
+    printed_page: 132-133
+    article_or_appendix: Phụ lục mục 5.1, 5.2
+    item_code: null
+    quote: chỉ tính một hình thức khen thưởng cao nhất với một nội dung khen thưởng; chỉ tính giải thưởng cao nhất và không
+      áp dụng các trường hợp tại mục 5.1
+    support_type: direct_source
+open_questions:
+- id: Q-005
+  priority: High
+  affected:
+  - '1.5'
+  - '1.6'
+  - '3.1'
+  - '3.4'
+  - '3.5'
+  - '3.9'
+  - '4.6'
+  summary: Ranh giới phân loại các cuộc thi (thi thử ngoại ngữ, khởi nghiệp, pháp luật, lịch sử, e-sports, phong trào).
+- id: Q-009
+  priority: High
+  affected:
+  - '3.3'
+  summary: Định nghĩa và dấu hiệu nhận diện 'huy động lực lượng' trên thông báo sự kiện.
+- id: Q-015
+  priority: Medium
+  affected:
+  - TC5
+  - TC6
+  - TC7
+  - '3.14'
+  - '4.7'
+  - '4.8'
+  summary: Bất thường bố cục Phụ lục PDF (gộp TC5/TC6, đặt 3.14 dưới TC7, đặt 4.7/4.8 dưới TC10, Nhóm 6 không có Tiêu chí).
+- id: Q-016
+  priority: Medium
+  affected:
+  - ALL
+  summary: Quy chế không nêu trần lặp lại theo từng mục con và quy tắc không tính trùng giữa các mục.
+- id: Q-017
+  priority: Low
+  affected:
+  - '1.8'
+  - '3.4'
+  summary: Ranh giới CLB học thuật vs sở thích và bài tuyển thành viên CLB.
+resolved_questions:
+- id: Q-001
+  status: resolved_by_project_owner
+  affected:
+  - '3.5'
+  - '1.6'
+  decision_summary: Hoạt động cấp Trường/Khoa là các kỳ thi lớn theo khoa/toàn trường (Olympic, ICPC...) thường lặp lại hằng
+    năm; hoạt động cấp Lớp (3.5) là hoạt động ngắn gọn như minigame, workshop, talkshow, sinh hoạt CLB/lớp. Organizer (CLB/Lớp
+    vs Đoàn khoa/LCH vs Trường) chỉ dùng để cân nhắc phụ — sự kiện thường niên của CLB vẫn là cấp lớp (3.5), không tính là
+    cấp khoa/trường.
+- id: Q-002
+  status: resolved_by_project_owner
+  affected:
+  - '6.4'
+  decision_summary: 'Tuần sinh hoạt công dân là hoạt động bắt buộc, không phải event -> event_matchable: false.'
+- id: Q-003
+  status: resolved_by_project_owner
+  affected:
+  - '3.6'
+  - '5.3'
+  decision_summary: 'Thành viên đội tuyển là kết quả khi tham gia cuộc thi, nằm ngoài phạm vi theo dõi của đồ án -> event_matchable:
+    false (non-event).'
+- id: Q-004
+  status: resolved_by_project_owner
+  affected:
+  - '3.11'
+  decision_summary: 'Xác định là non-event -> event_matchable: false.'
+- id: Q-006
+  status: resolved_by_project_owner
+  affected:
+  - '1.5'
+  - '1.6'
+  decision_summary: 'Các cuộc thi học thuật lớn diễn ra hằng năm gắn với các khoa thuộc 1.6; 1.5 là tư cách tác giả đề tài
+    (non-event) -> event_matchable: false.'
+- id: Q-007
+  status: resolved_by_project_owner
+  affected:
+  - '1.9'
+  - '3.5'
+  - '3.8'
+  - '3.11'
+  - '3.12'
+  - '3.13'
+  decision_summary: 3.12/3.13 (và 3.11) là vai trò đặc thù (đại biểu/tác giả), còn 1.9, 3.5, 3.8 là tham gia thông thường
+    -> tách 3.12/3.13 khỏi phân loại bài đăng thông thường.
+- id: Q-008
+  status: resolved_by_project_owner
+  affected:
+  - '3.12'
+  - '3.13'
+  decision_summary: 'Phân biệt đại biểu tuyển chọn (3.12) và tự ứng tuyển (3.13) cần input của người dùng, không có trong
+    thông tin sự kiện -> cả hai chuyển sang event_matchable: false (requires_user_input: true).'
+- id: Q-010
+  status: resolved_by_project_owner
+  affected:
+  - '1.7'
+  - '3.14'
+  - '4.4'
+  decision_summary: 'Vai trò thực sự của người dùng (BTC/CTV) cần được xác nhận riêng, không ghi nhận từ thông tin sự kiện
+    -> giữ vững event_matchable: false.'
+- id: Q-011
+  status: resolved_by_project_owner
+  affected:
+  - '4.3'
+  - '4.5'
+  decision_summary: 'Phân biệt dựa trên keyword & hình thức tham gia: 4.5 (quyên góp, gây quỹ) là chỉ đóng góp không tham
+    gia trực tiếp; 4.3 (tình nguyện trực tiếp) có tham gia theo khoảng thời gian của sự kiện và bao gồm các chiến dịch nhiều
+    ngày.'
+- id: Q-012
+  status: resolved_by_project_owner
+  affected:
+  - '3.9'
+  - '3.10'
+  - '2.2'
+  - '3.13'
+  - '4.6'
+  decision_summary: '3.9 và 3.10 là non-event/rất hiếm thực tế -> event_matchable: false. Các hạng mục ngách rất ít mẫu thực
+    tế (như 4.6) xem là edge case, tập trung ưu tiên các hoạt động phổ biến được truyền thông qua fanpage/email.'
+- id: Q-013
+  status: resolved_by_project_owner
+  affected:
+  - '2.2'
+  - '6.1'
+  decision_summary: 'Đánh giá môn học là hoạt động bắt buộc nhưng là non-event -> 2.2 chuyển sang event_matchable: false.'
+- id: Q-014
+  status: resolved_by_project_owner
+  affected:
+  - '3.8'
+  - '1.9'
+  decision_summary: Phân biệt 3.8 (tư vấn tuyển sinh, Ngày hội việc làm) và 1.9 (tư vấn hướng nghiệp) dựa vào keyword và tiêu
+    đề trong thông tin sự kiện.

@@ -1,0 +1,494 @@
+[
+  {
+    "model": "C1_F3_B3_rubric_only_V3",
+    "total": 85,
+    "errors": 54,
+    "top_confusion_pairs": [
+      {
+        "gold": "3.5",
+        "pred": "1.9",
+        "count": 7
+      },
+      {
+        "gold": "1.9",
+        "pred": "3.2",
+        "count": 4
+      },
+      {
+        "gold": "3.1",
+        "pred": "1.9",
+        "count": 4
+      },
+      {
+        "gold": "3.5",
+        "pred": "1.6",
+        "count": 4
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.2",
+        "count": 4
+      },
+      {
+        "gold": "1.6",
+        "pred": "1.9",
+        "count": 3
+      },
+      {
+        "gold": "1.9",
+        "pred": "1.6",
+        "count": 3
+      },
+      {
+        "gold": "4.5",
+        "pred": "4.3",
+        "count": 3
+      },
+      {
+        "gold": "3.5",
+        "pred": "4.3",
+        "count": 2
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.1",
+        "count": 2
+      },
+      {
+        "gold": "3.5",
+        "pred": "4.5",
+        "count": 2
+      },
+      {
+        "gold": "4.3",
+        "pred": "3.2",
+        "count": 2
+      },
+      {
+        "gold": "1.6",
+        "pred": "3.2",
+        "count": 1
+      },
+      {
+        "gold": "1.6",
+        "pred": "4.3",
+        "count": 1
+      },
+      {
+        "gold": "1.9",
+        "pred": "1.5",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "model": "C1_F3_B1_2branch_hier_V3",
+    "total": 85,
+    "errors": 39,
+    "top_confusion_pairs": [
+      {
+        "gold": "3.5",
+        "pred": "1.9",
+        "count": 11
+      },
+      {
+        "gold": "1.6",
+        "pred": "1.9",
+        "count": 3
+      },
+      {
+        "gold": "3.5",
+        "pred": "1.6",
+        "count": 3
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.9",
+        "count": 3
+      },
+      {
+        "gold": "4.3",
+        "pred": "4.5",
+        "count": 3
+      },
+      {
+        "gold": "1.6",
+        "pred": "3.3",
+        "count": 2
+      },
+      {
+        "gold": "3.1",
+        "pred": "3.9",
+        "count": 2
+      },
+      {
+        "gold": "3.1",
+        "pred": "3.5",
+        "count": 2
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.3",
+        "count": 2
+      },
+      {
+        "gold": "1.9",
+        "pred": "3.5",
+        "count": 1
+      },
+      {
+        "gold": "3.2",
+        "pred": "3.9",
+        "count": 1
+      },
+      {
+        "gold": "4.3",
+        "pred": "1.9",
+        "count": 1
+      },
+      {
+        "gold": "4.3",
+        "pred": "3.5",
+        "count": 1
+      },
+      {
+        "gold": "4.5",
+        "pred": "3.5",
+        "count": 1
+      },
+      {
+        "gold": "1.6",
+        "pred": "3.9",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "model": "C1_F3_B4_flatZF_V3_a65",
+    "total": 85,
+    "errors": 42,
+    "top_confusion_pairs": [
+      {
+        "gold": "3.5",
+        "pred": "1.9",
+        "count": 13
+      },
+      {
+        "gold": "1.6",
+        "pred": "1.9",
+        "count": 4
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.3",
+        "count": 4
+      },
+      {
+        "gold": "3.1",
+        "pred": "3.5",
+        "count": 3
+      },
+      {
+        "gold": "3.1",
+        "pred": "3.3",
+        "count": 3
+      },
+      {
+        "gold": "4.3",
+        "pred": "4.5",
+        "count": 3
+      },
+      {
+        "gold": "1.6",
+        "pred": "3.3",
+        "count": 2
+      },
+      {
+        "gold": "1.9",
+        "pred": "3.5",
+        "count": 2
+      },
+      {
+        "gold": "3.2",
+        "pred": "3.3",
+        "count": 1
+      },
+      {
+        "gold": "4.3",
+        "pred": "1.9",
+        "count": 1
+      },
+      {
+        "gold": "4.3",
+        "pred": "3.5",
+        "count": 1
+      },
+      {
+        "gold": "4.5",
+        "pred": "3.5",
+        "count": 1
+      },
+      {
+        "gold": "4.5",
+        "pred": "4.3",
+        "count": 1
+      },
+      {
+        "gold": "2.3",
+        "pred": "1.9",
+        "count": 1
+      },
+      {
+        "gold": "3.5",
+        "pred": "4.3",
+        "count": 1
+      }
+    ]
+  },
+  {
+    "model": "C2_B3_rubric_only_V3",
+    "total": 746,
+    "errors": 534,
+    "top_confusion_pairs": [
+      {
+        "gold": "1.9",
+        "pred": "3.12",
+        "count": 40
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.12",
+        "count": 39
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.3",
+        "count": 34
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.1",
+        "count": 28
+      },
+      {
+        "gold": "1.9",
+        "pred": "3.3",
+        "count": 25
+      },
+      {
+        "gold": "1.9",
+        "pred": "3.8",
+        "count": 24
+      },
+      {
+        "gold": "3.5",
+        "pred": "4.3",
+        "count": 24
+      },
+      {
+        "gold": "3.5",
+        "pred": "4.5",
+        "count": 17
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.2",
+        "count": 15
+      },
+      {
+        "gold": "4.3",
+        "pred": "4.2",
+        "count": 15
+      },
+      {
+        "gold": "1.9",
+        "pred": "2.2",
+        "count": 14
+      },
+      {
+        "gold": "1.9",
+        "pred": "2.3",
+        "count": 13
+      },
+      {
+        "gold": "4.3",
+        "pred": "3.12",
+        "count": 13
+      },
+      {
+        "gold": "1.6",
+        "pred": "3.1",
+        "count": 12
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.8",
+        "count": 11
+      }
+    ]
+  },
+  {
+    "model": "C2_B1_2branch_hierZF_V3",
+    "total": 746,
+    "errors": 279,
+    "top_confusion_pairs": [
+      {
+        "gold": "3.5",
+        "pred": "4.3",
+        "count": 27
+      },
+      {
+        "gold": "3.5",
+        "pred": "1.9",
+        "count": 26
+      },
+      {
+        "gold": "1.9",
+        "pred": "3.5",
+        "count": 18
+      },
+      {
+        "gold": "3.5",
+        "pred": "4.5",
+        "count": 13
+      },
+      {
+        "gold": "4.3",
+        "pred": "3.5",
+        "count": 13
+      },
+      {
+        "gold": "4.3",
+        "pred": "3.3",
+        "count": 12
+      },
+      {
+        "gold": "3.5",
+        "pred": "1.6",
+        "count": 11
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.3",
+        "count": 11
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.1",
+        "count": 11
+      },
+      {
+        "gold": "4.3",
+        "pred": "4.5",
+        "count": 10
+      },
+      {
+        "gold": "3.1",
+        "pred": "3.5",
+        "count": 9
+      },
+      {
+        "gold": "1.9",
+        "pred": "3.3",
+        "count": 8
+      },
+      {
+        "gold": "1.9",
+        "pred": "1.6",
+        "count": 7
+      },
+      {
+        "gold": "3.3",
+        "pred": "3.5",
+        "count": 7
+      },
+      {
+        "gold": "4.5",
+        "pred": "4.3",
+        "count": 7
+      }
+    ]
+  },
+  {
+    "model": "C2_B4_flatZF_V3_a65",
+    "total": 746,
+    "errors": 273,
+    "top_confusion_pairs": [
+      {
+        "gold": "1.9",
+        "pred": "3.5",
+        "count": 18
+      },
+      {
+        "gold": "3.5",
+        "pred": "1.9",
+        "count": 18
+      },
+      {
+        "gold": "3.5",
+        "pred": "4.3",
+        "count": 17
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.3",
+        "count": 16
+      },
+      {
+        "gold": "3.5",
+        "pred": "4.5",
+        "count": 15
+      },
+      {
+        "gold": "4.3",
+        "pred": "3.3",
+        "count": 13
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.1",
+        "count": 12
+      },
+      {
+        "gold": "4.3",
+        "pred": "3.5",
+        "count": 11
+      },
+      {
+        "gold": "1.9",
+        "pred": "3.3",
+        "count": 10
+      },
+      {
+        "gold": "3.1",
+        "pred": "3.5",
+        "count": 10
+      },
+      {
+        "gold": "4.3",
+        "pred": "4.5",
+        "count": 10
+      },
+      {
+        "gold": "3.3",
+        "pred": "3.5",
+        "count": 9
+      },
+      {
+        "gold": "3.5",
+        "pred": "3.12",
+        "count": 9
+      },
+      {
+        "gold": "3.5",
+        "pred": "1.6",
+        "count": 7
+      },
+      {
+        "gold": "4.5",
+        "pred": "4.3",
+        "count": 7
+      }
+    ]
+  }
+]

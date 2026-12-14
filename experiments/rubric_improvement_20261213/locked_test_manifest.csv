@@ -1,0 +1,355 @@
+﻿record_id,csv_event_id,db_event_id,event_family_id,family_size,split,cv_fold,Ma_Muc,group_ref,identity_status,matched_sample_stts,historical_benchmark_splits,explicit_drl_leakage_flag,format_semantic_tokens,format_reliability_flag,title,description,format,title_sanitized,description_sanitized,sources,canonical_url,normalized_title,canonical_stem,random_seed
+CRAWL_CSV_013_DB_012,13,12,UFAM_0028,2,test,-1,1.6,C1,STRONG_IDENTITY,36|70,train,False,cuộc thi|cá nhân|thử thách,True,CUỘC THI KỸ NĂNG SỐ: CHINH PHỤC TRÍ TUỆ NHÂN TẠO,"🤖 [CUỘC THI KỸ NĂNG SỐ: CHINH PHỤC TRÍ TUỆ NHÂN TẠO]🤖
+
+Bạn có biết: AI sẽ không thay thế con người, nhưng người biết dùng AI sẽ thay thế người không biết dùng AI!
+
+Trong thế giới số vận động không ngừng, việc ""làm chủ"" các công cụ AI đã trở thành một kỹ năng sinh tồn tất yếu. Liên chi Hội Điện tử - Viễn thông chính thức khởi động cuộc thi “Huấn luyện kĩ năng số làm chủ AI” – sân chơi dành riêng cho những ""chiến thần"" công nghệ muốn khẳng định bản lĩnh và sự nhạy bén của mình.
+
+🎯 Thông tin cuộc thi:
+👥 Đối tượng: Sinh viên Trường Đại học Khoa học tự nhiên, ĐHQG-HCM.
+✅ Điều kiện công nhận: Đạt từ 25/30 câu đúng trở lên và hoàn thành đầy đủ các thử thách tương tác.
+
+📝 Cách thức tham gia:
+✔ Follow Fanpage Đoàn Khoa – Liên Chi Hội Khoa Điện tử - Viễn thông HCMUS.
+✔ Like & Share bài viết ở chế độ công khai, tag 3 người bạn cùng tham gia và sử dụng hashtag theo yêu cầu.
+✔ Truy cập link và hoàn thành bài thi với đầy đủ thông tin cá nhân.
+
+*Chú ý: Mỗi thí sinh chỉ có 01 lượt làm bài duy nhất. Hãy tập trung tối đa để ghi tên mình lên bảng vàng nhé!","[""cuộc thi"", ""online"", ""cá nhân"", ""thử thách""]",CUỘC THI KỸ NĂNG SỐ: CHINH PHỤC TRÍ TUỆ NHÂN TẠO,"🤖 [CUỘC THI KỸ NĂNG SỐ: CHINH PHỤC TRÍ TUỆ NHÂN TẠO]🤖 Bạn có biết: AI sẽ không thay thế con người, nhưng người biết dùng AI sẽ thay thế người không biết dùng AI! Trong thế giới số vận động không ngừng, việc ""làm chủ"" các công cụ AI đã trở thành một kỹ năng sinh tồn tất yếu. Liên chi Hội Điện tử - Viễn thông chính thức khởi động cuộc thi “Huấn luyện kĩ năng số làm chủ AI” – sân chơi dành riêng cho những ""chiến thần"" công nghệ muốn khẳng định bản lĩnh và sự nhạy bén của mình. 🎯 Thông tin cuộc thi: 👥 Đối tượng: Sinh viên Trường Đại học Khoa học tự nhiên, ĐHQG-HCM. ✅ Điều kiện công nhận: Đạt từ 25/30 câu đúng trở lên và hoàn thành đầy đủ các thử thách tương tác. 📝 Cách thức tham gia: ✔ Follow Fanpage Đoàn Khoa – Liên Chi Hội Khoa Điện tử - Viễn thông HCMUS. ✔ Like & Share bài viết ở chế độ công khai, tag 3 người bạn cùng tham gia và sử dụng hashtag theo yêu cầu. ✔ Truy cập link và hoàn thành bài thi với đầy đủ thông tin cá nhân. *Chú ý: Mỗi thí sinh chỉ có 01 lượt làm bài duy nhất. Hãy tập trung tối đa để ghi tên mình lên bảng vàng nhé!",facebook (Chi Hội 25DTV DKD Khoa Điện tử - Viễn thông-HCMUS) | organizer: Liên chi hội Khoa Điện tử viễn thông,https://www.facebook.com/permalink.php?story_fbid=pfbid0riq1i5wq9nf3bhccd97n3lpxhlxdr8gqngsyegyhua79g5nm6n9hragisjfke5l6l&id=61586131294650,cuộc thi kỹ năng số chinh phục trí tuệ nhân tạo,cuộc thi kỹ năng số chinh phục trí tuệ nhân tạo,42
+CRAWL_CSV_018_DB_017,18,17,UFAM_0036,2,test,-1,1.6,C1,STRONG_IDENTITY,47|77,train,True,cuộc thi|đồng đội|cá nhân,True,"GreenStudy 2025 – Học thuật xanh, hành động thật!","🪴🌍 GREENSTUDY 2025 – HỌC THUẬT XANH, HÀNH ĐỘNG THẬT! 🌍🪴
+
+Bạn là tân sinh viên Khoa Môi trường?
+Bạn quan tâm đến phát triển bền vững – hành trình xanh – tương lai Trái Đất?
+👉 GreenStudy lần I chính là sân chơi dành cho bạn!
+
+❤️🔥 GREENSTUDY không chỉ là một cuộc thi học thuật, mà còn là nơi bạn:
+✨ Thể hiện tư duy môi trường
+✨ Vận dụng kiến thức chuyên ngành vào thực tiễn
+✨ Sáng tạo giải pháp xanh cho tương lai
+✨ Kết nối – làm việc nhóm – tích lũy điểm rèn luyện
+
+🎯 THÔNG TIN CUỘC THI
+
+🌱 Vòng I – KHỞI ĐỘNG XANH
+
+🌿 Vòng II – SÁNG TẠO XANH
+
+🌳 Vòng III – TƯƠNG LAI XANH
+
+👥 Đối tượng: Sinh viên năm nhất Khoa Môi trường
+
+💥 QUYỀN LỢI HẤP DẪN
+
+🏆 01 Giải Nhất: 500.000đ
+🥈 01 Giải Nhì: 200.000đ
+🥉 02 Giải Ba: 100.000đ
+
+🎁 TẤT CẢ GIẢI đều có tiền thưởng + giấy khen Chi đoàn 25KMT
+📜 Các thí sinh vào Vòng II sẽ nhận Giấy chứng nhận tham gia
+⭐ Trên 8 điểm Vòng I → được cộng điểm rèn luyện
+
+📝 ĐĂNG KÝ NGAY – ĐỪNG BỎ LỠ!
+📌 Đăng ký cá nhân hoặc theo đội
+🤝 Đăng ký cá nhân sẽ được BTC ghép đội
+Mỗi đội gồm 4 thành viên.
+
+🔥 Tương lai xanh không đến từ lời nói – mà bắt đầu từ hành động.
+💚 GreenStudy đang chờ bạn","[""cuộc thi"", ""offline"", ""đồng đội"", ""cá nhân""]","GreenStudy 2025 – Học thuật xanh, hành động thật!","🪴🌍 GREENSTUDY 2025 – HỌC THUẬT XANH, HÀNH ĐỘNG THẬT! 🌍🪴 Bạn là tân sinh viên Khoa Môi trường? Bạn quan tâm đến phát triển bền vững – hành trình xanh – tương lai Trái Đất? 👉 GreenStudy lần I chính là sân chơi dành cho bạn! ❤️🔥 GREENSTUDY không chỉ là một cuộc thi học thuật, mà còn là nơi bạn: ✨ Thể hiện tư duy môi trường ✨ Vận dụng kiến thức chuyên ngành vào thực tiễn ✨ Sáng tạo giải pháp xanh cho tương lai ✨ Kết nối – làm việc nhóm – tích lũy 🎯 THÔNG TIN CUỘC THI 🌱 Vòng I – KHỞI ĐỘNG XANH 🌿 Vòng II – SÁNG TẠO XANH 🌳 Vòng III – TƯƠNG LAI XANH 👥 Đối tượng: Sinh viên năm nhất Khoa Môi trường 💥 QUYỀN LỢI HẤP DẪN 🏆 01 Giải Nhất: 500.000đ 🥈 01 Giải Nhì: 200.000đ 🥉 02 Giải Ba: 100.000đ 🎁 TẤT CẢ GIẢI đều có tiền thưởng + giấy khen Chi đoàn 25KMT 📜 Các thí sinh vào Vòng II sẽ nhận Giấy chứng nhận tham gia ⭐ Trên 8 điểm Vòng I → được 📝 ĐĂNG KÝ NGAY – ĐỪNG BỎ LỠ! 📌 Đăng ký cá nhân hoặc theo đội 🤝 Đăng ký cá nhân sẽ được BTC ghép đội Mỗi đội gồm 4 thành viên. 🔥 Tương lai xanh không đến từ lời nói – mà bắt đầu từ hành động. 💚 GreenStudy đang chờ bạn",facebook (Chi Đoàn - Chi Hội 25KMT) | organizer: ĐK Khoa Môi trường,https://www.facebook.com/permalink.php?story_fbid=pfbid02lasoadjaiixgbc2uwmpjq99jjjlywmczx21ap6ava4jrkt7xhtst8pdto71j1hu3l&id=61582972622613,greenstudy 2025 học thuật xanh hành động thật,greenstudy học thuật xanh hành động thật,42
+CRAWL_CSV_039_DB_039,39,39,UFAM_0083,2,test,-1,1.9,C1,STRONG_IDENTITY,141,train,False,talkshow,True,Chương trình Talkshow “Khách mời của Đại học Quốc gia Thành phố Hồ Chí Minh” số 05,"ĐHQG-HCM TỔ CHỨC CHƯƠNG TRÌNH TALKSHOW “KHÁCH MỜI CỦA ĐẠI HỌC QUỐC GIA THÀNH PHỐ HỒ CHÍ MINH” SỐ 05 VỚI CHỦ ĐỀ “BẢN LĨNH VƯỢT ÁP LỰC – HÀNH TRÌNH TỎA SÁNG TƯƠNG LAI”
+
+🍀 Vào lúc 8 giờ 30, ngày 18/6/2026 (thứ Năm), tại Hội trường A, Trường Đại học Kinh tế - Luật, Đại học Quốc gia Thành phố Hồ Chí Minh (ĐHQG-HCM); ĐHQG-HCM sẽ tổ chức Chương trình Talkshow số 05 với chủ đề “Bản lĩnh vượt áp lực – Hành trình tỏa sáng tương lai”  Đây là  Chương trình nằm trong chuỗi chương trình talkshow “Khách mời của Đại học Quốc gia  Thành phố Hồ Chí Minh.”
+
+📌 Diễn giả khách mời của chương trình gồm:
+- Nhà báo Nguyễn Phạm Thu Uyên, một gương mặt quen thuộc của báo chí, truyền hình Việt Nam, được công chúng yêu mến bởi phong cách làm nghề sâu sắc, nhân văn và đầy bản lĩnh. Chị gắn liền với nhiều hoạt động báo chí có giá trị xã hội, đặc biệt là hành trình ý nghĩa của chương trình “Như chưa hề có cuộc chia ly”.
+
+- Nhà báo Nguyễn Hoài Đảm, Bí thư Đoàn TNCS Hồ Chí Minh Đài Truyền hình Việt Nam, Người dẫn chương trình Truyền hình VTV.
+
+- Hoa hậu Nguyễn Thanh Hà, Hoa hậu Môi trường Việt Nam 2022, Hoa hậu Sinh thái Quốc tế 2023, Đại sứ thiện chí trẻ Liên Hợp Quốc (United Nation Goodwill Ambassador).
+
+- Võ sĩ, vận động viên Nguyễn Tấn Sang, thành viên đội tuyển Pencak Silat Việt Nam, Huy chương Vàng SEA Games 33, Gương mặt trẻ Việt Nam tiêu biểu 2025, Công dân trẻ tiêu biểu Thành phố Hồ Chí Minh 2025, Gương mặt thanh niên sống đẹp 2025.
+
+🔑 Các chương trình talkshow diễn ra bắt đầu từ quý 4 năm 2024 tại ĐHQG-HCM và  các cơ sở đào tạo (CSĐT). Chương trình Talkshow số 01 được tổ chức vào ngày  07/11/2024, với chủ đề “Tầm nhìn khởi nghiệp – Trách nhiệm cộng đồng”; Chương trình  số 02 được tổ chức vào ngày 6/12/2024 với chủ đề “Động lực kiến tạo tương lai”; Chương  trình số 03 được tổ chức vào ngày 21/3/2025 với chủ đề “Thế hệ trẻ trong kỉ nguyên vươn  mình của dân tộc”; Chương trình số 04 được tổ chức vào ngày 01/7/2025 với chủ đề “ Công nghệ kết nối tương lai” đã thu hút đông đảo sinh viên, học sinh ĐHQG-HCM tham dự trực tiếp tại hội trường và theo dõi trực tuyến trên trang fanpage  ĐHQG-HCM.","[""talkshow"", ""offline"", ""online""]",Chương trình Talkshow “Khách mời của Đại học Quốc gia Thành phố Hồ Chí Minh” số 05,"ĐHQG-HCM TỔ CHỨC CHƯƠNG TRÌNH TALKSHOW “KHÁCH MỜI CỦA ĐẠI HỌC QUỐC GIA THÀNH PHỐ HỒ CHÍ MINH” SỐ 05 VỚI CHỦ ĐỀ “BẢN LĨNH VƯỢT ÁP LỰC – HÀNH TRÌNH TỎA SÁNG TƯƠNG LAI” 🍀 Vào lúc 8 giờ 30, ngày 18/6/2026 (thứ Năm), tại Hội trường A, Trường Đại học Kinh tế - Luật, Đại học Quốc gia Thành phố Hồ Chí Minh (ĐHQG-HCM); ĐHQG-HCM sẽ tổ chức Chương trình Talkshow số 05 với chủ đề “Bản lĩnh vượt áp lực – Hành trình tỏa sáng tương lai” Đây là Chương trình nằm trong chuỗi chương trình talkshow “Khách mời của Đại học Quốc gia Thành phố Hồ Chí Minh.” 📌 Diễn giả khách mời của chương trình gồm: - Nhà báo Nguyễn Phạm Thu Uyên, một gương mặt quen thuộc của báo chí, truyền hình Việt Nam, được công chúng yêu mến bởi phong cách làm nghề sâu sắc, nhân văn và đầy bản lĩnh. Chị gắn liền với nhiều hoạt động báo chí có giá trị xã hội, đặc biệt là hành trình ý nghĩa của chương trình “Như chưa hề có cuộc chia ly”. - Nhà báo Nguyễn Hoài Đảm, Bí thư Đoàn TNCS Hồ Chí Minh Đài Truyền hình Việt Nam, Người dẫn chương trình Truyền hình VTV. - Hoa hậu Nguyễn Thanh Hà, Hoa hậu Môi trường Việt Nam 2022, Hoa hậu Sinh thái Quốc tế 2023, Đại sứ thiện chí trẻ Liên Hợp Quốc (United Nation Goodwill Ambassador). - Võ sĩ, vận động viên Nguyễn Tấn Sang, thành viên đội tuyển Pencak Silat Việt Nam, Huy chương Vàng SEA Games 33, Gương mặt trẻ Việt Nam tiêu biểu 2025, Công dân trẻ tiêu biểu Thành phố Hồ Chí Minh 2025, Gương mặt thanh niên sống đẹp 2025. 🔑 Các chương trình talkshow diễn ra bắt đầu từ quý 4 năm 2024 tại ĐHQG-HCM và các cơ sở đào tạo (CSĐT). Chương trình Talkshow số 01 được tổ chức vào ngày 07/11/2024, với chủ đề “Tầm nhìn khởi nghiệp – Trách nhiệm cộng đồng”; Chương trình số 02 được tổ chức vào ngày 6/12/2024 với chủ đề “Động lực kiến tạo tương lai”; Chương trình số 03 được tổ chức vào ngày 21/3/2025 với chủ đề “Thế hệ trẻ trong kỉ nguyên vươn mình của dân tộc”; Chương trình số 04 được tổ chức vào ngày 01/7/2025 với chủ đề “ Công nghệ kết nối tương lai” đã thu hút đông đảo sinh viên, học sinh ĐHQG-HCM tham dự trực tiếp tại hội trường và theo dõi trực tuyến trên trang fanpage ĐHQG-HCM.",facebook (Phòng Công tác Sinh viên - Trường Đại học Khoa học Tự nhiên),https://www.facebook.com/osa.hcmus/posts/pfbid0kufsg6vzunbyv6hcab4emva5oe1gas4xtukyvr5waf5bgfe9yuipsccvjjhksnt8l,chương trình talkshow khách mời của đại học quốc gia thành phố hồ chí minh số 05,talkshow khách mời của đại học quốc gia thành phố hồ chí minh,42
+CRAWL_CSV_041_DB_041,41,41,UFAM_0086,2,test,-1,1.9,C1,STRONG_IDENTITY,144|856,train,False,workshop,True,Workshop “Từ kỹ năng số đến công dân toàn cầu”,"📢 THÔNG BÁO WORKSHOP  “TỪ KỸ NĂNG SỐ ĐẾN CÔNG DÂN TOÀN CẦU” 🌐💻
+
+Trong bối cảnh chuyển đổi số diễn ra mạnh mẽ trên toàn cầu, kỹ năng số không chỉ là công cụ hỗ trợ học tập và làm việc mà còn trở thành năng lực thiết yếu của mỗi công dân trong thời đại mới. Làm thế nào để tận dụng hiệu quả công nghệ số, phát triển bản thân và hội nhập quốc tế trong môi trường số?
+
+👉 Hãy tham gia Workshop “Từ kỹ năng số đến công dân toàn cầu” để cùng tìm hiểu những xu hướng mới, trang bị các kỹ năng cần thiết và lắng nghe những chia sẻ thực tiễn từ chuyên gia giàu kinh nghiệm trong lĩnh vực đổi mới sáng tạo và chuyển đổi số.
+
+Thông tin chương trình:
+🎤 Báo cáo viên: ThS. Trần Đức Sự - Phó Giám đốc Trung tâm Đổi mới sáng tạo và Chuyển giao KHCN, Trường Đại học Tôn Đức Thắng; Nguyên Phó Giám đốc Trung tâm Phát triển Khoa học và Công nghệ Trẻ Thành Đoàn TP.HCM
+
+📌 Quyền lợi tham gia:
+• Được ghi nhận tham gia hoạt động theo quy định của Nhà trường;
+• Sinh viên khóa 2024, 2025 được tính tích lũy hoạt động chuyên đề B trong đợt Sinh hoạt công dân – sinh viên đầu năm học 2026 – 2027.","[""workshop"", ""offline""]",Workshop “Từ kỹ năng số đến công dân toàn cầu”,"📢 THÔNG BÁO WORKSHOP “TỪ KỸ NĂNG SỐ ĐẾN CÔNG DÂN TOÀN CẦU” 🌐💻 Trong bối cảnh chuyển đổi số diễn ra mạnh mẽ trên toàn cầu, kỹ năng số không chỉ là công cụ hỗ trợ học tập và làm việc mà còn trở thành năng lực thiết yếu của mỗi công dân trong thời đại mới. Làm thế nào để tận dụng hiệu quả công nghệ số, phát triển bản thân và hội nhập quốc tế trong môi trường số? 👉 Hãy tham gia Workshop “Từ kỹ năng số đến công dân toàn cầu” để cùng tìm hiểu những xu hướng mới, trang bị các kỹ năng cần thiết và lắng nghe những chia sẻ thực tiễn từ chuyên gia giàu kinh nghiệm trong lĩnh vực đổi mới sáng tạo và chuyển đổi số. Thông tin chương trình: 🎤 Báo cáo viên: ThS. Trần Đức Sự - Phó Giám đốc Trung tâm Đổi mới sáng tạo và Chuyển giao KHCN, Trường Đại học Tôn Đức Thắng; Nguyên Phó Giám đốc Trung tâm Phát triển Khoa học và Công nghệ Trẻ Thành Đoàn TP.HCM 📌 Quyền lợi tham gia: • Được ghi nhận tham gia hoạt động theo quy định của Nhà trường; • Sinh viên khóa 2024, 2025 được tính tích lũy hoạt động chuyên đề B trong đợt Sinh hoạt công dân – sinh viên đầu năm học 2026 – 2027.",facebook (Phòng Công tác Sinh viên - Trường Đại học Khoa học Tự nhiên),https://www.facebook.com/osa.hcmus/posts/pfbid02gf5fmxkorq6owggdcyerjpt2ld9qqgq7mctfd5couhbj31sguszy4ndovj4okwbql,workshop từ kỹ năng số đến công dân toàn cầu,workshop từ kỹ năng số đến công dân toàn cầu,42
+CRAWL_CSV_047_DB_048,47,48,UFAM_0107,2,test,-1,1.9,C1,STRONG_IDENTITY,170,train,False,seminar,True,Chuyên đề 03: Phương pháp xác định đề tài và định hướng nghiên cứu,"🔥[SỐ CUỐI CÙNG ĐỢT 2] CHUYÊN ĐỀ 03: PHƯƠNG PHÁP XÁC ĐỊNH ĐỀ TÀI VÀ ĐỊNH HƯỚNG NGHIÊN CỨU🔥
+
+👉Tiếp nối hành trình trang bị kỹ năng nghiên cứu khoa học, Chuyên đề 03 hứa hẹn sẽ bùng nổ với sự góp mặt của 02 diễn giả có bề dày kinh nghiệm và thành tích đáng nể. Hãy cùng điểm qua ""profile"" cực xịn của 02 báo cáo viên sẽ đồng hành cùng chúng ta:
+
+✨ NCS. Nguyễn Vũ Đức Thịnh (Báo cáo trực tuyến từ điểm cầu Hungary)
+- Giảng viên Trường Đại học Nông Lâm TP. HCM;
+- Nghiên cứu sinh tại Đại học Eötvös Loránd (ELTE), Hungary;
+- Trợ lý Nghiên cứu viên Trung tâm Nghiên cứu Sinh thái Hungary;
+- Phó ban Học tập & Đời sống, UV.BCH Hội sinh viên Việt Nam tại Hungary.
+
+✨ NCS. Võ Lập Phúc (Báo cáo trực tiếp)
+- Chuyên viên Ngoại giao Nhà nước theo Đề án 01 Thành ủy TP. HCM;
+- Thanh niên tiên tiến làm theo lời Bác toàn quốc;
+- Công dân trẻ tiêu biểu TP. HCM.
+
+🤝 Chương trình đặc biệt với sự phối hợp tổ chức cùng Hội Sinh viên Việt Nam tại Hungary, mang đến những góc nhìn đa chiều và tiệm cận với tiêu chuẩn nghiên cứu quốc tế.
+
+👉 Đừng bỏ lỡ cơ hội được giải đáp mọi thắc mắc về cách tìm kiếm ý tưởng và định hướng con đường nghiên cứu chuyên nghiệp!","[""seminar"", ""offline"", ""online""]",Chuyên đề 03: Phương pháp xác định đề tài và định hướng nghiên cứu,"🔥[SỐ CUỐI CÙNG ĐỢT 2] CHUYÊN ĐỀ 03: PHƯƠNG PHÁP XÁC ĐỊNH ĐỀ TÀI VÀ ĐỊNH HƯỚNG NGHIÊN CỨU🔥 👉Tiếp nối hành trình trang bị kỹ năng nghiên cứu khoa học, Chuyên đề 03 hứa hẹn sẽ bùng nổ với sự góp mặt của 02 diễn giả có bề dày kinh nghiệm và thành tích đáng nể. Hãy cùng điểm qua ""profile"" cực xịn của 02 báo cáo viên sẽ đồng hành cùng chúng ta: ✨ NCS. Nguyễn Vũ Đức Thịnh (Báo cáo trực tuyến từ điểm cầu Hungary) - Giảng viên Trường Đại học Nông Lâm TP. HCM; - Nghiên cứu sinh tại Đại học Eötvös Loránd (ELTE), Hungary; - Trợ lý Nghiên cứu viên Trung tâm Nghiên cứu Sinh thái Hungary; - Phó ban Học tập & Đời sống, UV.BCH Hội sinh viên Việt Nam tại Hungary. ✨ NCS. Võ Lập Phúc (Báo cáo trực tiếp) - Chuyên viên Ngoại giao Nhà nước theo Đề án 01 Thành ủy TP. HCM; - Thanh niên tiên tiến làm theo lời Bác toàn quốc; - Công dân trẻ tiêu biểu TP. HCM. 🤝 Chương trình đặc biệt với sự phối hợp tổ chức cùng Hội Sinh viên Việt Nam tại Hungary, mang đến những góc nhìn đa chiều và tiệm cận với tiêu chuẩn nghiên cứu quốc tế. 👉 Đừng bỏ lỡ cơ hội được giải đáp mọi thắc mắc về cách tìm kiếm ý tưởng và định hướng con đường nghiên cứu chuyên nghiệp!",facebook (Tuổi trẻ Trường Đại học Khoa học tự nhiên) | organizer: Hội Sinh viên,https://www.facebook.com/doanhoihcmus/posts/pfbid0231kfcgwfaf7tzmzhpvmnvgpcjtjxrkmqhzcvkkcfmwnh87q8zvecsfarxxbvyizal,chuyên đề 03 phương pháp xác định đề tài và định hướng nghiên cứu,chuyên đề 03 phương pháp xác định đề tài và định hướng nghiên cứu,42
+CRAWL_CSV_048_DB_049,48,49,UFAM_0108,2,test,-1,1.9,C1,STRONG_IDENTITY,171,train,False,tập huấn|cá nhân,True,Kỹ năng định vị bản thân và xây dựng thương hiệu cá nhân trong kỷ nguyên số,"📌 [CHƯƠNG TRÌNH TẬP HUẤN] KỸ NĂNG ĐỊNH VỊ BẢN THÂN VÀ XÂY DỰNG THƯƠNG HIỆU CÁ NHÂN TRONG KỶ NGUYÊN SỐ
+
+Bạn có bao giờ tự hỏi: giữa hàng ngàn người giỏi ngoài kia, điều gì khiến MÌNH trở nên khác biệt? 🤔
+Trong thời đại số, ""thương hiệu cá nhân"" không còn là khái niệm xa lạ chỉ dành cho người nổi tiếng hay doanh nhân — mà là hành trang cần thiết cho bất kỳ ai muốn tự tin khẳng định giá trị của bản thân, dù là trên giảng đường hay ngoài thị trường lao động.
+
+Đến với chương trình tập huấn lần này, các bạn sẽ được trang bị:
+✅ Kỹ năng định vị bản thân — hiểu rõ điểm mạnh, giá trị cốt lõi của chính mình
+✅ Cách xây dựng thương hiệu cá nhân bài bản trong kỷ nguyên số
+✅ Những chia sẻ thực tế, gần gũi để áp dụng ngay vào học tập và công việc
+
+🎁 Đặc biệt: Sinh viên tham gia đầy đủ sẽ được cấp Giấy chứng nhận Kỹ năng đạt tiêu chí Sinh viên 5 tốt!
+
+🌐 ĐỐI TƯỢNG: Học sinh, sinh viên, viên chức - người lao động trong và ngoài trường
+
+""Bắt đầu nhỏ - Bứt phá lớn!"" 💪
+
+(hoặc quét mã QR trên poster)
+Đừng bỏ lỡ cơ hội học hỏi và định hình con đường phát triển bản thân của chính mình nhé! 🚀","[""tập huấn"", ""offline"", ""cá nhân""]",Kỹ năng định vị bản thân và xây dựng thương hiệu cá nhân trong kỷ nguyên số,"📌 [CHƯƠNG TRÌNH TẬP HUẤN] KỸ NĂNG ĐỊNH VỊ BẢN THÂN VÀ XÂY DỰNG THƯƠNG HIỆU CÁ NHÂN TRONG KỶ NGUYÊN SỐ Bạn có bao giờ tự hỏi: giữa hàng ngàn người giỏi ngoài kia, điều gì khiến MÌNH trở nên khác biệt? 🤔 Trong thời đại số, ""thương hiệu cá nhân"" không còn là khái niệm xa lạ chỉ dành cho người nổi tiếng hay doanh nhân — mà là hành trang cần thiết cho bất kỳ ai muốn tự tin khẳng định giá trị của bản thân, dù là trên giảng đường hay ngoài thị trường lao động. Đến với chương trình tập huấn lần này, các bạn sẽ được trang bị: ✅ Kỹ năng định vị bản thân — hiểu rõ điểm mạnh, giá trị cốt lõi của chính mình ✅ Cách xây dựng thương hiệu cá nhân bài bản trong kỷ nguyên số ✅ Những chia sẻ thực tế, gần gũi để áp dụng ngay vào học tập và công việc 🎁 Đặc biệt: Sinh viên tham gia đầy đủ sẽ được cấp Giấy chứng nhận Kỹ năng đạt tiêu chí Sinh viên 5 tốt! 🌐 ĐỐI TƯỢNG: Học sinh, sinh viên, viên chức - người lao động trong và ngoài trường ""Bắt đầu nhỏ - Bứt phá lớn!"" 💪 (hoặc quét mã QR trên poster) Đừng bỏ lỡ cơ hội học hỏi và định hình con đường phát triển bản thân của chính mình nhé! 🚀",facebook (Tuổi trẻ Trường Đại học Khoa học tự nhiên) | organizer: Hội Sinh viên,https://www.facebook.com/doanhoihcmus/posts/pfbid02eajrmrfgdv1226maj5hmqcalcdsvdhjpsz4prct5kfnpuwe1yqzn3dfkqlnxyljul,kỹ năng định vị bản thân và xây dựng thương hiệu cá nhân trong kỷ nguyên số,kỹ năng định vị bản thân và xây dựng thương hiệu cá nhân trong kỷ nguyên số,42
+CRAWL_CSV_062_DB_063,62,63,UFAM_0151,2,test,-1,1.9,C1,STRONG_IDENTITY,214,test,False,hội nghị,True,Hội nghị Ươm mầm Thế hệ Xanh 2026,"MEKONG CLIMATE LAB | CHÍNH THỨC MỞ ĐƠN ĐĂNG KÝ HỘI NGHỊ ƯƠM MẦM THẾ HỆ XANH - SÁNG KIẾN CARBON THẤP
+🌱 Có những thay đổi lớn luôn bắt đầu từ những cuộc trò chuyện nhỏ.
+Giữa những thách thức về môi trường và khí hậu hôm nay, người trẻ không chỉ là người quan sát mà còn là những người kiến tạo giải pháp, lan tỏa cảm hứng và hành động vì tương lai bền vững hơn.
+Với mong muốn kết nối và nuôi dưỡng những ý tưởng tích cực ấy, Hội nghị Ươm mầm Thế hệ Xanh 2026 chính thức mở đơn đăng ký dành cho học sinh, sinh viên và người trẻ quan tâm đến môi trường, phát triển bền vững và vai trò của thanh niên trong hành trình kiến tạo tương lai xanh tại Việt Nam.
+Chương trình được tổ chức nhằm tạo ra không gian kết nối, học hỏi và lan tỏa các sáng kiến tích cực của người trẻ trong lĩnh vực khí hậu – môi trường – phát triển bền vững. Thông qua phiên chia sẻ chuyên đề và hoạt động tương tác cùng các Climate Fellows, Climate Delegates, người tham gia sẽ có cơ hội:
+🎁 Nhận quà tặng khi tham gia phát biểu tích cực  trong chương trình
+📜 Nhận giấy chứng nhận tham gia từ Ban Tổ chức
+🤝 Mở rộng các mối quan hệ
+🌱 Tiếp cận cơ hội đồng hành cùng các dự án và nhóm nghiên cứu môi trường
+
+Vì vậy, nếu bạn:
+📌 Là học sinh, sinh viên hoặc người trẻ quan tâm đến môi trường và phát triển bền vững
+📌 Mong muốn học hỏi, kết nối và tham gia các hoạt động cộng đồng ý nghĩa
+📌 Sẵn sàng lan tỏa tinh thần sống xanh và tạo nên những thay đổi tích cực
+👉 Thì đừng bỏ lỡ cơ hội trở thành một phần của Hội nghị Ươm mầm Thế hệ Xanh 2026 nhé!
+
+Cuối cùng và không kém phần quan trọng: Thông tin chi tiết về chương trình sẽ được Ban Tổ chức cập nhật trong các bài đăng tiếp theo. Các bạn đừng quên follow chúng mình nhé!
+Sáng kiến Mekong Climate Lab – Climate Fellow 2026 được triển khai nhằm nâng cao năng lực nghiên cứu khoa học cho sinh viên và người trẻ quan tâm đến các vấn đề môi trường và biến đổi khí hậu tại Việt Nam, với trọng tâm là khu vực Đồng bằng sông Cửu Long.
+Thông tin chi tiết liên hệ/ For more information, please contact:","[""hội nghị"", ""offline""]",Hội nghị Ươm mầm Thế hệ Xanh 2026,"MEKONG CLIMATE LAB | CHÍNH THỨC MỞ ĐƠN ĐĂNG KÝ HỘI NGHỊ ƯƠM MẦM THẾ HỆ XANH - SÁNG KIẾN CARBON THẤP 🌱 Có những thay đổi lớn luôn bắt đầu từ những cuộc trò chuyện nhỏ. Giữa những thách thức về môi trường và khí hậu hôm nay, người trẻ không chỉ là người quan sát mà còn là những người kiến tạo giải pháp, lan tỏa cảm hứng và hành động vì tương lai bền vững hơn. Với mong muốn kết nối và nuôi dưỡng những ý tưởng tích cực ấy, Hội nghị Ươm mầm Thế hệ Xanh 2026 chính thức mở đơn đăng ký dành cho học sinh, sinh viên và người trẻ quan tâm đến môi trường, phát triển bền vững và vai trò của thanh niên trong hành trình kiến tạo tương lai xanh tại Việt Nam. Chương trình được tổ chức nhằm tạo ra không gian kết nối, học hỏi và lan tỏa các sáng kiến tích cực của người trẻ trong lĩnh vực khí hậu – môi trường – phát triển bền vững. Thông qua phiên chia sẻ chuyên đề và hoạt động tương tác cùng các Climate Fellows, Climate Delegates, người tham gia sẽ có cơ hội: 🎁 Nhận quà tặng khi tham gia phát biểu tích cực trong chương trình 📜 Nhận giấy chứng nhận tham gia từ Ban Tổ chức 🤝 Mở rộng các mối quan hệ 🌱 Tiếp cận cơ hội đồng hành cùng các dự án và nhóm nghiên cứu môi trường Vì vậy, nếu bạn: 📌 Là học sinh, sinh viên hoặc người trẻ quan tâm đến môi trường và phát triển bền vững 📌 Mong muốn học hỏi, kết nối và tham gia các hoạt động cộng đồng ý nghĩa 📌 Sẵn sàng lan tỏa tinh thần sống xanh và tạo nên những thay đổi tích cực 👉 Thì đừng bỏ lỡ cơ hội trở thành một phần của Hội nghị Ươm mầm Thế hệ Xanh 2026 nhé! Cuối cùng và không kém phần quan trọng: Thông tin chi tiết về chương trình sẽ được Ban Tổ chức cập nhật trong các bài đăng tiếp theo. Các bạn đừng quên follow chúng mình nhé! Sáng kiến Mekong Climate Lab – Climate Fellow 2026 được triển khai nhằm nâng cao năng lực nghiên cứu khoa học cho sinh viên và người trẻ quan tâm đến các vấn đề môi trường và biến đổi khí hậu tại Việt Nam, với trọng tâm là khu vực Đồng bằng sông Cửu Long. Thông tin chi tiết liên hệ/ For more information, please contact:",facebook (Khoa Môi Trường - Trường ĐH Khoa học Tự nhiên - ĐHQG HCM),https://www.facebook.com/khoamoitruongkhtn/posts/pfbid0813wgjrcacec4dpg8asrtirpfalvaemjteigw9s1ltwjy8cltfnih2upfcfxjqrkl,hội nghị ươm mầm thế hệ xanh 2026,hội nghị ươm mầm thế hệ xanh,42
+CRAWL_CSV_063_DB_064,63,64,UFAM_0154,2,test,-1,1.9,C1,STRONG_IDENTITY,218,train,False,seminar|tham quan thực tế|khảo sát,True,Hội thảo “Tiềm năng giảm phát thải của các hệ sinh thái đất ngập nước khu vực Đồng bằng Sông Cửu Long”,"🌱 HỘI THẢO “TIỀM NĂNG GIẢM PHÁT THẢI CỦA CÁC HỆ SINH THÁI ĐẤT NGẬP NƯỚC KHU VỰC ĐỒNG BẰNG SÔNG CỬU LONG”
+
+Trước những thách thức từ biến đổi khí hậu và yêu cầu giảm phát thải khí nhà kính, các hệ sinh thái đất ngập nước đang ngày càng được quan tâm với vai trò quan trọng trong lưu trữ carbon, điều hòa môi trường và hỗ trợ phát triển bền vững.
+
+Nhằm chia sẻ các kết quả nghiên cứu mới, trao đổi phương pháp tiếp cận khoa học trong đánh giá tiềm năng giảm phát thải của hệ sinh thái đất ngập nước, Trung tâm Nghiên cứu Khí nhà kính và Biến đổi khí hậu, Trường Đại học Khoa học tự nhiên, ĐHQG-HCM phối hợp cùng Trung tâm Nghiên cứu Ứng dụng Công nghệ cao trong Nông nghiệp và Công ty Cổ phần vật tư Khoa học kỹ thuật LASI tổ chức hội thảo khoa học:
+
+“Tiềm năng giảm phát thải của các hệ sinh thái đất ngập nước khu vực Đồng bằng Sông Cửu Long”
+
+• Ngày 24/6/2026: Hội thảo khoa học (8:30 – 17:00)
+• Ngày 25/6/2026: Hoạt động tham quan, khảo sát thực địa (7:00 – 17:00)
+
+• Trạm quan trắc Khí nhà kính tại vùng đệm Khu bảo tồn Đất ngập nước Láng Sen, tỉnh Tây Ninh
+
+Hội thảo tập trung vào các chủ đề:
+
+• Vai trò của hệ sinh thái đất ngập nước trong giảm phát thải và thích ứng với biến đổi khí hậu;
+• Tiềm năng cô lập carbon xanh của rừng ngập mặn và thực vật thủy sinh;
+
+• Giải pháp giảm phát thải trong hệ thống canh tác nông nghiệp;
+
+• Ứng dụng công nghệ quan trắc, xây dựng hệ số phát thải và tham gia thị trường carbon.
+
+Chương trình có sự tham gia trình bày của các nhà khoa học, chuyên gia nghiên cứu và đại diện doanh nghiệp với các nội dung liên quan đến sinh thái đất ngập nước, nông nghiệp phát thải thấp, quản lý carbon và phát triển bền vững.","[""seminar"", ""tham quan thực tế"", ""offline"", ""khảo sát""]",Hội thảo “Tiềm năng giảm phát thải của các hệ sinh thái đất ngập nước khu vực Đồng bằng Sông Cửu Long”,"🌱 HỘI THẢO “TIỀM NĂNG GIẢM PHÁT THẢI CỦA CÁC HỆ SINH THÁI ĐẤT NGẬP NƯỚC KHU VỰC ĐỒNG BẰNG SÔNG CỬU LONG” Trước những thách thức từ biến đổi khí hậu và yêu cầu giảm phát thải khí nhà kính, các hệ sinh thái đất ngập nước đang ngày càng được quan tâm với vai trò quan trọng trong lưu trữ carbon, điều hòa môi trường và hỗ trợ phát triển bền vững. Nhằm chia sẻ các kết quả nghiên cứu mới, trao đổi phương pháp tiếp cận khoa học trong đánh giá tiềm năng giảm phát thải của hệ sinh thái đất ngập nước, Trung tâm Nghiên cứu Khí nhà kính và Biến đổi khí hậu, Trường Đại học Khoa học tự nhiên, ĐHQG-HCM phối hợp cùng Trung tâm Nghiên cứu Ứng dụng Công nghệ cao trong Nông nghiệp và Công ty Cổ phần vật tư Khoa học kỹ thuật LASI tổ chức hội thảo khoa học: “Tiềm năng giảm phát thải của các hệ sinh thái đất ngập nước khu vực Đồng bằng Sông Cửu Long” • Ngày 24/6/2026: Hội thảo khoa học (8:30 – 17:00) • Ngày 25/6/2026: Hoạt động tham quan, khảo sát thực địa (7:00 – 17:00) • Trạm quan trắc Khí nhà kính tại vùng đệm Khu bảo tồn Đất ngập nước Láng Sen, tỉnh Tây Ninh Hội thảo tập trung vào các chủ đề: • Vai trò của hệ sinh thái đất ngập nước trong giảm phát thải và thích ứng với biến đổi khí hậu; • Tiềm năng cô lập carbon xanh của rừng ngập mặn và thực vật thủy sinh; • Giải pháp giảm phát thải trong hệ thống canh tác nông nghiệp; • Ứng dụng công nghệ quan trắc, xây dựng hệ số phát thải và tham gia thị trường carbon. Chương trình có sự tham gia trình bày của các nhà khoa học, chuyên gia nghiên cứu và đại diện doanh nghiệp với các nội dung liên quan đến sinh thái đất ngập nước, nông nghiệp phát thải thấp, quản lý carbon và phát triển bền vững.","facebook (Trường Đại học Khoa học Tự nhiên, Đại học Quốc gia TP.HCM) | organizer: NCKỹ năngK",https://www.facebook.com/vnuhcm.us/posts/pfbid02gau7urardkkzkwcwrqscxcwo3yz1py2yrbda2tcpv768lb2tmso1nzjwglq2v27vl,hội thảo tiềm năng giảm phát thải của các hệ sinh thái đất ngập nước khu vực đồng bằng sông cửu long,hội thảo tiềm năng giảm phát thải của các hệ sinh thái đất ngập nước khu vực đồng bằng sông cửu long,42
+CRAWL_CSV_071_DB_072,71,72,UFAM_0174,2,test,-1,1.9,C1,STRONG_IDENTITY,239,train,False,seminar|workshop,True,Hội thảo Toán học và Mật mã 2026,"THÔNG BÁO: HỘI THẢO TOÁN HỌC VÀ MẬT MÃ 2026
+
+Khoa Toán – Tin học kính mời quý thầy cô, các nhà nghiên cứu, học viên cao học, nghiên cứu sinh và sinh viên tham dự Hội thảo Toán học và Mật mã 2026.
+
+🧮Hội thảo quy tụ các nhà khoa học, chuyên gia và giảng viên đến từ nhiều quốc gia với các báo cáo chuyên sâu trong các lĩnh vực mật mã hiện đại, lý thuyết số, đại số, hình học, lý thuyết mã hóa và các nền tảng toán học phục vụ an toàn thông tin.
+Một số chủ đề nổi bật của hội thảo bao gồm mật mã hậu lượng tử (Post-Quantum Cryptography), mật mã đa biến (Multivariate Public-Key Cryptography), bằng chứng không tiết lộ thông tin (SNARKs), các kỹ thuật mã hóa tiên tiến, lý thuyết vành đa thức không giao hoán, mã vòng trên trường hữu hạn cùng nhiều hướng nghiên cứu mới trong đại số và lý thuyết mã.
+
+🔎Thông qua các báo cáo chuyên đề, người tham dự sẽ có cơ hội tiếp cận những kết quả nghiên cứu mới nhất trong lĩnh vực Toán học và Mật mã, tìm hiểu các bài toán đang được quan tâm trên thế giới, đồng thời trao đổi học thuật trực tiếp với các nhà khoa học quốc tế và trong nước.
+
+Hội thảo hứa hẹn mang đến những góc nhìn đa dạng về sự giao thoa giữa Toán học thuần túy, Mật mã học và An toàn thông tin hiện đại; đồng thời mở ra nhiều cơ hội hợp tác nghiên cứu, học tập và phát triển chuyên môn cho sinh viên, học viên cao học, nghiên cứu sinh và các nhà nghiên cứu trẻ.
+
+🌟Báo cáo viên:
+• Assistant Professor Hyungrok Jo (Yokohama National University, Nhật Bản)
+• Associate Professor Yasuhiko Ikematsu (Kyushu University, Nhật Bản)
+• TS. Tang Khai Hanh (Nanyang Technological University, Singapore)
+• TS. Trân Ngô (National University of Singapore, Singapore)
+• TS. Nguyễn Duy Tùng Khánh (Học viện Kỹ thuật Quân sự)
+• TS. Chí Đỗ (Ban Cơ yếu Chính phủ)
+• TS. Đinh Văn Hoàng (Trường Đại học Công nghệ Kỹ thuật TP.HCM)
+• TS. Hà Văn Hiếu (Trường Đại học Kinh tế - Luật, ĐHQG-HCM)
+• PGS.TS. Đặng Tuấn Hiệp (Đại học Đà Lạt)
+• TS. Dương Hoàng Dũng (University of Wollongong, Australia)
+
+Kính mời quý thầy cô, nhà nghiên cứu, học viên cao học, nghiên cứu sinh, sinh viên và những người quan tâm tham dự.
+
+Sự kiện tham dự tự do, vui lòng đăng ký trước để Ban Tổ chức thuận tiện trong công tác chuẩn bị.","[""seminar"", ""offline"", ""workshop""]",Hội thảo Toán học và Mật mã 2026,"THÔNG BÁO: HỘI THẢO TOÁN HỌC VÀ MẬT MÃ 2026 Khoa Toán – Tin học kính mời quý thầy cô, các nhà nghiên cứu, học viên cao học, nghiên cứu sinh và sinh viên tham dự Hội thảo Toán học và Mật mã 2026. 🧮Hội thảo quy tụ các nhà khoa học, chuyên gia và giảng viên đến từ nhiều quốc gia với các báo cáo chuyên sâu trong các lĩnh vực mật mã hiện đại, lý thuyết số, đại số, hình học, lý thuyết mã hóa và các nền tảng toán học phục vụ an toàn thông tin. Một số chủ đề nổi bật của hội thảo bao gồm mật mã hậu lượng tử (Post-Quantum Cryptography), mật mã đa biến (Multivariate Public-Key Cryptography), bằng chứng không tiết lộ thông tin (SNARKs), các kỹ thuật mã hóa tiên tiến, lý thuyết vành đa thức không giao hoán, mã vòng trên trường hữu hạn cùng nhiều hướng nghiên cứu mới trong đại số và lý thuyết mã. 🔎Thông qua các báo cáo chuyên đề, người tham dự sẽ có cơ hội tiếp cận những kết quả nghiên cứu mới nhất trong lĩnh vực Toán học và Mật mã, tìm hiểu các bài toán đang được quan tâm trên thế giới, đồng thời trao đổi học thuật trực tiếp với các nhà khoa học quốc tế và trong nước. Hội thảo hứa hẹn mang đến những góc nhìn đa dạng về sự giao thoa giữa Toán học thuần túy, Mật mã học và An toàn thông tin hiện đại; đồng thời mở ra nhiều cơ hội hợp tác nghiên cứu, học tập và phát triển chuyên môn cho sinh viên, học viên cao học, nghiên cứu sinh và các nhà nghiên cứu trẻ. 🌟Báo cáo viên: • Assistant Professor Hyungrok Jo (Yokohama National University, Nhật Bản) • Associate Professor Yasuhiko Ikematsu (Kyushu University, Nhật Bản) • TS. Tang Khai Hanh (Nanyang Technological University, Singapore) • TS. Trân Ngô (National University of Singapore, Singapore) • TS. Nguyễn Duy Tùng Khánh (Học viện Kỹ thuật Quân sự) • TS. Chí Đỗ (Ban Cơ yếu Chính phủ) • TS. Đinh Văn Hoàng (Trường Đại học Công nghệ Kỹ thuật TP.HCM) • TS. Hà Văn Hiếu (Trường Đại học Kinh tế - Luật, ĐHQG-HCM) • PGS.TS. Đặng Tuấn Hiệp (Đại học Đà Lạt) • TS. Dương Hoàng Dũng (University of Wollongong, Australia) Kính mời quý thầy cô, nhà nghiên cứu, học viên cao học, nghiên cứu sinh, sinh viên và những người quan tâm tham dự. Sự kiện tham dự tự do, vui lòng đăng ký trước để Ban Tổ chức thuận tiện trong công tác chuẩn bị.","facebook (Khoa Toán - Tin học, Trường ĐH Khoa học tự nhiên, ĐHQG - HCM) | organizer: Khoa Toán Tin học",https://www.facebook.com/khoatoantinhoc/posts/pfbid027lavxaunvc9lc9yp8orwfndpysecsb44cfof1biagwujbt6amuyauxtescqovbsdl,hội thảo toán học và mật mã 2026,hội thảo toán học và mật mã,42
+CRAWL_CSV_076_DB_077,76,77,UFAM_0185,2,test,-1,1.9,C1,STRONG_IDENTITY,250,train,False,seminar,True,Seminar Resonance Snapshots,"SEMINAR RESONANCE SNAPSHOTS | KHOA TOÁN - TIN HỌC
+
+Khoa Toán – Tin học kính mời quý thầy cô, học viên cao học, nghiên cứu sinh và sinh viên quan tâm tham dự Seminar “Resonance Snapshots” với phần trình bày của GS. Nguyễn Trọng Toán - Đại học bang Pennsylvania, Hoa Kỳ.
+
+🔎Thông tin seminar:
+Title: Resonance Snapshots
+Abstract: Of great interest in Mathematical Physics is to establish the long time dynamical behavior of a fluid or plasma in a non-equilibrium state, whether transitioning to turbulence, forming coherent structures, or relaxing to neutrality, a resolution of which requires a deep understanding of resonances. They are always responsible for extremely rich physics and challenging mathematics, including Landau damping, plasma oscillations, plasma echoes, and trapped particles. This lecture is aimed to present some fundamental examples of resonances, along with their physical consequences, and the state of the art on recent mathematical efforts around resolving them. The lecture should be accessible to students and the general audience.
+
+👉Thông tin tham dự:
+
+Sự kiện tham dự tự do, vui lòng đăng ký trước để Ban Tổ chức thuận tiện trong công tác chuẩn bị.
+
+Kính mời quý thầy cô, học viên và sinh viên quan tâm đến tham dự và cùng trao đổi học thuật.","[""seminar"", ""offline""]",Seminar Resonance Snapshots,"SEMINAR RESONANCE SNAPSHOTS | KHOA TOÁN - TIN HỌC Khoa Toán – Tin học kính mời quý thầy cô, học viên cao học, nghiên cứu sinh và sinh viên quan tâm tham dự Seminar “Resonance Snapshots” với phần trình bày của GS. Nguyễn Trọng Toán - Đại học bang Pennsylvania, Hoa Kỳ. 🔎Thông tin seminar: Title: Resonance Snapshots Abstract: Of great interest in Mathematical Physics is to establish the long time dynamical behavior of a fluid or plasma in a non-equilibrium state, whether transitioning to turbulence, forming coherent structures, or relaxing to neutrality, a resolution of which requires a deep understanding of resonances. They are always responsible for extremely rich physics and challenging mathematics, including Landau damping, plasma oscillations, plasma echoes, and trapped particles. This lecture is aimed to present some fundamental examples of resonances, along with their physical consequences, and the state of the art on recent mathematical efforts around resolving them. The lecture should be accessible to students and the general audience. 👉Thông tin tham dự: Sự kiện tham dự tự do, vui lòng đăng ký trước để Ban Tổ chức thuận tiện trong công tác chuẩn bị. Kính mời quý thầy cô, học viên và sinh viên quan tâm đến tham dự và cùng trao đổi học thuật.","facebook (Khoa Toán - Tin học, Trường ĐH Khoa học tự nhiên, ĐHQG - HCM) | organizer: Khoa Toán Tin học",https://www.facebook.com/khoatoantinhoc/posts/pfbid0y7gaby1nb88awtvbverixqftttmnikeswpepfslyxnjkqjvx13rs9krsflijqwbnl,seminar resonance snapshots,seminar resonance snapshots,42
+CRAWL_CSV_100_DB_103,100,103,UFAM_0290,2,test,-1,3.1,C3,STRONG_IDENTITY,359|824,train,False,cuộc thi|cá nhân,True,Cuộc thi Tuyên truyền Văn hóa đọc 2026,"🌟🌟🌟 [TUYÊN TRUYỀN VĂN HOÁ ĐỌC 2026] - CHÍNH THỨC PHÁT ĐỘNG CUỘC THI
+📖 Cuộc thi Tuyên truyền Văn hóa đọc 2026 chính thức khởi động với chủ đề “Việc đọc với sinh viên đại học”. Đây là hành trình hướng đến việc khơi gợi và lan tỏa những tiếng nói tri thức trong môi trường học đường. Bên cạnh đó, cuộc thi còn là nơi mà mỗi cá nhân có thể đồng thời khẳng định giá trị bền vững của việc đọc trong quá trình học tập và phát triển của bản thân.
+✨ Thông điệp lan tỏa: “Đọc để biết. Đọc để chia sẻ. Đọc để thuộc về.”
+
+📚 Hãy cùng thử sức mình thông qua 03 vòng thi đầy kịch tính và thú vị:
+🌟Vòng Sơ khảo: Viết bài văn phân tích về giá trị của việc đọc trong môi trường đại học, gắn với hành động thực tế của bản thân.
+🌟Vòng Bán kết: Thuyết trình trực tiếp và tham gia vấn đáp cùng Ban Giám khảo.
+🌟Vòng Chung kết: Trực quan hóa quan điểm bằng video và tranh biện tam giác đa góc nhìn.
+
+👥Đối tượng dự thi: sinh viên trường Đại học Khoa học tự nhiên, ĐHQG-HCM
+
+❤️ Đừng bỏ lỡ cơ hội để cất lên tiếng nói của bạn, khẳng định bản thân và cùng nhau xây dựng một cộng đồng sinh viên yêu sách, giàu tri thức và sáng tạo. Hẹn gặp các bạn tại cuộc thi. Chúc tất cả các bạn sẽ có được phong độ tốt nhất!
+
+Theo dõi ngay những hoạt động của chúng mình tại:
+📌 Spiderum: spiderum.com/nguoi-dung/clbsach2021","[""cuộc thi"", ""offline"", ""cá nhân""]",Cuộc thi Tuyên truyền Văn hóa đọc 2026,"🌟🌟🌟 [TUYÊN TRUYỀN VĂN HOÁ ĐỌC 2026] - CHÍNH THỨC PHÁT ĐỘNG CUỘC THI 📖 Cuộc thi Tuyên truyền Văn hóa đọc 2026 chính thức khởi động với chủ đề “Việc đọc với sinh viên đại học”. Đây là hành trình hướng đến việc khơi gợi và lan tỏa những tiếng nói tri thức trong môi trường học đường. Bên cạnh đó, cuộc thi còn là nơi mà mỗi cá nhân có thể đồng thời khẳng định giá trị bền vững của việc đọc trong quá trình học tập và phát triển của bản thân. ✨ Thông điệp lan tỏa: “Đọc để biết. Đọc để chia sẻ. Đọc để thuộc về.” 📚 Hãy cùng thử sức mình thông qua 03 vòng thi đầy kịch tính và thú vị: 🌟Vòng Sơ khảo: Viết bài văn phân tích về giá trị của việc đọc trong môi trường đại học, gắn với hành động thực tế của bản thân. 🌟Vòng Bán kết: Thuyết trình trực tiếp và tham gia vấn đáp cùng Ban Giám khảo. 🌟Vòng Chung kết: Trực quan hóa quan điểm bằng video và tranh biện tam giác đa góc nhìn. 👥Đối tượng dự thi: sinh viên trường Đại học Khoa học tự nhiên, ĐHQG-HCM ❤️ Đừng bỏ lỡ cơ hội để cất lên tiếng nói của bạn, khẳng định bản thân và cùng nhau xây dựng một cộng đồng sinh viên yêu sách, giàu tri thức và sáng tạo. Hẹn gặp các bạn tại cuộc thi. Chúc tất cả các bạn sẽ có được phong độ tốt nhất! Theo dõi ngay những hoạt động của chúng mình tại: 📌 Spiderum: spiderum.com/nguoi-dung/clbsach2021",facebook (Tuổi trẻ Trường Đại học Khoa học tự nhiên) | organizer: CLB Sách,https://www.facebook.com/doanhoihcmus/posts/pfbid02wxrksd7e22xfkmaytt2ngfggwbi938pu42khk8bxdpzgarshdvvtrgcoxb55mprvl,cuộc thi tuyên truyền văn hóa đọc 2026,cuộc thi tuyên truyền văn hóa đọc,42
+CRAWL_CSV_106_DB_110,106,110,UFAM_0302,2,test,-1,3.1,C3,STRONG_IDENTITY,371|922,train,False,cuộc thi|cá nhân|hội nghị,True,Cuộc thi “Tìm hiểu về Ngày truyền thống học sinh - sinh viên và Hội sinh viên Việt Nam” 2022,"[HỖ TRỢ TRUYỀN THÔNG]
+🔔 CUỘC THI “TÌM HIỂU VỀ NGÀY TRUYỀN THỐNG HỌC SINH - SINH VIÊN VÀ HỘI SINH VIÊN VIỆT NAM” 2022 🔔
+
+☘ Nhân kỷ niệm 72 năm Ngày truyền thống học sinh – sinh viên và Hội sinh Viên 09/01/1950 - 09/01/2022. LCĐ – LCH Viện Toán ứng dụng và Tin học tổ chức cuộc thi “TÌM HIỂU VỀ NGÀY TRUYỀN THỐNG HỌC SINH - SINH VIÊN VÀ HỘI SINH VIÊN VIỆT NAM” nhằm ôn lại lịch sử hình thành, quá trình phát triển, vai trò, sứ mệnh và các thành tựu to lớn của phong trào học sinh – sinh viên cũng như Hội sinh viên Việt Nam.
+
+📣 Đối tượng: Sinh viên Trường Đại học Bách khoa Hà Nội
+
+❓ Cách thức tham gia
+Bước 1: Like Fanpage LCĐ – LCH Viện Toán ứng dụng và Tin học.
+Bước 2: Trả lời các câu hỏi trắc nghiệm trên nền tảng trực tuyến MS Forms.
+✍️Link bài thi trắc nghiệm:  hoặc quét mã QR code trong ảnh phía dưới.
+
+✅ Minh chứng hoạt động: Thí sinh trả lời đúng từ 20 câu trở lên sẽ được cấp minh chứng công nhận các tiêu chí sau:
+- Tham gia sự kiện chính trị - xã hội (các Đại hội, Hội nghị, cuộc họp của tổ chức Đảng - Đoàn - Hội từ cấp Chi bộ - Chi đoàn - Chi hội trở lên,… và các chương trình mang tính chính trị - xã hội khác) (Tối đa: 3 điểm)
+- Tham gia các hoạt động phổ biến, tìm hiểu bản sắc văn hóa dân tộc, văn hóa địa phương, văn hóa trường học,… (Tối đa: 3 điểm)","[""cuộc thi"", ""online"", ""cá nhân"", ""hội nghị""]",Cuộc thi “Tìm hiểu về Ngày truyền thống học sinh - sinh viên và Hội sinh viên Việt Nam” 2022,"[HỖ TRỢ TRUYỀN THÔNG] 🔔 CUỘC THI “TÌM HIỂU VỀ NGÀY TRUYỀN THỐNG HỌC SINH - SINH VIÊN VÀ HỘI SINH VIÊN VIỆT NAM” 2022 🔔 ☘ Nhân kỷ niệm 72 năm Ngày truyền thống học sinh – sinh viên và Hội sinh Viên 09/01/1950 - 09/01/2022. LCĐ – LCH Viện Toán ứng dụng và Tin học tổ chức cuộc thi “TÌM HIỂU VỀ NGÀY TRUYỀN THỐNG HỌC SINH - SINH VIÊN VÀ HỘI SINH VIÊN VIỆT NAM” nhằm ôn lại lịch sử hình thành, quá trình phát triển, vai trò, sứ mệnh và các thành tựu to lớn của phong trào học sinh – sinh viên cũng như Hội sinh viên Việt Nam. 📣 Đối tượng: Sinh viên Trường Đại học Bách khoa Hà Nội ❓ Cách thức tham gia Bước 1: Like Fanpage LCĐ – LCH Viện Toán ứng dụng và Tin học. Bước 2: Trả lời các câu hỏi trắc nghiệm trên nền tảng trực tuyến MS Forms. ✍️Link bài thi trắc nghiệm: hoặc quét mã QR code trong ảnh phía dưới. ✅ Minh chứng hoạt động: Thí sinh trả lời đúng từ 20 câu trở lên sẽ được cấp minh chứng công nhận các tiêu chí sau: - Tham gia sự kiện chính trị - xã hội (các Đại hội, Hội nghị, cuộc họp của tổ chức Đảng - Đoàn - Hội từ cấp Chi bộ - Chi đoàn - Chi hội trở lên,… và các chương trình mang tính chính trị - xã hội khác) (Tối đa: 3 điểm) - Tham gia các hoạt động phổ biến, tìm hiểu bản sắc văn hóa dân tộc, văn hóa địa phương, văn hóa trường học,… (Tối đa: 3 điểm)",facebook (Ban Tổ chức - Kiểm tra Đoàn Thanh niên Đại học Bách khoa Hà Nội) | organizer: Liên chi hội Khoa Điện tử viễn thông,https://www.facebook.com/bantckt.hust/posts/pfbid02sapsudppz2tqbey5wzjs4qwreorpetsdx1rpa8mvousuzypbznnfxp5puhjwtsfwl,cuộc thi tìm hiểu về ngày truyền thống học sinh sinh viên và hội sinh viên việt nam 2022,cuộc thi tìm hiểu về ngày truyền thống học sinh sinh viên và hội sinh viên việt nam,42
+CRAWL_CSV_118_DB_121,118,121,UFAM_0386,2,test,-1,3.5,C3,POTENTIALLY_STRONG_REVIEWED,495|811,train,False,thử thách|cá nhân,True,BEE Club - Minigame Ô chữ: Uncle Ho in our hearts,"🧩 MINIGAME Ô CHỮ: UNCLE HO IN OUR HEARTS 🧩
+[ENGLISH CAPTION BELOW]
+
+""Tháng Năm về nhớ Bác..."" 🌹
+
+🪷 Hướng tới ngày kỷ niệm 136 năm ngày sinh nhật Bác (19/05), fanpage tụi mình mang đến một thử thách ô chữ đặc biệt mang tên “Uncle Ho in our hearts”. Đây là nơi để các nhà ""sử học trẻ"" vừa động não rinh quà, vừa bày tỏ lòng lòng kính yêu sâu sắc đến vị cha già của dân tộc.
+
+THÔNG TIN MINIGAME:
+🧩 Minigame gồm 12 câu hỏi - 12 hàng ngang, giải mã từ khoá hàng dọc (12 chữ).
+🎯 Đối tượng tham gia: Sinh viên đang học tại trường Đại học Khoa học tự nhiên, ĐHQG-HCM.
+✨ Cách thức tham gia:
+1️⃣ Like và theo dõi trang fanpage BEE Club.
+2️⃣ Thả tim, like và share bài viết này kèm các hashtag:
+
+❗❗ Thực hiện đầy đủ các bước để được công nhận tham gia hoạt động nhé.","[""thử thách"", ""online"", ""cá nhân""]",BEE Club - Minigame Ô chữ: Uncle Ho in our hearts,"🧩 MINIGAME Ô CHỮ: UNCLE HO IN OUR HEARTS 🧩 [ENGLISH CAPTION BELOW] ""Tháng Năm về nhớ Bác..."" 🌹 🪷 Hướng tới ngày kỷ niệm 136 năm ngày sinh nhật Bác (19/05), fanpage tụi mình mang đến một thử thách ô chữ đặc biệt mang tên “Uncle Ho in our hearts”. Đây là nơi để các nhà ""sử học trẻ"" vừa động não rinh quà, vừa bày tỏ lòng lòng kính yêu sâu sắc đến vị cha già của dân tộc. THÔNG TIN MINIGAME: 🧩 Minigame gồm 12 câu hỏi - 12 hàng ngang, giải mã từ khoá hàng dọc (12 chữ). 🎯 Đối tượng tham gia: Sinh viên đang học tại trường Đại học Khoa học tự nhiên, ĐHQG-HCM. ✨ Cách thức tham gia: 1️⃣ Like và theo dõi trang fanpage BEE Club. 2️⃣ Thả tim, like và share bài viết này kèm các hashtag: ❗❗ Thực hiện đầy đủ các bước để được công nhận tham gia hoạt động nhé.",facebook (BEE Club) | organizer: CLB BEE,https://www.facebook.com/beeclub.khtn/posts/pfbid0px9kgkdv1dq4uzu8kufrpemrduyz64vp7ehruzbymr7zvdfy7ywawkmpzwt4c8dbl,bee club minigame ô chữ uncle ho in our hearts,bee club minigame ô chữ uncle ho in our hearts,42
+CRAWL_CSV_122_DB_125,122,125,UFAM_0396,2,test,-1,3.5,C3,POTENTIALLY_STRONG_REVIEWED,505,train,False,giải đấu|đồng đội,True,CLB Thể thao điện tử Trường ĐH Khoa học tự nhiên - Giải đấu Liên Quân Mobile – Tứ Phương Đại Chiến Mùa Xuân 2026,"[MỞ ĐĂNG KÍ GIẢI ĐẤU LIÊN QUÂN MOBILE –TỨ PHƯƠNG ĐẠI CHIẾN MÙA XUÂN 2026]
+🔥 Tứ Phương Đại Chiến Mùa Xuân 2026 - giải đấu cộng đồng Liên Quân Mobile quy mô lớn - đã chính thức khởi tranh! Đây không chỉ là sân chơi dành cho những game thủ đam mê bộ môn này, mà còn là nơi để các kiện tướng HCMUS hội tụ, tranh tài và bùng nổ kỹ năng.
+🎮 Và lần trở lại này, Tứ Phương Đại Chiến Mùa Xuân 2026 chính là lời tri ân đặc biệt dành cho cộng đồng game thủ:
+✨ Thể hiện kỹ năng và bản lĩnh thi đấu
+✨ Cơ hội giành tấm vé bước vào vòng tuyển chọn toàn quốc
+📌 Nhanh tay đăng ký ngay hôm nay để không bỏ lỡ cơ hội tỏa sáng và quẩy hết mình cùng đồng đội! Chiến trường đã sẵn sàng - các kiện tướng đã chuẩn bị chưa?
+📌 THÔNG TIN CHI TIẾT
+👥 Đối tượng tham gia: Sinh viên Trường Đại học Khoa học Tự nhiên, ĐHQG TP.HCM
+💸 Lệ phí: 100.000đ/đội (sẽ hoàn lại nếu hoàn thành check-in, không bỏ ngang, không vi phạm quy định)
+Thông tin đóng lệ phí: 0347785658 - MB - NGUYEN DUC NGUYEN.
+📝 Nội dung chuyển khoản: LQ + (Tên đội)
+📋 THỂ THỨC THI ĐẤU
+⚔️ Vòng bảng: BO1
+🥉 Tranh hạng 3-4: BO3
+🥇 Chung kết: BO5
+Luật thi đấu: Áp dụng luật cấm chọn quốc tế
+Hình thức thi đấu: Thi đấu Offline tại khu vực thi đấu
+🏆 GIẢI THƯỞNG
+🏅 Vô địch: TGG 600QH + TGG 600QH + 5 point gacha tại website + Quà hiện vật + Slot thăng hạng khu vực.
+🥈 Á Quân: TGG 400 QH + TGG 400QH cho Skin >= 499 QH + 3 point gacha tại website, + Quà hiện vật
+🥉 Quý Quân: TGG 200 QH + TGG 400QH cho Skin >= 499 QH + 2 point gacha tại website, + Quà hiện vật
+🎁 Hạng tư: TGG 100 QH + TGG 300QH cho Skin >= 499 QH + 1 point gacha tại website","[""giải đấu"", ""offline"", ""đồng đội""]",CLB Thể thao điện tử Trường ĐH Khoa học tự nhiên - Giải đấu Liên Quân Mobile – Tứ Phương Đại Chiến Mùa Xuân 2026,"[MỞ ĐĂNG KÍ GIẢI ĐẤU LIÊN QUÂN MOBILE –TỨ PHƯƠNG ĐẠI CHIẾN MÙA XUÂN 2026] 🔥 Tứ Phương Đại Chiến Mùa Xuân 2026 - giải đấu cộng đồng Liên Quân Mobile quy mô lớn - đã chính thức khởi tranh! Đây không chỉ là sân chơi dành cho những game thủ đam mê bộ môn này, mà còn là nơi để các kiện tướng HCMUS hội tụ, tranh tài và bùng nổ kỹ năng. 🎮 Và lần trở lại này, Tứ Phương Đại Chiến Mùa Xuân 2026 chính là lời tri ân đặc biệt dành cho cộng đồng game thủ: ✨ Thể hiện kỹ năng và bản lĩnh thi đấu ✨ Cơ hội giành tấm vé bước vào vòng tuyển chọn toàn quốc 📌 Nhanh tay đăng ký ngay hôm nay để không bỏ lỡ cơ hội tỏa sáng và quẩy hết mình cùng đồng đội! Chiến trường đã sẵn sàng - các kiện tướng đã chuẩn bị chưa? 📌 THÔNG TIN CHI TIẾT 👥 Đối tượng tham gia: Sinh viên Trường Đại học Khoa học Tự nhiên, ĐHQG TP.HCM 💸 Lệ phí: 100.000đ/đội (sẽ hoàn lại nếu hoàn thành check-in, không bỏ ngang, không vi phạm quy định) Thông tin đóng lệ phí: 0347785658 - MB - NGUYEN DUC NGUYEN. 📝 Nội dung chuyển khoản: LQ + (Tên đội) 📋 THỂ THỨC THI ĐẤU ⚔️ Vòng bảng: BO1 🥉 Tranh hạng 3-4: BO3 🥇 Chung kết: BO5 Luật thi đấu: Áp dụng luật cấm chọn quốc tế Hình thức thi đấu: Thi đấu Offline tại khu vực thi đấu 🏆 GIẢI THƯỞNG 🏅 Vô địch: TGG 600QH + TGG 600QH + 5 point gacha tại website + Quà hiện vật + Slot thăng hạng khu vực. 🥈 Á Quân: TGG 400 QH + TGG 400QH cho Skin >= 499 QH + 3 point gacha tại website, + Quà hiện vật 🥉 Quý Quân: TGG 200 QH + TGG 400QH cho Skin >= 499 QH + 2 point gacha tại website, + Quà hiện vật 🎁 Hạng tư: TGG 100 QH + TGG 300QH cho Skin >= 499 QH + 1 point gacha tại website",facebook (CLB Thể thao điện tử Trường ĐH Khoa học tự nhiên),https://www.facebook.com/hcmusec/posts/pfbid02ed2sq76y8k6ejfe83mngzqkqoyru93g612mxbojehyom36ka832nya5a33urdihtl,clb thể thao điện tử trường đh khoa học tự nhiên giải đấu liên quân mobile tứ phương đại chiến mùa xuân 2026,clb thể thao điện tử trường đh khoa học tự nhiên giải đấu liên quân mobile tứ phương đại chiến mùa xuân,42
+CRAWL_CSV_134_DB_137,134,137,UFAM_0446,3,test,-1,3.5,C3,STRONG_IDENTITY,561,train,False,cuộc thi|cá nhân|ngày hội|đồng đội,True,"CUỘC THI TÌM HIỂU VĂN HÓA QUỐC TẾ ""CULTURAL QUINTESSENCE 5 - HOLA SPANISH""","✨ CUỘC THI TÌM HIỂU VĂN HÓA QUỐC TẾ ""CULTURAL QUINTESSENCE 5 - HOLA  SPANISH"" ✨
+[English caption below]
+
+🌍Bạn có phải là một người hâm mộ cuồng nhiệt của World Cup? Bạn ấn tượng với lối chơi tiki-taka huyền thoại của đội tuyển Tây Ban Nha? Hay đơn giản là bạn muốn khám phá nền văn hóa đặc sắc của xứ sở bò tót? Nếu câu trả lời là ""Có"", thì cuộc thi Hola Spanish chính là sân chơi dành cho bạn!
+
+Đây là cơ hội đặc biệt giúp bạn tìm hiểu thêm về những nét văn hóa vô cùng đặc sắc của quốc gia Tây Ban Nha, ví dụ như: lễ hội ném cà chua La Tomatina sôi động, những màn trình diễn đấu bò tót nổi tiếng hay những vũ điệu Flamenco đầy mê hoặc, các công trình kiến trúc độc đáo mang đậm dấu ấn nghệ thuật của quốc gia này.
+
+Trong bối cảnh hội nhập toàn cầu, việc am hiểu văn hoá quốc tế không còn là lợi thế mà đã trở thành một kỹ năng cần thiết. Cuộc thi hướng đến việc giúp sinh viên xây dựng nền tảng kiến thức vững chắc, đồng thời rèn luyện tư duy mở và khả năng thích nghi trong môi trường đa văn hoá.
+🗽 Thông tin cuộc thi
+- Đối tượng tham gia: Sinh viên Trường Đại học Khoa học tự nhiên, ĐHQG-HCM.
+- Các bạn có thể tham gia trên máy tính hoặc thiết bị di động có kết nối Internet.
+- Cuộc thi chỉ được tham gia 01 lần trong thời gian quy định.
+- Các bạn sẽ trả lời 30 câu hỏi trong vòng 30 phút với chủ đề về quốc gia Tây Ban Nha gồm các câu hỏi bằng tiếng Việt xoay quanh văn hoá, trang phục, ẩm thực, lễ hội, di sản được UNESCO công nhận của quốc gia này.
+- Khi xuất sắc vượt qua cuộc thi với từ 25 câu đúng trở lên, bạn sẽ được BTC cấp giấy chứng nhận tham gia hoạt động, là một minh chứng vô cùng quan trọng ở tiêu chí Hội nhập Tốt khi xét danh hiệu Sinh viên 5 Tốt.
+
+🌷 Còn chần chờ gì mà không cùng nhanh tay mở máy và thi ngay khi còn nóng nào!!!","[""cuộc thi"", ""online"", ""cá nhân"", ""ngày hội"", ""đồng đội""]","CUỘC THI TÌM HIỂU VĂN HÓA QUỐC TẾ ""CULTURAL QUINTESSENCE 5 - HOLA SPANISH""","✨ CUỘC THI TÌM HIỂU VĂN HÓA QUỐC TẾ ""CULTURAL QUINTESSENCE 5 - HOLA SPANISH"" ✨ [English caption below] 🌍Bạn có phải là một người hâm mộ cuồng nhiệt của World Cup? Bạn ấn tượng với lối chơi tiki-taka huyền thoại của đội tuyển Tây Ban Nha? Hay đơn giản là bạn muốn khám phá nền văn hóa đặc sắc của xứ sở bò tót? Nếu câu trả lời là ""Có"", thì cuộc thi Hola Spanish chính là sân chơi dành cho bạn! Đây là cơ hội đặc biệt giúp bạn tìm hiểu thêm về những nét văn hóa vô cùng đặc sắc của quốc gia Tây Ban Nha, ví dụ như: lễ hội ném cà chua La Tomatina sôi động, những màn trình diễn đấu bò tót nổi tiếng hay những vũ điệu Flamenco đầy mê hoặc, các công trình kiến trúc độc đáo mang đậm dấu ấn nghệ thuật của quốc gia này. Trong bối cảnh hội nhập toàn cầu, việc am hiểu văn hoá quốc tế không còn là lợi thế mà đã trở thành một kỹ năng cần thiết. Cuộc thi hướng đến việc giúp sinh viên xây dựng nền tảng kiến thức vững chắc, đồng thời rèn luyện tư duy mở và khả năng thích nghi trong môi trường đa văn hoá. 🗽 Thông tin cuộc thi - Đối tượng tham gia: Sinh viên Trường Đại học Khoa học tự nhiên, ĐHQG-HCM. - Các bạn có thể tham gia trên máy tính hoặc thiết bị di động có kết nối Internet. - Cuộc thi chỉ được tham gia 01 lần trong thời gian quy định. - Các bạn sẽ trả lời 30 câu hỏi trong vòng 30 phút với chủ đề về quốc gia Tây Ban Nha gồm các câu hỏi bằng tiếng Việt xoay quanh văn hoá, trang phục, ẩm thực, lễ hội, di sản được UNESCO công nhận của quốc gia này. - Khi xuất sắc vượt qua cuộc thi với từ 25 câu đúng trở lên, bạn sẽ được BTC cấp giấy chứng nhận tham gia hoạt động, là một minh chứng vô cùng quan trọng ở tiêu chí Hội nhập Tốt khi xét danh hiệu Sinh viên 5 Tốt. 🌷 Còn chần chờ gì mà không cùng nhanh tay mở máy và thi ngay khi còn nóng nào!!!",facebook (Đoàn khoa - Liên Chi Hội khoa Hóa học ĐH.KHTN),https://www.facebook.com/doankhoa.lienchihoi.hoahoc.khtn/posts/pfbid02fk7yfherr8rkdakfthfhqrzgb7f6cgwqd4zgejsjastrl9uvdojda4zyqem6n5ebl,cuộc thi tìm hiểu văn hóa quốc tế cultural quintessence 5 hola spanish,cuộc thi tìm hiểu văn hóa quốc tế cultural quintessence 5 hola spanish,42
+CRAWL_CSV_141_DB_145,141,145,UFAM_0474,2,test,-1,3.5,C3,STRONG_IDENTITY,594|900,train,False,cuộc thi|cá nhân|tham quan thực tế,True,CUỘC THI TÌM HIỂU NHỮNG BÔNG HỒNG THÉP TRONG THỜI HOA LỬA,"🌸 [CHÀO MỪNG NGÀY QUỐC TẾ PHỤ NỮ 08/03] – [CUỘC THI TÌM HIỂU NHỮNG BÔNG HỒNG THÉP TRONG THỜI HOA LỬA] 🌸
+
+🔎 Bạn đã từng lắng nghe câu chuyện về những người mẹ, người chị kiên trung của vùng đất Nam Bộ chưa? Đằng sau vẻ đẹp dịu dàng của tà áo bà ba là ý chí bất khuất và tinh thần kiên cường, tỏa sáng qua bao thăng trầm của lịch sử dân tộc.
+
+🌟 Nhân dịp Ngày Quốc tế Phụ nữ 08/03, nhằm tôn vinh vai trò của người phụ nữ Việt Nam và lan tỏa những giá trị lịch sử hào hùng, chi Hội 25TTH3 chính thức phát động chuỗi hoạt động tri ân đầy ý nghĩa:
+🎬 Khám phá qua thước phim: Lịch sử và Văn hóa tại Bảo tàng Phụ nữ Nam Bộ - Link:
+📚 Cuộc thi tìm hiểu: “Những Bông Hồng Thép Trong Thời Hoa Lửa”
+🔗 Thông tin chi tiết bảo tàng phụ nữ Nam Bộ có thể xem thêm tại trang web:
+🔗 Bên cạnh đó, các bạn còn có thể trải nghiệm tham quan bảo tàng trực tuyến thông qua tính năng 3D/360°
+
+✨ THAM GIA NGAY ĐỂ CÓ CƠ HỘI:
+🕰️ Ngược dòng thời gian, khám phá không gian lịch sử và văn hóa tại Bảo tàng Phụ nữ Nam Bộ.
+📜 Lắng nghe những câu chuyện xúc động qua các hiện vật gắn liền với hình ảnh người phụ nữ miền Nam qua nhiều thời kỳ.
+🇻🇳 Lan tỏa những giá trị truyền thống tốt đẹp và thắp sáng niềm tự hào dân tộc.
+🔍 Tìm hiểu thêm về văn hóa và trang phục truyền thống của các dân tộc anh em tại Nam Bộ.
+
+📌 THÔNG TIN CHI TIẾT CUỘC THI:
+
+🎁 QUYỀN LỢI THAM GIA:
+✅ Sinh viên tham gia và đạt từ 20/25 câu đúng sẽ được ghi nhận hoạt động.
+🏆 Cá nhân có kết quả cao và hoàn thành bài thi nhanh nhất sẽ nhận được phần thưởng ý nghĩa từ Ban Tổ chức.
+
+📝 THỂ LỆ THAM GIA:
+1️⃣ Follow fanpage Chi Đoàn – Chi Hội 25TTH3 – HCMUS.
+2️⃣ Like và Share bài viết này ở chế độ công khai, đồng thời tag 3 người bạn vào phần bình luận để cùng tham gia.
+3️⃣ Xem kỹ và tương tác bài post video giới thiệu, truy cập link Form, điền đầy đủ thông tin và hoàn thành bài thi trắc nghiệm.
+👉 Nhanh tay tham gia để cùng chi Hội 25TTH3 tôn vinh những “bông hồng thép” của dân tộc nhé!","[""cuộc thi"", ""online"", ""cá nhân"", ""tham quan thực tế""]",CUỘC THI TÌM HIỂU NHỮNG BÔNG HỒNG THÉP TRONG THỜI HOA LỬA,"🌸 [CHÀO MỪNG NGÀY QUỐC TẾ PHỤ NỮ 08/03] – [CUỘC THI TÌM HIỂU NHỮNG BÔNG HỒNG THÉP TRONG THỜI HOA LỬA] 🌸 🔎 Bạn đã từng lắng nghe câu chuyện về những người mẹ, người chị kiên trung của vùng đất Nam Bộ chưa? Đằng sau vẻ đẹp dịu dàng của tà áo bà ba là ý chí bất khuất và tinh thần kiên cường, tỏa sáng qua bao thăng trầm của lịch sử dân tộc. 🌟 Nhân dịp Ngày Quốc tế Phụ nữ 08/03, nhằm tôn vinh vai trò của người phụ nữ Việt Nam và lan tỏa những giá trị lịch sử hào hùng, chi Hội 25TTH3 chính thức phát động chuỗi hoạt động tri ân đầy ý nghĩa: 🎬 Khám phá qua thước phim: Lịch sử và Văn hóa tại Bảo tàng Phụ nữ Nam Bộ - Link: 📚 Cuộc thi tìm hiểu: “Những Bông Hồng Thép Trong Thời Hoa Lửa” 🔗 Thông tin chi tiết bảo tàng phụ nữ Nam Bộ có thể xem thêm tại trang web: 🔗 Bên cạnh đó, các bạn còn có thể trải nghiệm tham quan bảo tàng trực tuyến thông qua tính năng 3D/360° ✨ THAM GIA NGAY ĐỂ CÓ CƠ HỘI: 🕰️ Ngược dòng thời gian, khám phá không gian lịch sử và văn hóa tại Bảo tàng Phụ nữ Nam Bộ. 📜 Lắng nghe những câu chuyện xúc động qua các hiện vật gắn liền với hình ảnh người phụ nữ miền Nam qua nhiều thời kỳ. 🇻🇳 Lan tỏa những giá trị truyền thống tốt đẹp và thắp sáng niềm tự hào dân tộc. 🔍 Tìm hiểu thêm về văn hóa và trang phục truyền thống của các dân tộc anh em tại Nam Bộ. 📌 THÔNG TIN CHI TIẾT CUỘC THI: 🎁 QUYỀN LỢI THAM GIA: ✅ Sinh viên tham gia và đạt từ 20/25 câu đúng sẽ được ghi nhận hoạt động. 🏆 Cá nhân có kết quả cao và hoàn thành bài thi nhanh nhất sẽ nhận được phần thưởng ý nghĩa từ Ban Tổ chức. 📝 THỂ LỆ THAM GIA: 1️⃣ Follow fanpage Chi Đoàn – Chi Hội 25TTH3 – HCMUS. 2️⃣ Like và Share bài viết này ở chế độ công khai, đồng thời tag 3 người bạn vào phần bình luận để cùng tham gia. 3️⃣ Xem kỹ và tương tác bài post video giới thiệu, truy cập link Form, điền đầy đủ thông tin và hoàn thành bài thi trắc nghiệm. 👉 Nhanh tay tham gia để cùng chi Hội 25TTH3 tôn vinh những “bông hồng thép” của dân tộc nhé!",facebook (Chi Đoàn - Chi Hội 25 TTH3 - HCMUS) | organizer: Liên chi hội Khoa Toán Tin học,https://www.facebook.com/permalink.php?story_fbid=pfbid02pca7hsof56ojgrprasruezqwscvgc8fkqiaymcrnnxcesoqv2cncv3tvbdycgy93l&id=61582622519868,cuộc thi tìm hiểu những bông hồng thép trong thời hoa lửa,cuộc thi tìm hiểu những bông hồng thép trong thời hoa lửa,42
+CRAWL_CSV_156_DB_158,156,158,UFAM_0531,2,test,-1,3.5,C3,STRONG_IDENTITY,656|937,train,False,talkshow|cá nhân,True,TALKSHOW: TRÍ TUỆ NHÂN TẠO HƯỚNG ĐẾN TƯƠNG LAI,"|HỖ TRỢ TRUYỀN THÔNG|
+
+TALKSHOW: TRÍ TUỆ NHÂN TẠO HƯỚNG ĐẾN TƯƠNG LAI
+
+Bạn là học sinh, sinh viên Đại học Quốc gia Thành phố Hồ Chí Minh (ĐHQG-HCM) đam mê Trí tuệ nhân tạo (AI)? Bạn muốn tìm hiểu về những bước tiến mới nhất trong lĩnh vực này từ các chuyên gia hàng đầu trong lĩnh vực AI? Đừng bỏ lỡ cơ hội tham gia Talkshow đặc biệt được tổ chức tại Trường Đại học Khoa học tự nhiên, ĐHQG-HCM vào lúc 9:00 thứ Hai, ngày 19/8 tới đây!
+
+Chương trình bao gồm các bài trình bày từ những chuyên gia uy tín:
+1. TS. Thắng Lương - Senior Staff Research Scientist và Senior Manager tại Google DeepMind
+Chủ đề: Các đột phá mới trong AI để khám phá tri thức.
+2. GS. Po-Shen Loh - Giáo sư Toán học tại Đại học Carnegie Mellon và Nhà sáng lập các giải pháp xã hội
+Chủ đề: Áp dụng Toán học để giải quyết những thách thức lớn, đúng thời điểm để sinh tồn với AI.
+3. GS. Truyền Trần - Trưởng Bộ phận AI, Y tế và Khoa học tại Đại học Deakin
+Chủ đề: Bối cảnh thay đổi của AI hiện đại.
+Tham gia Talkshow, bạn sẽ có cơ hội:
+• Gặp gỡ và trao đổi trực tiếp với các diễn giả nổi tiếng.
+• Cập nhật những kết quả nghiên cứu mới nhất trong lĩnh vực AI.
+• Khám phá tiềm năng của AI trong tương lai.
+
+Hẹn gặp các bạn tại Talkshow!","[""talkshow"", ""offline"", ""cá nhân""]",TALKSHOW: TRÍ TUỆ NHÂN TẠO HƯỚNG ĐẾN TƯƠNG LAI,"|HỖ TRỢ TRUYỀN THÔNG| TALKSHOW: TRÍ TUỆ NHÂN TẠO HƯỚNG ĐẾN TƯƠNG LAI Bạn là học sinh, sinh viên Đại học Quốc gia Thành phố Hồ Chí Minh (ĐHQG-HCM) đam mê Trí tuệ nhân tạo (AI)? Bạn muốn tìm hiểu về những bước tiến mới nhất trong lĩnh vực này từ các chuyên gia hàng đầu trong lĩnh vực AI? Đừng bỏ lỡ cơ hội tham gia Talkshow đặc biệt được tổ chức tại Trường Đại học Khoa học tự nhiên, ĐHQG-HCM vào lúc 9:00 thứ Hai, ngày 19/8 tới đây! Chương trình bao gồm các bài trình bày từ những chuyên gia uy tín: 1. TS. Thắng Lương - Senior Staff Research Scientist và Senior Manager tại Google DeepMind Chủ đề: Các đột phá mới trong AI để khám phá tri thức. 2. GS. Po-Shen Loh - Giáo sư Toán học tại Đại học Carnegie Mellon và Nhà sáng lập các giải pháp xã hội Chủ đề: Áp dụng Toán học để giải quyết những thách thức lớn, đúng thời điểm để sinh tồn với AI. 3. GS. Truyền Trần - Trưởng Bộ phận AI, Y tế và Khoa học tại Đại học Deakin Chủ đề: Bối cảnh thay đổi của AI hiện đại. Tham gia Talkshow, bạn sẽ có cơ hội: • Gặp gỡ và trao đổi trực tiếp với các diễn giả nổi tiếng. • Cập nhật những kết quả nghiên cứu mới nhất trong lĩnh vực AI. • Khám phá tiềm năng của AI trong tương lai. Hẹn gặp các bạn tại Talkshow!",facebook (Đoàn khoa - Liên chi Hội CNTT KHTN) | organizer: ĐK Khoa Công nghệ thông tin,https://www.facebook.com/doankhoalienchihoi.cntt.khtn/posts/pfbid02nwqwp47xukfmv9i9gzsslnwppncdb1bjzvs96xtu11gw2wunpgp3uc9wdq9fbd9tl,talkshow trí tuệ nhân tạo hướng đến tương lai,talkshow trí tuệ nhân tạo hướng đến tương lai,42
+CRAWL_CSV_189_DB_190,189,190,UFAM_0726,2,test,-1,4.3,C4,STRONG_IDENTITY,1082|1158,train,True,hoạt động tình nguyện|cá nhân,True,Chi Đoàn 25DTV1 - Hành trình đến với địa chỉ đỏ “Dấu chân tuổi trẻ - Hướng về cội nguồn”,"🏮 [HÀNH TRÌNH ĐẾN VỚI ĐỊA CHỈ ĐỎ – ĐĂNG KÝ NGAY HOẠT ĐỘNG “DẤU CHÂN TUỔI TRẺ - HƯỚNG VỀ CỘI NGUỒN”] 🏮
+
+Tiếp nối không khí sôi nổi của Tháng Thanh niên, chi Đoàn 25DTV1 tiếp tục mang đến một hoạt động ngoại khóa cực kỳ ý nghĩa để chúng ta cùng nhau thể hiện đạo lý ""Uống nước nhớ nguồn""!
+
+📌 THÔNG TIN HOẠT ĐỘNG:
+
+Nội dung chính: Dâng hương tưởng niệm và chung tay dọn dẹp vệ sinh, tôn tạo cảnh quan (nhổ cỏ, quét lá, lau chùi phần mộ).
+
+Đối tượng: Sinh viên Trường Đại học Khoa học tự nhiên, ĐHQG-HCM.
+
+🎁 QUYỀN LỢI KHI THAM GIA:
+
+Được ghi nhận hoạt động phong trào và cộng điểm rèn luyện theo quy chế.
+
+Cơ hội gắn kết bạn bè, cùng nhau làm những việc tử tế vì cộng đồng.","[""hoạt động tình nguyện"", ""offline"", ""cá nhân""]",Chi Đoàn 25DTV1 - Hành trình đến với địa chỉ đỏ “Dấu chân tuổi trẻ - Hướng về cội nguồn”,"🏮 [HÀNH TRÌNH ĐẾN VỚI ĐỊA CHỈ ĐỎ – ĐĂNG KÝ NGAY HOẠT ĐỘNG “DẤU CHÂN TUỔI TRẺ - HƯỚNG VỀ CỘI NGUỒN”] 🏮 Tiếp nối không khí sôi nổi của Tháng Thanh niên, chi Đoàn 25DTV1 tiếp tục mang đến một hoạt động ngoại khóa cực kỳ ý nghĩa để chúng ta cùng nhau thể hiện đạo lý ""Uống nước nhớ nguồn""! 📌 THÔNG TIN HOẠT ĐỘNG: Nội dung chính: Dâng hương tưởng niệm và chung tay dọn dẹp vệ sinh, tôn tạo cảnh quan (nhổ cỏ, quét lá, lau chùi phần mộ). Đối tượng: Sinh viên Trường Đại học Khoa học tự nhiên, ĐHQG-HCM. 🎁 QUYỀN LỢI KHI THAM GIA: Được ghi nhận hoạt động phong trào và theo quy chế. Cơ hội gắn kết bạn bè, cùng nhau làm những việc tử tế vì cộng đồng.",facebook (Chi Đoàn DTV1 K25 Khoa Điện tử - Viễn thông - HCMUS) | organizer: ĐK Khoa Công nghệ thông tin,https://www.facebook.com/permalink.php?story_fbid=pfbid0vwlj9sxqajzv1ffos7mjpzvpanimexxtrlq82aqmmmlpa8hgykysichwhrdslgsil&id=61582903113343,chi đoàn 25dtv1 hành trình đến với địa chỉ đỏ dấu chân tuổi trẻ hướng về cội nguồn,chi đoàn 25dtv1 hành trình đến với địa chỉ đỏ dấu chân tuổi trẻ hướng về cội nguồn,42
+CRAWL_CSV_197_DB_196,197,196,UFAM_0757,2,test,-1,4.5,C4,STRONG_IDENTITY,1186,test,True,chiến dịch|quyên góp|hoạt động tình nguyện|cá nhân,True,CLB Thư viện Trẻ - Chiến dịch gây quỹ 30k - Gieo ánh nắng tới miền sương,"//🌤️CHIẾN DỊCH GÂY QUỸ 30K - GIEO ÁNH NẮNG TỚI MIỀN SƯƠNG🌤️//
+Có hỗ trợ Giấy chứng nhận online
+💰 Hình thức đóng góp: Hiện kim
+🌱 Hướng dẫn tham gia:
+✅Bước 1: Quyên góp tối thiểu từ 30.000đ vào STK: 1050701935 (NGUYEN PHAM QUYNH NGUYEN) - Vietcombank (Ngân Hàng TMCP Ngoại thương Việt Nam).
+✅Bước 2: Tương tác với bài viết “Chiến dịch gây quỹ 30k - gieo ánh nắng tới miền sương” bằng cách: Like, comment và tag tên 2 người bạn của mình dưới phần bình luận.
+✅Bước 3: Share bài viết về trang cá nhân ở chế độ công khai với hashtag
+✅Bước 4: Điền link Google Forms nhận Giấy chứng nhận để cộng điểm rèn luyện/ngày công tác xã hội:
+
+📌 Lưu ý: Mọi người cần hoàn thành ĐẦY ĐỦ TẤT CẢ các bước để có thể nhận giấy chứng nhận
+
+☀️ Sự đóng góp mà bạn nghĩ là nhỏ nhoi, khi gộp với thật nhiều giọt nắng khác sẽ tạo thành một bức tranh yêu thương đầy màu sắc. Một bức tranh với những gam màu ấm nóng của tình yêu nhưng cũng không thiếu những sắc ngọt của tiếng cười và sự sẻ chia, đồng cảm. Đừng ngại ngần đóng góp, trở thành một người họa sĩ trong bức tranh của sự tử tế và viết tiếp vào những trang nhật ký của chính mình những dòng chữ ý nghĩa cho cuộc sống!","[""chiến dịch"", ""quyên góp"", ""hoạt động tình nguyện"", ""offline"", ""online"", ""cá nhân""]",CLB Thư viện Trẻ - Chiến dịch gây quỹ 30k - Gieo ánh nắng tới miền sương,"//🌤️CHIẾN DỊCH GÂY QUỸ 30K - GIEO ÁNH NẮNG TỚI MIỀN SƯƠNG🌤️// Có hỗ trợ Giấy chứng nhận online 💰 Hình thức đóng góp: Hiện kim 🌱 Hướng dẫn tham gia: ✅Bước 1: Quyên góp tối thiểu từ 30.000đ vào STK: 1050701935 (NGUYEN PHAM QUYNH NGUYEN) - Vietcombank (Ngân Hàng TMCP Ngoại thương Việt Nam). ✅Bước 2: Tương tác với bài viết “Chiến dịch gây quỹ 30k - gieo ánh nắng tới miền sương” bằng cách: Like, comment và tag tên 2 người bạn của mình dưới phần bình luận. ✅Bước 3: Share bài viết về trang cá nhân ở chế độ công khai với hashtag ✅Bước 4: Điền link Google Forms nhận Giấy chứng nhận để /ngày công tác xã hội: 📌 Lưu ý: Mọi người cần hoàn thành ĐẦY ĐỦ TẤT CẢ các bước để có thể nhận giấy chứng nhận ☀️ Sự đóng góp mà bạn nghĩ là nhỏ nhoi, khi gộp với thật nhiều giọt nắng khác sẽ tạo thành một bức tranh yêu thương đầy màu sắc. Một bức tranh với những gam màu ấm nóng của tình yêu nhưng cũng không thiếu những sắc ngọt của tiếng cười và sự sẻ chia, đồng cảm. Đừng ngại ngần đóng góp, trở thành một người họa sĩ trong bức tranh của sự tử tế và viết tiếp vào những trang nhật ký của chính mình những dòng chữ ý nghĩa cho cuộc sống!",facebook (CLB Thư viện Trẻ),https://www.facebook.com/booksandeveryone/posts/pfbid02trt4sgbfk5nkt2wm1xk4stdsatgplit1htwq5uvp4rammfvoxreu4eblcvtbq3chl,clb thư viện trẻ chiến dịch gây quỹ 30k gieo ánh nắng tới miền sương,clb thư viện trẻ chiến dịch gây quỹ 30k gieo ánh nắng tới miền sương,42

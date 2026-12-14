@@ -1,0 +1,20 @@
+{
+  "schema_version": "frozen-flat-knn-config-v1",
+  "frozen_at_utc": "2026-12-12T18:23:53.232278+00:00",
+  "selection_basis": "5-fold StratifiedGroupKFold on Dev Pool ONLY",
+  "A0_baseline": {
+    "k": 10,
+    "weighting": "positive_clip",
+    "query_profile": "title (V1) vs title_description_format (V3_san)"
+  },
+  "A1_tuned": {
+    "k": 5,
+    "weighting": "power2",
+    "note": "Tied A0 Top-1 on C2 (64.61%), higher Macro-F1 (0.399 vs 0.354) but lower Top-3; trailed slightly on C1 F3."
+  },
+  "decision_thresholds": {
+    "no_match_max_raw": 0.7,
+    "min_raw_for_predict": 0.78,
+    "min_margin_for_predict": 0.08
+  }
+}

@@ -1,0 +1,367 @@
+{
+  "schema_version": "rubric-improvement-split-summary-v1",
+  "generated_at_utc": "2026-12-12T17:47:04.840628+00:00",
+  "random_seed": 42,
+  "cohort1_verified_real_events": {
+    "total_records": 104,
+    "total_families": 100,
+    "train_records": 68,
+    "train_families": 64,
+    "dev_records": 17,
+    "dev_families": 17,
+    "dev_pool_total_records": 85,
+    "dev_pool_total_families": 81,
+    "locked_test_records": 19,
+    "locked_test_families": 19,
+    "locked_test_family_share": 0.19,
+    "cv_folds": 5,
+    "statistically_insufficient_test_criteria": [
+      "1.5",
+      "2.2",
+      "2.3",
+      "3.2",
+      "3.3",
+      "3.8",
+      "3.9",
+      "3.10",
+      "3.12",
+      "3.13",
+      "4.2",
+      "4.3",
+      "4.5",
+      "4.6"
+    ],
+    "per_criterion": {
+      "1.5": {
+        "total_records": 0,
+        "total_families": 0,
+        "train_records": 0,
+        "train_families": 0,
+        "dev_records": 0,
+        "dev_families": 0,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "zero_crawled_examples"
+      },
+      "1.6": {
+        "total_records": 12,
+        "total_families": 11,
+        "train_records": 8,
+        "train_families": 7,
+        "dev_records": 2,
+        "dev_families": 2,
+        "locked_test_records": 2,
+        "locked_test_families": 2,
+        "status": "ok"
+      },
+      "1.9": {
+        "total_records": 39,
+        "total_families": 38,
+        "train_records": 25,
+        "train_families": 24,
+        "dev_records": 6,
+        "dev_families": 6,
+        "locked_test_records": 8,
+        "locked_test_families": 8,
+        "status": "ok"
+      },
+      "2.2": {
+        "total_records": 0,
+        "total_families": 0,
+        "train_records": 0,
+        "train_families": 0,
+        "dev_records": 0,
+        "dev_families": 0,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "zero_crawled_examples"
+      },
+      "2.3": {
+        "total_records": 2,
+        "total_families": 2,
+        "train_records": 1,
+        "train_families": 1,
+        "dev_records": 1,
+        "dev_families": 1,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "statistically_insufficient_locked_test_support (<2 families)"
+      },
+      "3.1": {
+        "total_records": 8,
+        "total_families": 6,
+        "train_records": 5,
+        "train_families": 3,
+        "dev_records": 1,
+        "dev_families": 1,
+        "locked_test_records": 2,
+        "locked_test_families": 2,
+        "status": "ok"
+      },
+      "3.2": {
+        "total_records": 1,
+        "total_families": 1,
+        "train_records": 1,
+        "train_families": 1,
+        "dev_records": 0,
+        "dev_families": 0,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "statistically_insufficient_locked_test_support (<2 families)"
+      },
+      "3.3": {
+        "total_records": 2,
+        "total_families": 2,
+        "train_records": 1,
+        "train_families": 1,
+        "dev_records": 1,
+        "dev_families": 1,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "statistically_insufficient_locked_test_support (<2 families)"
+      },
+      "3.5": {
+        "total_records": 27,
+        "total_families": 27,
+        "train_records": 18,
+        "train_families": 18,
+        "dev_records": 4,
+        "dev_families": 4,
+        "locked_test_records": 5,
+        "locked_test_families": 5,
+        "status": "ok"
+      },
+      "3.8": {
+        "total_records": 0,
+        "total_families": 0,
+        "train_records": 0,
+        "train_families": 0,
+        "dev_records": 0,
+        "dev_families": 0,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "zero_crawled_examples"
+      },
+      "3.9": {
+        "total_records": 0,
+        "total_families": 0,
+        "train_records": 0,
+        "train_families": 0,
+        "dev_records": 0,
+        "dev_families": 0,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "zero_crawled_examples"
+      },
+      "3.10": {
+        "total_records": 0,
+        "total_families": 0,
+        "train_records": 0,
+        "train_families": 0,
+        "dev_records": 0,
+        "dev_families": 0,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "zero_crawled_examples"
+      },
+      "3.12": {
+        "total_records": 0,
+        "total_families": 0,
+        "train_records": 0,
+        "train_families": 0,
+        "dev_records": 0,
+        "dev_families": 0,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "zero_crawled_examples"
+      },
+      "3.13": {
+        "total_records": 0,
+        "total_families": 0,
+        "train_records": 0,
+        "train_families": 0,
+        "dev_records": 0,
+        "dev_families": 0,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "zero_crawled_examples"
+      },
+      "4.2": {
+        "total_records": 0,
+        "total_families": 0,
+        "train_records": 0,
+        "train_families": 0,
+        "dev_records": 0,
+        "dev_families": 0,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "zero_crawled_examples"
+      },
+      "4.3": {
+        "total_records": 7,
+        "total_families": 7,
+        "train_records": 5,
+        "train_families": 5,
+        "dev_records": 1,
+        "dev_families": 1,
+        "locked_test_records": 1,
+        "locked_test_families": 1,
+        "status": "statistically_insufficient_locked_test_support (<2 families)"
+      },
+      "4.5": {
+        "total_records": 6,
+        "total_families": 6,
+        "train_records": 4,
+        "train_families": 4,
+        "dev_records": 1,
+        "dev_families": 1,
+        "locked_test_records": 1,
+        "locked_test_families": 1,
+        "status": "statistically_insufficient_locked_test_support (<2 families)"
+      },
+      "4.6": {
+        "total_records": 0,
+        "total_families": 0,
+        "train_records": 0,
+        "train_families": 0,
+        "dev_records": 0,
+        "dev_families": 0,
+        "locked_test_records": 0,
+        "locked_test_families": 0,
+        "status": "zero_crawled_examples"
+      }
+    }
+  },
+  "cohort2_official_title_sample": {
+    "raw_primary_cohort_records": 900,
+    "excluded_due_to_c1_locked_test_overlap": 20,
+    "cohort2_dev_cv_records": 746,
+    "cohort2_dev_cv_families": 685,
+    "cohort2_hist_holdout_records": 134,
+    "cohort2_hist_holdout_status": "HISTORICALLY_OBSERVED_NOT_INDEPENDENT",
+    "per_criterion": {
+      "1.5": {
+        "cohort2_dev_cv_records": 2,
+        "cohort2_dev_cv_families": 2,
+        "cohort2_hist_holdout_records": 1,
+        "cohort2_hist_holdout_families": 1
+      },
+      "1.6": {
+        "cohort2_dev_cv_records": 37,
+        "cohort2_dev_cv_families": 30,
+        "cohort2_hist_holdout_records": 6,
+        "cohort2_hist_holdout_families": 6
+      },
+      "1.9": {
+        "cohort2_dev_cv_records": 199,
+        "cohort2_dev_cv_families": 189,
+        "cohort2_hist_holdout_records": 35,
+        "cohort2_hist_holdout_families": 34
+      },
+      "2.2": {
+        "cohort2_dev_cv_records": 1,
+        "cohort2_dev_cv_families": 1,
+        "cohort2_hist_holdout_records": 0,
+        "cohort2_hist_holdout_families": 0
+      },
+      "2.3": {
+        "cohort2_dev_cv_records": 6,
+        "cohort2_dev_cv_families": 6,
+        "cohort2_hist_holdout_records": 1,
+        "cohort2_hist_holdout_families": 1
+      },
+      "3.1": {
+        "cohort2_dev_cv_records": 23,
+        "cohort2_dev_cv_families": 22,
+        "cohort2_hist_holdout_records": 5,
+        "cohort2_hist_holdout_families": 5
+      },
+      "3.2": {
+        "cohort2_dev_cv_records": 9,
+        "cohort2_dev_cv_families": 9,
+        "cohort2_hist_holdout_records": 2,
+        "cohort2_hist_holdout_families": 2
+      },
+      "3.3": {
+        "cohort2_dev_cv_records": 39,
+        "cohort2_dev_cv_families": 39,
+        "cohort2_hist_holdout_records": 8,
+        "cohort2_hist_holdout_families": 8
+      },
+      "3.5": {
+        "cohort2_dev_cv_records": 247,
+        "cohort2_dev_cv_families": 228,
+        "cohort2_hist_holdout_records": 45,
+        "cohort2_hist_holdout_families": 42
+      },
+      "3.8": {
+        "cohort2_dev_cv_records": 7,
+        "cohort2_dev_cv_families": 7,
+        "cohort2_hist_holdout_records": 1,
+        "cohort2_hist_holdout_families": 1
+      },
+      "3.9": {
+        "cohort2_dev_cv_records": 0,
+        "cohort2_dev_cv_families": 0,
+        "cohort2_hist_holdout_records": 0,
+        "cohort2_hist_holdout_families": 0
+      },
+      "3.10": {
+        "cohort2_dev_cv_records": 0,
+        "cohort2_dev_cv_families": 0,
+        "cohort2_hist_holdout_records": 0,
+        "cohort2_hist_holdout_families": 0
+      },
+      "3.12": {
+        "cohort2_dev_cv_records": 14,
+        "cohort2_dev_cv_families": 13,
+        "cohort2_hist_holdout_records": 2,
+        "cohort2_hist_holdout_families": 2
+      },
+      "3.13": {
+        "cohort2_dev_cv_records": 1,
+        "cohort2_dev_cv_families": 1,
+        "cohort2_hist_holdout_records": 0,
+        "cohort2_hist_holdout_families": 0
+      },
+      "4.2": {
+        "cohort2_dev_cv_records": 7,
+        "cohort2_dev_cv_families": 3,
+        "cohort2_hist_holdout_records": 2,
+        "cohort2_hist_holdout_families": 1
+      },
+      "4.3": {
+        "cohort2_dev_cv_records": 87,
+        "cohort2_dev_cv_families": 78,
+        "cohort2_hist_holdout_records": 15,
+        "cohort2_hist_holdout_families": 15
+      },
+      "4.5": {
+        "cohort2_dev_cv_records": 66,
+        "cohort2_dev_cv_families": 66,
+        "cohort2_hist_holdout_records": 11,
+        "cohort2_hist_holdout_families": 11
+      },
+      "4.6": {
+        "cohort2_dev_cv_records": 1,
+        "cohort2_dev_cv_families": 1,
+        "cohort2_hist_holdout_records": 0,
+        "cohort2_hist_holdout_families": 0
+      }
+    }
+  },
+  "zero_leakage_checks": {
+    "c1_dev_vs_locked_test_family_overlap": 0,
+    "c1_dev_vs_locked_test_record_overlap": 0,
+    "c1_dev_vs_locked_test_url_overlap": 0,
+    "c2_dev_vs_c1_locked_test_family_overlap": 0,
+    "c2_dev_vs_c1_locked_test_stt_overlap": 0,
+    "all_cv_folds_family_disjoint": true
+  },
+  "manifest_sha256": {
+    "train_manifest.csv": "c0917f9915588dcffc3ca087c9dff102972dff2c162ddec091c60209a90d05cb",
+    "dev_manifest.csv": "2c2fefcc18227107cf52ddfe06a8b18ae49432c0e776007f937a1c6baf7d5a15",
+    "locked_test_manifest.csv": "7dbabe2f677f2ae82c342d3161e008eda37d9d0714638353e1c91d0dc4584731",
+    "cohort2_dev_cv_manifest.csv": "260d88f14ba39df1b44ba68170c048584b77d342450a14d714f4e51b95699b06"
+  }
+}
