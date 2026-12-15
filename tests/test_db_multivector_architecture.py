@@ -303,7 +303,7 @@ class TestDBMultiVectorArchitecture(unittest.TestCase):
         self.assertEqual(norm_a.fee_vnd, 25000)
         self.assertEqual(norm_a.online_mode, "offline")
         self.assertEqual(norm_a.target_audience.cohorts, ["K24", "K25"])
-        self.assertEqual(norm_a.target_audience.faculties, ["CNTT"])
+        self.assertEqual(norm_a.target_audience.faculties, ["Khoa Công nghệ Thông tin"])
         self.assertEqual(norm_a.metadata["db_min_credit"], 4)
         self.assertEqual(parse_coordinate_string(norm_a.metadata["coordinate"]), (10.7629, 106.6822))
 
@@ -366,7 +366,28 @@ class TestDBMultiVectorArchitecture(unittest.TestCase):
         self.assertEqual(profile.cohort, "K24")
         self.assertEqual(profile.participated_event_ids, [f"db_{id_b}"])
         self.assertIn("AI", profile.free_text or "")
-        self.assertIn("seminar", profile.free_text or "")
+        self.assertEqual(profile.format_chips, ["fmt_seminar", "fmt_contest"])
+        self.assertIsNotNone(profile.user_vec)
+
+        # Edge case: DB user whose preferences all map to canonical chips (free_text is None)
+        self.db.insert_record(
+            "users",
+            {
+                "user_id": "24120002",
+                "school_id": 1,
+                "start_year": 2024,
+                "preferred_topics": ["ai_tech"],
+                "preferred_formats": ["seminar"],
+            },
+            raise_on_error=True,
+        )
+        chip_only_profile = build_demo_profile_from_db_user("24120002", db=self.db, embedder=self.embedder)
+        self.assertIsNotNone(chip_only_profile)
+        assert chip_only_profile is not None
+        self.assertEqual(chip_only_profile.interest_chips, ["it_ai"])
+        self.assertEqual(chip_only_profile.format_chips, ["fmt_seminar"])
+        self.assertIsNone(chip_only_profile.free_text)
+        self.assertIsNotNone(chip_only_profile.user_vec)
 
     # ------------------------------------------------------------------
     # 3. Classification 3-Vector Profiles & Independent Branch Routing

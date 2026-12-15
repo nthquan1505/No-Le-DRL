@@ -366,10 +366,18 @@ def build_demo_profile_from_db_user(
         return None
 
     serialized = _serialize_db_user_record(user_row, db=db, db_path=db_path, config=config)
+    interest_chips = list(serialized.get("interest_chips") or [])
+    format_chips = list(serialized.get("format_chips") or [])
     free_text = serialized["free_text"] or None
     user_vec = (
-        l2_normalize(embedder.encode_query(free_text))
-        if (embedder is not None and free_text)
+        build_demo_user_vector(
+            interest_chips,
+            free_text,
+            embedder,
+            config=config,
+            format_chips=format_chips,
+        )
+        if embedder is not None
         else None
     )
     _, resolved_w = resolve_demo_weights("custom", serialized["weights"], config=config)
@@ -379,7 +387,8 @@ def build_demo_profile_from_db_user(
         school=serialized.get("school_name"),
         cohort=serialized["cohort"],
         faculty=serialized.get("faculty"),
-        interest_chips=[],
+        interest_chips=interest_chips,
+        format_chips=format_chips,
         free_text=free_text,
         user_vec=user_vec,
         home_campus=serialized["home_campus"],
