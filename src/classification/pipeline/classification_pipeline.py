@@ -45,7 +45,11 @@ from src.classification.output.result_writer import (
 )
 from src.classification.retrieval.rubric_retriever import RubricRetriever
 from src.classification.retrieval.sample_retriever import SampleRetriever
-from src.db_event_adapter import write_classification_category_to_db
+from src.db_event_adapter import (
+    compute_events_fingerprint,
+    write_classification_category_to_db,
+    write_classification_review_to_db,
+)
 from src.embedder import is_e5_runtime_available
 from src.signals import (
     ClassificationCompletedSignal,
@@ -261,25 +265,46 @@ class ClassificationPipeline:
                 )
                 cls_payload = decision_handler.decide(prediction=prediction, event=raw_event)
 
-                if should_write_db and raw_event.get("event_id") is not None:
-                    if cls_payload.get("status") == "PREDICTED":
-                        ok_upd = write_classification_category_to_db(
-                            int(raw_event["event_id"]),
-                            cls_payload.get("predicted_group_id"),
-                            predicted_criterion_ref=cls_payload.get("predicted_criterion_ref"),
+            if should_write_db and raw_event.get("event_id") is not None:
+                event_id = int(raw_event["event_id"])
+                if cls_payload.get("status") == "PREDICTED":
+                    ok_upd = write_classification_category_to_db(
+                        event_id,
+                        cls_payload.get("predicted_group_id"),
+                        predicted_criterion_ref=cls_payload.get("predicted_criterion_ref"),
+                        db=db,
+                        db_path=assets.events_path,
+                    )
+                    if ok_upd:
+                        db_categories_updated += 1
+                        review_saved = write_classification_review_to_db(
+                            event_id,
+                            None,
                             db=db,
                             db_path=assets.events_path,
                         )
-                        if ok_upd:
-                            db_categories_updated += 1
-                    elif not only_unclassified and raw_event.get("db_category") is not None:
+                        if not review_saved:
+                            logger.warning("Could not clear classification review data for event %s", event_id)
+                    else:
+                        logger.warning("Could not save predicted category for event %s", event_id)
+                else:
+                    if not only_unclassified and raw_event.get("db_category") is not None:
                         write_classification_category_to_db(
-                            int(raw_event["event_id"]),
+                            event_id,
                             None,
                             db=db,
                             db_path=assets.events_path,
                             clear_if_none=True,
                         )
+                    review_saved = write_classification_review_to_db(
+                        event_id,
+                        cls_payload,
+                        source_fingerprint=compute_events_fingerprint([raw_event]),
+                        db=db,
+                        db_path=assets.events_path,
+                    )
+                    if not review_saved:
+                        logger.warning("Could not save classification review data for event %s", event_id)
 
             status = cls_payload["status"]
             status_counts[status] = status_counts.get(status, 0) + 1

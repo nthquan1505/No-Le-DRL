@@ -455,3 +455,32 @@ def write_classification_category_to_db(
         fallback=0,
     )
     return updated > 0
+
+
+def write_classification_review_to_db(
+    event_id: int,
+    classification: Optional[Dict[str, Any]],
+    *,
+    source_fingerprint: Optional[str] = None,
+    db: Optional[DRLDatabaseManager] = None,
+    db_path: Optional[Union[str, Path]] = None,
+) -> bool:
+    """Persist compact classifier review suggestions without changing the event category."""
+    review_json: Optional[str] = None
+    if classification is not None:
+        review = {
+            "status": classification.get("status"),
+            "suggested_candidates": classification.get("suggested_candidates") or [],
+            "review_reasons": classification.get("review_reasons") or [],
+            "source_fingerprint": source_fingerprint,
+        }
+        review_json = json.dumps(review, ensure_ascii=False, allow_nan=False)
+
+    manager = db if db is not None else get_drl_db(db_path=db_path)
+    updated = manager.update_records(
+        "events",
+        {"classification_review_json": review_json},
+        {"event_id": int(event_id)},
+        fallback=0,
+    )
+    return updated > 0

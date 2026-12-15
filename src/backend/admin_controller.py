@@ -390,6 +390,53 @@ async def admin_classify_events(body: Optional[ClassifyRequest] = None):
     return {"status": "ok", **result}
 
 
+@router.get(
+    "/api/admin/events/{event_id}/classification-review",
+    dependencies=[Depends(require_admin)],
+)
+def admin_get_event_classification_review(event_id: int):
+    """Return fresh classifier suggestions for an event without exposing them publicly."""
+    from database import get_drl_db
+    from src.db_event_adapter import compute_events_fingerprint, db_row_to_classification_event
+
+    db = get_drl_db()
+    row = db.fetch_one(
+        "SELECT * FROM events WHERE event_id = ?;",
+        (int(event_id),),
+        table="events",
+        fallback=None,
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="Event not found.")
+
+    raw_review = row.get("classification_review_json")
+    if not raw_review:
+        return {"status": None, "suggested_candidates": [], "review_reasons": [], "stale": False}
+    try:
+        review = json.loads(raw_review)
+    except (TypeError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=500, detail="Stored classification review data is invalid.") from exc
+    if not isinstance(review, dict):
+        raise HTTPException(status_code=500, detail="Stored classification review data is invalid.")
+    candidates = review.get("suggested_candidates", [])
+    reasons = review.get("review_reasons", [])
+    if (
+        not isinstance(candidates, list)
+        or not all(isinstance(candidate, dict) for candidate in candidates)
+        or not isinstance(reasons, list)
+    ):
+        raise HTTPException(status_code=500, detail="Stored classification review data is invalid.")
+
+    current_fingerprint = compute_events_fingerprint([db_row_to_classification_event(row)])
+    stale = review.get("source_fingerprint") != current_fingerprint
+    return {
+        "status": "STALE" if stale else review.get("status"),
+        "suggested_candidates": [] if stale else candidates,
+        "review_reasons": [] if stale else reasons,
+        "stale": stale,
+    }
+
+
 @router.get("/api/admin/users", dependencies=[Depends(require_admin)])
 def admin_list_users():
     """List registered client users with event subscription counts and total credits."""
@@ -937,6 +984,8 @@ async def admin_update_event_classification(
         if has_category:
             update_fields["category"] = new_category
             update_fields["min_credit"] = new_credit
+            if new_category is not None:
+                update_fields["classification_review_json"] = None
         elif explicit_credit is not None:
             update_fields["min_credit"] = new_credit
         if has_eligible_schools:
