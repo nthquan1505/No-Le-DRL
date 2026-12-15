@@ -292,31 +292,43 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
             "Current Semester Active",
             start_iso="2026-12-10T08:00:00+07:00",
             end_iso="2026-12-10T11:00:00+07:00",
-            semester="HK1, 26-27",
         )
         ev_old_sem_no_dates = self._insert_event(
             "Old Semester Without Dates",
-            semester="HK2, 25-26",
+            created_at="2026-03-10T08:00:00+07:00",
+        )
+        ev_old_sem_dated = self._insert_event(
+            "Old Semester Dated",
+            start_iso="2026-06-10T08:00:00+07:00",
+            end_iso="2026-06-10T11:00:00+07:00",
         )
         ev_other_sem_future_end = self._insert_event(
-            "Other Semester Future End",
+            "Future Semester Upcoming",
             start_iso="2027-02-10T08:00:00+07:00",
             end_iso="2027-02-10T11:00:00+07:00",
-            semester="HK2, 26-27",
         )
         ev_cur_sem_ended = self._insert_event(
             "Current Semester Ended",
             start_iso="2026-11-20T08:00:00+07:00",
             end_iso="2026-11-20T11:00:00+07:00",
-            semester="HK1, 26-27",
         )
 
         with patch.object(client_ctrl, "get_drl_db", return_value=self.db):
             with TestClient(self.app) as client:
+                # Default discover (`semester` omitted/`all`): hides strictly past semesters & ended events,
+                # while keeping current active AND future-semester upcoming events visible.
                 res = client.post("/api/client/discover", json={"reference_now": ref_now})
                 self.assertEqual(res.status_code, 200)
                 ids = {int(e["event_id"]) for e in res.json()["events"]}
-                self.assertEqual(ids, {ev_cur_sem})
+                self.assertEqual(ids, {ev_cur_sem, ev_other_sem_future_end})
+
+                # Explicit semester filter still restricts to HK1, 26-27 only
+                res_hk1 = client.post(
+                    "/api/client/discover",
+                    json={"reference_now": ref_now, "semester": "HK1, 26-27"},
+                )
+                self.assertEqual(res_hk1.status_code, 200)
+                self.assertEqual({int(e["event_id"]) for e in res_hk1.json()["events"]}, {ev_cur_sem})
 
                 res_inc = client.post(
                     "/api/client/discover",
@@ -326,11 +338,18 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
                 by_id = {int(e["event_id"]): e for e in res_inc.json()["events"]}
                 self.assertEqual(
                     set(by_id.keys()),
-                    {ev_cur_sem, ev_old_sem_no_dates, ev_other_sem_future_end, ev_cur_sem_ended},
+                    {
+                        ev_cur_sem,
+                        ev_old_sem_no_dates,
+                        ev_old_sem_dated,
+                        ev_other_sem_future_end,
+                        ev_cur_sem_ended,
+                    },
                 )
                 self.assertFalse(by_id[ev_cur_sem]["is_ended"])
                 self.assertTrue(by_id[ev_old_sem_no_dates]["is_ended"])
-                self.assertTrue(by_id[ev_other_sem_future_end]["is_ended"])
+                self.assertTrue(by_id[ev_old_sem_dated]["is_ended"])
+                self.assertFalse(by_id[ev_other_sem_future_end]["is_ended"])
                 self.assertTrue(by_id[ev_cur_sem_ended]["is_ended"])
 
 

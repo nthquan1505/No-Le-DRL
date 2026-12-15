@@ -144,17 +144,32 @@ def _is_subscription_done(sub_row: Optional[Dict[str, Any]]) -> bool:
     return bool(sub_row and str(sub_row.get("status") or "").strip().lower() == "done")
 
 
+def _semester_sort_key(label: str) -> Tuple[int, int, str]:
+    m = re.match(r"^\s*HK\s*(\d+)\s*,\s*(\d{2,4})\s*[-–/]\s*(\d{2,4})\s*$", label, re.IGNORECASE)
+    if m:
+        term_no = int(m.group(1))
+        y1 = int(m.group(2)) % 100
+        return (y1, term_no, label)
+    return (-1, -1, label)
+
+
 def _is_event_ended(
     ev_row: Dict[str, Any],
     now_dt: datetime,
     *,
     program: Optional[str] = None,
 ) -> bool:
-    """Return True if an event is from a non-current semester or past its end datetime (or start-day/deadline fallback when end is omitted)."""
+    """Return True if an event belongs to a strictly past semester or is past its end datetime (or start-day/deadline fallback when end is omitted)."""
     current_sem = infer_semester_label(now_dt, program=program)
     ev_sem = infer_event_semester(ev_row, program=program) or ""
-    if current_sem and ev_sem and ev_sem.lower() != current_sem.lower():
-        return True
+    if current_sem and ev_sem:
+        cur_key = _semester_sort_key(current_sem)
+        ev_key = _semester_sort_key(ev_sem)
+        if cur_key[0] >= 0 and ev_key[0] >= 0:
+            if ev_key[:2] < cur_key[:2]:
+                return True
+        elif ev_sem.lower() != current_sem.lower():
+            return True
 
     ev_end = _parse_iso_utc7(ev_row.get("event_end_datetime"))
     if ev_end is not None:
@@ -269,15 +284,6 @@ _DEFAULT_SEMESTERS: Tuple[str, ...] = (
     "HK2, 25-26",
     "HK1, 25-26",
 )
-
-
-def _semester_sort_key(label: str) -> Tuple[int, int, str]:
-    m = re.match(r"^\s*HK\s*(\d+)\s*,\s*(\d{2,4})\s*[-–/]\s*(\d{2,4})\s*$", label, re.IGNORECASE)
-    if m:
-        term_no = int(m.group(1))
-        y1 = int(m.group(2)) % 100
-        return (y1, term_no, label)
-    return (-1, -1, label)
 
 
 def _list_available_semesters(
