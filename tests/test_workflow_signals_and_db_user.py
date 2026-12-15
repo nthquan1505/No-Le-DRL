@@ -18,7 +18,7 @@ import numpy as np
 
 from configs.model_config import PROJECT_ROOT
 import database
-from database.drl_db_manager import DRLDatabaseManager
+from database.drl_db_manager import DRLDatabaseManager, parse_event_category
 from src.backend.runtime import connect_server_pipeline_signals
 from src.credit_calculation.credit_calculator import update_missing_min_credits
 from src.embedder import BaseEmbedder
@@ -169,7 +169,9 @@ class TestWorkflowSignalsAndDBUser(unittest.TestCase):
             ev_after = self.db.fetch_one("SELECT * FROM events WHERE event_id = ?;", (res.event_id,), table="events")
             assert ev_after is not None
             self.assertIsNotNone(ev_after["category"])
-            self.assertGreater(ev_after["category"], 0)
+            parsed_cat, _ = parse_event_category(ev_after["category"])
+            self.assertIsNotNone(parsed_cat)
+            self.assertGreater(parsed_cat, 0)
             self.assertIsNotNone(ev_after["min_credit"])
             self.assertGreater(ev_after["min_credit"], 0)
             self.assertEqual(events_fired[:3], ["EXT", "CLF", "CRD"])

@@ -155,12 +155,23 @@ class TestExistingProblemsFixes(unittest.TestCase):
         self.assertTrue(bool(row["has_completed_tour"]))
 
     def test_06_smtp_dispatcher_idempotent(self) -> None:
-        nid = self.db.insert_record(
+        nid_blocked = self.db.insert_record(
             "notifications",
             {
                 "user_id": "u_test",
                 "type": "reminder_attend",
                 "content": "Sự kiện sắp diễn ra!",
+                "is_read": False,
+                "created_at": "2026-12-09T12:00:00+07:00",
+            },
+            raise_on_error=True,
+        )
+        nid_allowed = self.db.insert_record(
+            "notifications",
+            {
+                "user_id": "u_test",
+                "type": "update",
+                "content": "Cập nhật thời gian sự kiện!",
                 "is_read": False,
                 "created_at": "2026-12-09T12:00:00+07:00",
             },
@@ -172,8 +183,13 @@ class TestExistingProblemsFixes(unittest.TestCase):
             {"SMTP_USER": "bot@gmail.com", "SMTP_PASS": "abcd1234abcd1234", "APP_BASE_URL": "https://demo.ngrok.dev"},
         ), patch("src.notification.dispatcher.smtplib.SMTP") as mock_smtp:
             mock_smtp.return_value.__enter__.return_value = mock_smtp_inst
-            sent1 = dispatch_notification_email_sync(int(nid), "u_test", "reminder_attend", "Hello", db=self.db)
-            sent2 = dispatch_notification_email_sync(int(nid), "u_test", "reminder_attend", "Hello", db=self.db)
+            # Disallowed reminder type never dispatches SMTP email
+            self.assertFalse(
+                dispatch_notification_email_sync(int(nid_blocked), "u_test", "reminder_attend", "Hello", db=self.db)
+            )
+            # Allowed type dispatches once and is idempotent on repeat
+            sent1 = dispatch_notification_email_sync(int(nid_allowed), "u_test", "update", "Hello", db=self.db)
+            sent2 = dispatch_notification_email_sync(int(nid_allowed), "u_test", "update", "Hello", db=self.db)
             self.assertTrue(sent1)
             self.assertFalse(sent2)  # Idempotent: already recorded as sent
             self.assertEqual(mock_smtp_inst.sendmail.call_count, 1)

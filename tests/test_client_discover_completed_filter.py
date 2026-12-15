@@ -269,6 +269,17 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
             start_iso=f"{d_prev.isoformat()}T08:00:00+07:00",
             end_iso=f"{d_prev.isoformat()}T10:00:00+07:00",
         )
+        ev_untracked_today = self._insert_event(
+            "Untracked Today Event",
+            start_iso=f"{d0.isoformat()}T15:00:00+07:00",
+            end_iso=f"{d0.isoformat()}T17:00:00+07:00",
+        )
+        for sub_eid in (ev_today, ev_multi, ev_too_far, ev_yesterday):
+            self.db.insert_record(
+                "event_subscription",
+                {"user_id": "U1", "event_id": sub_eid, "status": "registered"},
+                raise_on_error=True,
+            )
 
         with patch.object(client_ctrl, "get_drl_db", return_value=self.db):
             with TestClient(self.app) as client:
@@ -284,6 +295,7 @@ class ClientDiscoverCompletedFilterTests(unittest.TestCase):
                 self.assertEqual(all_ids, {ev_today, ev_multi})
                 self.assertNotIn(ev_too_far, all_ids)
                 self.assertNotIn(ev_yesterday, all_ids)
+                self.assertNotIn(ev_untracked_today, all_ids)
 
     def test_discover_hides_non_current_semester_events_by_default(self) -> None:
         ref_now = "2026-12-04T12:00:00+07:00"  # HK1, 26-27
