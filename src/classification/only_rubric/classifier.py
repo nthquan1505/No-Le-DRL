@@ -22,6 +22,7 @@ from src.classification.embeddings.event_text_builder import (
     build_classification_profile_text,
     check_event_classifiable,
 )
+from src.classification.only_rubric.boundary_reranker import BoundaryPairReranker
 from src.classification.only_rubric.criterion_retriever import (
     CriterionRetriever,
     DEFAULT_FAMILY_WEIGHTS,
@@ -84,6 +85,12 @@ class OnlyRubricConfig:
     require_3_3_mobilization_cue: bool = True
     min_text_tokens_for_auto_predict: int = 3
     enforce_non_event_guard: bool = True
+    # Pairwise boundary reranker (1.9<->3.5, 1.6<->3.5, 3.1<->3.5, 4.3<->4.5)
+    enable_boundary_reranker: bool = True
+    boundary_activation_gap: float = 0.035
+    boundary_max_rerank_shift: float = 0.025
+    boundary_cross_group_weight: float = 0.0
+    boundary_cue_step: float = 0.008
 
     def canonical_query_profile(self) -> str:
         if self.query_profile not in QUERY_PROFILE_ALIASES:
@@ -176,6 +183,16 @@ class OnlyRubricClassifier:
             config=self.config.decision_policy,
             calibrator=calibrator,
         )
+        self.boundary_reranker = (
+            BoundaryPairReranker(
+                activation_gap=self.config.boundary_activation_gap,
+                max_rerank_shift=self.config.boundary_max_rerank_shift,
+                cross_group_direct_weight=self.config.boundary_cross_group_weight,
+                cue_step=self.config.boundary_cue_step,
+            )
+            if self.config.enable_boundary_reranker
+            else None
+        )
 
     @classmethod
     def from_rubric_path(
@@ -236,6 +253,30 @@ class OnlyRubricClassifier:
             group_expand_margin=self.config.group_expand_margin,
         )
 
+        # Step 2b (Optional): Explainable pairwise boundary reranking for 1.9<->3.5, 1.6<->3.5, 3.1<->3.5, 4.3<->4.5
+        boundary_events = ()
+        if self.boundary_reranker is not None:
+            direct_group_scores = {
+                g.group_ref: float(g.direct_score)
+                for g in group_result.ranked_groups
+                if g.direct_score is not None
+            }
+            global_criteria, boundary_events = self.boundary_reranker.rerank(
+                event=event,
+                global_entries=global_criteria,
+                direct_group_scores=direct_group_scores,
+            )
+            if boundary_events:
+                global_scores_map = {e.criterion_ref: e.final_score for e in global_criteria}
+                group_result = self.group_scorer.score_groups(
+                    query_vector=query_vector,
+                    rubric=self.rubric,
+                    index=self.prototype_index,
+                    criterion_scores_by_ref=global_scores_map,
+                    top_k_groups=top_k_g,
+                    group_expand_margin=self.config.group_expand_margin,
+                )
+
         # Step 3: Retrieve criteria under GLOBAL_CRITERION or SOFT_HIERARCHICAL
         criterion_result = self.criterion_retriever.retrieve(
             global_entries=global_criteria,
@@ -271,6 +312,7 @@ class OnlyRubricClassifier:
             config_hash=self.config_hash,
             query_profile=profile_label,
             event_id=event_id,
+            boundary_rerank_events=boundary_events,
         )
 
     def classify_event(self, event: Dict[str, Any]) -> Dict[str, Any]:

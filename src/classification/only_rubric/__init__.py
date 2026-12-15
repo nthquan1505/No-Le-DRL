@@ -1,5 +1,9 @@
 """Standalone Only-Rubric v3.2 event classification package."""
 
+from src.classification.only_rubric.boundary_reranker import (
+    BoundaryPairReranker,
+    BoundaryRerankEvent,
+)
 from src.classification.only_rubric.classifier import (
     OnlyRubricAlgorithmAdapter,
     OnlyRubricClassifier,
@@ -58,6 +62,8 @@ from src.classification.only_rubric.serializer import serialize_only_rubric_resu
 __all__ = [
     "AGGREGATION_MODES",
     "AnchorRecord",
+    "BoundaryPairReranker",
+    "BoundaryRerankEvent",
     "CANDIDATE_STRATEGIES",
     "CHILD_POOLING_MODES",
     "CriterionRetrievalResult",

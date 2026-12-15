@@ -592,3 +592,85 @@ def test_12_real_rubric_v32_file_verification() -> None:
     assert rubric.criteria["4.6"].edge_case is True
     assert rubric.criteria["3.1"].event_matchable is True
     assert rubric.criteria["3.10"].event_matchable is False
+
+
+def test_13_boundary_pair_reranker_four_pairs_and_mixed_abstention() -> None:
+    from src.classification.only_rubric import BoundaryPairReranker, CriterionScoreEntry
+
+    reranker = BoundaryPairReranker(activation_gap=0.04, max_rerank_shift=0.025)
+
+    def _entry(ref: str, grp: str, score: float) -> CriterionScoreEntry:
+        return CriterionScoreEntry(
+            rank=1,
+            criterion_ref=ref,
+            group_ref=grp,
+            official_name=ref,
+            final_score=score,
+            positive_score=score,
+            max_raw_positive_similarity=score,
+            max_negative_similarity=None,
+            contrastive_penalty=0.0,
+            family_scores={"official_definition": score},
+            family_contributions={"official_definition": score},
+            supporting_families_count=1,
+            positive_prototype_count=1,
+            top_positive_hits=(),
+            top_negative_hits=(),
+        )
+
+    # 1) 1.9 vs 3.5: academic seminar (C1 > C3 + academic cues) should flip 3.5 -> 1.9
+    res_19, evs_19 = reranker.rerank(
+        event={"title": "Seminar học thuật nghiên cứu khoa học bộ môn", "description": "Báo cáo viên giảng viên chia sẻ chuyên đề"},
+        global_entries=[_entry("3.5", "C3", 0.850), _entry("1.9", "C1", 0.845)],
+        direct_group_scores={"C1": 0.86, "C3": 0.82},
+    )
+    assert res_19[0].criterion_ref == "1.9"
+    assert any(e.pair == "1.9<->3.5" and e.winner == "1.9" for e in evs_19)
+
+    # 2) 1.6 vs 3.5: Olympic faculty academic competition should flip 3.5 -> 1.6
+    res_16, evs_16 = reranker.rerank(
+        event={"title": "Kỳ thi Olympic Toán sinh viên cấp Khoa", "description": "Cuộc thi học thuật vòng loại toàn trường"},
+        global_entries=[_entry("3.5", "C3", 0.850), _entry("1.6", "C1", 0.844)],
+        direct_group_scores={"C1": 0.85, "C3": 0.81},
+    )
+    assert res_16[0].criterion_ref == "1.6"
+    assert any(e.pair == "1.6<->3.5" and e.winner == "1.6" for e in evs_16)
+
+    # 3) 3.1 vs 3.5: organizational level — cấp trường + cuộc thi văn nghệ -> 3.1; cấp lớp chi đoàn -> 3.5
+    res_31, _ = reranker.rerank(
+        event={"title": "Hội thi Văn nghệ truyền thống cấp Trường", "description": "Đoàn trường tổ chức vòng chung kết"},
+        global_entries=[_entry("3.5", "C3", 0.850), _entry("3.1", "C3", 0.845)],
+        direct_group_scores={"C3": 0.85},
+    )
+    assert res_31[0].criterion_ref == "3.1"
+
+    res_35, _ = reranker.rerank(
+        event={"title": "Sinh hoạt Chi đoàn cấp lớp giao lưu văn nghệ", "description": "Ban cán sự lớp tổ chức minigame"},
+        global_entries=[_entry("3.1", "C3", 0.850), _entry("3.5", "C3", 0.846)],
+        direct_group_scores={"C3": 0.85},
+    )
+    assert res_35[0].criterion_ref == "3.5"
+
+    # 4) 4.3 vs 4.5: pure donation -> 4.5; direct volunteering -> 4.3; mixed -> zero shift!
+    res_45, _ = reranker.rerank(
+        event={"title": "Chương trình quyên góp gây quỹ ủng hộ đồng bào", "description": "Đóng góp qua số tài khoản STK hoặc mua hàng gây quỹ"},
+        global_entries=[_entry("4.3", "C4", 0.850), _entry("4.5", "C4", 0.844)],
+        direct_group_scores={"C4": 0.86},
+    )
+    assert res_45[0].criterion_ref == "4.5"
+
+    res_43, _ = reranker.rerank(
+        event={"title": "Chiến dịch tình nguyện Mùa hè xanh ra quân dọn rác", "description": "Tuyển chiến sĩ tình nguyện tham gia trực tiếp"},
+        global_entries=[_entry("4.5", "C4", 0.850), _entry("4.3", "C4", 0.844)],
+        direct_group_scores={"C4": 0.86},
+    )
+    assert res_43[0].criterion_ref == "4.3"
+
+    res_mix, evs_mix = reranker.rerank(
+        event={"title": "Chiến dịch Xuân tình nguyện vừa tuyển chiến sĩ vừa bán hàng gây quỹ", "description": "Tham gia trực tiếp và quyên góp STK"},
+        global_entries=[_entry("4.3", "C4", 0.850), _entry("4.5", "C4", 0.848)],
+        direct_group_scores={"C4": 0.86},
+    )
+    assert res_mix[0].criterion_ref == "4.3"  # unchanged (zero shift)
+    assert len(evs_mix) == 0
+

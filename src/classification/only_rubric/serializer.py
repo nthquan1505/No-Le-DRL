@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
+from src.classification.only_rubric.boundary_reranker import BoundaryRerankEvent
 from src.classification.only_rubric.criterion_retriever import CriterionRetrievalResult
 from src.classification.only_rubric.decision_handler import OnlyRubricDecision
 from src.classification.only_rubric.group_scorer import GroupScoringResult
@@ -30,6 +31,7 @@ def serialize_only_rubric_result(
     top_k_groups: int = 4,
     top_k_criteria: int = 5,
     event_id: Optional[Any] = None,
+    boundary_rerank_events: Sequence[BoundaryRerankEvent] = (),
 ) -> Dict[str, Any]:
     """Serialize all Only-Rubric v3.2 decision, score, evidence, and provenance fields."""
     top1 = criterion_result.top_criterion if criterion_result else None
@@ -103,6 +105,7 @@ def serialize_only_rubric_result(
                 if rule_report
                 else {}
             ),
+            "boundary_rerank_events": [ev.to_dict() for ev in boundary_rerank_events],
         },
         "triggered_rules": triggered_rules,
         "review_reasons": list(decision.review_reasons),

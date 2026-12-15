@@ -1,6 +1,10 @@
 {
   "schema_version": "events-rec-embeddings-v1",
+<<<<<<< Updated upstream
   "source_fingerprint": "03cf846cdf20bdb009610ad207c6699ae12df4132c8f4dfdb3c65a0707437166",
+=======
+  "source_fingerprint": "3c512872db8b2f13aab721ab747f36f3035e05d9779d5014a858034e0b40b9f7",
+>>>>>>> Stashed changes
   "fields": [
     "title",
     "description",
@@ -11,8 +15,13 @@
   "embedding_dimension": 384,
   "dtype": "float32",
   "normalization": "l2",
+<<<<<<< Updated upstream
   "embedded_events_count": 124,
   "generation_timestamp_utc": "2026-11-30T15:45:17+00:00",
+=======
+  "embedded_events_count": 119,
+  "generation_timestamp_utc": "2026-12-14T06:34:35+00:00",
+>>>>>>> Stashed changes
   "records": [
     {
       "embedding_row": 0,
@@ -1849,6 +1858,7 @@
     {
       "embedding_row": 116,
       "event_id": "db_117",
+<<<<<<< Updated upstream
       "event_title": "ẤM ÁP MÙA ĐÔNG 🌹 - TUYỂN TÌNH NGUYỆN VIÊN",
       "topic": [
         "khoa học",
@@ -1912,10 +1922,18 @@
         "học thuật",
         "khoa học",
         "cộng đồng"
+=======
+      "event_title": "[Demo] Workshop Kỹ năng Viết CV & Phỏng vấn Thực tập IT",
+      "topic": [
+        "học thuật",
+        "kỹ năng",
+        "hướng nghiệp"
+>>>>>>> Stashed changes
       ],
       "format": [
         "workshop"
       ],
+<<<<<<< Updated upstream
       "embedding_text": "passage: HTTT] - ✨ MATHSPACE #2 - WORKSHOP GIẢI MÃ MỘT NGHIÊN CỨU. Chủ đề: học thuật, khoa học, cộng đồng. Hình thức: workshop. [HTTT] - ✨ MATHSPACE #2 - WORKSHOP GIẢI MÃ MỘT NGHIÊN CỨU✨. Đọc xong một bài báo khoa học, gấp lại, bạn còn nhớ được gì?"
     },
     {
@@ -1961,6 +1979,36 @@
         "tọa đàm"
       ],
       "embedding_text": "passage: GIỚI THIỆU & MỞ FORM] 🌟 CHUỖI CHƯƠNG TRÌNH TALKSHOW “ĐỂ NGOẠI NGỮ KHÔNG CÒN LÀ NỖI LO” LẦN IV NĂM 2026. Chủ đề: AI, kỹ năng, cộng đồng. Hình thức: talkshow, tọa đàm. [GIỚI THIỆU & MỞ FORM] 🌟 CHUỖI CHƯƠNG TRÌNH TALKSHOW “ĐỂ NGOẠI NGỮ KHÔNG CÒN LÀ NỖI LO” LẦN IV NĂM 2026 🌟. Để tham gia, các bạn vui lòng đăng ký tại đường dẫn sau. Có bao giờ bạn cảm thấy mình đang đi giữa một bầu trời rộng lớn, nhưng lại chẳng thể tìm thấy ngôi sao dẫn lối cho mình? Khi còn nhỏ, chúng ta từng háo hức khám phá những điều mới mẻ, từng nuôi dưỡng biết bao ước mơ và hoài bão. Có những người say mê tô vẽ thế giới bằng màu sắc, một..."
+=======
+      "embedding_text": "passage: [Demo] Workshop Kỹ năng Viết CV & Phỏng vấn Thực tập IT. Chủ đề: học thuật, kỹ năng, hướng nghiệp. Hình thức: workshop. Buổi workshop chia sẻ kinh nghiệm viết CV chuẩn ngành CNTT, mô phỏng phỏng vấn kỹ thuật và sửa CV trực tiếp cùng các anh chị cựu sinh viên."
+    },
+    {
+      "embedding_row": 117,
+      "event_id": "db_118",
+      "event_title": "[Demo] Chiến dịch Chủ nhật Xanh — Khuôn viên Không Rác thải Nhựa",
+      "topic": [
+        "tình nguyện",
+        "môi trường",
+        "cộng đồng"
+      ],
+      "format": [
+        "chiến dịch"
+      ],
+      "embedding_text": "passage: [Demo] Chiến dịch Chủ nhật Xanh — Khuôn viên Không Rác thải Nhựa. Chủ đề: tình nguyện, môi trường, cộng đồng. Hình thức: chiến dịch. Hoạt động tình nguyện vì môi trường: thu gom rác thải nhựa, phân loại rác tại nguồn và trồng cây xanh quanh khuôn viên cơ sở Linh Trung."
+    },
+    {
+      "embedding_row": 118,
+      "event_id": "db_119",
+      "event_title": "[Demo] Talkshow Định hướng Nghiên cứu Khoa học & Học bổng Sau đại học",
+      "topic": [
+        "học thuật",
+        "nghiên cứu khoa học"
+      ],
+      "format": [
+        "talkshow"
+      ],
+      "embedding_text": "passage: [Demo] Talkshow Định hướng Nghiên cứu Khoa học & Học bổng Sau đại học. Chủ đề: học thuật, nghiên cứu khoa học. Hình thức: talkshow. Giao lưu cùng giảng viên và nghiên cứu sinh về lộ trình làm NCKH sinh viên, viết bài báo khoa học và săn học bổng Thạc sĩ/Tiến sĩ quốc tế."
+>>>>>>> Stashed changes
     }
   ]
 }
