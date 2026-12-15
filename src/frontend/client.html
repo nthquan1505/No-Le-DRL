@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=44" />
+  <link rel="stylesheet" href="/client.css?v=47" />
 </head>
 
 <body>
@@ -283,7 +283,9 @@
           </div>
 
           <div id="overviewUpcomingAgenda" class="agenda-days-list">
-            <div class="empty-box" style="padding: 28px 12px;">Đang tải lịch sự kiện...</div>
+            <div class="empty-box" style="padding: 28px 12px;">
+              <span class="ui-empty-spinner"><span class="ui-spinner" aria-hidden="true"></span><span>Đang tải lịch sự kiện...</span></span>
+            </div>
           </div>
         </div>
       </div>
@@ -596,7 +598,9 @@
             </div>
 
             <div id="hiddenFeedList" class="event-feed-list">
-              <div class="card empty-box">Đang tải danh sách hoạt động đã ẩn...</div>
+              <div class="card empty-box">
+                <span class="ui-empty-spinner"><span class="ui-spinner" aria-hidden="true"></span><span>Đang tải danh sách hoạt động đã ẩn...</span></span>
+              </div>
             </div>
           </div>
         </div>
@@ -712,7 +716,9 @@
         <div id="recBannerDrawer" class="rec-banner-drawer" hidden></div>
 
         <div id="recMmrList" class="rec-mmr-list">
-          <div class="card empty-box">Đang tải gợi ý phù hợp cho bạn...</div>
+          <div class="card empty-box">
+            <span class="ui-empty-spinner"><span class="ui-spinner" aria-hidden="true"></span><span>Đang tải gợi ý phù hợp cho bạn...</span></span>
+          </div>
         </div>
       </div>
     </section>
@@ -778,7 +784,9 @@
       <div id="ttErrorBanner" class="tt-error-banner" role="alert" hidden></div>
 
       <div id="planContent" class="rec-plan-content">
-        <div class="card empty-box">Đang tải lịch...</div>
+        <div class="card empty-box">
+          <span class="ui-empty-spinner"><span class="ui-spinner" aria-hidden="true"></span><span>Đang tải lịch...</span></span>
+        </div>
       </div>
     </section>
 
@@ -1661,7 +1669,7 @@
        MODAL 3: HỒ SƠ CÁ NHÂN, LỊCH (.ICS) & CHUYỂN TIẾP EMAIL (`SCH(U)` & `EML(U)`)
        ====================================================================== -->
   <div id="settingsModal" class="modal-backdrop" hidden onclick="onBackdropClick(event, 'settingsModal')">
-    <div class="modal-dialog modal-narrow" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+    <div id="settingsModalDialog" class="modal-dialog modal-narrow settings-modal-dialog is-profile-wide" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
       <div class="modal-top">
         <div class="modal-eyebrow-row">
           <span id="settingsModalEyebrow" class="modal-eyebrow">THIẾT LẬP CÁ NHÂN</span>
@@ -1679,107 +1687,118 @@
       <div class="modal-body">
         <!-- Profile & Local `.ics` Schedule Panel -->
         <div id="settingsProfilePane">
-          <div class="field-block">
-            <label for="setUsernameInput" class="field-label">Tên hiển thị / Tên đăng nhập</label>
-            <input id="setUsernameInput" class="text-input" maxlength="64" placeholder="Nhập tên người dùng của bạn" />
-          </div>
-          <div class="pref-grid-2">
-            <div class="field-block">
-              <label for="setFacultySelect" class="field-label">Khoa đang học</label>
-              <select id="setFacultySelect" class="text-input"></select>
-            </div>
-            <div class="field-block">
-              <label for="setStartYearSelect" class="field-label">Khóa / Năm nhập học</label>
-              <select id="setStartYearSelect" class="text-input"></select>
-            </div>
-          </div>
-
-          <div class="field-block">
-            <label for="setCoordInput" class="field-label">Cơ sở học chính / Tọa độ xuất phát</label>
-            <div id="setCampusQuickBtns" class="pref-chip-group pref-campus-quick" role="group"
-              aria-label="Chọn nhanh cơ sở học"></div>
-            <input id="setCoordInput" class="text-input" style="margin-top:8px;"
-              placeholder="Ví dụ: 10.7629, 106.6822 (Cơ sở Nguyễn Văn Cừ)" />
-          </div>
-
-          <div class="field-block">
-            <label class="field-label">Chủ đề &amp; Sở thích quan tâm</label>
-            <div id="setTopicsChips" class="pref-chip-group" role="group" aria-label="Chủ đề quan tâm"></div>
-            <input id="setTopicsCustomInput" class="text-input" style="margin-top:8px;"
-              placeholder="Thêm từ khóa khác (tùy chọn, cách nhau bằng dấu phẩy)" />
-          </div>
-
-          <div class="field-block">
-            <label class="field-label">Cách thức tham gia yêu thích</label>
-            <div id="setFormatsChips" class="pref-chip-group" role="group" aria-label="Cách thức tham gia"></div>
-            <input id="setFormatsCustomInput" class="text-input" style="margin-top:8px;"
-              placeholder="Thêm hình thức khác (tùy chọn, cách nhau bằng dấu phẩy)" />
-          </div>
-
-          <div class="field-block" style="margin-top:14px;">
-            <div class="target-score-card is-compact">
-              <div class="target-score-head">
-                <div class="target-score-title-wrap">
-                  <label for="setTargetScoreInput" class="field-label" style="margin:0;">Mục tiêu điểm rèn luyện</label>
-                  <span id="setTargetTierBadge" class="target-tier-badge tier-excellent">Xuất sắc</span>
+          <div class="settings-profile-grid">
+            <div class="settings-profile-col">
+              <div class="field-block">
+                <label for="setUsernameInput" class="field-label">Tên hiển thị / Tên đăng nhập</label>
+                <input id="setUsernameInput" class="text-input" maxlength="64" placeholder="Nhập tên người dùng của bạn" />
+              </div>
+              <div class="pref-grid-2">
+                <div class="field-block">
+                  <label for="setFacultySelect" class="field-label">Khoa đang học</label>
+                  <select id="setFacultySelect" class="text-input"></select>
                 </div>
-                <div class="target-score-readout">
-                  <input id="setTargetScoreInput" class="target-score-num" type="number" min="50" max="100" step="1"
-                    value="90" inputmode="numeric" aria-label="Nhập mục tiêu điểm rèn luyện" />
-                  <span class="target-score-denom">/ 100</span>
+                <div class="field-block">
+                  <label for="setStartYearSelect" class="field-label">Khóa / Năm nhập học</label>
+                  <select id="setStartYearSelect" class="text-input"></select>
                 </div>
               </div>
-              <div id="setTargetTrackWrap" class="target-track-wrap">
-                <div class="target-segments" aria-hidden="true">
-                  <span class="target-seg" data-seg="0" data-min="50" data-max="65" style="flex:30"><span class="target-seg-track"><span class="target-seg-fill"></span></span></span>
-                  <span class="target-seg" data-seg="1" data-min="65" data-max="80" style="flex:30"><span class="target-seg-track"><span class="target-seg-fill"></span></span></span>
-                  <span class="target-seg" data-seg="2" data-min="80" data-max="90" style="flex:20"><span class="target-seg-track"><span class="target-seg-fill"></span></span></span>
-                  <span class="target-seg" data-seg="3" data-min="90" data-max="100" style="flex:20"><span class="target-seg-track"><span class="target-seg-fill"></span></span></span>
+
+              <div class="field-block">
+                <label for="setCoordInput" class="field-label">Cơ sở học chính / Tọa độ xuất phát</label>
+                <div id="setCampusQuickBtns" class="pref-chip-group pref-campus-quick" role="group"
+                  aria-label="Chọn nhanh cơ sở học"></div>
+                <input id="setCoordInput" class="text-input" style="margin-top:8px;"
+                  placeholder="Ví dụ: 10.7629, 106.6822 (Cơ sở Nguyễn Văn Cừ)" />
+              </div>
+
+              <div class="field-block">
+                <label class="field-label">Chủ đề &amp; Sở thích quan tâm</label>
+                <div id="setTopicsChips" class="pref-chip-group" role="group" aria-label="Chủ đề quan tâm"></div>
+                <input id="setTopicsCustomInput" class="text-input" style="margin-top:8px;"
+                  placeholder="Thêm từ khóa khác (tùy chọn, cách nhau bằng dấu phẩy)" />
+              </div>
+
+              <div class="field-block">
+                <label class="field-label">Cách thức tham gia yêu thích</label>
+                <div id="setFormatsChips" class="pref-chip-group" role="group" aria-label="Cách thức tham gia"></div>
+                <input id="setFormatsCustomInput" class="text-input" style="margin-top:8px;"
+                  placeholder="Thêm hình thức khác (tùy chọn, cách nhau bằng dấu phẩy)" />
+              </div>
+            </div>
+
+            <div class="settings-profile-col">
+              <div class="field-block">
+                <div class="target-score-card is-compact">
+                  <div class="target-score-head">
+                    <div class="target-score-title-wrap">
+                      <label for="setTargetScoreInput" class="field-label" style="margin:0;">Mục tiêu điểm rèn luyện</label>
+                      <span id="setTargetTierBadge" class="target-tier-badge tier-excellent">Xuất sắc</span>
+                    </div>
+                    <div class="target-score-readout">
+                      <input id="setTargetScoreInput" class="target-score-num" type="number" min="50" max="100" step="1"
+                        value="90" inputmode="numeric" aria-label="Nhập mục tiêu điểm rèn luyện" />
+                      <span class="target-score-denom">/ 100</span>
+                    </div>
+                  </div>
+                  <div id="setTargetTrackWrap" class="target-track-wrap">
+                    <div class="target-segments" aria-hidden="true">
+                      <span class="target-seg" data-seg="0" data-min="50" data-max="65" style="flex:30"><span class="target-seg-track"><span class="target-seg-fill"></span></span></span>
+                      <span class="target-seg" data-seg="1" data-min="65" data-max="80" style="flex:30"><span class="target-seg-track"><span class="target-seg-fill"></span></span></span>
+                      <span class="target-seg" data-seg="2" data-min="80" data-max="90" style="flex:20"><span class="target-seg-track"><span class="target-seg-fill"></span></span></span>
+                      <span class="target-seg" data-seg="3" data-min="90" data-max="100" style="flex:20"><span class="target-seg-track"><span class="target-seg-fill"></span></span></span>
+                    </div>
+                    <div id="setTargetDots" class="target-milestone-dots" aria-hidden="true"></div>
+                    <input id="setTargetScoreSlider" class="target-range-input" type="range" min="50" max="100" step="1"
+                      value="90" aria-label="Thanh trượt mục tiêu điểm rèn luyện" />
+                  </div>
+                  <div id="setTargetMilestones" class="target-milestones-row" role="group" aria-label="Chọn nhanh mốc mục tiêu ĐRL"></div>
                 </div>
-                <div id="setTargetDots" class="target-milestone-dots" aria-hidden="true"></div>
-                <input id="setTargetScoreSlider" class="target-range-input" type="range" min="50" max="100" step="1"
-                  value="90" aria-label="Thanh trượt mục tiêu điểm rèn luyện" />
               </div>
-              <div id="setTargetMilestones" class="target-milestones-row" role="group" aria-label="Chọn nhanh mốc mục tiêu ĐRL"></div>
-            </div>
-          </div>
 
-          <div id="settingsLearningCard" class="learning-summary-card" style="margin-top:14px;">
-            <div class="learning-summary-head">
-              <div>
-                <div class="field-label" style="margin-bottom:2px;">Chế độ xếp hạng &amp; Học từ hành vi</div>
-                <div id="settingsLearningMeta" class="learning-summary-meta">Đang tải trạng thái học...</div>
-              </div>
-              <button type="button" id="settingsResetLearningBtn" class="btn btn-outline btn-sm"
-                onclick="resetProfileLearningFromSettings()">Đặt lại dữ liệu đã học</button>
-            </div>
+              <div id="settingsLearningCard" class="learning-summary-card">
+                <div class="learning-summary-head">
+                  <div>
+                    <div class="field-label" style="margin-bottom:2px;">Chế độ xếp hạng &amp; Học từ hành vi</div>
+                    <div id="settingsLearningMeta" class="learning-summary-meta">Đang tải trạng thái học...</div>
+                  </div>
+                  <button type="button" id="settingsResetLearningBtn" class="btn btn-outline btn-sm"
+                    onclick="resetProfileLearningFromSettings()">Đặt lại dữ liệu đã học</button>
+                </div>
 
-            <div class="settings-preset-head">
-              <span class="settings-preset-title">Chọn nhanh bộ trọng số (Preset)</span>
-              <span id="setWeightModeBadge" class="settings-mode-badge">Cân bằng</span>
-            </div>
-            <div id="setWeightPresetGrid" class="settings-preset-grid" role="radiogroup"
-              aria-label="Chọn chế độ xếp hạng"></div>
+                <div class="settings-preset-head">
+                  <span class="settings-preset-title">Chọn nhanh bộ trọng số (Preset)</span>
+                  <span id="setWeightModeBadge" class="settings-mode-badge">Cân bằng</span>
+                </div>
+                <div id="setWeightPresetGrid" class="settings-preset-grid" role="radiogroup"
+                  aria-label="Chọn chế độ xếp hạng"></div>
 
-            <div id="settingsLearningWeights" class="learning-weights-grid"></div>
+                <div id="settingsLearningWeights" class="learning-weights-grid"></div>
 
-            <details id="setCustomWeightsDetails" class="custom-weights-details">
-              <summary class="custom-weights-summary">
-                <span>Tùy chỉnh chi tiết trọng số</span>
-                <span class="custom-weights-summary-right">
-                  <span id="setCustomWeightsSum" class="custom-weights-sum">Tổng: 100%</span>
-                  <span class="custom-weights-chev" aria-hidden="true">▾</span>
-                </span>
-              </summary>
-              <div class="custom-weights-body">
-                <div id="setCustomWeightSliders" class="custom-weights-sliders"></div>
-                <div class="custom-weights-foot">
-                  <span class="custom-weights-note">Tự động cân bằng tổng 100% (mỗi tiêu chí 5%–70%).</span>
-                  <button type="button" id="setWeightsRevertBtn" class="link-btn custom-weights-revert" hidden
-                    onclick="revertSettingsWeightEdits()">Hủy chỉnh trọng số</button>
+                <div id="setCustomWeightsDetails" class="custom-weights-box">
+                  <div class="custom-weights-head">
+                    <span class="custom-weights-title">Tùy chỉnh chi tiết trọng số</span>
+                    <div class="custom-weights-head-right">
+                      <span id="setCustomWeightsSum" class="custom-weights-sum">Tổng: 100%</span>
+                      <button type="button" id="setWeightsEditBtn" class="btn btn-outline btn-sm custom-weights-edit-btn"
+                        onclick="toggleSettingsWeightEdit()">Sửa</button>
+                    </div>
+                  </div>
+                  <div id="setCustomWeightsBody" class="custom-weights-body" hidden>
+                    <div id="setCustomWeightSliders" class="custom-weights-sliders"></div>
+                    <div class="custom-weights-foot">
+                      <span id="setCustomWeightsNote" class="custom-weights-note">Nhập trực tiếp số % cho từng tiêu chí; khi lưu sẽ tự tinh chỉnh về 100%.</span>
+                      <div class="custom-weights-actions">
+                        <button type="button" id="setWeightsNormalizeBtn" class="link-btn custom-weights-norm" hidden
+                          onclick="normalizeSettingsWeightsNow()">Cân bằng về 100%</button>
+                        <button type="button" id="setWeightsRevertBtn" class="link-btn custom-weights-revert" hidden
+                          onclick="revertSettingsWeightEdits()">Hủy sửa</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               </div>
-            </details>
+            </div>
           </div>
         </div>
 
@@ -2302,7 +2321,7 @@
   <!-- Toast Feedback -->
   <div id="clientToast" class="toast" hidden></div>
 
-  <script src="/client.js?v=60"></script>
+  <script src="/client.js?v=66"></script>
   <script>
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
