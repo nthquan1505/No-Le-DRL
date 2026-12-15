@@ -139,11 +139,18 @@ def compute_user_semester_score_projection(
         (uid,),
         table="event_subscription",
     )
-    event_penalty = sum(
-        min(0, int(s.get("penalty_credit") or 0))
-        for s in subs
-        if str(s.get("status") or "").strip().lower() == "missed"
-    )
+    per_event_penalty: Dict[int, int] = {}
+    for s in subs:
+        if str(s.get("status") or "").strip().lower() != "missed":
+            continue
+        if s.get("event_id") is None:
+            continue
+        pen = min(0, int(s.get("penalty_credit") or 0))
+        if pen < 0:
+            key = int(s["event_id"])
+            if key not in per_event_penalty or pen < per_event_penalty[key]:
+                per_event_penalty[key] = pen
+    event_penalty = sum(per_event_penalty.values())
     manual_penalty = min(0, int(user_row.get("manual_penalty") or 0))
     penalty_points = max(-100, min(0, event_penalty + manual_penalty))
 
@@ -178,8 +185,10 @@ def compute_user_semester_score_projection(
         remaining_caps = [max(0, max_caps[i] - user_credits[i]) for i in range(5)]
         credit_calc_instance = calc
 
+        best_pts_by_event: Dict[int, Tuple[int, Optional[int]]] = {}
         for sub in active_subs:
-            ev = events_by_id.get(int(sub["event_id"]))
+            eid = int(sub["event_id"])
+            ev = events_by_id.get(eid)
             if not ev or bool(ev.get("is_cancelled", False)):
                 continue
             sub_sem = str(sub.get("semester") or "").strip() or (
@@ -200,6 +209,11 @@ def compute_user_semester_score_projection(
                     est_pts = max(0, int(ev.get("min_credit") or 0))
 
             cat_int, _ = parse_event_category(ev.get("category"))
+            prev_pair = best_pts_by_event.get(eid)
+            if prev_pair is None or est_pts > prev_pair[0]:
+                best_pts_by_event[eid] = (est_pts, cat_int)
+
+        for est_pts, cat_int in best_pts_by_event.values():
             if cat_int is not None and 1 <= cat_int <= 5:
                 add_pts = min(est_pts, remaining_caps[cat_int - 1])
                 remaining_caps[cat_int - 1] -= add_pts
@@ -365,9 +379,10 @@ def check_user_progress(
     now = _normalize_now(now_dt)
 
     # End-of-semester (>=80%) check — runs even if user has 0 active subscriptions
-    sem_notifs = check_user_semester_end_notifications(uid, db=database, now_dt=now)
-    if sem_notifs:
-        result.notifications_created.extend(sem_notifs)
+    if hasattr(database, "insert_record"):
+        sem_notifs = check_user_semester_end_notifications(uid, db=database, now_dt=now)
+        if sem_notifs:
+            result.notifications_created.extend(sem_notifs)
 
     subs = database.fetch_all(
         "SELECT * FROM event_subscription WHERE user_id = ? ORDER BY event_id DESC;",

@@ -2397,15 +2397,20 @@ class CreditCalculator(CreditCalculatorProtocol):
             for i in range(5)
         )
         pen = min(0, int(penalty_points or 0))
-        return int(max(0, min(float(self.total_max), capped_sum + pen)))
+        return int(max(0, min(float(self.total_max), capped_sum) + pen))
 
     def _sync_user_penalty_points_in_tx(self, conn: Any, user_id: str) -> Dict[str, int]:
         """Recompute `users.penalty_points = event_penalty + manual_penalty` inside an open transaction."""
         ph = "%s" if self.db.is_postgres else "?"
         uid = str(user_id)
         sum_row = conn.execute(
-            f"SELECT COALESCE(SUM(COALESCE(penalty_credit, 0)), 0) AS ev_pen "
-            f"FROM event_subscription WHERE user_id = {ph} AND status = 'missed' AND penalty_credit < 0;",
+            f"SELECT COALESCE(SUM(ev_pen), 0) AS ev_pen "
+            f"FROM ("
+            f"    SELECT MIN(COALESCE(penalty_credit, 0)) AS ev_pen "
+            f"    FROM event_subscription "
+            f"    WHERE user_id = {ph} AND status = 'missed' AND penalty_credit < 0 "
+            f"    GROUP BY event_id"
+            f") sub;",
             (uid,),
         ).fetchone()
         event_penalty = min(0, int((sum_row["ev_pen"] if sum_row is not None else 0) or 0))
@@ -2428,6 +2433,8 @@ class CreditCalculator(CreditCalculatorProtocol):
 
     def sync_user_penalty_points(self, user_id: str) -> Dict[str, int]:
         """Recompute and persist `users.penalty_points = SUM(missed penalty_credit) + manual_penalty`."""
+        if not hasattr(self.db, "transaction"):
+            return {"event_penalty": 0, "manual_penalty": 0, "penalty_points": 0}
         with self.db.transaction() as conn:
             return self._sync_user_penalty_points_in_tx(conn, str(user_id))
 
@@ -2466,10 +2473,18 @@ class CreditCalculator(CreditCalculatorProtocol):
         user_id: str,
         event_id: int,
         parent_event_id: Optional[int],
+        *,
+        exclude_role: Optional[str] = None,
     ) -> int:
-        """Sum already-awarded credits across parent & sibling sub-events (excluding `event_id`)."""
+        """Sum already-awarded credits across parent, sibling sub-events, and other roles of `event_id`."""
         root_id = int(parent_event_id) if parent_event_id is not None else int(event_id)
         ph = "%s" if self.db.is_postgres else "?"
+        if exclude_role:
+            excl_clause = f"AND NOT (e.event_id = {ph} AND COALESCE(es.role, 'participant') = {ph})"
+            params: Tuple[Any, ...] = (str(user_id), root_id, root_id, int(event_id), str(exclude_role))
+        else:
+            excl_clause = f"AND e.event_id != {ph}"
+            params = (str(user_id), root_id, root_id, int(event_id))
         row = conn.execute(
             f"SELECT COALESCE(SUM(COALESCE(es.credit, 0)), 0) AS family_sum "
             f"FROM event_subscription es "
@@ -2478,8 +2493,8 @@ class CreditCalculator(CreditCalculatorProtocol):
             f"AND es.status = 'done' "
             f"AND es.credit IS NOT NULL "
             f"AND (e.event_id = {ph} OR e.parent_event_id = {ph}) "
-            f"AND e.event_id != {ph};",
-            (str(user_id), root_id, root_id, int(event_id)),
+            f"{excl_clause};",
+            params,
         ).fetchone()
         if row is None:
             return 0
@@ -2490,8 +2505,16 @@ class CreditCalculator(CreditCalculatorProtocol):
         user_id: str,
         event_id: int,
         parent_event_id: Optional[int],
+        *,
+        exclude_role: Optional[str] = None,
     ) -> int:
         root_id = int(parent_event_id) if parent_event_id is not None else int(event_id)
+        if exclude_role:
+            excl_clause = "AND NOT (e.event_id = ? AND COALESCE(es.role, 'participant') = ?)"
+            params: Tuple[Any, ...] = (str(user_id), root_id, root_id, int(event_id), str(exclude_role))
+        else:
+            excl_clause = "AND e.event_id != ?"
+            params = (str(user_id), root_id, root_id, int(event_id))
         row = self.db.fetch_one(
             "SELECT COALESCE(SUM(COALESCE(es.credit, 0)), 0) AS family_sum "
             "FROM event_subscription es "
@@ -2500,8 +2523,8 @@ class CreditCalculator(CreditCalculatorProtocol):
             "AND es.status = 'done' "
             "AND es.credit IS NOT NULL "
             "AND (e.event_id = ? OR e.parent_event_id = ?) "
-            "AND e.event_id != ?;",
-            (str(user_id), root_id, root_id, int(event_id)),
+            f"{excl_clause};",
+            params,
         )
         if row is None:
             return 0
@@ -2551,6 +2574,7 @@ class CreditCalculator(CreditCalculatorProtocol):
                 str(user_id),
                 int(event_id),
                 parent_ev_id,
+                exclude_role=canon_role,
             )
             if real_credit >= prev_credit:
                 awarded_credit = max(prev_credit, real_credit - other_family_credited)
@@ -2728,6 +2752,7 @@ class CreditCalculator(CreditCalculatorProtocol):
                     uid,
                     eid,
                     parent_ev_id,
+                    exclude_role=sub_role,
                 )
                 awarded_credit = max(0, raw_credit - other_family_credited)
                 cur = conn.execute(

@@ -139,6 +139,50 @@ def _parse_iso_utc7(val: Any) -> Optional[datetime]:
         return None
 
 
+_SUB_STATUS_PRIORITY: Dict[str, int] = {
+    "done": 5,
+    "in_progress": 4,
+    "registered": 3,
+    "interested": 2,
+    "missed": 1,
+}
+
+
+def _index_subscriptions_by_event(rows: List[Dict[str, Any]]) -> Dict[int, Dict[str, Any]]:
+    """Index `event_subscription` rows by `event_id`, preferring highest-priority lifecycle status."""
+    by_eid: Dict[int, Dict[str, Any]] = {}
+    for s in rows:
+        if s.get("event_id") is None:
+            continue
+        eid = int(s["event_id"])
+        cur = by_eid.get(eid)
+        if cur is None:
+            by_eid[eid] = s
+            continue
+        new_p = _SUB_STATUS_PRIORITY.get(str(s.get("status") or "").strip().lower(), 0)
+        cur_p = _SUB_STATUS_PRIORITY.get(str(cur.get("status") or "").strip().lower(), 0)
+        if new_p > cur_p or (new_p == cur_p and int(s.get("credit") or 0) > int(cur.get("credit") or 0)):
+            by_eid[eid] = s
+    return by_eid
+
+
+def _dedupe_event_penalty(subs: List[Dict[str, Any]]) -> int:
+    """Sum missed `penalty_credit` at most once per distinct `event_id` across multi-role rows."""
+    per_event: Dict[int, int] = {}
+    for s in subs:
+        if str(s.get("status") or "").strip().lower() != "missed":
+            continue
+        eid = s.get("event_id")
+        if eid is None:
+            continue
+        pen = min(0, int(s.get("penalty_credit") or 0))
+        if pen < 0:
+            key = int(eid)
+            if key not in per_event or pen < per_event[key]:
+                per_event[key] = pen
+    return sum(per_event.values())
+
+
 def _is_subscription_done(sub_row: Optional[Dict[str, Any]]) -> bool:
     """Return True when the user's `event_subscription.status` marks the event as completed (`'done'`)."""
     return bool(sub_row and str(sub_row.get("status") or "").strip().lower() == "done")
@@ -743,11 +787,7 @@ def _build_dashboard_payload(
         )
 
     raw_sum = sum(user_credits)
-    event_penalty = sum(
-        min(0, int(s.get("penalty_credit") or 0))
-        for s in subscriptions
-        if str(s.get("status") or "").strip().lower() == "missed"
-    )
+    event_penalty = _dedupe_event_penalty(subscriptions)
     manual_penalty = min(0, int(u_row.get("manual_penalty") or 0))
     penalty_points = max(-100, min(0, event_penalty + manual_penalty))
     if not semester and int(u_row.get("penalty_points") or 0) != penalty_points:
@@ -789,7 +829,7 @@ def _build_dashboard_payload(
         (user_id,),
         table="event_subscription",
     )
-    subs_by_eid = {int(s["event_id"]): s for s in all_user_subs}
+    subs_by_eid = _index_subscriptions_by_event(all_user_subs)
 
     all_active_events = db.fetch_all(
         "SELECT * FROM events WHERE COALESCE(is_cancelled, FALSE) = FALSE ORDER BY event_id DESC;",
@@ -1060,11 +1100,7 @@ async def api_query_client_subscriptions(
             for idx, meta in enumerate(RUBRIC_CATEGORY_META)
         ]
         raw_sum = sum(achieved_by_cat)
-        event_penalty = sum(
-            min(0, int(s.get("penalty_credit") or 0))
-            for s in subs
-            if str(s.get("status") or "").strip().lower() == "missed"
-        )
+        event_penalty = _dedupe_event_penalty(subs)
         manual_penalty = (
             min(0, int(u_row.get("manual_penalty") or 0))
             if (not sem_clean or sem_clean.lower() == "all") and u_row
@@ -1162,14 +1198,13 @@ async def api_discover_events(
                 if sem_filter_low in str(infer_event_semester(r, program=user_program) or "").lower()
             ]
 
-        subs_map = {
-            int(s["event_id"]): s
-            for s in db.fetch_all(
+        subs_map = _index_subscriptions_by_event(
+            db.fetch_all(
                 "SELECT * FROM event_subscription WHERE user_id = ?;",
                 (user.user_id,),
                 table="event_subscription",
             )
-        }
+        )
         fanpages_list = _list_fanpages_with_follow_state(db, user.user_id)
         followed_fp_ids = {int(fp["fanpage_id"]) for fp in fanpages_list if fp.get("is_followed")}
         raw_fp_ids = req.get("fanpage_ids")
@@ -1427,14 +1462,13 @@ async def api_client_hidden_events(user: User = Depends(require_current_user)):
             table="events",
         )
         rows_by_id = {int(r["event_id"]): r for r in rows}
-        subs_map = {
-            int(s["event_id"]): s
-            for s in db.fetch_all(
+        subs_map = _index_subscriptions_by_event(
+            db.fetch_all(
                 "SELECT * FROM event_subscription WHERE user_id = ?;",
                 (user.user_id,),
                 table="event_subscription",
             )
-        }
+        )
 
         u_row = db.fetch_one("SELECT program FROM users WHERE user_id = ?;", (user.user_id,), table="users")
         user_program = normalize_program((u_row or {}).get("program"))
@@ -2028,11 +2062,38 @@ async def api_update_subscription_lifecycle(
                 ev_maj_cat, _ = parse_event_category(ev_row.get("category"))
                 cat = ev_maj_cat if ev_maj_cat is not None else inferred_cat
 
-            # Delete deselected roles (and rollback their finalized credits if any)
+            # If a deselected `'done'` role held credit while other `'done'` role(s) remain,
+            # reset and recalculate remaining `'done'` role(s) so net credit reflects remaining max role.
+            removed_done_credit = sum(
+                int(old_row.get("credit") or 0)
+                for old_role, old_row in existing_by_role.items()
+                if old_role not in requested_roles and old_row.get("status") == "done"
+            )
+            remaining_done_roles = [
+                r_name
+                for r_name in requested_roles
+                if r_name in existing_by_role and existing_by_role[r_name].get("status") == "done"
+            ]
+            if removed_done_credit > 0 and remaining_done_roles:
+                total_done_credit = sum(
+                    int(r.get("credit") or 0)
+                    for r in existing_by_role.values()
+                    if r.get("status") == "done" and int(r.get("credit") or 0) > 0
+                )
+                if total_done_credit > 0:
+                    _adjust_user_category_credit(db, user.user_id, cat, -total_done_credit)
+                db.update_records(
+                    "event_subscription",
+                    {"credit": None},
+                    {"user_id": user.user_id, "event_id": int(event_id), "status": "done"},
+                )
+
+            # Delete deselected roles (and rollback their finalized credits if not already rolled back above)
             for old_role, old_row in list(existing_by_role.items()):
                 if old_role not in requested_roles:
-                    if old_row.get("status") == "done" and int(old_row.get("credit") or 0) > 0:
-                        _adjust_user_category_credit(db, user.user_id, cat, -int(old_row["credit"]))
+                    if not (removed_done_credit > 0 and remaining_done_roles):
+                        if old_row.get("status") == "done" and int(old_row.get("credit") or 0) > 0:
+                            _adjust_user_category_credit(db, user.user_id, cat, -int(old_row["credit"]))
                     db.delete_records(
                         "event_subscription",
                         {"user_id": user.user_id, "event_id": int(event_id), "role": old_role},

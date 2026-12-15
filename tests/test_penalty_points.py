@@ -473,6 +473,96 @@ class TestPenaltyFastAPIRoutes(unittest.TestCase):
             synced = sync_user_penalty_points("U_PEN", db=self.db)
             self.assertEqual(synced["penalty_points"], -3)
 
+    def test_cap_before_penalty_and_multirole_no_double_counting(self) -> None:
+        from src.progress_tracking.tracker import compute_user_semester_score_projection
+
+        # 1. Surplus category credits > 100 are capped to 100 BEFORE applying negative penalty
+        calc = CreditCalculator(db=self.db)
+        self.assertEqual(
+            calc._compute_total_score_from_credits([30, 20, 25, 25, 30], [30, 20, 25, 25, 30], penalty_points=-20),
+            80,
+        )
+
+        # 2. Multi-role missed mandatory event deducts penalty_credit (-20) ONCE, not -40
+        shcd_id = int(
+            self.db.insert_record(
+                "events",
+                {
+                    "title": "Tuần Sinh hoạt Công dân 2026",
+                    "category": None,
+                    "min_credit": 0,
+                    "is_mandatory": True,
+                    "penalty_credit": -20,
+                    "event_start_datetime": "2026-10-10T08:00:00+07:00",
+                    "event_end_datetime": "2026-10-10T11:00:00+07:00",
+                    "is_cancelled": False,
+                },
+                raise_on_error=True,
+            )
+        )
+        # 3. Past event with participant=5 and host=10 credits
+        multi_ev_id = int(
+            self.db.insert_record(
+                "events",
+                {
+                    "title": "Hội thảo Nghiên cứu Khoa học 2026",
+                    "category": "1.6",
+                    "min_credit": 5,
+                    "event_start_datetime": "2026-10-01T08:00:00+07:00",
+                    "event_end_datetime": "2026-10-01T11:00:00+07:00",
+                    "is_cancelled": False,
+                },
+                raise_on_error=True,
+            )
+        )
+
+        with (
+            patch("database.get_drl_db", return_value=self.db),
+            patch("src.backend.client_controller.get_drl_db", return_value=self.db),
+        ):
+            client = TestClient(self.app)
+            # Subscribe & mark missed with TWO roles on the mandatory event
+            self.assertEqual(
+                client.post(
+                    "/api/client/subscriptions",
+                    json={"event_id": shcd_id, "roles": ["participant", "host"], "status": "registered"},
+                ).status_code,
+                200,
+            )
+            miss_res = client.patch(f"/api/client/subscriptions/{shcd_id}", json={"status": "missed"})
+            self.assertEqual(miss_res.status_code, 200)
+            dash_m = miss_res.json()["dashboard"]
+            self.assertEqual(dash_m["summary"]["event_penalty"], -20)
+            self.assertEqual(dash_m["summary"]["penalty_points"], -20)
+
+            u_row = self.db.fetch_one("SELECT * FROM users WHERE user_id = ?;", ("U_PEN",), table="users")
+            proj = compute_user_semester_score_projection(
+                u_row, semester_label="HK1, 26-27", program="de_an", db=self.db
+            )
+            self.assertEqual(proj["current_score"], 0)  # max(0, 10 + (-20))
+
+            # Clean up missed SHCD rows and verify multi-role done + deselect host -> keeps participant (5)
+            client.delete(f"/api/client/subscriptions/{shcd_id}")
+            self.assertEqual(
+                client.post(
+                    "/api/client/subscriptions",
+                    json={"event_id": multi_ev_id, "roles": ["participant", "host"], "status": "registered"},
+                ).status_code,
+                200,
+            )
+            done_multi = client.patch(f"/api/client/subscriptions/{multi_ev_id}", json={"status": "done"})
+            self.assertEqual(done_multi.status_code, 200)
+            # Participant (5) + Host (10) on same event caps at max role (10), NOT 15!
+            self.assertEqual(done_multi.json()["dashboard"]["user"]["credits"][0], 20)
+
+            # Deselecting host while keeping participant must adjust 10 -> 5 (credits[0]: 20 -> 15)
+            drop_host = client.patch(
+                f"/api/client/subscriptions/{multi_ev_id}",
+                json={"roles": ["participant"]},
+            )
+            self.assertEqual(drop_host.status_code, 200)
+            self.assertEqual(drop_host.json()["dashboard"]["user"]["credits"][0], 15)
+
 
 if __name__ == "__main__":
     unittest.main()
