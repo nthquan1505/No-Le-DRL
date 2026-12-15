@@ -69,6 +69,7 @@
 html, body {
   margin: 0;
   padding: 0;
+  overflow-x: clip;
   background: var(--bg);
   color: var(--text);
   font-family: 'Inter', 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
@@ -362,6 +363,7 @@ button, input, select, textarea {
   top: calc(100% + 10px);
   right: 0;
   width: 360px;
+  max-width: calc(100vw - 24px);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -8249,11 +8251,23 @@ body.discover-sheet-lock {
 
 @media (max-width: 768px) {
   .rec-cal-wrap {
-    display: none;
+    display: block;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .rec-cal-wrap:not(.is-day-view) .rec-cal-inner {
+    min-width: 634px;
+  }
+
+  .rec-cal-wrap:not(.is-day-view) .rec-cal-head,
+  .rec-cal-wrap:not(.is-day-view) .rec-cal-allday,
+  .rec-cal-wrap:not(.is-day-view) .rec-cal-body {
+    grid-template-columns: 46px repeat(7, minmax(84px, 1fr));
   }
 
   .rec-cal-mobile-agenda {
-    display: block;
+    display: none;
   }
 }
 
@@ -9763,6 +9777,300 @@ body.discover-sheet-lock {
 
   .gcal-month-head,
   .gcal-month-body {
-    min-width: 640px;
+    min-width: 560px;
+  }
+}
+
+/* ==========================================================================
+   COMPREHENSIVE RESPONSIVE POLISH (Tablet <=1024px, Mobile <=768px, Small <=480px)
+   ========================================================================== */
+
+@media (max-width: 1024px) {
+  .top-nav-inner {
+    padding: 0 18px;
+    gap: 14px;
+  }
+
+  .brand-subtitle {
+    display: none;
+  }
+
+  .nav-tabs {
+    gap: 12px;
+  }
+}
+
+@media (max-width: 768px) {
+  .top-nav {
+    height: 56px;
+  }
+
+  .top-nav-inner {
+    padding: 0 14px;
+    gap: 10px;
+  }
+
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+  }
+
+  .brand-title {
+    font-size: 15.5px;
+  }
+
+  .user-meta {
+    display: none;
+  }
+
+  .user-menu-btn {
+    padding: 5px 10px;
+  }
+
+  /* Fixed bottom navigation bar for 5 primary tabs on mobile */
+  .nav-tabs {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 45;
+    height: calc(56px + env(safe-area-inset-bottom, 0px));
+    padding: 4px 6px env(safe-area-inset-bottom, 0px);
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    box-shadow: 0 -4px 16px rgba(45, 36, 36, 0.06);
+    justify-content: space-around;
+    gap: 2px;
+  }
+
+  .nav-tab-btn {
+    flex: 1 1 0;
+    height: 46px;
+    padding: 4px 2px;
+    font-size: 12px;
+    border-radius: 10px;
+  }
+
+  .nav-tab-btn.active {
+    background: var(--brand-soft);
+    color: var(--brand);
+    font-weight: 700;
+  }
+
+  .nav-tab-btn.active::after {
+    display: none;
+  }
+
+  .page-shell {
+    padding: 18px 14px calc(96px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .page-header-row,
+  .page-head {
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .page-title {
+    font-size: 22px;
+  }
+
+  /* Keep floating pet widget & notification drawer above bottom nav */
+  .pet-widget {
+    right: 12px;
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+    width: 64px;
+    height: 64px;
+  }
+
+  #petWidget #notifPopover {
+    bottom: calc(68px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  /* History table -> stacked card rows on mobile */
+  .acc-header {
+    padding: 14px 16px;
+  }
+
+  .acc-body {
+    padding: 0 14px 12px;
+  }
+
+  .history-table thead {
+    display: none;
+  }
+
+  .history-table,
+  .history-table tbody {
+    display: block;
+    width: 100%;
+  }
+
+  .history-table tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px 10px;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+  }
+
+  .history-table tr:last-child {
+    border-bottom: none;
+  }
+
+  .history-table td {
+    display: block;
+    padding: 0;
+    border-bottom: none;
+    text-align: left !important;
+  }
+
+  .history-table td:nth-child(1) {
+    grid-column: 1 / -1;
+  }
+
+  .history-table td:nth-child(2) {
+    grid-column: 1;
+    justify-self: start;
+  }
+
+  .history-table td:nth-child(3) {
+    grid-column: 2;
+    justify-self: end;
+  }
+
+  .history-table td:nth-child(4) {
+    grid-column: 1 / -1;
+    text-align: right !important;
+    font-size: 13px;
+  }
+
+  .hist-act-cell {
+    gap: 10px;
+  }
+
+  /* Calendar & Planner toolbars */
+  .gcal-toolbar {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+
+  .gcal-brand-title {
+    font-size: 17px;
+  }
+
+  .gcal-toolbar-left,
+  .gcal-toolbar-right {
+    width: 100%;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .rec-plan-grid {
+    min-width: 560px;
+  }
+
+  .rec-plan-toolbar,
+  .rec-mmr-toolbar {
+    gap: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .event-card {
+    padding: 16px;
+    gap: 12px;
+  }
+
+  .event-card-top {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .event-org {
+    flex: 1 1 180px;
+  }
+
+  .event-top-badges {
+    flex-wrap: wrap;
+    gap: 6px;
+    max-width: 100%;
+  }
+
+  .event-footer {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  /* Modal padding & wrapping footer buttons */
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal-top {
+    padding: 16px 18px 14px;
+  }
+
+  .modal-body {
+    padding: 16px 18px;
+  }
+
+  .modal-footer {
+    padding: 12px 18px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .modal-footer-note {
+    flex: 1 1 100%;
+  }
+
+  .modal-footer-btns {
+    width: 100%;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 540px) {
+  .criteria-row {
+    grid-template-columns: 1fr auto;
+    gap: 6px 10px;
+  }
+
+  .criteria-bar {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .criteria-pts {
+    grid-column: 2;
+    grid-row: 1;
+    text-align: right;
+  }
+}
+
+@media (max-width: 480px) {
+  .user-dropdown {
+    width: min(260px, calc(100vw - 24px));
+  }
+
+  .modal-footer-btns .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+@media (hover: none), (pointer: coarse) {
+  .rec-reason-popover,
+  .rec-reason-wrap:hover .rec-reason-popover {
+    display: none !important;
+  }
+
+  .rec-reason-hint {
+    display: none;
   }
 }

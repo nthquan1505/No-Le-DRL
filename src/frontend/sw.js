@@ -1,5 +1,5 @@
 /* Lightweight App-Shell & Media Cache Service Worker for No-Le-DRL (#7) */
-const CACHE_NAME = 'nole-drl-static-v10';
+const CACHE_NAME = 'nole-drl-static-v13';
 const PET_ASSET_VER = 'orange2';
 
 function isCacheableStaticRequest(url) {
