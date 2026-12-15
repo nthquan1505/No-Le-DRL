@@ -1,6 +1,7 @@
 """FastAPI MVC Web Server entrypoint (`src.model`, `src.frontend`, `src.backend`)."""
 import asyncio
 from contextlib import asynccontextmanager
+import os
 from typing import Any, Optional
 
 from fastapi import FastAPI, Request
@@ -52,6 +53,7 @@ async def lifespan(app: FastAPI):
     db = init_db()
     unsubscribe_signals = connect_server_pipeline_signals(db=db, embedder=SharedLazyEmbedder())
     prewarm_task: Optional[asyncio.Task[Any]] = None
+    semester_end_task: Optional[asyncio.Task[Any]] = None
     try:
         await asyncio.to_thread(sync_pending_classification_and_credits, db)
         await asyncio.to_thread(sync_all_event_folders)
@@ -123,15 +125,17 @@ async def lifespan(app: FastAPI):
             coalesce=True,
             replace_existing=True,
         )
-        asyncio.create_task(_server_semester_end_check())
+        if not os.getenv("PYTEST_CURRENT_TEST"):
+            semester_end_task = asyncio.create_task(_server_semester_end_check())
         yield
     finally:
-        if prewarm_task is not None and not prewarm_task.done():
-            prewarm_task.cancel()
-            try:
-                await prewarm_task
-            except (asyncio.CancelledError, Exception):
-                pass
+        for bg_task in (prewarm_task, semester_end_task):
+            if bg_task is not None and not bg_task.done():
+                bg_task.cancel()
+                try:
+                    await bg_task
+                except (asyncio.CancelledError, Exception):
+                    pass
         if scheduler.running:
             scheduler.shutdown(wait=False)
         reset_prototype_service()

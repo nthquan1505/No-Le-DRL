@@ -66,6 +66,7 @@ class ProgressCheckResult:
     user_id: str
     prompts: List[Dict[str, Any]] = field(default_factory=list)
     notifications_created: List[int] = field(default_factory=list)
+    semester_notifications_created: List[int] = field(default_factory=list)
     status_transitions: Dict[int, Tuple[str, str]] = field(default_factory=dict)
     finalized_credits: List[Dict[str, Any]] = field(default_factory=list)
 
@@ -364,6 +365,7 @@ def check_user_progress(
     db: Optional[DRLDatabaseManager] = None,
     now_dt: Optional[datetime] = None,
     finalize_credits: bool = True,
+    include_semester_end: bool = True,
 ) -> ProgressCheckResult:
     """Evaluate all subscribed events for `user_id` against lifecycle milestones.
 
@@ -379,9 +381,10 @@ def check_user_progress(
     now = _normalize_now(now_dt)
 
     # End-of-semester (>=80%) check — runs even if user has 0 active subscriptions
-    if hasattr(database, "insert_record"):
+    if include_semester_end and hasattr(database, "insert_record"):
         sem_notifs = check_user_semester_end_notifications(uid, db=database, now_dt=now)
         if sem_notifs:
+            result.semester_notifications_created.extend(sem_notifs)
             result.notifications_created.extend(sem_notifs)
 
     subs = database.fetch_all(

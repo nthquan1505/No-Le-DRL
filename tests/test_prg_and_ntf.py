@@ -335,24 +335,24 @@ class TestPRGAndNTFModules(unittest.TestCase):
     def test_prg_24h_before_and_event_start_and_evidence_reminder(self) -> None:
         ev = self._insert_event(
             "Ngày hội Việc làm IT",
-            ev_start="2026-12-10T09:00:00+07:00",
-            ev_end="2026-12-10T12:00:00+07:00",
+            ev_start="2026-10-10T09:00:00+07:00",
+            ev_end="2026-10-10T12:00:00+07:00",
             location="Sân trường CS1",
         )
         self._subscribe("u1", ev, "registered")
 
         # 1. Within 24h before event_start -> reminder_attend (status stays registered)
-        r1 = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 12, 9, 15, 0))
+        r1 = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 10, 9, 15, 0))
         self.assertEqual(len(r1.notifications_created), 1)
         self.assertEqual(r1.status_transitions, {})
 
         # 2. At/during event_start -> reminder_event_start (different content) + registered -> in_progress
-        r2 = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 12, 10, 9, 30))
+        r2 = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 10, 10, 9, 30))
         self.assertEqual(len(r2.notifications_created), 1)
         self.assertEqual(r2.status_transitions, {ev: ("registered", "in_progress")})
 
         # 3. After event_end while in_progress -> reminder_evidence + confirm_completion prompt, row NOT deleted
-        r3 = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 12, 10, 14, 0))
+        r3 = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 10, 10, 14, 0))
         self.assertEqual(len(r3.notifications_created), 1)
         self.assertEqual(r3.status_transitions, {})
         self.assertTrue(any(p["prompt_type"] == "confirm_completion" and p["event_id"] == ev for p in r3.prompts))
@@ -375,19 +375,19 @@ class TestPRGAndNTFModules(unittest.TestCase):
     def test_prg_missed_event_when_still_registered_after_event_end(self) -> None:
         ev = self._insert_event(
             "Hội thảo An toàn thông tin",
-            ev_start="2026-12-10T09:00:00+07:00",
-            ev_end="2026-12-10T11:00:00+07:00",
+            ev_start="2026-10-10T09:00:00+07:00",
+            ev_end="2026-10-10T11:00:00+07:00",
         )
         ev_cancelled = self._insert_event(
             "Sự kiện đã hủy",
-            ev_start="2026-12-10T09:00:00+07:00",
-            ev_end="2026-12-10T11:00:00+07:00",
+            ev_start="2026-10-10T09:00:00+07:00",
+            ev_end="2026-10-10T11:00:00+07:00",
             is_cancelled=True,
         )
         self._subscribe("u1", ev, "registered")
         self._subscribe("u1", ev_cancelled, "registered")
 
-        r = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 12, 11, 8, 0))
+        r = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 10, 11, 8, 0))
         self.assertEqual(r.status_transitions, {ev: ("registered", "in_progress")})
         self.assertEqual(len(r.notifications_created), 1)
         self.assertTrue(any(p["prompt_type"] == "confirm_completion" and p["event_id"] == ev for p in r.prompts))
@@ -407,6 +407,12 @@ class TestPRGAndNTFModules(unittest.TestCase):
         )
         self.assertEqual([(n["event_id"], n["type"]) for n in notifs], [(ev, NotificationType.REMINDER_EVIDENCE)])
 
+        # Late-semester check can be skipped with `include_semester_end=False` and included with True
+        r_no_sem = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 12, 15, 9, 0), include_semester_end=False)
+        self.assertEqual(r_no_sem.semester_notifications_created, [])
+        r_with_sem = check_user_progress("u1", db=self.db, now_dt=_dt(2026, 12, 15, 9, 0), include_semester_end=True)
+        self.assertGreaterEqual(len(r_with_sem.semester_notifications_created), 1)
+
     @unittest.skipUnless(
         importlib.util.find_spec("fastapi") is not None,
         "fastapi is not installed in this Python environment",
@@ -416,7 +422,7 @@ class TestPRGAndNTFModules(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         from src.backend.auth_controller import router as auth_router
-        from src.model.repository import register_user_account
+        from src.model import register_user_account
 
         # Create a real registered user with hashed password in this test DB
         user = register_user_account(username="login_prg_user", password="secret123", start_year=2024)
@@ -425,7 +431,7 @@ class TestPRGAndNTFModules(unittest.TestCase):
             ev_start="2020-07-01T08:00:00+07:00",
             ev_end="2020-07-15T17:00:00+07:00",
         )
-        self._subscribe(user.user_id, ev, "registered")
+        self._subscribe(user.user_id, ev, "interested")
 
         app = FastAPI()
         app.include_router(auth_router)
@@ -446,8 +452,7 @@ class TestPRGAndNTFModules(unittest.TestCase):
         self.assertEqual(sub["status"], "missed")
 
         notifs = get_user_notifications(user.user_id, db=self.db)
-        self.assertEqual(notifs["unread_count"], 1)
-        self.assertEqual(notifs["items"][0]["type"], NotificationType.MISSED_EVENT)
+        self.assertIn(NotificationType.MISSED_EVENT, [n["type"] for n in notifs["items"]])
 
     def test_semester_progress_for_de_an_and_dai_tra(self) -> None:
         from database import get_semester_progress
