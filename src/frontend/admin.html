@@ -256,7 +256,8 @@
           <span id="fanpagesCountBadge" class="badge-mint">0 fanpage</span>
         </div>
         <div style="display:flex; gap:8px;">
-          <button type="button" class="btn btn-outline" onclick="loadFanpages()">Làm mới</button>
+          <button type="button" id="queueSelectedScrapeBtn" class="btn btn-outline" onclick="rescrapeSelectedFanpages()" disabled>Scrape đã chọn (0)</button>
+          <button type="button" class="btn btn-outline" onclick="loadFanpages({ force: true })">Làm mới</button>
           <button type="button" class="btn btn-primary" onclick="openAddFanpageModal()">+ Thêm Fanpage</button>
         </div>
       </div>
@@ -266,6 +267,9 @@
           <table class="fanpage-table">
             <thead>
               <tr>
+                <th style="width:40px; text-align:center;">
+                  <input type="checkbox" id="fpSelectAllCheckbox" class="fp-checkbox" aria-label="Chọn tất cả fanpages" onchange="toggleSelectAllFanpages(this.checked)" />
+                </th>
                 <th>Fanpage</th>
                 <th>Sự kiện đang diễn ra</th>
                 <th>Kiểm tra lần cuối</th>
@@ -275,7 +279,7 @@
             </thead>
             <tbody id="fanpagesTableBody">
               <tr>
-                <td colspan="5" style="text-align:center; padding:28px; color:var(--muted);">Đang tải danh sách fanpages...</td>
+                <td colspan="6" style="text-align:center; padding:28px; color:var(--muted);">Đang tải danh sách fanpages...</td>
               </tr>
             </tbody>
           </table>
