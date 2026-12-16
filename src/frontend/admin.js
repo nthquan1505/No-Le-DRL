@@ -909,9 +909,11 @@ async function loadAdminClassificationReview(eventId) {
     }
 
     const candidates = Array.isArray(data.suggested_candidates) ? data.suggested_candidates : [];
+    const reasons = Array.isArray(data.review_reasons) ? data.review_reasons.filter((r) => String(r || '').trim()) : [];
     if (!candidates.length) {
+      const reasonSuffix = reasons.length ? ` (${reasons.map((r) => String(r)).join(', ')})` : '';
       panel.textContent = data.status
-        ? `CLF: ${data.status}. Không có gợi ý phù hợp; có thể chọn từ danh sách đầy đủ bên dưới.`
+        ? `CLF: ${data.status}${reasonSuffix}. Không có gợi ý phù hợp; có thể chọn từ danh sách đầy đủ bên dưới.`
         : 'Chưa có gợi ý CLF. Có thể chọn từ danh sách đầy đủ bên dưới.';
       return;
     }
@@ -919,14 +921,16 @@ async function loadAdminClassificationReview(eventId) {
     const candidateRows = candidates.map((candidate) => {
       const ref = String(candidate.criterion_ref || '').trim();
       const name = String(candidate.criterion_name || candidate.criterion_key || ref);
-      const score = Number(candidate.fused_score);
+      const rawScore = candidate.fused_score;
+      const score = (rawScore !== null && rawScore !== undefined && String(rawScore).trim() !== '')
+        ? Number(rawScore)
+        : NaN;
       const scoreLabel = Number.isFinite(score) ? `Điểm xếp hạng ${score.toFixed(3)}` : 'Điểm xếp hạng không có sẵn';
       return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 0;">
         <span><strong>${escapeHtml(ref)}</strong> · ${escapeHtml(name)} <span>(${escapeHtml(scoreLabel)})</span></span>
         <button type="button" class="btn btn-outline btn-sm" data-category-ref="${escapeHtml(ref)}" data-category-name="${escapeHtml(name)}">Chọn</button>
       </div>`;
     }).join('');
-    const reasons = Array.isArray(data.review_reasons) ? data.review_reasons : [];
     panel.innerHTML = `
       <div style="font-weight:700; margin-bottom:4px;">Gợi ý CLF · ${escapeHtml(String(data.status || 'NEEDS_REVIEW'))}</div>
       <div style="margin-bottom:4px;">Điểm là thứ hạng tương đối, không phải xác suất.</div>

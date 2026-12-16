@@ -277,14 +277,17 @@ class ClassificationPipeline:
                     )
                     if ok_upd:
                         db_categories_updated += 1
-                        review_saved = write_classification_review_to_db(
-                            event_id,
-                            None,
-                            db=db,
-                            db_path=assets.events_path,
-                        )
-                        if not review_saved:
-                            logger.warning("Could not clear classification review data for event %s", event_id)
+                        try:
+                            review_saved = write_classification_review_to_db(
+                                event_id,
+                                None,
+                                db=db,
+                                db_path=assets.events_path,
+                            )
+                            if not review_saved:
+                                logger.warning("Could not clear classification review data for event %s", event_id)
+                        except Exception as exc:
+                            logger.warning("Failed clearing classification review data for event %s: %s", event_id, exc)
                     else:
                         logger.warning("Could not save predicted category for event %s", event_id)
                 else:
@@ -296,15 +299,18 @@ class ClassificationPipeline:
                             db_path=assets.events_path,
                             clear_if_none=True,
                         )
-                    review_saved = write_classification_review_to_db(
-                        event_id,
-                        cls_payload,
-                        source_fingerprint=compute_events_fingerprint([raw_event]),
-                        db=db,
-                        db_path=assets.events_path,
-                    )
-                    if not review_saved:
-                        logger.warning("Could not save classification review data for event %s", event_id)
+                    try:
+                        review_saved = write_classification_review_to_db(
+                            event_id,
+                            cls_payload,
+                            source_fingerprint=compute_events_fingerprint([raw_event]),
+                            db=db,
+                            db_path=assets.events_path,
+                        )
+                        if not review_saved:
+                            logger.warning("Could not save classification review data for event %s", event_id)
+                    except Exception as exc:
+                        logger.warning("Failed saving classification review data for event %s: %s", event_id, exc)
 
             status = cls_payload["status"]
             status_counts[status] = status_counts.get(status, 0) + 1

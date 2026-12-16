@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
@@ -457,6 +458,17 @@ def write_classification_category_to_db(
     return updated > 0
 
 
+def _sanitize_json_value(value: Any) -> Any:
+    """Recursively convert non-finite floats (NaN/Inf) to None for strict JSON serialization."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: _sanitize_json_value(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_sanitize_json_value(v) for v in value]
+    return value
+
+
 def write_classification_review_to_db(
     event_id: int,
     classification: Optional[Dict[str, Any]],
@@ -468,10 +480,13 @@ def write_classification_review_to_db(
     """Persist compact classifier review suggestions without changing the event category."""
     review_json: Optional[str] = None
     if classification is not None:
+        raw_reasons = classification.get("review_reasons")
+        if not raw_reasons and classification.get("skip_reason"):
+            raw_reasons = [str(classification["skip_reason"])]
         review = {
             "status": classification.get("status"),
-            "suggested_candidates": classification.get("suggested_candidates") or [],
-            "review_reasons": classification.get("review_reasons") or [],
+            "suggested_candidates": _sanitize_json_value(classification.get("suggested_candidates") or []),
+            "review_reasons": _sanitize_json_value(raw_reasons or []),
             "source_fingerprint": source_fingerprint,
         }
         review_json = json.dumps(review, ensure_ascii=False, allow_nan=False)
