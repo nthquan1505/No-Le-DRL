@@ -95,6 +95,21 @@ def _make_pkce_pair() -> Tuple[str, str]:
     return verifier, challenge
 
 
+def _is_https_request(request: Request) -> bool:
+    forwarded_proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return forwarded_proto == "https" or request.url.scheme == "https"
+
+
+def _resolve_redirect_uri(request: Request) -> str:
+    explicit = (os.getenv("MICROSOFT_REDIRECT_URI") or "").strip()
+    if explicit:
+        return explicit
+    resolved = str(request.url_for("microsoft_callback"))
+    if _is_https_request(request) and resolved.startswith("http://"):
+        return "https://" + resolved[len("http://") :]
+    return resolved
+
+
 def _pick_unique_ms_username(base_name: str, uid: str) -> str:
     candidate = " ".join((base_name or "").split()).strip()
     if not candidate:
@@ -103,7 +118,16 @@ def _pick_unique_ms_username(base_name: str, uid: str) -> str:
     if existing is None or existing.user_id == uid:
         return candidate
     suffix = uid.replace("ms_", "")[:6]
-    return f"{candidate} ({suffix})"
+    with_suffix = f"{candidate} ({suffix})"
+    existing_suffix = get_user_by_username(with_suffix)
+    if existing_suffix is None or existing_suffix.user_id == uid:
+        return with_suffix
+    for idx in range(2, 21):
+        numbered = f"{candidate} ({suffix}-{idx})"
+        existing_num = get_user_by_username(numbered)
+        if existing_num is None or existing_num.user_id == uid:
+            return numbered
+    return uid
 
 
 def _login_error_redirect(code: str) -> RedirectResponse:
@@ -118,10 +142,7 @@ def microsoft_begin(request: Request):
     if not cfg:
         return _login_error_redirect("microsoft_not_configured")
 
-    redirect_uri = (
-        (os.getenv("MICROSOFT_REDIRECT_URI") or "").strip()
-        or str(request.url_for("microsoft_callback"))
-    )
+    redirect_uri = _resolve_redirect_uri(request)
 
     now = time.time()
     for key, entry in list(pending.items()):
@@ -155,7 +176,7 @@ def microsoft_begin(request: Request):
         max_age=600,
         httponly=True,
         samesite="lax",
-        secure=request.url.scheme == "https",
+        secure=_is_https_request(request),
     )
     return response
 
@@ -226,25 +247,33 @@ def microsoft_callback(
         except (requests.RequestException, ValueError) as exc:
             logger.info("Microsoft Graph /me fallback to id_token claims: %s", exc)
 
-    raw_sub = me.get("id") or id_claims.get("oid") or id_claims.get("sub")
+    raw_sub = str(id_claims.get("oid") or id_claims.get("sub") or me.get("id") or "").strip().lower()
     if not raw_sub:
         return _login_error_redirect("microsoft_failed")
 
-    email = (
-        me.get("mail")
-        or me.get("userPrincipalName")
-        or id_claims.get("email")
-        or id_claims.get("preferred_username")
-        or id_claims.get("upn")
-        or ""
-    ).strip().lower()
+    email_candidates = [
+        str(val).strip().lower()
+        for val in (
+            me.get("mail"),
+            me.get("userPrincipalName"),
+            id_claims.get("email"),
+            id_claims.get("preferred_username"),
+            id_claims.get("upn"),
+        )
+        if val and str(val).strip()
+    ]
 
     allowed_domains = _get_allowed_domains()
-    if not _is_email_domain_allowed(email, allowed_domains):
-        logger.info("Microsoft login rejected by domain policy: email=%s", email)
-        return _login_error_redirect("microsoft_domain_forbidden")
+    if allowed_domains:
+        matching_emails = [cand for cand in email_candidates if _is_email_domain_allowed(cand, allowed_domains)]
+        if not matching_emails:
+            logger.info("Microsoft login rejected by domain policy: candidates=%s", email_candidates)
+            return _login_error_redirect("microsoft_domain_forbidden")
+        email = matching_emails[0]
+    else:
+        email = email_candidates[0] if email_candidates else ""
 
-    uid = "ms_" + hashlib.sha256(str(raw_sub).encode("utf-8")).hexdigest()
+    uid = "ms_" + hashlib.sha256(raw_sub.encode("utf-8")).hexdigest()
     display_name = (
         me.get("displayName")
         or id_claims.get("name")
@@ -265,12 +294,15 @@ def microsoft_callback(
             record["email"] = email
         db.insert_record("users", record, raise_on_error=False)
         user = get_user_by_id(uid)
-    elif user.username == user.user_id and chosen_username != user.username:
-        updates: Dict[str, Any] = {"username": chosen_username}
+    else:
+        updates: Dict[str, Any] = {}
+        if user.username == user.user_id and chosen_username != user.username:
+            updates["username"] = chosen_username
         if email and not getattr(user, "email", None):
             updates["email"] = email
-        db.update_records("users", updates, {"user_id": uid}, raise_on_error=False)
-        user = get_user_by_id(uid)
+        if updates:
+            db.update_records("users", updates, {"user_id": uid}, raise_on_error=False)
+            user = get_user_by_id(uid)
 
     if not user:
         return _login_error_redirect("microsoft_failed")
