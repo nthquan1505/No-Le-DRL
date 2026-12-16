@@ -3170,13 +3170,9 @@ function renderNotifications(notifObj) {
 
 function onClickSummaryNotification(notificationId) {
   closePopovers();
-  if (typeof openOverviewSemesterSummary === 'function') {
-    openOverviewSemesterSummary();
-  } else {
-    window.location.href = '/client/summary';
-  }
   apiJson('/api/client/notifications/read', {
     method: 'POST',
+    keepalive: true,
     body: JSON.stringify({ notification_id: notificationId }),
   })
     .then((res) => {
@@ -3185,6 +3181,11 @@ function onClickSummaryNotification(notificationId) {
       updatePetCompanion(dash.summary, res, dash.prg_prompts || []);
     })
     .catch(() => { });
+  if (typeof openOverviewSemesterSummary === 'function') {
+    openOverviewSemesterSummary();
+  } else {
+    window.location.href = '/client/summary';
+  }
 }
 
 async function onClickNotification(notificationId, eventId) {
@@ -6245,17 +6246,21 @@ function openEventDetailModal(eventId) {
     }
   }
   if (primaryBtn) {
-    primaryBtn.hidden = showProgressPanel && subNorm !== 'done';
+    primaryBtn.hidden = (showProgressPanel && subNorm !== 'done') || subNorm === 'missed';
     if (!subEntry) {
       primaryBtn.textContent = ev.registration_url ? 'Đăng ký tham gia ↗' : 'Đăng ký tham gia';
       primaryBtn.disabled = isRegClosed;
       primaryBtn.classList.toggle('is-disabled', isRegClosed);
       primaryBtn.setAttribute('aria-disabled', isRegClosed ? 'true' : 'false');
-    } else if (ev.registration_url && subEntry.status === 'interested') {
-      primaryBtn.textContent = 'Mở form đăng ký ↗';
+    } else if (subNorm === 'interested') {
+      primaryBtn.textContent = ev.registration_url ? 'Mở form đăng ký ↗' : 'Đăng ký tham gia';
       primaryBtn.disabled = isRegClosed;
       primaryBtn.classList.toggle('is-disabled', isRegClosed);
       primaryBtn.setAttribute('aria-disabled', isRegClosed ? 'true' : 'false');
+    } else if (subNorm === 'missed') {
+      primaryBtn.disabled = true;
+      primaryBtn.classList.add('is-disabled');
+      primaryBtn.setAttribute('aria-disabled', 'true');
     } else {
       primaryBtn.textContent = 'Quản lý minh chứng';
       primaryBtn.disabled = false;
@@ -6469,15 +6474,19 @@ async function onDetailPrimaryAction() {
   const safeRegUrl = regTrust ? regTrust.url : '';
   const isRegClosed = isClientRegistrationClosed(ev);
   if (subEntry) {
-    if (ev.registration_url && subEntry.status === 'interested') {
+    const subNorm = _normalizeSubStatus(subEntry.status || 'interested');
+    if (subNorm === 'interested') {
       if (isRegClosed) return;
-      if (regTrust && !confirmExternalUrlNavigation(regTrust)) return;
+      if (ev.registration_url && regTrust && !confirmExternalUrlNavigation(regTrust)) return;
       state.pendingSubEventIds.add(eid);
       const proceed = await confirmEventRegistrationConflict(ev);
       state.pendingSubEventIds.delete(eid);
       if (!proceed) return;
       if (safeRegUrl) window.open(safeRegUrl, '_blank', 'noopener,noreferrer');
       await updateSubscriptionLifecycle(eid, 'registered');
+      return;
+    }
+    if (subNorm === 'missed') {
       return;
     }
     closeModal('detailModal');
@@ -6685,7 +6694,7 @@ async function onEvidenceFilesSelected(fileList) {
   if (!eid || !fileList || !fileList.length) return;
 
   const statusEl = document.getElementById('evidenceUploadStatus');
-  const listBox = document.getElementById('evidenceListBox');
+  const listBox = document.getElementById('evidenceFileList');
   const files = Array.from(fileList);
   setContainerLoading(listBox, true, 'Đang tải tệp minh chứng...', { compact: true });
 
@@ -11353,7 +11362,9 @@ async function loadSettingsLearningSummary() {
 
 async function resetProfileLearningFromSettings() {
   const btn = document.getElementById('settingsResetLearningBtn');
+  const modalBody = document.querySelector('#settingsModal .modal-body');
   if (btn) btn.disabled = true;
+  setContainerLoading(modalBody, true, 'Đang đặt lại dữ liệu đã học...', { compact: true });
   try {
     await apiJson('/api/client/profile/reset', { method: 'POST', body: '{}' });
     profileEditState.weightsDirty = false;
