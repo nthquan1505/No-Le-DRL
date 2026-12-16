@@ -10198,7 +10198,13 @@ function _pctObjToDbWeights(pctObj) {
     Math.round(u * 10000) / 10000,
   ];
   const diff = Math.round((1 - (out[0] + out[1] + out[2] + out[3])) * 10000) / 10000;
-  out[0] = Math.round(Math.max(0, out[0] + diff) * 10000) / 10000;
+  if (diff !== 0) {
+    let maxIdx = 0;
+    for (let idx = 1; idx < out.length; idx += 1) {
+      if (out[idx] > out[maxIdx]) maxIdx = idx;
+    }
+    out[maxIdx] = Math.round(Math.max(0, out[maxIdx] + diff) * 10000) / 10000;
+  }
   return out;
 }
 
@@ -10901,6 +10907,7 @@ function collectProfileSettingsPayload() {
 
   const payload = {
     username,
+    faculty: faculty || '',
     program: _normalizeUserProgram(profileEditState.program),
     default_coordinate,
     preferred_topics,
@@ -11145,6 +11152,7 @@ async function onboardPrimaryAction() {
       method: 'PATCH',
       body: JSON.stringify({
         start_year: onboardState.startYear,
+        faculty: facultyVal || '',
         program: _normalizeUserProgram(onboardState.program),
         default_coordinate: onboardState.campusCoord,
         preferred_topics,

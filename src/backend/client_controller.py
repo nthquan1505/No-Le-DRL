@@ -19,6 +19,7 @@ import asyncio
 import base64
 from datetime import datetime, timedelta
 import json
+import math
 from pathlib import Path
 import re
 import shutil
@@ -1578,12 +1579,27 @@ async def api_update_client_profile(
                 raise HTTPException(status_code=400, detail="Năm nhập học phải từ 2000 đến 2100.")
             updates["start_year"] = new_year
 
-        if "weights" in body and isinstance(body["weights"], list) and len(body["weights"]) == 4:
-            raw_w = [max(0.0, float(x)) for x in body["weights"]]
+        if "weights" in body and body["weights"] is not None:
+            raw_list = body["weights"]
+            if not isinstance(raw_list, list) or len(raw_list) != 4:
+                raise HTTPException(status_code=400, detail="Trọng số không hợp lệ.")
+            raw_w: List[float] = []
+            for item in raw_list:
+                if isinstance(item, bool):
+                    raise HTTPException(status_code=400, detail="Trọng số không hợp lệ.")
+                try:
+                    val = float(item)
+                except (TypeError, ValueError):
+                    raise HTTPException(status_code=400, detail="Trọng số không hợp lệ.")
+                if not math.isfinite(val):
+                    raise HTTPException(status_code=400, detail="Trọng số không hợp lệ.")
+                raw_w.append(max(0.0, val))
             s = sum(raw_w)
             norm_w = [round(x / s, 4) for x in raw_w] if s > 0 else [0.25, 0.25, 0.25, 0.25]
             diff = round(1.0 - sum(norm_w), 4)
-            norm_w[0] = round(max(0.0, norm_w[0] + diff), 4)
+            if diff != 0.0:
+                target_idx = max(range(4), key=lambda idx: norm_w[idx])
+                norm_w[target_idx] = round(max(0.0, norm_w[target_idx] + diff), 4)
             updates["weights"] = norm_w
 
         if "preferred_topics" in body and isinstance(body["preferred_topics"], list):
