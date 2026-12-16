@@ -4,11 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Quản trị viên — No lệ ĐRL</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=1" />
+  <link rel="icon" type="image/png" sizes="64x64" href="/favicon.png?v=1" />
+  <link rel="alternate icon" href="/favicon.ico?v=1" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=1" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/client.css?v=24" />
-  <link rel="stylesheet" href="/admin.css?v=24" />
+  <link rel="stylesheet" href="/client.css?v=46" />
+  <link rel="stylesheet" href="/admin.css?v=26" />
 </head>
 <body>
   <!-- ======================================================================
@@ -257,7 +261,15 @@
         </div>
         <div style="display:flex; gap:8px;">
           <button type="button" id="queueSelectedScrapeBtn" class="btn btn-outline" onclick="rescrapeSelectedFanpages()" disabled>Scrape đã chọn (0)</button>
-          <button type="button" class="btn btn-outline" onclick="loadFanpages({ force: true })">Làm mới</button>
+          <button type="button" id="adminRefreshFanpagesBtn" class="btn btn-outline"
+            onclick="loadFanpages({ force: true })" style="display:inline-flex; align-items:center; gap:6px;">
+            <svg class="spin-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+            Làm mới
+          </button>
           <button type="button" class="btn btn-primary" onclick="openAddFanpageModal()">+ Thêm Fanpage</button>
         </div>
       </div>
@@ -293,7 +305,15 @@
     <section id="tab-inbox" class="tab-view" aria-labelledby="navTabInbox">
       <div class="page-header-row" style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
         <h1 class="page-title" style="margin:0;">Hộp thư đến (Receive Inbox)</h1>
-        <button type="button" class="btn btn-outline" onclick="loadInboxMessages()">Làm mới hộp thư</button>
+        <button type="button" id="adminRefreshInboxBtn" class="btn btn-outline"
+          onclick="loadInboxMessages()" style="display:inline-flex; align-items:center; gap:6px;">
+          <svg class="spin-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+            <polyline points="21 3 21 9 15 9" />
+          </svg>
+          Làm mới hộp thư
+        </button>
       </div>
 
       <div class="inbox-grid" style="margin-top:16px;">
@@ -410,6 +430,6 @@
 
   <div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-  <script src="/admin.js?v=25"></script>
+  <script src="/admin.js?v=27"></script>
 </body>
 </html>

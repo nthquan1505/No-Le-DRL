@@ -409,6 +409,33 @@ def serve_pet_asset(filename: str):
     return FileResponse(target, media_type=media_type)
 
 
+def _serve_frontend_asset(filename: str, media_type: str) -> FileResponse:
+    target = VIEW_DIR / filename
+    if not target.is_file():
+        raise HTTPException(status_code=404, detail=f"{filename} not found")
+    return FileResponse(target, media_type=media_type)
+
+
+@router.get("/favicon.svg", include_in_schema=False)
+def serve_favicon_svg():
+    return _serve_frontend_asset("favicon.svg", "image/svg+xml; charset=utf-8")
+
+
+@router.get("/favicon.png", include_in_schema=False)
+def serve_favicon_png():
+    return _serve_frontend_asset("favicon.png", "image/png")
+
+
+@router.get("/apple-touch-icon.png", include_in_schema=False)
+def serve_apple_touch_icon():
+    return _serve_frontend_asset("apple-touch-icon.png", "image/png")
+
+
+@router.get("/favicon.ico", include_in_schema=False)
+def serve_favicon_ico():
+    return _serve_frontend_asset("favicon.ico", "image/x-icon")
+
+
 @router.get("/sw.js", include_in_schema=False)
 def serve_service_worker():
     """Serve the lightweight PWA app-shell Service Worker at root scope."""

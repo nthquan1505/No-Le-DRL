@@ -798,6 +798,9 @@ function openAdminEventModal(eventId) {
     : 'Tất cả sinh viên';
 
   const rawCatStr = ev.rubric_category != null ? String(ev.rubric_category).trim() : '';
+  const classificationReviewHtml = !rawCatStr
+    ? `<div id="adminClassificationReview" style="margin-bottom:10px; padding:10px 12px; border:1px solid var(--border); border-radius:8px; font-size:12px; color:var(--muted);">Đang tải gợi ý CLF...</div>`
+    : '';
   const rubricGroups = Array.isArray(adminState.rubricCriteria?.groups) ? adminState.rubricCriteria.groups : [];
   const knownRefs = new Set(['', '1', '2', '3', '4', '5']);
   rubricGroups.forEach((g) => (g.items || []).forEach((it) => knownRefs.add(String(it.ref))));
@@ -852,6 +855,7 @@ function openAdminEventModal(eventId) {
     ${ev.award ? `<div style="margin-top:12px; padding:10px 12px; background:var(--brand-soft); color:var(--brand); border-radius:10px; font-size:13px;"><strong>Quyền lợi:</strong> ${escapeHtml(ev.award)}</div>` : ''}
     <div style="margin-top:14px; padding:12px; border:1px solid var(--border); border-radius:10px; background:var(--surface-subtle);">
       <div style="font-size:12px; font-weight:700; color:var(--muted); margin-bottom:8px;">PHÂN LOẠI THỦ CÔNG (MANUAL CLF · THEO TIÊU CHÍ ĐRL)</div>
+      ${classificationReviewHtml}
       <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
         <select id="adminManualCategorySelect" class="filter-select" style="flex:1; min-width:220px;" onchange="onAdminCriteriaChange()">
           <option value="" ${!rawCatStr ? 'selected' : ''}>Chưa phân loại (Null)</option>
@@ -884,7 +888,79 @@ function openAdminEventModal(eventId) {
   btns.push(`<button type="button" class="btn btn-outline" onclick="closeAdminModal('adminEventModal')">Đóng</button>`);
   document.getElementById('adminModalFooterBtns').innerHTML = btns.join('');
 
+  document.getElementById('adminEventModal').dataset.eventId = String(ev.event_id);
   openAdminModal('adminEventModal');
+  if (!rawCatStr) loadAdminClassificationReview(ev.event_id);
+}
+
+async function loadAdminClassificationReview(eventId) {
+  const panel = document.getElementById('adminClassificationReview');
+  if (!panel) return;
+  try {
+    const data = await adminApiJson(
+      `/api/admin/events/${encodeURIComponent(String(eventId))}/classification-review`,
+    );
+    const modal = document.getElementById('adminEventModal');
+    if (!modal || modal.dataset.eventId !== String(eventId) || !panel.isConnected) return;
+
+    if (data.stale) {
+      panel.textContent = 'Gợi ý CLF đã cũ do thông tin sự kiện thay đổi. Hãy chạy lại CLF để làm mới.';
+      return;
+    }
+
+    const candidates = Array.isArray(data.suggested_candidates) ? data.suggested_candidates : [];
+    if (!candidates.length) {
+      panel.textContent = data.status
+        ? `CLF: ${data.status}. Không có gợi ý phù hợp; có thể chọn từ danh sách đầy đủ bên dưới.`
+        : 'Chưa có gợi ý CLF. Có thể chọn từ danh sách đầy đủ bên dưới.';
+      return;
+    }
+
+    const candidateRows = candidates.map((candidate) => {
+      const ref = String(candidate.criterion_ref || '').trim();
+      const name = String(candidate.criterion_name || candidate.criterion_key || ref);
+      const score = Number(candidate.fused_score);
+      const scoreLabel = Number.isFinite(score) ? `Điểm xếp hạng ${score.toFixed(3)}` : 'Điểm xếp hạng không có sẵn';
+      return `<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 0;">
+        <span><strong>${escapeHtml(ref)}</strong> · ${escapeHtml(name)} <span>(${escapeHtml(scoreLabel)})</span></span>
+        <button type="button" class="btn btn-outline btn-sm" data-category-ref="${escapeHtml(ref)}" data-category-name="${escapeHtml(name)}">Chọn</button>
+      </div>`;
+    }).join('');
+    const reasons = Array.isArray(data.review_reasons) ? data.review_reasons : [];
+    panel.innerHTML = `
+      <div style="font-weight:700; margin-bottom:4px;">Gợi ý CLF · ${escapeHtml(String(data.status || 'NEEDS_REVIEW'))}</div>
+      <div style="margin-bottom:4px;">Điểm là thứ hạng tương đối, không phải xác suất.</div>
+      ${reasons.length ? `<div style="margin-bottom:4px;">${reasons.map((reason) => escapeHtml(String(reason))).join(' · ')}</div>` : ''}
+      ${candidateRows}
+    `;
+    panel.querySelectorAll('[data-category-ref]').forEach((button) => {
+      button.addEventListener('click', () => {
+        selectAdminSuggestedCategory(
+          button.getAttribute('data-category-ref') || '',
+          button.getAttribute('data-category-name') || '',
+        );
+      });
+    });
+  } catch (err) {
+    const modal = document.getElementById('adminEventModal');
+    if (modal && modal.dataset.eventId === String(eventId) && panel.isConnected) {
+      panel.textContent = `Không thể tải gợi ý CLF: ${err.message || 'Lỗi không xác định.'}`;
+    }
+  }
+}
+
+function selectAdminSuggestedCategory(ref, name) {
+  const select = document.getElementById('adminManualCategorySelect');
+  if (!select || !ref) return;
+  let option = Array.from(select.options).find((item) => item.value === ref);
+  if (!option) {
+    option = document.createElement('option');
+    option.value = ref;
+    option.textContent = `${ref} · ${name || ref}`;
+    select.add(option);
+  }
+  select.value = ref;
+  onAdminCriteriaChange();
 }
 
 async function saveAdminEventClassification(eventId) {
@@ -918,6 +994,10 @@ async function saveAdminEventClassification(eventId) {
       } else {
         ev.category = [];
       }
+    }
+    if (res.category) {
+      const reviewPanel = document.getElementById('adminClassificationReview');
+      if (reviewPanel) reviewPanel.remove();
     }
     if (crdIn) crdIn.value = res.min_credit != null ? String(res.min_credit) : '';
     applyAdminEventFilters(false);
@@ -1082,6 +1162,41 @@ function renderFanpagesTable() {
   updateFanpageSelectionUI();
 }
 
+const _ADMIN_BTN_SPIN_STATE = new Map();
+const MIN_SPIN_MS = 550;
+
+function _setAdminBtnSpinning(btnId, isSpinning) {
+  const btn = document.getElementById(btnId);
+  if (!btn) return;
+  const prev = _ADMIN_BTN_SPIN_STATE.get(btnId) || { startedAt: 0, timer: null };
+  if (prev.timer) {
+    window.clearTimeout(prev.timer);
+    prev.timer = null;
+  }
+  if (isSpinning) {
+    prev.startedAt = performance.now();
+    _ADMIN_BTN_SPIN_STATE.set(btnId, prev);
+    btn.disabled = true;
+    btn.classList.add('is-spinning');
+    btn.setAttribute('aria-busy', 'true');
+    return;
+  }
+  const elapsed = performance.now() - (prev.startedAt || 0);
+  const remaining = Math.max(0, MIN_SPIN_MS - elapsed);
+  const stopNow = () => {
+    btn.disabled = false;
+    btn.classList.remove('is-spinning');
+    btn.setAttribute('aria-busy', 'false');
+    _ADMIN_BTN_SPIN_STATE.delete(btnId);
+  };
+  if (remaining > 16) {
+    prev.timer = window.setTimeout(stopNow, remaining);
+    _ADMIN_BTN_SPIN_STATE.set(btnId, prev);
+  } else {
+    stopNow();
+  }
+}
+
 async function loadFanpages({ force = false } = {}) {
   const tbody = document.getElementById('fanpagesTableBody');
 
@@ -1109,6 +1224,7 @@ async function loadFanpages({ force = false } = {}) {
   }
 
   const fetchPromise = (async () => {
+    _setAdminBtnSpinning('adminRefreshFanpagesBtn', true);
     try {
       const url = force ? '/api/admin/fanpages?force=1' : '/api/admin/fanpages';
       const fps = await adminApiJson(url);
@@ -1126,6 +1242,7 @@ async function loadFanpages({ force = false } = {}) {
       updateFanpageSelectionUI();
       return [];
     } finally {
+      _setAdminBtnSpinning('adminRefreshFanpagesBtn', false);
       if (adminState.fanpagesPromise === fetchPromise) {
         adminState.fanpagesPromise = null;
       }
@@ -1380,6 +1497,7 @@ async function rescrapeSelectedFanpages() {
 
 async function loadInboxMessages() {
   const listEl = document.getElementById('inboxMessagesList');
+  _setAdminBtnSpinning('adminRefreshInboxBtn', true);
   try {
     const data = await adminApiJson('/api/inbox?limit=50');
     const msgs = data.messages || [];
@@ -1417,6 +1535,8 @@ async function loadInboxMessages() {
       .join('');
   } catch (err) {
     listEl.innerHTML = `<div class="empty-box" style="color:var(--danger);">Lỗi tải hộp thư: ${escapeHtml(err.message)}</div>`;
+  } finally {
+    _setAdminBtnSpinning('adminRefreshInboxBtn', false);
   }
 }
 

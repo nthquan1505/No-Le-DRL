@@ -134,6 +134,7 @@ EXPECTED_NEW_COLUMNS_SQLITE: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("moderation_status", "TEXT NOT NULL DEFAULT 'approved'"),
         ("eligible_schools", "TEXT NOT NULL DEFAULT '[]'"),
         ("eligible_faculties", "TEXT NOT NULL DEFAULT '[]'"),
+        ("classification_review_json", "TEXT"),
     ),
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
@@ -183,6 +184,7 @@ EXPECTED_NEW_COLUMNS_POSTGRES: Dict[str, Tuple[Tuple[str, str], ...]] = {
         ("moderation_status", "TEXT NOT NULL DEFAULT 'approved'"),
         ("eligible_schools", "TEXT NOT NULL DEFAULT '[]'"),
         ("eligible_faculties", "TEXT NOT NULL DEFAULT '[]'"),
+        ("classification_review_json", "TEXT"),
     ),
     "users": (
         ("school_id", "INTEGER REFERENCES rubric (school_id) ON DELETE SET NULL ON UPDATE CASCADE"),
@@ -258,7 +260,8 @@ CREATE TABLE IF NOT EXISTS events (
     is_mandatory BOOLEAN NOT NULL DEFAULT 0 CHECK (is_mandatory IN (0, 1)),
     penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
     parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE,
-    moderation_status TEXT NOT NULL DEFAULT 'approved'
+    moderation_status TEXT NOT NULL DEFAULT 'approved',
+    classification_review_json TEXT
 );
 
 CREATE TABLE IF NOT EXISTS users (
@@ -451,7 +454,8 @@ SCHEMA_STATEMENTS_POSTGRES: Tuple[str, ...] = (
         is_mandatory BOOLEAN NOT NULL DEFAULT FALSE,
         penalty_credit INTEGER NOT NULL DEFAULT 0 CHECK (penalty_credit <= 0),
         parent_event_id INTEGER REFERENCES events (event_id) ON DELETE SET NULL ON UPDATE CASCADE,
-        moderation_status TEXT NOT NULL DEFAULT 'approved'
+        moderation_status TEXT NOT NULL DEFAULT 'approved',
+        classification_review_json TEXT
     )
     """,
     """
